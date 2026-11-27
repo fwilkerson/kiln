@@ -419,6 +419,7 @@ func TestReportNamesLostFailure(t *testing.T) {
 // limit passing while the child holds the output is not a run past it: the command ended in time. The
 // child would hold the output for an hour, so a command that ends at all was cut short.
 func TestCommandLeavesChild(t *testing.T) {
+	t.Parallel()
 	// The limit passes within the child's 10 s, and the shell exits long before it, however loaded the machine.
 	for name, run := range commandRunners(t, config{Timeout: timeout(5 * time.Second)}.shell(os.Environ())) {
 		t.Run(name, func(t *testing.T) {
@@ -440,6 +441,7 @@ func TestCommandLeavesChild(t *testing.T) {
 // group. Its error names the limit and the setting, and no output it held keeps kiln waiting. A held output would keep
 // kiln waiting 10 s more. A kill at the limit never takes that long, however loaded the machine.
 func TestCommandRunsPast(t *testing.T) {
+	t.Parallel()
 	limit := 2 * time.Second
 	for name, run := range commandRunners(t, config{Timeout: timeout(limit)}.shell(os.Environ())) {
 		t.Run(name, func(t *testing.T) {

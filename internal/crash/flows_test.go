@@ -59,6 +59,7 @@ func TestMain(m *testing.M) { scenariotest.Main(m, "crash") }
 // The test keeps a budget of its own, as outlasted says. Past the budget, a run starts no further command, and skips.
 // The test then fails once, by a message that names the budget.
 func TestKilledAtEachStep(t *testing.T) {
+	t.Parallel()
 	keepBudget(t)
 	proofs := make([]*proof, len(flows))
 	for i, f := range flows {

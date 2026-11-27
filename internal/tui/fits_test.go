@@ -16,7 +16,7 @@ import (
 // TestEveryScreenFits holds that each screen fits its terminal at every size, and after a resize. No line is wider
 // than the terminal, and no screen has more lines than its rows. A terminal too small shows one line.
 func TestEveryScreenFits(t *testing.T) {
-	src := crowded(time.Now())
+	now := time.Now()
 	monitor := []tea.Msg{press(tea.KeyTab), press('j')}
 	screens := map[string][]tea.Msg{
 		"home":            nil,
@@ -34,15 +34,20 @@ func TestEveryScreenFits(t *testing.T) {
 	}
 
 	for name, keys := range screens {
-		for _, w := range []int{1, 20, 30, 35, 39, 40, 59, 80, 100, 120, 200} {
-			for _, h := range []int{1, 4, 5, 6, 10, 24, 30, 60} {
-				opened := drive(t, src, crowdedSpec, append([]tea.Msg{sized(w, h)}, keys...)...)
-				fits(t, fmt.Sprintf("%s at %dx%d", name, w, h), opened)
-				large := append([]tea.Msg{sized(200, 60)}, keys...)
-				resized := drive(t, src, crowdedSpec, append(large, sized(w, h))...)
-				fits(t, fmt.Sprintf("%s, resized to %dx%d", name, w, h), resized)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// The screens run side by side, so each reads a source of its own.
+			src := crowded(now)
+			for _, w := range []int{1, 20, 30, 35, 39, 40, 59, 80, 100, 120, 200} {
+				for _, h := range []int{1, 4, 5, 6, 10, 24, 30, 60} {
+					opened := drive(t, src, crowdedSpec, append([]tea.Msg{sized(w, h)}, keys...)...)
+					fits(t, fmt.Sprintf("%s at %dx%d", name, w, h), opened)
+					large := append([]tea.Msg{sized(200, 60)}, keys...)
+					resized := drive(t, src, crowdedSpec, append(large, sized(w, h))...)
+					fits(t, fmt.Sprintf("%s, resized to %dx%d", name, w, h), resized)
+				}
 			}
-		}
+		})
 	}
 }
 

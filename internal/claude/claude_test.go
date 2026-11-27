@@ -128,10 +128,11 @@ func runForking(t *testing.T, first string, silence time.Duration, interrupt boo
 	return c.Run(ctx, claude.Launch{Session: session, Role: "build", Prompt: "Build x.", Dir: dir, Silence: silence})
 }
 
-// talking stands in for a claude that prints a line each 100 ms, 50 times, then its result. It talks for 5 s at least.
+// talking stands in for a claude that prints a line each 400 ms, 10 times, then its result. It talks for 4 s at least.
+// Each sleep starts a process, so a few long sleeps outlast the Silence sooner than many short ones.
 const talking = `#!/bin/bash
 cat >/dev/null
-for _ in $(seq 50); do echo '{"type":"system"}'; sleep 0.1; done
+for _ in $(seq 10); do echo '{"type":"system"}'; sleep 0.4; done
 echo '{"type":"result","is_error":false,"result":"Talked."}'
 `
 
