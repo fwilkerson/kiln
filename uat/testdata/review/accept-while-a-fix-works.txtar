@@ -9,6 +9,13 @@ stdout '^x: waits on kiln/x'
 exec kiln monitor run &mon&
 exec await .tmp/fixing
 
+# A second kiln monitor run refuses, naming the kiln monitor run that holds its lane, after the name of the command
+# that refuses. It starts no session.
+exec exits 1 kiln monitor run
+stderr ': .*kiln monitor run'
+! exists .claude-calls/fix/2
+! exists .claude-calls/fix/1/2
+
 # When: the developer runs kiln accept with the spec's name.
 exec kiln accept x
 stdout '^x: accepted, and main is at '

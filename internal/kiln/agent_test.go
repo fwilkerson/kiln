@@ -505,3 +505,125 @@ func TestAuditReadsLaterWork(t *testing.T) {
 		}
 	}
 }
+
+// TestReaudit holds when work the audit read goes back to it. A change to a path kiln.json's reaudit names does, as a
+// round of the code session's. Past the last round, the build stops. A change elsewhere lands unread.
+func TestReaudit(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		// work is the change after the audit read the work, and rounds the code session's rounds before it.
+		work   string
+		rounds int
+		// read is each round in which the audit read the work, and stops whether the build stops.
+		read  []int
+		stops bool
+	}{
+		"a change to a path reaudit names goes back to the audit": {work: "echo 'package h // fixed' >harness/h.go",
+			read: []int{0, 1}},
+		"a change elsewhere lands unread": {work: "echo 'package x // fixed' >x.go", read: []int{0}},
+		"a change to the path after the last round stops": {work: "echo 'package h // fixed' >harness/h.go",
+			rounds: 1, read: []int{0}, stops: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b := reauditBuild(t, tc.rounds)
+			read, stopped := auditRounds(t, b, "mkdir harness && echo 'package h' >harness/h.go && "+
+				"echo 'package x' >x.go", tc.work)
+			if !claim.Holds(slices.Equal(read, tc.read), stopped == tc.stops) {
+				t.Errorf("the audit read the work in rounds %v, and the build stopped: %t; want %v, and %t", read,
+					stopped, tc.read, tc.stops)
+			}
+		})
+	}
+}
+
+// reauditBuild is a build of x whose kiln.json gives it 1 round, and names harness/ to reaudit. Its code session has
+// had rounds of them. Its audit answers twice.
+func reauditBuild(t *testing.T, rounds int) *build {
+	b, repo, _ := landingBuild(t)
+	shell(t, repo, `mkdir .kiln/agents && echo 'Audit the work.' >.kiln/agents/audit.md && `+
+		`echo '{"gate": ["true"], "rounds": 1, "reaudit": ["harness/"]}' >.kiln/kiln.json && `+
+		`git add -A && git commit --quiet -m agents`)
+	main := git.Rev(shell(t, repo, "git rev-parse HEAD"))
+	if err := b.r.git.Reset(t.Context(), b.tree, main); err != nil {
+		t.Fatal(err)
+	}
+
+	b.set(func(r *record) { r.Approved, r.Limit, r.Code.Rounds = main, new(1), rounds })
+	program := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(program, []byte(strings.ReplaceAll(replying, "REPLIES", "rr")), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	b.r.claude = claude.New(claude.Config{Program: program, Sessions: filepath.Join(t.TempDir(), "sessions")})
+	return b
+}
+
+// auditRounds commits each of works in b's tree, then asks b for the audit's findings. It answers the round of each
+// audit that read the work, and whether the build stopped, out of rounds.
+func auditRounds(t *testing.T, b *build, works ...string) (read []int, stopped bool) {
+	for _, work := range works {
+		shell(t, string(b.tree), work+" && git add -A && git commit --quiet -m work")
+		_, err := b.findings(t.Context(), func(_ *record, _ string, why reason) { read = append(read, why.Round) })
+		stop, _ := errors.AsType[*outOfRounds](err)
+		if err != nil && stop == nil {
+			t.Fatalf("after %q: %v", work, err)
+		}
+
+		stopped = stopped || stop != nil
+	}
+
+	return read, stopped
+}
+
+// TestPromptByWorkflow holds which session's system prompt says how to write the acceptance tests, with the agents
+// kiln init wrote. Under the workflow build, the build session's does. Otherwise the verify session's does, and the
+// build session's says a verify session writes them.
+func TestPromptByWorkflow(t *testing.T) {
+	t.Parallel()
+	const tests, split = "## Acceptance tests\n", "A verify session writes the code of its acceptance tests"
+	for name, tc := range map[string]struct {
+		workflow, role string
+		holds, lacks   []string
+	}{
+		"build writes the tests": {workflow: "build", role: buildRole,
+			holds: []string{tests, "`TestAT<N>`", "in `acceptance/x/`"}, lacks: []string{split}},
+		"build-and-verify's verify writes the tests": {workflow: "build-and-verify", role: verifyRole,
+			holds: []string{tests, "`TestAT<N>`", "in `acceptance/x/`"}},
+		"build-and-verify's build leaves them": {workflow: "build-and-verify", role: buildRole,
+			holds: []string{split}, lacks: []string{"Acceptance tests", "TestAT", "acceptance tests' code"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			system := promptOf(t, tc.workflow, tc.role)
+			held := func(s string) bool { return strings.Contains(system, s) }
+			lacks := slices.DeleteFunc(slices.Clone(tc.holds), held)
+			holds := slices.DeleteFunc(slices.Clone(tc.lacks), func(s string) bool { return !held(s) })
+			if len(lacks)+len(holds) > 0 {
+				t.Errorf("the %s session's prompt lacks %q, and holds %q:\n%s", tc.role, lacks, holds, system)
+			}
+		})
+	}
+}
+
+// promptOf is the system prompt of role's session in a build of x. kiln init wrote the agents, for the preset go.
+// kiln.json names workflow.
+func promptOf(t *testing.T, workflow, role string) string {
+	r, repo := scratchRepo(t)
+	shell(t, repo, "printf 'module example.com/scratch\\n\\ngo 1.27\\n' >go.mod")
+	if err := r.Init(t.Context(), io.Discard, InitOptions{Preset: "go"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// kiln init's pre-commit hook runs the gate, which this commit does not need.
+	shell(t, repo, `sed -i '' 's/^{/{"workflow": "`+workflow+`",/' .kiln/kiln.json && git add -A && `+
+		`git commit --quiet --no-verify -m start`)
+	approved := git.Rev(shell(t, repo, "git rev-parse HEAD"))
+	b := &build{r: r, rec: record{Name: "x", Approved: approved}, tree: r.tree("x"), out: io.Discard}
+	l, err := b.agentLaunch(t.Context(), role, claude.Launch{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return l.System
+}

@@ -858,7 +858,8 @@ func TestBuildLock(t *testing.T) {
 }
 
 // TestLanes holds that kiln fire and kiln monitor run each take a lane, side by side. A second kiln in a lane is
-// refused, and the refusal names the kiln that holds the lane.
+// refused, and the refusal names the kiln that holds the lane. Fire and MonitorRun take their lanes first, so a
+// refused one starts no session and runs no check. The Repo here has no git to run either with.
 func TestLanes(t *testing.T) {
 	r := &Repo{store: store{dir: t.TempDir()}}
 	for l, holder := range map[lane]string{specsLane: runHolder, monitorsLane: monitorHolder} {
@@ -874,6 +875,13 @@ func TestLanes(t *testing.T) {
 		_, err := r.lockLane(l, acceptHolder)
 		if !errors.Is(err, errRefused) || !strings.Contains(fmt.Sprint(err), holder) {
 			t.Errorf("a second kiln in the %s' lane answered %v, want it refused, naming %s", l, err, holder)
+		}
+	}
+
+	for holder, err := range map[string]error{runHolder: r.Fire(t.Context(), io.Discard),
+		monitorHolder: r.MonitorRun(t.Context(), "", io.Discard)} {
+		if held, _ := errors.AsType[*laneHeld](err); held == nil || held.holder != holder {
+			t.Errorf("a second %s answered %v, want it refused by the lane %s holds", holder, err, holder)
 		}
 	}
 }

@@ -6,6 +6,13 @@ exec kiln queue x
 exec kiln fire &fire&
 exec await .tmp/building
 
+# A second kiln fire refuses, naming the kiln fire that holds its lane, after the name of the command that refuses.
+# It starts no session.
+exec exits 1 kiln fire
+stderr ': .*kiln fire'
+! exists .claude-calls/build/2
+! exists .claude-calls/build/1/2
+
 # A monitor is due: it never ran.
 
 # When: kiln monitor run runs.
