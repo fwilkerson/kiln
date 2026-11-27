@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/gittest"
 	"github.com/fwilkerson/kiln/internal/tui"
 	"github.com/fwilkerson/practices/claim"
@@ -108,6 +109,66 @@ func TestView(t *testing.T) {
 	wantRead := "files 7 ≤ 5 crossed true, at true\nscore ? ≥ 5 crossed false, at true"
 	if g, w := strings.Join(readings, "\n"), wantRead; g != w {
 		t.Errorf("the done build's readings are\n%s\nwant\n%s", g, w)
+	}
+}
+
+// TestBuildsApart holds that a spec approved twice reads as two builds, oldest first. Each holds only its own runs
+// and gates, its own outcome, and the cost of its own runs.
+func TestBuildsApart(t *testing.T) {
+	r := &Repo{store: store{dir: t.TempDir()}}
+	at := time.Now().Add(-time.Hour)
+	line := func(build string, e entry) {
+		at = at.Add(time.Minute)
+		e.Build, e.At = build, at
+		if err := r.store.write(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	run := func(build, role string, why reason, cost float64) {
+		session := build + "-" + role
+		line(build, entry{Kind: startKind, Role: role, Session: session, PID: os.Getpid(), reason: why})
+		line(build, entry{Kind: endKind, Session: session, Ended: endedResult, Totals: &claude.Totals{CostUSD: &cost}})
+	}
+
+	line("b-1", entry{Kind: builtKind, Spec: "b"})
+	run("b-1", "build", reason{Why: whyFirst}, 0.10)
+	line("b-1", entry{Kind: gateKind, End: at})
+	line("b-1", entry{Kind: outcomeKind, Outcome: outStopped})
+	line("b-2", entry{Kind: builtKind, Spec: "b"})
+	run("b-2", "build", reason{Why: whyFirst}, 0.20)
+	line("b-2", entry{Kind: gateKind, End: at, Passed: true})
+	run("b-2", "audit", reason{Why: whyAudit, Try: 1}, 0.01)
+	line("b-2", entry{Kind: outcomeKind, Outcome: outLanded})
+
+	specs, err := view{r}.Specs(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got []string
+	for _, s := range specs {
+		for _, b := range s.Builds {
+			steps := make([]string, len(b.Steps))
+			for i, step := range b.Steps {
+				steps[i] = shownStep(step)
+			}
+
+			cost := "?"
+			if b.Cost != nil {
+				cost = fmt.Sprintf("$%.2f", *b.Cost)
+			}
+
+			got = append(got, fmt.Sprintf("%s %s %s: %s", s.Name, b.Ended, cost, strings.Join(steps, ", ")))
+		}
+	}
+
+	want := []string{
+		"b stopped $0.10: first run ended, gate failed",
+		"b landed $0.21: first run ended, gate passed, audit, try 1 ended",
+	}
+	if g, w := strings.Join(got, "\n"), strings.Join(want, "\n"); g != w {
+		t.Errorf("the view reads\n%s\nwant\n%s", g, w)
 	}
 }
 

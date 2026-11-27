@@ -553,27 +553,33 @@ func TestLiveRun(t *testing.T) {
 }
 
 // TestNewBuild holds that a new build leaves both of home's selections where they were. So does a spec that moves
-// in the list. The new build is listed first.
+// in the list. The new build is listed first, and each build's row shows its own cost. Esc from a build goes back to
+// home, still on the spec.
 func TestNewBuild(t *testing.T) {
 	now := time.Now()
-	build := func(at time.Duration) *Build {
-		return &Build{Spec: "x", Started: now.Add(at), Steps: []Step{&Run{Role: "build", Session: "s", Start: now,
-			End: now}}}
+	build := func(at time.Duration, cost float64) *Build {
+		return &Build{Spec: "x", Started: now.Add(at), Cost: &cost, Steps: []Step{&Run{Role: "build", Session: "s",
+			Start: now, End: now}}}
 	}
 
-	x := Spec{Name: "x", State: UAT, Builds: []*Build{build(-2 * time.Hour), build(-time.Hour)}}
+	x := Spec{Name: "x", State: UAT, Builds: []*Build{build(-2*time.Hour, 0.01), build(-time.Hour, 0.02)}}
 	src := source{specs: []Spec{x, {Name: "w", State: Queued}}}
 	m := drive(t, src, "x", sized(100, 20), press(tea.KeyTab), press('j'))
-	x.Builds = append(x.Builds, build(0))
+	x.Builds = append(x.Builds, build(0, 0.03))
 	src.specs[0], src.specs[1] = src.specs[1], x
 	m = send(m, func() tea.Msg { return tick{} })
-	listed := regexp.MustCompile(`builds of x · approved 3 times .*\n.*\n.* #3 .*\n.* #2 .*\n.* #1 `)
+	listed := regexp.MustCompile(
+		`builds of x · approved 3 times .*\n.*\n.* #3 .*\$0\.03 .*\n.* #2 .*\$0\.02 .*\n.* #1 .*\$0\.01 `)
 	if !listed.MatchString(screenOf(m)) {
-		t.Errorf("x's builds are not listed newest first:\n%s", screenOf(m))
+		t.Errorf("x's builds are not listed newest first, each with its cost:\n%s", screenOf(m))
 	}
 
 	if m = sendAll(m, press(tea.KeyEnter)); !strings.Contains(screenOf(m), "x · build 1 · ") {
 		t.Errorf("enter opened another build than build 1:\n%s", screenOf(m))
+	}
+
+	if m = sendAll(m, press(tea.KeyEscape)); len(m.stack) != 1 || !listed.MatchString(screenOf(m)) {
+		t.Errorf("esc from build 1 did not go back to home on x:\n%s", screenOf(m))
 	}
 }
 
