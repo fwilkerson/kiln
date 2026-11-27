@@ -577,7 +577,7 @@ func auditRounds(t *testing.T, b *build, works ...string) (read []int, stopped b
 }
 
 // TestPromptByWorkflow holds which session's system prompt says how to write the acceptance tests, with the agents
-// kiln init wrote. Under the workflow build, the build session's does. Otherwise the verify session's does, and the
+// kiln init wrote. Under the workflow build, the build session's does. Otherwise, the verify session's does, and the
 // build session's says a verify session writes them.
 func TestPromptByWorkflow(t *testing.T) {
 	t.Parallel()

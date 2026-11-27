@@ -366,7 +366,7 @@ func (f *fixing) launch(ctx context.Context, b *build, s seatName, prompt string
 	return b.fixLaunch(ctx, prompt)
 }
 
-// heard ends the fix once the session failed, or asked for the developer. Otherwise the fix session's reply may
+// heard ends the fix once the session failed, or asked for the developer. Otherwise, the fix session's reply may
 // title the landing. A landing keeps the title of the fix the developer accepted.
 func (f *fixing) heard(b *build, s seatName, ended claude.Ended) answer {
 	rec := b.now()

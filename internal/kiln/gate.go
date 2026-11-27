@@ -564,13 +564,13 @@ func refuseCommit(checks []check, out io.Writer) error {
 
 // plainGit runs the git on kiln's own PATH as the developer would, with no setting pinned. Its environment is env.
 func plainGit(ctx context.Context, dir string, env []string, args ...string) (string, error) {
-	git, err := proc.Look(os.Environ(), "git")
+	gitPath, err := proc.Look(os.Environ(), "git")
 	if err != nil {
 		return "", err
 	}
 
 	var stdout, stderr bytes.Buffer
-	err = proc.Run(ctx, proc.Command{Path: git, Args: args, Dir: dir, Env: env, Stdout: &stdout, Stderr: &stderr})
+	err = proc.Run(ctx, proc.Command{Path: gitPath, Args: args, Dir: dir, Env: env, Stdout: &stdout, Stderr: &stderr})
 	if _, exited := errors.AsType[*proc.Exited](err); exited {
 		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, stderr.String())
 	}
