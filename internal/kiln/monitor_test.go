@@ -621,6 +621,25 @@ func TestAcceptedLandingStops(t *testing.T) {
 	}
 }
 
+// TestAcceptedLandingUnchanged holds that an accepted fix's landing stops at once when its work changes nothing on
+// main. Here the fix's session merged main by taking main's side. No gate runs, since it could only send the work back.
+func TestAcceptedLandingUnchanged(t *testing.T) {
+	t.Parallel()
+	b, repo, _ := landingBuild(t)
+	b.set(func(r *record) { r.Monitor, r.Accepted, r.Code.Session = true, true, "s" })
+	b.rec = b.now()
+	b.fix = &fixing{}
+	shell(t, string(b.tree), "echo fixed >doc.txt && git add doc.txt && git commit --quiet -m fix")
+	shell(t, repo, "echo by hand >doc.txt && git add doc.txt && git commit --quiet -m hand")
+	shell(t, string(b.tree), "git merge --quiet --no-edit -X theirs main")
+	head := git.Rev(shell(t, string(b.tree), "git rev-parse HEAD"))
+	gates, err := b.fix.gates(t.Context(), b, head)
+	stop, stops := errors.AsType[*outOfRounds](err)
+	if !claim.Holds(!gates, stops && stop.Why == nothingToLand) {
+		t.Errorf("the landing gates %v, and answered %v; want no gate, and a stop as %q", gates, err, nothingToLand)
+	}
+}
+
 // TestMonitorStatusLines holds what kiln status shows below a monitor's line. A stopped fix shows what failed. The
 // next step follows the fix's record where the book holds one, such as an accepted landing that stopped.
 func TestMonitorStatusLines(t *testing.T) {

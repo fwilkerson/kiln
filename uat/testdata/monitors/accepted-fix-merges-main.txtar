@@ -1,5 +1,6 @@
 # An accepted fix that conflicts with main lands, once the session that made it merges main. kiln status shows the
 # session at work, the audit reads what the session changed, and the landing's commit names it.
+# Only the built binary shows: kiln status beside a running kiln accept, and the files its audit and commit name.
 
 # Given: a monitor whose fixes wait for kiln accept, and a fix its agent made, waiting on its branch. The fix
 # changed two files, doc.txt and extra.txt.
@@ -23,12 +24,6 @@ stdout 'stale: accepted, landing: conflict with main, round 1 of 3'
 
 exec touch .tmp/go-on
 wait
-
-# kiln resumes the session that made the fix, and tells it each file in conflict.
-! exists .claude-calls/fix/2
-grep '"resume": ?true' .claude-calls/fix/1/2/call.json
-grep 'doc\.txt' .claude-calls/fix/1/2/prompt
-grep 'git merge main' .claude-calls/fix/1/2/prompt
 
 # Once the gate passes, and before main moves, the audit runs, and kiln tells it the file the session changed. It
 # leaves out extra.txt, which the fix changed before kiln accept.

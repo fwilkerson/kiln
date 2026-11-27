@@ -1565,9 +1565,26 @@ func TestLandChanges(t *testing.T) {
 	}
 }
 
+// TestLandInTheWay holds that a file of the developer's in main's checkout, which the work adds, stops the landing.
+// The work never goes back to the session, which could not move the file. kiln tend then goes on with the build.
+func TestLandInTheWay(t *testing.T) {
+	t.Parallel()
+	b, repo, main := landingBuild(t)
+	shell(t, string(b.tree), "echo 42 >x.txt && git add x.txt && git commit --quiet -m x")
+	shell(t, repo, "echo mine >x.txt")
+	head := git.Rev(shell(t, string(b.tree), "git rev-parse HEAD"))
+	landed, back, err := b.land(t.Context(), head, nil)
+	tip := git.Rev(shell(t, repo, "git rev-parse main"))
+	if !claim.Holds(err != nil && strings.Contains(err.Error(), "in the way of the landing"),
+		err != nil && strings.Contains(err.Error(), "x.txt"), landed == "", back.why == "", tip == main) {
+		t.Errorf("the landing answered %q, %+v, %v, and left main at %s; want an error naming x.txt, no setback, "+
+			"and main at %s", landed, back, err, tip, main)
+	}
+}
+
 // TestSetbackSays holds what kiln says of work that goes back to the session, to the developer and to the session.
-// A conflict, or work that changes nothing on main, never reads as a failed gate. Past the last round, the stop
-// says the same.
+// A conflict, or work that changes nothing on main, never reads as a failed gate. A conflict's prompt names each file
+// in conflict, and asks for git merge main. Past the last round, the stop says the same.
 func TestSetbackSays(t *testing.T) {
 	t.Parallel()
 	const x = "echo %d >x.txt && git add x.txt && git commit --quiet -m x"
@@ -1576,10 +1593,12 @@ func TestSetbackSays(t *testing.T) {
 		work, main string
 		// said is what the developer reads, opens how the session's prompt opens, and stops how the stop says it.
 		said, opens, stops string
+		// holds is text the session's prompt holds.
+		holds []string
 	}{
 		"a conflict with main": {work: fmt.Sprintf(x, 42), main: fmt.Sprintf(x, 43),
 			said: "the work conflicts with main", opens: "Main moved, and your work conflicts with it",
-			stops: "the work still conflicts with main after its last round"},
+			stops: "the work still conflicts with main after its last round", holds: []string{"x.txt", "git merge main"}},
 		"work that changes nothing on main": {work: "true", said: "the work changes nothing on main",
 			opens: "Your work changes nothing on main", stops: "the work still changes nothing on main after its last round"},
 	} {
@@ -1594,13 +1613,18 @@ func TestSetbackSays(t *testing.T) {
 			said := "x: " + tc.said + "; it goes back to the session, round 1 of 1\n"
 			_, err = sendBack(io.Discard)
 			stop, _ := errors.AsType[*outOfRounds](err)
-			if !claim.Holds(out.String() == said, strings.HasPrefix(prompt, tc.opens), stop != nil &&
-				strings.HasPrefix(stop.Why, tc.stops)) {
-				t.Errorf("kiln said %q, told the session %q, and stopped for %v; want %q, a prompt opening %q, "+
-					"and a stop for %q", out.String(), prompt, err, said, tc.opens, tc.stops)
+			if !claim.Holds(out.String() == said, strings.HasPrefix(prompt, tc.opens),
+				containsAll(prompt, tc.holds), stop != nil && strings.HasPrefix(stop.Why, tc.stops)) {
+				t.Errorf("kiln said %q, told the session %q, and stopped for %v; want %q, a prompt opening %q "+
+					"and holding %q, and a stop for %q", out.String(), prompt, err, said, tc.opens, tc.holds, tc.stops)
 			}
 		})
 	}
+}
+
+// containsAll is whether text holds each of parts.
+func containsAll(text string, parts []string) bool {
+	return !slices.ContainsFunc(parts, func(p string) bool { return !strings.Contains(text, p) })
 }
 
 // setbackOf is a build of x, with 1 round, that meets a setback each time sendBack runs it. It lands work, after main

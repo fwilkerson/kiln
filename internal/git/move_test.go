@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -74,6 +75,28 @@ func TestMoveCheckedOutNowhere(t *testing.T) {
 				t.Errorf("got %+v; want %+v", got, want)
 			}
 		})
+	}
+}
+
+// TestMoveInTheWay holds that a move never overwrites the developer's untracked file. It names the file, and main
+// stays where it was.
+func TestMoveInTheWay(t *testing.T) {
+	t.Parallel()
+	h := makeHistory(t)
+	sh(t, h.repo, "echo mine >landed")
+	way, err := h.git.Move(t.Context(), "main", h.landed, h.first)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := h.outcome(t, way), (outcome{refused: true, main: h.first, file: true}); got != want {
+		t.Errorf("got %+v; want %+v", got, want)
+	}
+
+	if mine := sh(t, h.repo, "cat landed"); way == nil || !slices.Equal(way.Files, []string{"landed"}) {
+		t.Errorf("the move answered %+v; want landed named", way)
+	} else if mine != "mine" {
+		t.Errorf("landed holds %q; want the developer's file kept", mine)
 	}
 }
 
