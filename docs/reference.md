@@ -258,9 +258,9 @@ printf '%s' "$KILN_NOTICE" |
 - That job passes on only your `PATH` and `TMPDIR`, beside launchd's own `HOME`. Keep a secret, such as a webhook's
   URL, in a file under your home directory, never in the repository.
 - kiln kills a `notify` program that runs past 30 seconds, and prints the notification as OSC 9 instead.
-- `kiln monitor show` prints its own OSC 9 even with `"notify"` set. A `notify` program may open a terminal tab that
-  runs it, and that tab is what notifies. kiln's own `.kiln/notify` does so for Ghostty: on the first tab, macOS asks
-  to let kiln control Ghostty.
+- `kiln monitor show <name>` prints its own OSC 9 before the run's result, even with `"notify"` set. So a `notify`
+  program can open a terminal tab for a monitor's notice, running `kiln monitor show` with the notice's `name`. The
+  terminal then shows a desktop notification from that tab.
 
 `kiln help notifications` says when a build or a fix notifies.
 
