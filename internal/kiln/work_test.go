@@ -1,6 +1,7 @@
 package kiln
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -61,27 +62,32 @@ func TestDueSeats(t *testing.T) {
 func TestProvedThenCode(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
-		fix bool
+		// given makes the build a fix's, or its spec accepted, when set.
+		given func(*build)
 		// test is a test the commit changes beside the code, or "".
 		test string
+		// code is the file off the session's side that the commit changes, doc.go when "".
+		code string
 	}{
 		"a spec's verify session changes code alone":    {},
 		"a spec's verify session changes code and test": {test: "uat/x/x_test.go"},
-		"a fix's verify session changes code alone":     {fix: true},
-		"a fix's verify session changes code and test":  {fix: true, test: "x_test.go"},
+		"a fix's verify session changes code alone":     {given: asFix},
+		"a fix's verify session changes code and test":  {given: asFix, test: "x_test.go"},
+		"an accepted spec's verify session changes it":  {code: ".kiln/specs/x.md", given: asAccepted},
+		"an accepted spec's verify session amends it":   {code: ".kiln/specs/x.amend.md", given: asAccepted},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			b, _ := splitBuild(t, false)
 			b.side.acceptance = []string{"uat/x/"}
-			if tc.fix {
-				b.fix = &fixing{side: side{role: fixRole, tests: []string{"*_test.go"}}}
-				b.set(func(r *record) { r.Monitor = true })
+			if tc.given != nil {
+				tc.given(b)
 			}
 
 			proved := b.now().Tested
 			clone := string(b.r.clone("x", verifyRole))
-			script := "echo 'package x' >doc.go"
+			code := cmp.Or(tc.code, "doc.go")
+			script := "echo 'package x' >" + code
 			if tc.test != "" {
 				script += " && mkdir -p " + filepath.Dir(tc.test) + " && echo 'package x' >" + tc.test
 			}
@@ -92,18 +98,28 @@ func TestProvedThenCode(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			refusal := b.verifyGuard().guarded("doc.go")
+			refusal := b.verifyGuard().guarded(code)
 			owed := b.now().Verify.Owed
 			told := len(owed) == 1 && strings.Contains(owed[0].Text, refusal)
-			_, joinErr := os.Stat(b.path("doc.go"))
-			if !claim.Holds(!stands, b.now().Tested == proved, joinErr != nil, told, refusal != "") {
-				t.Errorf("prove answered %v; the proved tests are %s, want %s; the work holds doc.go: %v. The verify "+
-					"session is told %+v, want one message with %q.", stands, b.now().Tested, proved, joinErr == nil,
+			joined, _ := os.ReadFile(b.path(code))
+			if !claim.Holds(!stands, b.now().Tested == proved, !strings.Contains(string(joined), "package x"), told,
+				refusal != "") {
+				t.Errorf("prove answered %v; the proved tests are %s, want %s; the work's %s holds %q. The verify "+
+					"session is told %+v, want one message with %q.", stands, b.now().Tested, proved, code, joined,
 					owed, refusal)
 			}
 		})
 	}
 }
+
+// asFix makes b a fix's build, whose tests are each *_test.go.
+func asFix(b *build) {
+	b.fix = &fixing{side: side{role: fixRole, tests: []string{"*_test.go"}}}
+	b.set(func(r *record) { r.Monitor = true })
+}
+
+// asAccepted makes b's spec one the developer accepted, as its proved commit holds it.
+func asAccepted(b *build) { b.set(func(r *record) { r.Accepted, r.AcceptedAt = true, r.Tested }) }
 
 // TestRefusedCodeTakenOut holds that a verify session answers a refusal by taking out the refused code. Its commit
 // keeps the test it changed beside that code. kiln then proves the commit again, and never stops the build as though

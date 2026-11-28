@@ -289,10 +289,12 @@ func TestTendLanded(t *testing.T) {
 }
 
 // TestTendGoesOn holds that an interrupt while the tend session runs is the developer's, and leaves the build to go
-// on. kiln resumes the build's own session, with the note, and its work lands.
+// on. kiln resumes the build's own session alone, with the note. Its work gates and lands with the commit main
+// gained meanwhile.
 func TestTendGoesOn(t *testing.T) {
 	t.Parallel()
-	r, repo, dir := tendRepo(t, tendConfig)
+	// The gate passes only on work that holds main's fix, which main gains while the tend session runs.
+	r, repo, dir := tendRepo(t, `{"gate": ["test -e base.txt"], "rounds": 1, "acceptanceTests": "acceptance/{spec}/"}`)
 	approved := git.Rev(shell(t, repo, "git rev-parse main"))
 	if err := r.git.Checkout(t.Context(), r.tree("x"), Spec("x").branch(), approved); err != nil {
 		t.Fatal(err)
@@ -311,18 +313,24 @@ func TestTendGoesOn(t *testing.T) {
 		}
 
 		cancel()
+		shell(t, repo, "echo 41 >base.txt && git add base.txt && git commit --quiet -m fix")
 		writeAll(t, dir, map[string]string{"go": ""})
 	}()
 
 	err := r.Tend(ctx, "x", Terminal{Out: io.Discard, Err: io.Discard})
 	resumed, _ := os.ReadFile(filepath.Join(dir, "resumed-"+session))
+	// standIn keeps a headless call with no --resume in resumed-, a session started anew.
+	calls, _ := filepath.Glob(filepath.Join(dir, "resumed-*"))
 	k, _ := r.store.read()
 	main := git.Rev(shell(t, repo, "git rev-parse main"))
+	both := shell(t, repo, "git ls-tree -r --name-only main -- x.txt base.txt")
 	rec := k.find("x")
 	if !claim.Holds(err == nil, rec != nil && rec.State == landed, rec != nil && rec.LandedAt == main,
-		strings.Contains(string(resumed), "use 42"), strings.Contains(string(resumed), "the gate still failed")) {
-		t.Errorf("kiln tend answered %v, and left %+v; the build session was told %q; want it landed at %s, told "+
-			"why it stopped and the note", err, rec, resumed, main)
+		strings.Contains(string(resumed), "use 42"), strings.Contains(string(resumed), "the gate still failed"),
+		len(calls) == 1, both == "base.txt\nx.txt") {
+		t.Errorf("kiln tend answered %v, and left %+v, main holding %q; it ran the sessions %q; the build session "+
+			"was told %q; want it landed at %s with both files, the build's session alone told why it stopped and "+
+			"the note", err, rec, both, calls, resumed, main)
 	}
 }
 

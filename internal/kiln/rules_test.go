@@ -1573,6 +1573,33 @@ func TestLandChanges(t *testing.T) {
 	}
 }
 
+// TestLandOnMovedMain holds that main moves only to work gated on it. Main gained a commit since the work began. The
+// landing's commit is one the gate ran on, and sits on that commit, with the work in it.
+func TestLandOnMovedMain(t *testing.T) {
+	t.Parallel()
+	b, repo, _ := landingBuild(t)
+	gated := filepath.Join(t.TempDir(), "gated")
+	shell(t, repo, fmt.Sprintf(`echo '{"gate": ["git rev-parse HEAD >>%s"], "rounds": 1}' >.kiln/kiln.json && `+
+		`git commit --quiet -am moved`, gated))
+	moved := shell(t, repo, "git rev-parse main")
+	shell(t, string(b.tree), "echo 42 >x.txt && git add x.txt && git commit --quiet -m x")
+	head := git.Rev(shell(t, string(b.tree), "git rev-parse HEAD"))
+	landed, back, err := b.land(t.Context(), head, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tip := shell(t, repo, "git rev-parse main")
+	ran, _ := os.ReadFile(gated)
+	onMoved := shell(t, repo, "git merge-base --is-ancestor "+moved+" main && echo yes || echo no")
+	work := shell(t, repo, "git show main:x.txt")
+	if !claim.Holds(string(landed) == tip, slices.Contains(strings.Fields(string(ran)), tip), onMoved == "yes",
+		work == "42") {
+		t.Errorf("landed %q, setback %+v, main at %s holding x.txt %q, on %s: %s; the gate ran on %q; want main at a "+
+			"gated commit on %s, with the work", landed, back, tip, work, moved, onMoved, ran, moved)
+	}
+}
+
 // TestLandInTheWay holds that a file of the developer's in main's checkout, which the work adds, stops the landing.
 // The work never goes back to the session, which could not move the file. kiln tend then goes on with the build.
 func TestLandInTheWay(t *testing.T) {
@@ -1823,6 +1850,24 @@ func TestSplitLanding(t *testing.T) {
 					tc.build, tc.main, tc.accepted)
 			}
 		})
+	}
+}
+
+// TestTestsConflictGoToVerify holds that a landing's conflict in the verify session's tests goes to that session
+// alone. kiln merges main into its clone, where the conflict arises. The build session is told nothing.
+func TestTestsConflictGoToVerify(t *testing.T) {
+	t.Parallel()
+	b, repo := splitBuild(t, true)
+	const tests = "mkdir -p acceptance/x && echo %s >acceptance/x/notes.txt && git add . && git commit --quiet -m t"
+	// The work holds the verify session's tests, as a join left them.
+	shell(t, string(b.r.clone("x", verifyRole)), fmt.Sprintf(tests, "verify"))
+	shell(t, string(b.tree), fmt.Sprintf(tests, "verify")+" && echo 42 >x.txt && git add x.txt && git commit -qm x")
+	shell(t, repo, fmt.Sprintf(tests, "main"))
+	told := passedThenTold(t, b)
+	owed := b.now().Verify.Owed
+	want := fmt.Sprintf(conflicts, "acceptance/x/notes.txt")
+	if !claim.Holds(told == "", len(owed) == 1 && owed[0].Text == want) {
+		t.Errorf("the build session is told %q, and the verify session %+v; want nothing, and %q", told, owed, want)
 	}
 }
 
