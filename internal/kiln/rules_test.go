@@ -1327,13 +1327,26 @@ func TestAuditDid(t *testing.T) {
 	}
 }
 
-// TestAuditNamesProved holds that the audit's prompt names the tests that failed at the proof.
-func TestAuditNamesProved(t *testing.T) {
-	r := &Repo{store: store{dir: t.TempDir()}}
-	b := &build{r: r, rec: record{Name: "x", Proved: []string{"TestAT1"}}, out: io.Discard}
-	prompt, err := b.auditPrompt(t.Context(), []string{"."}, []string{"x.go"})
-	if !claim.Holds(err == nil, strings.Contains(prompt, "failed on these tests: TestAT1. ")) {
-		t.Errorf("the audit's prompt is %q, with %v; want the proof's failing test, TestAT1", prompt, err)
+// TestAuditPrompt holds what the audit's prompt names of a build side by side. It names each directory to read, and
+// each test that failed at the proof. Of the files the build session changed, it names each harness file as the
+// harness's, and no other file. It names no harness file the session left.
+func TestAuditPrompt(t *testing.T) {
+	t.Parallel()
+	b, repo := splitBuild(t, false)
+	b.side.helpers = []string{"harness/"}
+	shell(t, repo, "mkdir harness && echo 'package harness' >harness/kept.go && git add . && git commit -qm harness")
+	shell(t, string(b.tree), "git reset --quiet --hard main && echo 'package harness // changed' >harness/h.go && "+
+		"echo 'package x' >x.go && git add . && git commit --quiet -m work")
+	main := git.Rev(shell(t, repo, "git rev-parse main"))
+	b.set(func(r *record) { r.Tested, r.Proved = main, []string{"TestAT1"} })
+	dirs := []string{".", "acceptance/x", "harness"}
+	prompt, err := b.auditPrompt(t.Context(), dirs, []string{"harness/h.go", "x.go"})
+	if !claim.Holds(err == nil, strings.Contains(prompt, "Audit these directories: `.`, `acceptance/x`, `harness`."),
+		strings.Contains(prompt, "failed on these tests: TestAT1. "),
+		strings.Contains(prompt, "files of the test harness, which the tests run through: harness/h.go. "),
+		!strings.Contains(prompt, "kept.go")) {
+		t.Errorf("the audit's prompt is %q, with %v; want the directories, the proof's failing test, TestAT1, and "+
+			"the changed harness file alone", prompt, err)
 	}
 }
 

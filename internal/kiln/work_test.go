@@ -423,7 +423,8 @@ func TestHeard(t *testing.T) {
 }
 
 // TestLaunchSides holds that both orders with a verify session launch each session alike. Each session gets the same
-// guard on what it writes, and the same blinds on what it reads. A build alone gets neither its side nor blinds.
+// guard on what it writes, and the same blinds on what it reads. Those deny the other session's checkout, and kiln's
+// checkouts to the sandbox. A build alone gets neither its side nor blinds.
 func TestLaunchSides(t *testing.T) {
 	t.Parallel()
 	r, repo, _ := tendRepo(t, tendConfig)
@@ -440,6 +441,7 @@ func TestLaunchSides(t *testing.T) {
 		return claude.Launch{Dir: l.Dir, Hook: l.Hook, DenyRead: l.DenyRead, AllowRead: l.AllowRead, Deny: l.Deny}
 	}
 
+	rivals := map[seatName]git.Worktree{codeSeat: r.clone("x", verifyRole), verifySeat: r.tree("x")}
 	for _, s := range []seatName{codeSeat, verifySeat} {
 		inTurn, sideBySide := launched(inTurn, s), launched(sideBySide, s)
 		if !reflect.DeepEqual(inTurn, sideBySide) {
@@ -447,9 +449,12 @@ func TestLaunchSides(t *testing.T) {
 				sideBySide)
 		}
 
-		if !claim.Holds(strings.Contains(inTurn.Hook, "--acceptance acceptance/x/"), len(inTurn.DenyRead) > 0,
+		blinded := slices.Contains(inTurn.Deny, "Read(/"+string(rivals[s])+"/**)") &&
+			slices.Contains(inTurn.DenyRead, r.trees)
+		if !claim.Holds(strings.Contains(inTurn.Hook, "--acceptance acceptance/x/"), blinded,
 			slices.Equal(inTurn.AllowRead, []string{inTurn.Dir})) {
-			t.Errorf("the %s session's launch is %+v; want its side in the hook, and blinds on its reads", s, inTurn)
+			t.Errorf("the %s session's launch is %+v; want its side in the hook, and blinds on its reads of %s", s,
+				inTurn, rivals[s])
 		}
 	}
 
@@ -495,5 +500,66 @@ func TestRevisedSpecOldTests(t *testing.T) {
 		got == "43\n43\n7\n43") {
 		t.Errorf("the proof and join answered %v, %v, proved %q, and left x.txt and the tests as\n%s\nwant TestAT1 "+
 			"alone proved, 43, the verify session's 43 under both paths, and 7", joined, err, b.now().Proved, got)
+	}
+}
+
+// TestJoinTellsAmendments holds what the build session learns of the verify session's work side by side. Before the
+// join, its worktree holds no file or commit of the verify session's clone. The join's note holds the spec with each
+// amendment folded in, and the audit reads both sessions' directories. The note holds no spec while the amendments
+// stand as the build session was last told them.
+func TestJoinTellsAmendments(t *testing.T) {
+	t.Parallel()
+	b, repo := splitBuild(t, false)
+	b.side.acceptance = []string{"acceptance/x/"}
+	// The gate fails TestAT1 while acceptance/x/a.txt exists, and x.txt does not answer 42.
+	const gate = `{"gate": ["if test -f acceptance/x/a.txt && ! grep -qs 42 x.txt; then ` +
+		`printf -- '--- FAIL: TestAT1 (0.00s)\\nFAIL\\nFAIL\\texample.com/x\\t0.1s\\n'; exit 1; fi"]}`
+	const spec = "### 1. X answers\n\n- **Given**: nothing.\n- **When**: X is called.\n- **Then**: it answers 42.\n"
+	writeAll(t, repo, map[string]string{configFile: gate, ".kiln/specs/x.md": spec})
+	shell(t, repo, "git add . && git commit --quiet -m spec")
+	main := git.Rev(shell(t, repo, "git rev-parse main"))
+	tree := string(b.tree)
+	shell(t, tree, "git reset --quiet --hard main")
+	b.set(func(r *record) { r.Approved, r.Tested = main, main })
+
+	clone := string(b.r.clone("x", verifyRole))
+	shell(t, clone, "git pull --quiet --ff-only "+repo+" main")
+	const amendment = "## Acceptance test 1: X answers\n\n### Old\n\n- **Then**: it answers 42.\n\n### New\n\n" +
+		"- **Then**: it answers 42, or more.\n\n### Reason\n\nA larger answer serves too.\n"
+	writeAll(t, clone, map[string]string{"acceptance/x/a.txt": "42\n", ".kiln/specs/x.amend.md": amendment})
+	shell(t, clone, "git add . && git commit --quiet -m 'tests of x'")
+	seen := shell(t, tree, "git ls-files --cached --others && git log --all --format=%s")
+	if strings.Contains(seen, "a.txt") || strings.Contains(seen, "tests of x") {
+		t.Fatalf("before the join, the build session's worktree shows\n%s\nwant none of the verify session's work",
+			seen)
+	}
+
+	b.set(func(r *record) { paid(r, verifySeat, len(r.Verify.Owed)) })
+	shell(t, tree, "echo 42 >x.txt")
+	if joined, err := b.prove(t.Context()); err != nil || !joined {
+		t.Fatalf("the proof and join answered %v, %v; want a join", joined, err)
+	}
+
+	note, held, err := b.joined(t.Context(), b.now())
+	amended := strings.Contains(note, "The spec now reads:\n\n### 1. X answers")
+	if !claim.Holds(err == nil, held, strings.Contains(note, "acceptance/x/a.txt"), amended,
+		strings.Contains(note, "it answers 42, or more.")) {
+		t.Errorf("the join's note is %q, held %v, %v; want the joined test and the amended spec", note, held, err)
+	}
+
+	if _, dirs, _, err := b.changedFiles(t.Context()); err != nil || fmt.Sprint(dirs) != "[. acceptance/x]" {
+		t.Errorf("after the join, the audit reads %v, %v; want both sessions' directories, [. acceptance/x]", dirs, err)
+	}
+
+	b.set(func(r *record) { r.Told = r.Tested })
+	shell(t, clone, "echo 43 >acceptance/x/a.txt && git commit --quiet -am again")
+	b.set(func(r *record) { paid(r, verifySeat, len(r.Verify.Owed)) })
+	if _, err := b.prove(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	note, _, err = b.joined(t.Context(), b.now())
+	if err != nil || strings.Contains(note, "The spec now reads") {
+		t.Errorf("a join that amends nothing new notes %q, %v; want no spec", note, err)
 	}
 }
