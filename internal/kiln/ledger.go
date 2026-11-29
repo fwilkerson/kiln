@@ -157,8 +157,8 @@ type entry struct {
 }
 
 // reason is why a session run started, in its start line. Round and Rounds are set when kiln sent the work back,
-// and Try counts an audit's tries from 1. Also lists the whys of the later messages a run told with its first, joined
-// by ", ". A string keeps a message comparable.
+// and Try counts an audit's tries from 1. Also joins, with a comma and a space, the Why of each later message a run
+// told with its first. A string keeps a message comparable.
 type reason struct {
 	Why    string `json:"why,omitempty"`
 	Round  int    `json:"round,omitempty"`

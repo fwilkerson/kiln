@@ -33,8 +33,9 @@ type job interface {
 // specJob is a spec's build.
 type specJob struct{}
 
-// start makes a spec's checkouts from main's tip, and owes each session its first message. Its sessions, given IDs in
-// the write that owes them, then show that it started. A kill before leaves no session, and the next kiln starts again.
+// start makes a spec's checkouts from main's tip, and owes each session its first message. kiln writes the sessions'
+// IDs as it records those messages, and the sessions then show that the build started. A kill before then leaves no
+// session, and the next kiln starts the build again.
 func (b *build) start(ctx context.Context, s sides) error {
 	name := b.rec.Name
 	if err := b.r.dropCheckouts(ctx, name); err != nil {

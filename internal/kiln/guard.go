@@ -132,8 +132,9 @@ func (s side) fixRefusal(rel, folded string) string {
 		"when its monitor says \"writesTests\": true", rel, s.acceptance[i])
 }
 
-// verifiers is whether the verify session alone writes folded. The code session, whose side s is, leaves such a file
-// as the proved tests hold it. A spec's are its acceptance tests and its amendments. A fix's are its test files.
+// verifiers reports whether the verify session alone writes folded. Side s belongs to the code session, which leaves
+// such a file as the proved tests hold it. For a spec, these files are its acceptance tests and its amendments. For a
+// fix, they are its test files.
 func (s side) verifiers(folded string, spec Spec) bool {
 	switch s.role {
 	case buildRole:
