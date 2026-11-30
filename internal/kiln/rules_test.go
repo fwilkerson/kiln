@@ -1538,16 +1538,21 @@ func TestFixStep(t *testing.T) {
 		}
 	}
 
+	conflict := fixConflicts + "docs.txt"
 	for name, tc := range map[string]struct {
-		session string
-		want    []string
+		session, why string
+		kind         stopKind
+		want         []string
 	}{
-		"a conflicted fix with no session": {want: []string{"reject", "tend"}},
-		"a conflicted fix with a session":  {session: "s", want: []string{"accept", "reject", "tend"}},
+		"a conflicted fix with no session": {why: conflict, kind: stopConflict, want: []string{"reject", "tend"}},
+		"a conflicted fix with a session": {session: "s", why: conflict, kind: stopConflict,
+			want: []string{"accept", "reject", "tend"}},
+		"a fix whose session asked as it landed": {session: "s", why: "main rewrote the line\nwhich edit wins?",
+			want: []string{"accept", "reject", "tend"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			rec := record{Name: "x", State: stopped, Accepted: true, Monitor: true, Code: seat{Session: tc.session},
-				Why: fixConflicts + "docs.txt", Kind: stopConflict}
+				Why: tc.why, Kind: tc.kind}
 			next := fixStep(rec)
 			named := namedIn(t, next, &rec)
 			slices.Sort(named)

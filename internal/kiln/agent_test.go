@@ -354,6 +354,54 @@ func TestQueueNeedsTestsPlace(t *testing.T) {
 	}
 }
 
+// TestQueueLandedSpec holds that kiln queue refuses a spec waiting for UAT while main holds it as it was queued. Once
+// a commit on main changes the spec, kiln queue takes it from main's new tip. Its completion offers the spec then.
+// The test runs on real git, since taking a landed spec removes its checkouts.
+func TestQueueLandedSpec(t *testing.T) {
+	t.Parallel()
+	init, err := inited()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r, repo := scratchRepo(t)
+	shell(t, repo, "tar -C '"+init+"' --exclude ./.git -cf - . | tar -xf - && "+approveX+
+		" && git add -A && git commit --quiet --no-verify -m start")
+	if err := r.Queue(t.Context(), "x", io.Discard); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := r.store.update(func(b *book) error { b.find("x").State = landed; return nil }); err != nil {
+		t.Fatal(err)
+	}
+
+	shell(t, repo, "echo a change that leaves the spec as it was >other.txt && git add other.txt && "+
+		"git commit --quiet --no-verify -m other")
+	err = r.Queue(t.Context(), "x", io.Discard)
+	takes, terr := r.Takes(t.Context(), queueCommand)
+	refused := errors.Is(err, errRefused) && strings.Contains(err.Error(), "as it was when its build was queued")
+	if !claim.Holds(refused, terr == nil, len(takes) == 0) {
+		t.Errorf("kiln queue of an unchanged landed spec answered %v, and takes %q, %v; want a refusal, and no spec",
+			err, takes, terr)
+	}
+
+	shell(t, repo, "printf '\\nX answers 2 now.\\n' >>.kiln/specs/x.md && git commit --quiet --no-verify -am spec")
+	main := git.Rev(shell(t, repo, "git rev-parse main"))
+	takes, terr = r.Takes(t.Context(), queueCommand)
+	err = r.Queue(t.Context(), "x", io.Discard)
+	var rec record
+	_ = r.store.update(func(b *book) error { rec = *b.find("x"); return nil })
+	if !claim.Holds(err == nil, rec.State == queued, rec.Approved == main, terr == nil,
+		slices.Equal(takes, []string{"x"})) {
+		t.Errorf("once main changed the spec, kiln queue answered %v, and left x %s at %s; completion takes %q, %v; "+
+			"want x queued at %s, and taken", err, rec.State, rec.Approved, takes, terr, main)
+	}
+}
+
+// approveX is a shell command that approves a spec x from /shape's template.
+const approveX = "mkdir -p .kiln/specs && " +
+	"sed 's/^Status: Proposed/Status: Approved/' .kiln/skills/shape/template.md >.kiln/specs/x.md"
+
 // acceptance is a shell command that sets kiln.json's acceptanceTests to raw, a JSON value.
 func acceptance(raw string) string {
 	return `sed -i '' 's|"acceptanceTests": .*|"acceptanceTests": ` + raw + `|' .kiln/kiln.json`

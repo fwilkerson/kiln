@@ -341,6 +341,50 @@ func TestRunToldTwoRounds(t *testing.T) {
 	}
 }
 
+// TestCutShortRun holds the run after one kiln stopped in round 1. It resumes the session, and is told kiln stopped,
+// before the gate's failure it still owes. The ledger says the run started because kiln was interrupted, in round 1.
+func TestCutShortRun(t *testing.T) {
+	t.Parallel()
+	b, repo := splitBuild(t, false)
+	shell(t, repo, `mkdir -p .kiln/agents && echo 'Build it.' >.kiln/agents/build.md && git add -A && `+
+		`git commit --quiet -m agent`)
+	session := claude.NewID()
+	b.set(func(r *record) {
+		r.Approved, r.Code.Session, r.Code.From = git.Rev(shell(t, repo, "git rev-parse HEAD")), session, new(int64(0))
+		r.Told = r.Tested
+		owe(r, codeSeat, message{Text: "the gate failed", Why: whyGate, Round: 1, Rounds: 3})
+	})
+
+	b.set(nil, entry{Kind: builtKind, Spec: "x"})
+	sessions, saw := filepath.Join(t.TempDir(), "sessions"), t.TempDir()
+	// The stream holds a line past where the run began, so the run was cut short.
+	writeAll(t, sessions, map[string]string{filepath.Join(session, "stream.jsonl"): `{"type":"system"}` + "\n"})
+	program := filepath.Join(t.TempDir(), "claude")
+	script := fmt.Sprintf("#!/bin/sh\necho \"$*\" >%[1]s/args\ncat >%[1]s/prompt\n"+
+		`echo '{"type":"result","is_error":false,"result":"done"}'`+"\n", saw)
+	if err := os.WriteFile(program, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	b.r.claude = claude.New(claude.Config{Program: program, Sessions: sessions})
+	if _, err := b.tell(t.Context(), []seatName{codeSeat}); err != nil {
+		t.Fatal(err)
+	}
+
+	args, prompt := readFile(t, saw, "args"), readFile(t, saw, "prompt")
+	if !claim.Holds(strings.Contains(args, "--resume "+session),
+		strings.HasPrefix(prompt, interrupted+"\n\nthe gate failed")) {
+		t.Errorf("the run after kiln stopped ran claude %q, told %q; want it resumed, and told kiln stopped before "+
+			"the gate's failure", args, prompt)
+	}
+
+	builds := collect(ledgerLines(t, b.r.store))
+	runs := slices.DeleteFunc(slices.Clone(builds[0].runs), func(r run) bool { return r.role != buildRole })
+	if len(runs) != 1 || runs[0].why != (reason{Why: whyInterrupted, Round: 1, Rounds: 3}) {
+		t.Errorf("the ledger holds the build runs %+v; want one, started as interrupted in round 1", runs)
+	}
+}
+
 // TestTellAtOnce holds that tell runs each seat it names at once. Side by side, each session's run starts before the
 // other's ends. Each run here looks 1000 times at most for the other's start.
 func TestTellAtOnce(t *testing.T) {
