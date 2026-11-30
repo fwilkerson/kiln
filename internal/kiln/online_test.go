@@ -44,7 +44,7 @@ func TestOnline(t *testing.T) {
 			t.Cleanup(api.Close)
 			r := &Repo{env: []string{baseURLVar + "=" + api.URL + "/v1"}}
 			online, host := r.online(t.Context())
-			if !claim.Holds(online, host == strings.TrimPrefix(api.URL, "http://"), asked.Load() == tc.unanswered+1) {
+			if !claim.Holds(online, host == api.Listener.Addr().String(), asked.Load() == tc.unanswered+1) {
 				t.Errorf("online answered %v, asking %s %d times; want a connection, asked %d times", online, host,
 					asked.Load(), tc.unanswered+1)
 			}
@@ -53,7 +53,7 @@ func TestOnline(t *testing.T) {
 }
 
 // offlineURL is the URL of an API that answers no request, as with no connection.
-func offlineURL(t *testing.T) string {
+func offlineURL() string {
 	api := httptest.NewServer(http.NotFoundHandler())
 	api.Close()
 	return api.URL
@@ -78,7 +78,7 @@ func TestOnlyDueAgentsAsk(t *testing.T) {
 			tc.fixer[checkScript] = "echo ran >>" + ran + "\n" + checkHealthy + "\n"
 			writeMonitor(t, repo, "m", tc.fixer)
 			shell(t, repo, "git add -A && git commit --quiet -m start")
-			r, err := Open(t.Context(), repo, append(os.Environ(), baseURLVar+"="+offlineURL(t)))
+			r, err := Open(t.Context(), repo, append(os.Environ(), baseURLVar+"="+offlineURL()))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -171,7 +171,7 @@ func TestLostConnection(t *testing.T) {
 			t.Parallel()
 			b, _, main := landingBuild(t)
 			replies(t, b, `{"type":"result","is_error":true,"result":"`+why+`"}`)
-			api := cmpOr(map[bool]string{true: os.Getenv(baseURLVar)}[tc.online], offlineURL(t))
+			api := cmpOr(map[bool]string{true: os.Getenv(baseURLVar)}[tc.online], offlineURL())
 			b.r.env, b.auditing = append(b.r.env, baseURLVar+"="+api), main
 			if tc.fix {
 				b.fix = &fixing{}

@@ -87,7 +87,7 @@ func (r *Repo) deliver(ctx context.Context, command string, n notice, out io.Wri
 
 // specNoticeOf is the notice of rec, a spec's build that ended waiting on the developer. lines sum the build up, as
 // sumUp does, and landed is the commit it landed, or "".
-func (r *Repo) specNoticeOf(rec record, tree git.Worktree, lines []string, landed git.Rev) notice {
+func (r *Repo) specNoticeOf(rec record, lines []string, landed git.Rev) notice {
 	// sumUp's last line is the next step, which the notice holds apart.
 	summary := lines[:len(lines)-1]
 	if why, _, _ := strings.Cut(rec.Why, "\n"); rec.State == stopped && why != "" {

@@ -154,7 +154,7 @@ func (b *build) waits(ctx context.Context) {
 
 	lines := b.r.sumUp(ctx, *rec, b.tree, b.landed)
 	if !rec.Monitor {
-		b.r.notify(ctx, b.r.specNoticeOf(*rec, b.tree, lines, b.landed), b.out)
+		b.r.notify(ctx, b.r.specNoticeOf(*rec, lines, b.landed), b.out)
 	}
 
 	for _, line := range lines {
