@@ -1543,6 +1543,30 @@ func namedIn(t *testing.T, next string, rec *record) []string {
 	return named
 }
 
+// TestFailedGateNoAudit holds that the audit reads only work that passed its gate. A failed gate goes back to the code
+// session as a round, and starts no audit.
+func TestFailedGateNoAudit(t *testing.T) {
+	t.Parallel()
+	b, repo, _ := landingBuild(t)
+	shell(t, repo, `echo '{"gate": ["echo broken; exit 1"], "rounds": 3}' >.kiln/kiln.json && `+
+		"mkdir .kiln/agents && echo 'Audit it.' >.kiln/agents/audit.md && git add -A && git commit --quiet -m gate")
+	shell(t, string(b.tree), "git reset --quiet --hard main && echo 42 >x.txt && git add x.txt && "+
+		"git commit --quiet -m x")
+	b.job = specJob{}
+	b.set(func(r *record) { r.Approved = git.Rev(shell(t, repo, "git rev-parse main")) })
+	replies(t, b, `{"type":"result","is_error":false,"result":"done"}`)
+	head := git.Rev(shell(t, string(b.tree), "git rev-parse HEAD"))
+	sent, err := b.check(t.Context(), head)
+	entries, _ := b.r.store.entries()
+	audits := slices.ContainsFunc(entries, func(e entry) bool { return e.Kind == startKind && e.Role == auditRole })
+	owed := b.now().Code.Owed
+	round := len(owed) == 1 && owed[0].Why == whyGate
+	if !claim.Holds(err == nil, sent, !audits, round) {
+		t.Errorf("a failed gate answered %v, %v; an audit started: %v; the code session is owed %+v; want a round "+
+			"of the gate, and no audit", sent, err, audits, owed)
+	}
+}
+
 // TestLandChanges holds that main moves only to work that changes it. A session that ended with no result can leave
 // its branch at main's tip. That work goes back to the session.
 func TestLandChanges(t *testing.T) {
@@ -2283,6 +2307,38 @@ func TestGatedCheckLeavesNoFile(t *testing.T) {
 	if files := shell(t, string(b.tree), "git ls-tree -r --name-only "+string(head)); strings.Contains(files,
 		"leftover.txt") {
 		t.Errorf("the next round committed the file the check left:\n%s", files)
+	}
+}
+
+// TestFixLandMergesMain holds that a fix whose landing gate fails on a moved main goes back with main merged in. Its
+// session then sees what main gained, and the check's summary. Main stays where it was.
+func TestFixLandMergesMain(t *testing.T) {
+	b := gaugedFix(t, "echo fine >a.txt", checkScript)
+	b.fix.monitor.finder = checkScript
+	repo := b.r.top
+	writeAll(t, repo, map[string]string{b.fix.monitor.path(checkScript): "if grep -qs waits new.txt; then " +
+		`echo '{"fix": true, "summary": "new.txt waits"}'; else echo '{"fix": false, "summary": "fine"}'; fi` + "\n",
+		"new.txt": "waits\n"})
+	shell(t, repo, "git add -A && git commit --quiet -m moved")
+	main := shell(t, repo, "git rev-parse main")
+	head := git.Rev(shell(t, string(b.tree), "git rev-parse HEAD"))
+	b.rec.Build, b.rec.Code.Session, b.rec.Accepted, b.rec.AcceptedAt = "b-m", "s", true, head
+	rec := b.rec
+	if err := b.r.store.update(func(k *book) error { k.Specs = []*record{&rec}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+
+	back, err := b.fixLand(t.Context(), head)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	seen := shell(t, string(b.tree), "git ls-files")
+	tip := shell(t, repo, "git rev-parse main")
+	if !claim.Holds(back.why == whyLanding, strings.Contains(back.report, "new.txt waits"),
+		strings.Contains(seen, "new.txt"), tip == main) {
+		t.Errorf("the landing sent back %+v, the fix's worktree holds\n%s\nand main is at %s; want the failed "+
+			"landing gate with the check's summary, main's new.txt, and main at %s", back, seen, tip, main)
 	}
 }
 
