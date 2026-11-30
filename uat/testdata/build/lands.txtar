@@ -1,8 +1,9 @@
 # An approved spec lands, and kiln says so.
+# Only the built binary shows: kiln fire's output, notification, commits and cleanup, and kiln ledger's lines.
 
 # Given: an approved spec whose build makes its acceptance tests pass.
-# Its session costs $0.30, and one of its calls reads a file that is not there. Its first audit ends with no result,
-# and runs again, for $0.12. Its finding goes back to the session, which fixes it.
+# Its session costs $0.30, and one of its calls reads a file that is not there. Its audit costs $0.12. Its finding
+# goes back to the session, which fixes it.
 exec kiln queue x
 
 # When: the developer runs kiln fire.
@@ -37,24 +38,17 @@ exec kiln ledger --kind build --name x
 stdout -count=1 '^\{'
 stdout '^\{"kind":"build","build":"[a-z0-9]{12}","name":"x","fix":false,"at":"[^"]+","size":1,"outcome":"landed","seconds":[0-9.]+,"cost_usd":0\.42,"turns":3,"failed_calls":1,"rounds":0,"audits":1,"findings":1\}$'
 
-# The audit's reply lists its finding in the form of kiln's contract, so the ledger holds it, field by field. The
-# reply says the audit found two, and listed one: the audit's run holds both counts. The first try, with no result,
-# holds neither.
+# The audit's reply lists its finding in the form of kiln's contract, so the ledger holds it, field by field.
 exec kiln ledger --kind finding --name x
 stdout -count=1 '^\{'
 stdout '^\{"kind":"finding","build":"[a-z0-9]{12}","name":"x","fix":false,"session":"[^"]+","at":"[^"]+","parsed":true,"rank":1,"path":"x\.go","line":3,"category":"false comment","reaches":"the doc says 41","chance":null,"harm":null,"design":"none","patch":"say 42","proof":null,"reply":null\}$'
-exec kiln ledger --kind run --name x
-stdout -count=1 '"role":"audit",.*"found":2,"reported":1\}$'
-stdout -count=1 '"role":"audit",.*"found":null,"reported":null\}$'
 
 # Its first gate ran the gate's commands at main too. Its landing's gate read the checks kept there.
 exec kiln ledger --kind gate --name x
 stdout '\A\{"kind":"gate",[^\n]*"landing":false,"ran_main":true,"proof":false\}\n'
 stdout '"landing":true,"ran_main":false,"proof":false\}\n\z'
 
-# The first audit ended with no result, so it ran again. Its finding went back to the session, which fixed it
-# before the work landed.
-exists .claude-calls/audit/2/1/call.json
+# The audit's finding went back to the session, which fixed it before the work landed.
 grep 'x.go:3  false comment' .claude-calls/build/1/2/prompt
 exec git show main:x.go
 stdout '^// X answers 42.$'
@@ -107,8 +101,7 @@ exec git branch --list 'kiln/*'
     ]
   }},
   "audit": {
-    "1": {"1": [{"result": {"is_error": true, "api_error_status": 529, "result": "API Error: 529 Overloaded"}}]},
-    "2": {"1": [
+    "1": {"1": [
       {"result": {"audit": {"read": 2, "found": 2, "findings": [{"path": "x.go", "line": 3, "kind": "false comment", "reaches": "the doc says 41", "design": "none", "patch": "say\n42"}]}, "cost_usd": 0.12}}
     ]}
   }

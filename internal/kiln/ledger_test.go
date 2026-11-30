@@ -255,7 +255,7 @@ func changedBy(runs []run) [][]string {
 }
 
 // replying stands in for claude. Its run n prints a result when character n of REPLIES is r. It prints an empty
-// result for e, and nothing otherwise.
+// result for e, an API error's result for f, and nothing otherwise.
 const replying = `#!/bin/sh
 cat >/dev/null
 n=$(($(cat "$0.n" 2>/dev/null || echo 0) + 1))
@@ -263,6 +263,7 @@ echo $n >"$0.n"
 case "$(echo REPLIES | cut -c$n)" in
 r) echo '{"type":"result","result":"Done."}' ;;
 e) echo '{"type":"result","result":""}' ;;
+f) echo '{"type":"result","is_error":true,"result":"API Error: 529 Overloaded"}' ;;
 esac
 exit 0
 `

@@ -44,11 +44,12 @@ exists x.go acceptance/x/x_test.go
 exec go test ./acceptance/x/
 stdout '^ok'
 
-# the spec as accepted, amendments folded in, is retired,
+# the spec as accepted, amendments folded in, is retired, and PRODUCT.md shows it from a commit on main,
 ! exists .kiln/specs/x.md .kiln/specs/x.amend.md
 exec sh -c '$(sed -n "s/^- Spec 1: x: .\(git show .*\).$/\1/p" PRODUCT.md)'
 stdout '^- \*\*Then\*\*: it answers 43.$'
 ! stdout 'answers 42'
+exec sh -c 'git merge-base --is-ancestor "$(sed -n "s/.*git show \([0-9a-f]*\):.kiln\/specs\/x.md.*/\1/p" PRODUCT.md)" main'
 exec kiln status
 stdout '^kiln holds no approved spec$'
 

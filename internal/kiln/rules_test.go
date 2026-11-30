@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -647,12 +648,16 @@ var specStates = map[string]specState{
 	"a tended fix goes on by kiln monitor run": {given: "fix stopped", command: "resume"},
 }
 
-// TestHaltedRefusal holds what a command says of x, building for a kiln fire that is gone. A plain kiln fire takes
-// up a spec's build or landing, so the refusal names it. A fix's landing keeps its own refusal.
-func TestHaltedRefusal(t *testing.T) {
+// TestRefusal holds what a command says of x as it refuses x. A spec with amendments waits for kiln accept or kiln
+// reject. x building for a kiln fire that is gone is halted. A plain kiln fire takes up a spec's build or landing, so
+// the refusal names it. A fix's landing keeps its own refusal.
+func TestRefusal(t *testing.T) {
 	for name, tc := range map[string]struct {
 		given, command, says string
 	}{
+		"queue a spec with amendments": {given: "waiting on its branch with amendments", command: queueCommand,
+			says: "it is waiting on its branch with amendments: accept or reject them first, with kiln accept x or " +
+				"kiln reject x"},
 		"queue a halted build":          {given: "building", command: queueCommand, says: "it is halted, as " + haltedNext},
 		"queue a halted landing":        {given: "building landing", command: queueCommand, says: "it is halted, as " + haltedNext},
 		"accept a halted landing":       {given: "building landing", command: acceptCommand, says: "it is halted, as " + haltedNext},
@@ -1105,12 +1110,14 @@ func TestTakeRequeuesOnce(t *testing.T) {
 	}
 }
 
-// TestAcceptSaysItGates holds that kiln accept says so as it starts the gate on the commit that retires a spec. The
-// gate runs the project's commands, which may take minutes.
-func TestAcceptSaysItGates(t *testing.T) {
+// TestAcceptRetires holds that kiln accept retires a landed spec in a commit on main. kiln accept says so as it starts
+// that commit's gate, which runs the project's commands and may take minutes. Main then holds no spec file. PRODUCT.md
+// gains a line, titled by the spec, whose command shows the spec at a commit on main. kiln holds no record of it.
+func TestAcceptRetires(t *testing.T) {
 	t.Parallel()
 	r, repo := scratchRepo(t)
-	writeAll(t, repo, map[string]string{configFile: `{"gate": ["true"], "rounds": 1}`, ".kiln/specs/x.md": "# X\n"})
+	const spec = "# Spec 1: x\n\n- **Then**: it answers 42.\n"
+	writeAll(t, repo, map[string]string{configFile: `{"gate": ["true"], "rounds": 1}`, ".kiln/specs/x.md": spec})
 	shell(t, repo, "git add -A && git commit --quiet -m start")
 	waits := record{Name: "x", State: landed, Build: "b-x"}
 	if err := r.store.update(func(b *book) error { b.Specs = []*record{&waits}; return nil }); err != nil {
@@ -1121,7 +1128,26 @@ func TestAcceptSaysItGates(t *testing.T) {
 	err := r.Accept(t.Context(), "x", &out)
 	const want = "x: gates the commit that retires the spec, on main as it stands\nx: accepted, and main is at "
 	if err != nil || !strings.HasPrefix(out.String(), want) {
-		t.Errorf("kiln accept x: %v, and said:\n%s\nwant it to start %q", err, out.String(), want)
+		t.Fatalf("kiln accept x: %v, and said:\n%s\nwant it to start %q", err, out.String(), want)
+	}
+
+	product := shell(t, repo, "git show main:PRODUCT.md")
+	retired := regexp.MustCompile("(?m)^- Spec 1: x: `git show ([0-9a-f]{12}):.kiln/specs/x.md`$")
+	line := retired.FindStringSubmatch(product)
+	if line == nil {
+		t.Fatalf("PRODUCT.md holds\n%s\nwant a line for Spec 1: x, with the command that shows its spec", product)
+	}
+
+	shown := shell(t, repo, "git show "+line[1]+":.kiln/specs/x.md")
+	onMain := exec.Command("git", "merge-base", "--is-ancestor", line[1], "main")
+	onMain.Dir = repo
+	specs := shell(t, repo, "git ls-tree --name-only main .kiln/specs/")
+	k, err := r.store.read()
+	held := onMain.Run() == nil
+	if !claim.Holds(err == nil, shown == strings.TrimSpace(spec), held, specs == "", k.find("x") == nil) {
+		t.Errorf("PRODUCT.md's command shows\n%s\nfrom %s, on main: %v; main's specs are %q; kiln's record of x is "+
+			"%+v, %v; want the spec from a commit on main, no spec left, and no record", shown, line[1], held,
+			specs, k.find("x"), err)
 	}
 }
 
@@ -1156,7 +1182,7 @@ func TestAcceptDuringReinstall(t *testing.T) {
 
 // TestRejectBesideAccept holds that kiln reject and kiln accept of one fix never both act on its record. Whichever
 // starts second, while the first stalls in git, is refused, at once or once the first ends. The first goes on as it
-// would alone: a reject drops the fix, and an accept lands it.
+// would alone: a reject drops the fix, and an accept lands it. Either leaves no worktree or branch of the fix.
 func TestRejectBesideAccept(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]race{
@@ -1215,12 +1241,16 @@ func (tc race) run(t *testing.T) {
 	}
 
 	moved := git.Rev(shell(t, repo, "git rev-parse main")) != main
+	_, err = os.Stat(string(r.tree("c")))
+	branch := exec.Command("git", "rev-parse", "--verify", "--quiet", "refs/heads/kiln/c")
+	branch.Dir = repo
+	left := !errors.Is(err, fs.ErrNotExist) || branch.Run() == nil
 	if !claim.Holds(errFirst == nil, errors.Is(errSecond, errRefused), k.find("c") == nil,
-		moved == tc.acceptingFirst) {
+		moved == tc.acceptingFirst, !left) {
 		t.Errorf("the first answered %v, and said:\n%s\nthe second, during it, answered %v, and said:\n%s\n"+
-			"the book holds c %v, and main moved %v; want the first to go on, the second refused, no record "+
-			"of c, and main moved %v", errFirst, &firstSaid, errSecond, &secondSaid, k.find("c") != nil, moved,
-			tc.acceptingFirst)
+			"the book holds c %v, main moved %v, and c's worktree or branch is left %v; want the first to go on, "+
+			"the second refused, no record, worktree or branch of c, and main moved %v", errFirst, &firstSaid,
+			errSecond, &secondSaid, k.find("c") != nil, moved, left, tc.acceptingFirst)
 	}
 }
 
@@ -1564,6 +1594,40 @@ func TestFailedGateNoAudit(t *testing.T) {
 	if !claim.Holds(err == nil, sent, !audits, round) {
 		t.Errorf("a failed gate answered %v, %v; an audit started: %v; the code session is owed %+v; want a round "+
 			"of the gate, and no audit", sent, err, audits, owed)
+	}
+}
+
+// TestWaitsWithAmendments holds that a build whose work holds amendments waits on its branch, and main stays where it
+// was. Its record holds the amendments. Its summary notifies of the state kiln status shows, and holds the amendments.
+// The next step names kiln accept and kiln reject.
+func TestWaitsWithAmendments(t *testing.T) {
+	t.Parallel()
+	b, repo, main := landingBuild(t)
+	const amendments = "# Amendments to .kiln/specs/x.md\n\n### New\n\n- **Then**: it answers 43.\n\n" +
+		"### Reason\n\n42 is taken.\n"
+	writeAll(t, string(b.tree), map[string]string{"x.txt": "43\n", ".kiln/specs/x.amend.md": amendments})
+	shell(t, string(b.tree), "git add -A && git commit --quiet -m x")
+	var out strings.Builder
+	b.out = &out
+	if back, err := b.waitOrLand(t.Context()); err != nil || back.report != "" {
+		t.Fatalf("the build answered %+v, %v; want it to wait", back, err)
+	}
+
+	b.waits(t.Context())
+	tip := git.Rev(shell(t, repo, "git rev-parse main"))
+	onBranch := shell(t, repo, "git show kiln/x:x.txt")
+	rec := b.now()
+	said := out.String()
+	if !claim.Holds(tip == main, onBranch == "43", rec.State == amended, rec.Amendments == amendments,
+		strings.HasPrefix(said, "x: waits on kiln/x, with amendments for UAT\n"),
+		strings.Count(said, "\x1b]9;") == 1,
+		strings.Contains(said, "\x1b]9;kiln: x waiting on its branch with amendments\a"),
+		strings.Contains(said, "\n  # Amendments to .kiln/specs/x.md\n"), strings.Contains(said, "\n  42 is taken.\n"),
+		regexp.MustCompile(`\n  next: .*kiln accept x\b.*kiln reject x\b`).MatchString(said)) {
+		t.Errorf("main moved from %s to %s; kiln/x holds x.txt %q; x is %s with amendments %q; kiln said:\n%q\nwant "+
+			"main unmoved, the work on kiln/x, x waiting with its amendments, and a summary that notifies once, "+
+			"holds the amendments, and names kiln accept and kiln reject", main, tip, onBranch, rec.State,
+			rec.Amendments, said)
 	}
 }
 
