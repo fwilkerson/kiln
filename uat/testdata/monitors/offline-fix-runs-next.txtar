@@ -1,17 +1,29 @@
-# A monitor whose fix lost its connection runs again at the next run.
+# A fix that loses its connection asks nothing of the developer, and its monitor runs again at the next run.
 
-# Given: a daily monitor whose fix ended with no connection a moment ago: the scripted session takes the connection
-# away, then fails.
+# Given: a daily monitor that is due, whose check asks for a fix. A notify program keeps each notice it receives.
+# kiln has a connection when the run starts, and none once the fix's session fails: the scripted session takes the
+# connection away, then fails.
+
+# When: kiln monitor run runs.
 env KILN_NOW=2026-11-14T10:00:00Z
 exec sh -c 'kiln monitor run || true'
 grep -count=1 'ran' $WORK/_given/check.log
 exists .claude-calls/fix/1/1/call.json
 exists .tmp/offline
 
-# kiln has a connection again.
-rm .tmp/offline
+# Then: the notify program receives nothing.
+! exists .git/notices
 
-# When: the developer runs kiln monitor run, with no name.
+# kiln status says the monitor's fix ended with no connection, and that the monitor runs at the next kiln monitor
+# run.
+exec kiln status
+stdout '^daily: no connection, last ran .*, runs at the next kiln monitor run$'
+
+# It names no kiln tend for the monitor.
+! stdout 'kiln tend'
+
+# When: kiln has a connection again, and the developer runs kiln monitor run an hour later, with no name.
+rm .tmp/offline
 env KILN_NOW=2026-11-14T11:00:00Z
 exec sh -c 'kiln monitor run || true'
 
@@ -20,7 +32,7 @@ grep -count=2 'ran' $WORK/_given/check.log
 exists .claude-calls/fix/2/1/call.json
 
 -- .kiln/kiln.json --
-{"gate": ["true"]}
+{"gate": ["true"], "notify": "printf '%s\\n' \"$KILN_NOTICE\" >>.git/notices"}
 -- .kiln/monitors/daily/agent.md --
 Keep the docs true to the code.
 

@@ -1,0 +1,50 @@
+# kiln skips a due monitor while it has no connection, and runs it at the next run that has one.
+
+# Given: a daily monitor with an agent, which is due. A notify program keeps each notice it receives. kiln has no
+# connection to Claude's API.
+exec touch .tmp/offline
+
+# When: kiln monitor run runs.
+env KILN_NOW=2026-11-14T10:00:00Z
+exec sh -c 'kiln monitor run || true'
+
+# Then: kiln runs neither the monitor's check nor a session,
+! grep 'ran' $WORK/_given/check.log
+! exists .claude-calls
+
+# and the notify program receives nothing.
+! exists .git/notices
+
+# kiln status says the monitor was skipped with no connection, and that it runs at the next kiln monitor run.
+exec kiln status
+stdout '^daily: .*skipped .* with no connection, runs at the next kiln monitor run$'
+
+# It names no kiln tend for the monitor.
+! stdout 'kiln tend'
+
+# When: kiln has a connection again, and the developer runs kiln monitor run an hour later, with no name.
+rm .tmp/offline
+env KILN_NOW=2026-11-14T11:00:00Z
+exec sh -c 'kiln monitor run || true'
+
+# Then: that run runs the monitor's check, which the skipped run did not.
+grep -count=1 'ran' $WORK/_given/check.log
+
+# kiln status shows what the check found, and no longer says the monitor was skipped.
+exec kiln status
+stdout '^daily: healthy'
+stdout 'the docs are true'
+! stdout 'skipped'
+
+-- .kiln/kiln.json --
+{"gate": ["true"], "notify": "printf '%s\\n' \"$KILN_NOTICE\" >>.git/notices"}
+-- .kiln/monitors/daily/agent.md --
+Keep the docs true to the code.
+
+Compare the docs with the code.
+-- .kiln/monitors/daily/check --
+echo ran >>"$WORK/_given/check.log"
+echo '{"fix": false, "summary": "the docs are true"}'
+-- .kiln/monitors/daily/monitor.json --
+{"hours": 24}
+-- _given/check.log --
