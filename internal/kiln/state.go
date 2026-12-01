@@ -55,7 +55,7 @@ type record struct {
 	Unproved git.Rev `json:"unproved,omitempty"`
 	// Told is the proved commit kiln last told the code session of.
 	Told git.Rev `json:"told,omitempty"`
-	// MergeMain is true from kiln tend's queue of the stopped build until kiln merged main into its work.
+	// MergeMain is true from when kiln tend queues the stopped build until kiln merges main into its work.
 	MergeMain bool `json:"merge_main,omitempty"`
 	// Limit is how many rounds kiln.json gave the build's last gate. It is nil until a gate has run.
 	Limit *int `json:"limit,omitempty"`
@@ -83,8 +83,8 @@ type record struct {
 	Monitor bool `json:"monitor,omitempty"`
 	// Title is the title the fix's agent last gave the commit that lands it, in place of kiln's own.
 	Title string `json:"title,omitempty"`
-	// Tended is true from kiln tend's queue of the stopped build until a kiln takes it. Any run in the specs' lane
-	// takes it meanwhile. A build halted since then waits for kiln fire, as any halted build does.
+	// Tended is true from when kiln tend queues the stopped build until a kiln takes it. Any run in the specs'
+	// lane takes it meanwhile. A build halted since then waits for kiln fire, as any halted build does.
 	Tended bool `json:"tended,omitempty"`
 	// LandedAt is the commit main moved to when the build's work landed.
 	LandedAt git.Rev `json:"landed_at,omitempty"`
@@ -116,7 +116,7 @@ const (
 	// stopKiln is an error of kiln's, not the work's, such as a full disk.
 	stopKiln stopKind = "kiln"
 	// stopUnproved is a verify session that changed no test after a proof that did not stand. Main's code already
-	// does what is asked, so no build session has work to do. Its why is one line, with no report under it.
+	// does what is asked, so no build session has work to do. The stop's reason is one line, with no report under it.
 	stopUnproved stopKind = "unproved"
 )
 
@@ -496,7 +496,7 @@ const (
 // update applies change to the book, holding the store's lock from reading the book to writing it. It is the one
 // write of kiln's records. A kiln that takes up a dead kiln's work rests on it.
 //
-// The ledger lines that change adds with book.write are part of the write. The rename that keeps the book keeps
+// The ledger lines that change adds with book.write are written with the book. The rename that keeps the book keeps
 // them, and settle then appends them. A kiln that dies between leaves them in the book. There entries reads them,
 // and the next update appends them.
 //

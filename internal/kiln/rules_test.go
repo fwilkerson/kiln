@@ -538,7 +538,7 @@ func readOutputs(checks []check) []check {
 }
 
 // TestStatusLine holds what kiln status prints of a stopped spec, and of one waiting with amendments. A stop past its
-// last round prints its why under its line. A stop as unproved has a one-line why, which its line ends with.
+// last round prints the reason under the spec's line. A stop as unproved ends its line with a one-line reason.
 func TestStatusLine(t *testing.T) {
 	for name, tc := range map[string]struct {
 		state           state
@@ -1311,7 +1311,7 @@ func waitingFix(t *testing.T) (r *Repo, repo string, main git.Rev) {
 // fails.
 func stallGit(t *testing.T, r *Repo, command string) (stalled, goOn string) {
 	t.Helper()
-	real, err := exec.LookPath("git")
+	realGit, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1321,7 +1321,7 @@ func stallGit(t *testing.T, r *Repo, command string) (stalled, goOn string) {
 	script := fmt.Sprintf("#!/bin/sh\ncase \"$*\" in %[4]q*)\n"+
 		"  [ -e %[1]q-fails ] && exit 1\n"+
 		"  if mkdir %[1]q 2>/dev/null; then while [ ! -e %[2]q ]; do sleep 0.05; done; fi;;\nesac\nexec %[3]q \"$@\"\n",
-		stalled, goOn, real, command)
+		stalled, goOn, realGit, command)
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -1630,7 +1630,7 @@ func TestWaitsWithAmendments(t *testing.T) {
 		strings.Count(said, "\x1b]9;") == 1,
 		strings.Contains(said, "\x1b]9;kiln: x waiting on its branch with amendments\a"),
 		strings.Contains(said, "\n  # Amendments to .kiln/specs/x.md\n"), strings.Contains(said, "\n  42 is taken.\n"),
-		regexp.MustCompile(`\n  next: .*kiln accept x\b.*kiln reject x\b`).MatchString(said)) {
+		regexp.MustCompile(`\n {2}next: .*kiln accept x\b.*kiln reject x\b`).MatchString(said)) {
 		t.Errorf("main moved from %s to %s; kiln/x holds x.txt %q; x is %s with amendments %q; kiln said:\n%q\nwant "+
 			"main unmoved, the work on kiln/x, x waiting with its amendments, and a summary that notifies once, "+
 			"holds the amendments, and names kiln accept and kiln reject", main, tip, onBranch, rec.State,
@@ -1682,7 +1682,7 @@ func TestLandChanges(t *testing.T) {
 }
 
 // TestLandOnMovedMain holds that main moves only to work gated on it. Main gained a commit since the work began. The
-// landing's commit is one the gate ran on, and sits on that commit, with the work in it.
+// gate ran on the landing's commit, which holds the work and has main's new commit as its parent.
 func TestLandOnMovedMain(t *testing.T) {
 	t.Parallel()
 	b, repo, _ := landingBuild(t)
