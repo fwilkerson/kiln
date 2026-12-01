@@ -1,4 +1,5 @@
 # A fix that left the gauge as it was runs once.
+# Only the built binary shows: kiln monitor run compares what the gauge prints on main with what it printed before.
 
 # Given: a monitor that names a gauge that crossed. The agent's turn changes only a file the gauge never reads.
 
@@ -9,17 +10,13 @@ exec kiln monitor run
 # Then: the first run's fix lands.
 exec git show main:notes.md
 stdout '^looked$'
-exec kiln status
-stdout '^lows: landed'
 
 # When: the monitor is due again, and kiln monitor run runs.
 env KILN_NOW=2026-11-15T10:30:00Z
 exec sh -c 'kiln monitor run || true'
 
-# Then: the second run starts no fix, and kiln status shows the monitor held by its landed fix.
+# Then: the second run starts no fix.
 ! exists .claude-calls/fix/2
-exec kiln status
-stdout '^lows: held: landed'
 
 # When: then a commit to main changes what the gauge prints, the monitor is due once more, and kiln monitor run
 # runs.
@@ -66,13 +63,7 @@ low c
       {"tool": {"name": "Bash", "input": {"command": "echo looked >notes.md"}}},
       {"result": {"result": "Wrote notes.md."}}
     ]},
-    "2": {"1": [
-      {"tool": {"name": "Bash", "input": {"command": "echo 'looked again' >notes.md"}}},
-      {"result": {"result": "Wrote notes.md."}}
-    ]}
+    "2": {"1": [{"result": {"result": "Looked again."}}]}
   },
-  "audit": {
-    "1": {"1": [{"result": {"audit": {"read": 1}}}]},
-    "2": {"1": [{"result": {"audit": {"read": 1}}}]}
-  }
+  "audit": {"1": {"1": [{"result": {"audit": {"read": 1}}}]}}
 }

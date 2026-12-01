@@ -786,6 +786,14 @@ func TestGauges(t *testing.T) {
 	if got := colorOf(t, m, "70.5"); !sameColor(got, dark.failed.GetForeground()) {
 		t.Errorf("the crossed reading is drawn in %v, want red", got)
 	}
+
+	// A gauge whose readings each hold its line shows ✓, and counts no crossing.
+	held := source{specs: []Spec{
+		{Name: "a", State: UAT, Builds: []*Build{landed("a", now.Add(-time.Hour),
+			Reading{Gauge: "count", At: now.Add(-2 * time.Minute), Value: value(1), Line: "≤ 5"})}},
+		{Name: "b", State: UAT, Builds: []*Build{landed("b", now.Add(-time.Hour),
+			Reading{Gauge: "count", At: now.Add(-time.Minute), Value: value(2), Line: "≤ 5"})}}}}
+	shows(t, drive(t, held, "", sized(120, 30)), `│✓ count ≤ 5  a 1 · b 2 +│\n`)
 }
 
 // TestRepositoryGauge holds the gauges panel's row of a gauge that monitors name, below its row of landings. It holds

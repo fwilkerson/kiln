@@ -702,6 +702,15 @@ func TestMonitorState(t *testing.T) {
 	}
 }
 
+// TestHeldResult holds that a monitor its last fix holds shows held, then that fix's outcome, as kiln status shows it.
+func TestHeldResult(t *testing.T) {
+	h := histories([]entry{{Kind: monitorKind, Monitor: "m", Found: foundFix, Build: "b"},
+		{Kind: outcomeKind, Build: "b", Outcome: outLanded}, {Kind: monitorKind, Monitor: "m", Found: foundHeld}})["m"]
+	if got := h.standing(monitor{Name: "m"}, nil).result; got != "held: landed" {
+		t.Errorf("m stands %q, want held: landed", got)
+	}
+}
+
 // TestAcceptedLanding holds that a monitor with an accepted fix stands as the book holds the fix. The ledger still
 // says the fix waits.
 func TestAcceptedLanding(t *testing.T) {

@@ -259,6 +259,44 @@ func TestTestFiles(t *testing.T) {
 	}
 }
 
+// TestAcceptedSpecKept holds that the gate refuses a change to an accepted spec, or to its amendment file, however
+// made. The spec passes while it stays as kiln's commit folded it, with main merged in. So an accepted landing keeps
+// the wording the developer accepted, and main's own change to the spec.
+func TestAcceptedSpecKept(t *testing.T) {
+	t.Parallel()
+	r, repo := scratchRepo(t)
+	shell(t, repo, "mkdir -p .kiln/specs && "+
+		"printf 'Given: nothing.\\n\\nWhen: X is called.\\n\\nThen: it answers 42.\\n' >.kiln/specs/x.md && "+
+		"echo start >x.txt && git add . && git commit --quiet -m main && "+
+		"git checkout --quiet -b kiln/x && echo work >x.txt && "+
+		"echo amended >.kiln/specs/x.amend.md && git add . && git commit --quiet -m work && "+
+		"sed -i '' 's/42/42, or more/' .kiln/specs/x.md && git rm --quiet .kiln/specs/x.amend.md && "+
+		"git commit --quiet -am folded && git checkout --quiet main && "+
+		"sed -i '' 's/nothing/a caller/' .kiln/specs/x.md && git commit --quiet -am moved")
+	accepted := git.Rev(shell(t, repo, "git rev-parse kiln/x"))
+	g := guard{spec: "x", place: git.Worktree(repo), accepted: accepted}
+	for name, tc := range map[string]struct {
+		change  string
+		refused []string
+	}{
+		"the work merges main's change to the spec": {change: "true"},
+		"the work rewords the spec": {change: "sed -i '' 's/42, or more/41, or more/' .kiln/specs/x.md",
+			refused: []string{".kiln/specs/x.md"}},
+		"the work writes the amendment file again": {change: "echo amended >.kiln/specs/x.amend.md",
+			refused: []string{".kiln/specs/x.amend.md"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			shell(t, repo, "git checkout --quiet --detach "+string(accepted)+" && git merge --quiet --no-edit main && "+
+				tc.change+" && git add -A && git commit --quiet --allow-empty -m work")
+			g.head = git.Rev(shell(t, repo, "git rev-parse HEAD"))
+			refused, _, err := r.refused(t.Context(), g, "main")
+			if got := slices.Sorted(maps.Keys(refused)); err != nil || !slices.Equal(got, tc.refused) {
+				t.Errorf("the gate refused %q, %v; want %q", got, err, tc.refused)
+			}
+		})
+	}
+}
+
 // TestFailsOnTests holds when a gate shows a verify-first fix's tests: it fails on tests alone, and on one at least.
 // A package cut short counts each test it names with --- FAIL as failed. One that names none shows nothing.
 func TestFailsOnTests(t *testing.T) {
