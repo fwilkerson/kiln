@@ -1647,28 +1647,131 @@ func namedIn(t *testing.T, next string, rec *record) []string {
 	return named
 }
 
-// TestFailedGateNoAudit holds that the audit reads only work that passed its gate. A failed gate goes back to the code
-// session as a round, and starts no audit.
-func TestFailedGateNoAudit(t *testing.T) {
+// TestFailedGate holds where a failed gate of the work goes. It goes back to the code session as a round, with the
+// gate's report, and starts no audit. Side by side, the verify session is owed nothing, and spends no round. There the
+// code session's next run opens with the note of the joined tests' files, before the gate's report.
+func TestFailedGate(t *testing.T) {
 	t.Parallel()
-	b, repo, _ := landingBuild(t)
-	shell(t, repo, `echo '{"gate": ["echo broken; exit 1"], "rounds": 3}' >.kiln/kiln.json && `+
-		"mkdir .kiln/agents && echo 'Audit it.' >.kiln/agents/audit.md && git add -A && git commit --quiet -m gate")
+	for name, split := range map[string]bool{"alone": false, "side by side": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b, _ := brokenGate(t, split, 0)
+			sent, err := b.check(t.Context(), git.Rev(shell(t, string(b.tree), "git rev-parse HEAD")))
+			rec := b.now()
+			owed := rec.Code.Owed
+			round := len(owed) == 1 && owed[0].Why == whyGate && strings.Contains(owed[0].Text, "broken")
+			if !claim.Holds(err == nil, sent, !auditStarted(t, b), round, rec.Code.Rounds == 1,
+				len(rec.Verify.Owed) == 0, rec.Verify.Rounds == 0) {
+				t.Errorf("a failed gate answered %v, %v; the code session is owed %+v in %d rounds, the verify "+
+					"session %+v in %d; want a round of the code session with the gate's report, none of the verify "+
+					"session's, and no audit", sent, err, owed, rec.Code.Rounds, rec.Verify.Owed, rec.Verify.Rounds)
+			}
+
+			if !split {
+				return
+			}
+
+			prompt := codeRun(t, b)
+			note := strings.Index(prompt, "kiln joined the verify session's tests into your branch. They are in "+
+				"acceptance/x/x_test.go")
+			if report := strings.LastIndex(prompt, "broken"); note < 0 || report < note {
+				t.Errorf("the code session's next run was told %q; want the join's note of acceptance/x/x_test.go, "+
+					"then the gate's report", prompt)
+			}
+		})
+	}
+}
+
+// TestSplitStopKeeps holds that a build side by side whose gate fails past its last round stops. It names the gate,
+// with its report. It keeps both sessions' checkouts and branches, which kiln tend resumes.
+func TestSplitStopKeeps(t *testing.T) {
+	t.Parallel()
+	b, repo := brokenGate(t, true, 1)
+	_, err := b.check(t.Context(), git.Rev(shell(t, string(b.tree), "git rev-parse HEAD")))
+	settled := b.settle(t.Context(), err)
+	rec := b.now()
+	why := strings.HasPrefix(rec.Why, "the gate still failed after its last round:\n") &&
+		strings.Contains(rec.Why, "broken")
+	tree, clone := exists(string(b.tree)), exists(string(b.r.clone("x", verifyRole)))
+	branches := shell(t, repo, "git branch --list 'kiln/*' --format='%(refname:short)'")
+	if !claim.Holds(settled == nil, rec.State == stopped, why, !auditStarted(t, b), tree, clone,
+		branches == "kiln/x\nkiln/x.verify") {
+		t.Errorf("the gate past the last round answered %v, settled as %v, in the state %s, for %q; it left its "+
+			"worktree %v, the verify session's clone %v, and the branches %q; want the build stopped for the gate, "+
+			"with its report and no audit, both checkouts, and kiln/x and kiln/x.verify", err, settled, rec.State,
+			rec.Why, tree, clone, branches)
+	}
+}
+
+// brokenGate is a build of x, alone or side by side, with work whose gate prints broken and fails TestAT1. The gate
+// passes on main, which holds neither x.txt nor the test. kiln.json gives it 1 round, of which its code session spent
+// spent. Side by side, kiln proved the verify session's test,
+// acceptance/x/x_test.go, and joined it into the work. It answers the build, and its repository.
+func brokenGate(t *testing.T, split bool, spent int) (*build, string) {
+	var b *build
+	var repo string
+	if split {
+		b, repo = splitBuild(t, false)
+		b.side.acceptance = []string{"acceptance/x/"}
+	} else {
+		b, repo, _ = landingBuild(t)
+		b.job = specJob{}
+	}
+
+	const gate = `{"gate": ["if test -f x.txt || test -f acceptance/x/x_test.go; then ` +
+		`printf -- '--- FAIL: TestAT1 (0.00s)\\nbroken\\nFAIL\\nFAIL\\texample.com/x\\t0.1s\\n'; exit 1; fi"], ` +
+		`"rounds": 1}`
+	writeAll(t, repo, map[string]string{configFile: gate, ".kiln/agents/audit.md": "Audit it.\n",
+		".kiln/agents/build.md": "Build it.\n"})
+	shell(t, repo, "git add -A && git commit --quiet -m gate")
 	shell(t, string(b.tree), "git reset --quiet --hard main && echo 42 >x.txt && git add x.txt && "+
 		"git commit --quiet -m x")
-	b.job = specJob{}
-	b.set(func(r *record) { r.Approved = git.Rev(shell(t, repo, "git rev-parse main")) })
+	main := git.Rev(shell(t, repo, "git rev-parse main"))
+	b.set(func(r *record) {
+		r.Approved, r.Tested, r.Code.Rounds, r.Code.Session = main, main, spent, claude.NewID()
+	})
+
 	replies(t, b, `{"type":"result","is_error":false,"result":"done"}`)
-	head := git.Rev(shell(t, string(b.tree), "git rev-parse HEAD"))
-	sent, err := b.check(t.Context(), head)
-	entries, _ := b.r.store.entries()
-	audits := slices.ContainsFunc(entries, func(e entry) bool { return e.Kind == startKind && e.Role == auditRole })
-	owed := b.now().Code.Owed
-	round := len(owed) == 1 && owed[0].Why == whyGate
-	if !claim.Holds(err == nil, sent, !audits, round) {
-		t.Errorf("a failed gate answered %v, %v; an audit started: %v; the code session is owed %+v; want a round "+
-			"of the gate, and no audit", sent, err, audits, owed)
+	if !split {
+		return b, repo
 	}
+
+	clone := string(b.r.clone("x", verifyRole))
+	shell(t, clone, "git pull --quiet --ff-only "+repo+" main && mkdir -p acceptance/x && "+
+		"echo 'package x' >acceptance/x/x_test.go")
+	if joined, err := b.prove(t.Context()); err != nil || !joined {
+		t.Fatalf("the proof and join answered %v, %v; want a join", joined, err)
+	}
+
+	return b, repo
+}
+
+// codeRun runs b's code session with what kiln owes it, and answers the prompt the run was told.
+func codeRun(t *testing.T, b *build) string {
+	saw := t.TempDir()
+	program := filepath.Join(t.TempDir(), "claude")
+	script := fmt.Sprintf("#!/bin/sh\ncat >%s/prompt\n"+
+		`echo '{"type":"result","is_error":false,"result":"done"}'`+"\n", saw)
+	if err := os.WriteFile(program, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	b.r.claude = claude.New(claude.Config{Program: program, Sessions: filepath.Join(t.TempDir(), "sessions")})
+	if _, err := b.tell(t.Context(), []seatName{codeSeat}); err != nil {
+		t.Fatal(err)
+	}
+
+	return readFile(t, saw, "prompt")
+}
+
+// auditStarted is whether the ledger holds the start of an audit of b's work.
+func auditStarted(t *testing.T, b *build) bool {
+	entries, err := b.r.store.entries()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return slices.ContainsFunc(entries, func(e entry) bool { return e.Kind == startKind && e.Role == auditRole })
 }
 
 // TestWaitsWithAmendments holds that a build whose work holds amendments waits on its branch, and main stays where it
