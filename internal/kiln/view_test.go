@@ -415,3 +415,24 @@ func valueOf(v *float64) string {
 
 	return fmt.Sprint(*v)
 }
+
+// TestText holds that the view reads a spec as its build's approval held it. Main edited the spec since, and then
+// dropped it. Its amendments follow it.
+func TestText(t *testing.T) {
+	t.Parallel()
+	h := gittest.New(t)
+	r, _ := historyRepo(t, h)
+	approved := h.CommitFiles(mainBranch, gittest.Files{".kiln/specs/x.md": "# Spec 1: x\n"})
+	h.CommitFiles(mainBranch, gittest.Files{".kiln/specs/x.md": "# Spec 1: x\n\nAn edit after the approval.\n"})
+	h.CommitRemoved(mainBranch, ".kiln/specs/x.md")
+	for amendments, want := range map[string]string{
+		"":             "# Spec 1: x\n",
+		"# Amendments": "# Spec 1: x\n\n\n---\n\n# Amendments",
+	} {
+		b := &tui.Build{Spec: "x", Approved: string(approved), Amendments: amendments}
+		text, err := view{r}.Text(t.Context(), b)
+		if err != nil || text != want {
+			t.Errorf("with the amendments %q, the view read %q, %v; want %q", amendments, text, err, want)
+		}
+	}
+}

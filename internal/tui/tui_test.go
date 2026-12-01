@@ -353,19 +353,41 @@ func TestGateMarks(t *testing.T) {
 }
 
 // TestSpecText holds that s opens the spec as its build's approval held it. It does so from a run as from a build.
+// Its title names the commit of the approval, and says when amendments follow the spec.
 func TestSpecText(t *testing.T) {
 	now := time.Now()
-	b := &Build{Spec: "x", Started: now, Steps: []Step{&Run{Role: "build", Session: "s", Start: now, End: now}}}
-	src := source{specs: []Spec{{Name: "x", State: UAT, Builds: []*Build{b}}}, text: "# Spec\n\nThe approved text."}
-	for name, keys := range map[string][]tea.Msg{
-		"from a build": {sized(100, 20), press(tea.KeyEnter), press('s')},
-		"from a run":   {sized(100, 20), press(tea.KeyEnter), press(tea.KeyEnter), press('s')},
+	const approved = "0123456789abcdef"
+	for name, tc := range map[string]struct {
+		amendments string
+		keys       []tea.Msg
+		title      string
+	}{
+		"from a build": {keys: []tea.Msg{press(tea.KeyEnter), press('s')}, title: "x · as approved at 0123456789ab"},
+		"from a run": {keys: []tea.Msg{press(tea.KeyEnter), press(tea.KeyEnter), press('s')},
+			title: "x · as approved at 0123456789ab"},
+		"amended": {amendments: "# Amendments", keys: []tea.Msg{press(tea.KeyEnter), press('s')},
+			title: "x · as approved at 0123456789ab, with its amendments"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if m := drive(t, src, "x", keys...); !strings.Contains(screenOf(m), "The approved text.") {
-				t.Errorf("s did not open the spec:\n%s", screenOf(m))
+			b := &Build{Spec: "x", Started: now, Approved: approved, Amendments: tc.amendments,
+				Steps: []Step{&Run{Role: "build", Session: "s", Start: now, End: now}}}
+			src := source{specs: []Spec{{Name: "x", State: UAT, Builds: []*Build{b}}},
+				text: "# Spec\n\nThe approved text."}
+			m := drive(t, src, "x", append([]tea.Msg{sized(100, 20)}, tc.keys...)...)
+			rows := strings.Split(screenOf(m), "\n")
+			if !strings.Contains(screenOf(m), "The approved text.") || strings.TrimSpace(rows[0]) != tc.title {
+				t.Errorf("s opened, under the title %q:\n%s", tc.title, screenOf(m))
 			}
 		})
+	}
+
+	// End goes to the end of a spec taller than the screen.
+	b := &Build{Spec: "x", Started: now, Approved: approved}
+	src := source{specs: []Spec{{Name: "x", State: UAT, Builds: []*Build{b}}},
+		text: "# Spec\n\n" + strings.Repeat("A line.\n\n", 20) + "The last line."}
+	m := drive(t, src, "x", sized(100, 8), press(tea.KeyEnter), press('s'), press(tea.KeyEnd))
+	if shown := screenOf(m); !strings.Contains(shown, "The last line.") || strings.Contains(shown, "# Spec") {
+		t.Errorf("end did not go to the spec's last line:\n%s", shown)
 	}
 }
 

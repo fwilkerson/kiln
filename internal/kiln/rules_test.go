@@ -893,6 +893,35 @@ func TestLanes(t *testing.T) {
 	}
 }
 
+// TestLandsAccepted holds that a kiln accept, refused the lane of what it accepted, says which kiln lands it, and
+// succeeds. The scenario review/accept-while-accept-lands holds the holder a kiln accept writes, and that it takes the
+// landing. The Repo here has no git, which a refused kiln never runs.
+func TestLandsAccepted(t *testing.T) {
+	for holder, tc := range map[string]struct {
+		rec  record
+		want string
+	}{
+		acceptHolder:  {rec: record{Name: "y"}, want: "y: accepted; the kiln accept that is landing lands it\n"},
+		tendHolder:    {rec: record{Name: "y"}, want: "y: accepted; the kiln tend that goes on with a build lands it\n"},
+		runHolder:     {rec: record{Name: "y"}, want: "y: accepted; the kiln fire that is building lands it\n"},
+		monitorHolder: {rec: record{Name: "f", Monitor: true}, want: "f: accepted; the next kiln monitor run lands it\n"},
+	} {
+		r := &Repo{store: store{dir: t.TempDir()}}
+		unlock, err := r.lockLane(laneOf(&tc.rec), holder)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var out strings.Builder
+		err = r.landAccepted(t.Context(), &build{r: r, rec: tc.rec, out: &out})
+		if err != nil || out.String() != tc.want {
+			t.Errorf("beside a %s, kiln accept answered %v and said %q, want %q", holder, err, out.String(), tc.want)
+		}
+
+		unlock()
+	}
+}
+
 // TestCommandsLock holds that a kiln waits for commands.lock while another holds it, and says so once. An interrupt
 // ends the wait. The test's clock is synctest's, so its retries take no time.
 func TestCommandsLock(t *testing.T) {
@@ -1614,6 +1643,11 @@ func TestWaitsWithAmendments(t *testing.T) {
 		"### Reason\n\n42 is taken.\n"
 	writeAll(t, string(b.tree), map[string]string{"x.txt": "43\n", ".kiln/specs/x.amend.md": amendments})
 	shell(t, string(b.tree), "git add -A && git commit --quiet -m x")
+	// The approval is a commit off main that holds the spec, so main stays where the build found it.
+	approved := git.Rev(shell(t, repo, "mkdir -p .kiln/specs && echo '# Spec 1: x' >.kiln/specs/x.md && "+
+		"git add .kiln/specs && tree=$(git write-tree) && git rm --quiet -r --cached .kiln/specs && "+
+		"rm -r .kiln/specs && git commit-tree $tree -p HEAD -m spec"))
+	b.set(nil, entry{Kind: builtKind, Spec: "x", Approved: approved})
 	var out strings.Builder
 	b.out = &out
 	if back, err := b.waitOrLand(t.Context()); err != nil || back.report != "" {
@@ -1635,6 +1669,19 @@ func TestWaitsWithAmendments(t *testing.T) {
 			"main unmoved, the work on kiln/x, x waiting with its amendments, and a summary that notifies once, "+
 			"holds the amendments, and names kiln accept and kiln reject", main, tip, onBranch, rec.State,
 			rec.Amendments, said)
+	}
+
+	// kiln tui reads the amendments from the ledger, and shows them after the spec.
+	specs, err := view{b.r}.Specs(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	built := specs[0].Builds[len(specs[0].Builds)-1]
+	text, err := view{b.r}.Text(t.Context(), built)
+	if !claim.Holds(err == nil, built.Amendments == amendments, strings.HasSuffix(text, "\n---\n\n"+amendments)) {
+		t.Errorf("kiln tui reads the amendments %q, and the text %q, %v; want %q after the spec", built.Amendments,
+			text, err, amendments)
 	}
 }
 

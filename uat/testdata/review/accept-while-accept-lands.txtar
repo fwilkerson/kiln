@@ -1,4 +1,5 @@
 # A spec accepted while another kiln accept lands, which lands it too, as the reply says.
+# Only the built binary shows: one kiln accept lands a landing queued while it lands, and names itself to the second.
 
 # Given: two specs waiting on their branches with amendments. Once $HOME/.hold exists, the gate waits for
 # $HOME/.go.

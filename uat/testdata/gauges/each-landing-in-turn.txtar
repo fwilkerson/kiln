@@ -1,4 +1,5 @@
-# 6. Each gauge reads every landing in turn.
+# Each gauge reads every landing in turn.
+# Only the built binary shows: one kiln fire reads each gauge after each landing, before its next build starts.
 
 # Given: two monitors each hold a gauge, and two specs are queued.
 exec kiln queue a
