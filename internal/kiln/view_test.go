@@ -113,7 +113,7 @@ func TestView(t *testing.T) {
 }
 
 // TestBuildsApart holds that a spec approved twice reads as two builds, oldest first. Each holds only its own runs
-// and gates, its own outcome, and the cost of its own runs.
+// and gates, its own outcome, and the cost of its own runs. Each run holds the totals of its own end line.
 func TestBuildsApart(t *testing.T) {
 	r := &Repo{store: store{dir: t.TempDir()}}
 	at := time.Now().Add(-time.Hour)
@@ -151,7 +151,7 @@ func TestBuildsApart(t *testing.T) {
 		for _, b := range s.Builds {
 			steps := make([]string, len(b.Steps))
 			for i, step := range b.Steps {
-				steps[i] = shownStep(step)
+				steps[i] = shownCosted(step)
 			}
 
 			cost := "?"
@@ -164,8 +164,8 @@ func TestBuildsApart(t *testing.T) {
 	}
 
 	want := []string{
-		"b stopped $0.10: first run ended, gate failed",
-		"b landed $0.21: first run ended, gate passed, audit, try 1 ended",
+		"b stopped $0.10: first run ended $0.10, gate failed",
+		"b landed $0.21: first run ended $0.20, gate passed, audit, try 1 ended $0.01",
 	}
 	if g, w := strings.Join(got, "\n"), strings.Join(want, "\n"); g != w {
 		t.Errorf("the view reads\n%s\nwant\n%s", g, w)
@@ -204,6 +204,15 @@ func shownReadings(readings []tui.Reading) []string {
 	}
 
 	return shown
+}
+
+// shownCosted words a step as shownStep does, then a run's own cost, when known.
+func shownCosted(step tui.Step) string {
+	if r, ok := step.(*tui.Run); ok && r.Totals.CostUSD != nil {
+		return fmt.Sprintf("%s $%.2f", shownStep(step), *r.Totals.CostUSD)
+	}
+
+	return shownStep(step)
 }
 
 func shownStep(step tui.Step) string {

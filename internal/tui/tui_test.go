@@ -282,6 +282,42 @@ func TestHomeWheel(t *testing.T) {
 	}
 }
 
+// TestBuildMouse holds that a click on a row of the builds panel opens that build. On its screen, the wheel scrolls
+// the view down to the failed calls by cause, and back up.
+func TestBuildMouse(t *testing.T) {
+	now := time.Now()
+	var steps []Step
+	for i := range 6 {
+		steps = append(steps, &Run{Role: "build", Session: "s", Why: "first run", Start: now, End: now,
+			Totals: claude.Totals{Failed: []claude.Failure{{Tool: "Read", Cause: fmt.Sprint("cause ", i)}}}},
+			&Gate{Start: now, End: now})
+	}
+
+	b := &Build{Spec: "x", Started: now, Outcome: "landed", Ended: Landed, Steps: steps}
+	src := source{specs: []Spec{{Name: "x", State: UAT, Builds: []*Build{b}}}}
+	m := drive(t, src, "x", sized(100, 14))
+	x, y := locate(t, m, "✓ landed")
+	m = sendAll(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	first := regexp.MustCompile(`(?m)^1 +build +first run `)
+	switch shown := screenOf(m); {
+	case !strings.Contains(shown, "x · build 1 · "), !first.MatchString(shown), strings.Contains(shown, "by cause"):
+		t.Fatalf("a click on the build did not open it at its first run:\n%s", shown)
+	}
+
+	wheel := func(b tea.MouseButton) tea.Msg { return tea.MouseWheelMsg{X: 10, Y: 8, Button: b} }
+	m = sendAll(m, wheel(tea.MouseWheelDown), wheel(tea.MouseWheelDown), wheel(tea.MouseWheelDown),
+		wheel(tea.MouseWheelDown))
+	switch shown := screenOf(m); {
+	case !strings.Contains(shown, "x · build 1 · "), first.MatchString(shown), !strings.Contains(shown, "by cause"):
+		t.Errorf("the wheel did not scroll the build down to its causes:\n%s", shown)
+	}
+
+	m = sendAll(m, wheel(tea.MouseWheelUp), wheel(tea.MouseWheelUp), wheel(tea.MouseWheelUp), wheel(tea.MouseWheelUp))
+	if shown := screenOf(m); !first.MatchString(shown) {
+		t.Errorf("the wheel did not scroll the build back up:\n%s", shown)
+	}
+}
+
 // TestRunScreen holds how a run's screen shows where it stands, and its calls.
 func TestRunScreen(t *testing.T) {
 	now := time.Now()
@@ -350,6 +386,36 @@ func TestGateMarks(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestBuildRuns holds a build's screen. Its title names the approval, the tests and the outcome. It shows each run in
+// order, with its role, why it started, its time, turns, cost and failed calls. Each gate shows between the runs, and
+// a last row says how the build ended.
+func TestBuildRuns(t *testing.T) {
+	at := time.Now().Add(-time.Hour)
+	run := func(role, why string, turns int, cost float64, failed int) *Run {
+		r := &Run{Role: role, Session: role, Why: why, Start: at, End: at.Add(time.Minute),
+			Totals: claude.Totals{Turns: &turns, CostUSD: &cost, Failed: make([]claude.Failure, failed)}}
+		at = at.Add(2 * time.Minute)
+		return r
+	}
+
+	gate := func(passed, landing bool) *Gate {
+		return &Gate{Start: at, End: at.Add(time.Second), Passed: passed, Landing: landing}
+	}
+
+	b := &Build{Spec: "x", Approved: "0123456789abcdef", Size: 1, Started: at, Outcome: "landed", Ended: Landed,
+		Steps: []Step{
+			run("build", "first run", 2, 0.50, 1), gate(false, false), run("build", "round 1 of 1", 1, 0.25, 0),
+			gate(true, false), run("audit", "audit, try 1", 1, 0.75, 0), run("build", "audit's findings", 1, 0.25, 0),
+			gate(true, false), gate(true, true)}}
+	src := source{specs: []Spec{{Name: "x", State: UAT, Builds: []*Build{b}}}}
+	shows(t, drive(t, src, "x", sized(120, 30), press(tea.KeyEnter)),
+		`(?m)^x · build 1 · approved at 0123456789ab · 1 test · ✓ landed *$`, `(?m)^ +run +took +turns +cost +failed`,
+		`(?m)^1 +build +first run +\S+ +2 +\$0\.50 +1 .*\n +gate +✗ failed +\S+\n2 +build +round 1 of 1 +\S+ +1 +`+
+			`\$0\.25 +0 .*\n +gate +✓ passed +\S+\n3 +audit +audit, try 1 +\S+ +1 +\$0\.75 +0 .*\n4 +build +`+
+			`audit's findings +\S+ +1 +\$0\.25 +0 .*\n +gate +✓ passed +\S+\n +gate +✓ passed · landing +\S+\n +`+
+			`✓ landed *$`)
 }
 
 // TestSpecText holds that s opens the spec as its build's approval held it. It does so from a run as from a build.

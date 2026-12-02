@@ -190,7 +190,8 @@ func writeMonitor(t *testing.T, repo string, name string, files map[string]strin
 	}
 }
 
-// TestStatusNeverRan holds that kiln status says once that a monitor never ran, then when it runs.
+// TestStatusNeverRan holds that kiln status says once that a monitor never ran, then when it runs. Once its fix
+// lands, kiln status says so first.
 func TestStatusNeverRan(t *testing.T) {
 	h := gittest.New(t)
 	r, repo := historyRepo(t, h)
@@ -202,6 +203,19 @@ func TestStatusNeverRan(t *testing.T) {
 	const want = "monitors:\ndeps: never ran, runs at the next kiln monitor run\n"
 	if err != nil || out.String() != want {
 		t.Errorf("kiln status shows the monitors:\n%s\n%v; want:\n%s", out.String(), err, want)
+	}
+
+	for _, e := range []entry{{Kind: monitorKind, Monitor: "deps", Found: foundFix, Build: "b", At: time.Now()},
+		{Kind: outcomeKind, Build: "b", Outcome: outLanded, At: time.Now()}} {
+		if err := r.store.write(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	out.Reset()
+	if err := r.monitorStatus(t.Context(), &out); err != nil || !strings.HasPrefix(out.String(),
+		"monitors:\ndeps: landed, ") {
+		t.Errorf("once its fix landed, kiln status shows the monitors:\n%s\n%v; want deps landed", out.String(), err)
 	}
 }
 

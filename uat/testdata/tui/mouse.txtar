@@ -1,17 +1,16 @@
-# 7. The mouse.
+# The mouse.
+# Only the built binary shows: the terminal's clicks and wheel reach kiln tui.
 
-# Given: a spec with a build long enough to scroll.
-# Its gate fails twice before it passes, and the terminal is 14 rows tall.
+# Given: a spec with a landed build taller than the terminal's 11 rows.
 exec kiln queue mouse-spec
 exec kiln fire
 stdout '^mouse-spec: landed on main'
 
 # When: the developer clicks the spec,
-term 100 14 kiln tui
+term 100 11 kiln tui
 click '◆ mouse-spec'
 
 # Then: each click opens what it clicked,
-# A click on a spec opens its builds in home's builds panel.
 screen 'builds of mouse-spec · approved once'
 
 # When: then clicks its build,
@@ -30,8 +29,6 @@ screen 'by cause'
 ! screen '^1 +build +first run '
 screen '^mouse-spec · build 1 · '
 
--- .kiln/kiln.json --
-{"rounds": 2}
 -- .kiln/specs/mouse-spec.md --
 ### 1. X answers
 
@@ -40,43 +37,13 @@ screen '^mouse-spec · build 1 · '
 - **Then**: it answers 42.
 -- claude.json --
 {
-  "build": {"1": {
-    "1": [
-      {"tool": {"name": "Bash", "input": {"command": "cp -R \"$WORK/_given/wrong/.\" ."}}},
-      {"result": {"result": "Built x."}}
-    ],
-    "2": [
-      {"tool": {"name": "Read", "input": {"file_path": "missing.go"}}},
-      {"result": {"result": "Looked."}}
-    ],
-    "3": [
-      {"tool": {"name": "Bash", "input": {"command": "cp -R \"$WORK/_given/right/.\" ."}}},
-      {"result": {"result": "Fixed x."}}
-    ]
-  }},
+  "build": {"1": {"1": [
+    {"tool": {"name": "Bash", "input": {"command": "cp -R \"$WORK/_given/x/.\" ."}}},
+    {"result": {"result": "Built x."}}
+  ]}},
   "audit": {"1": {"1": [{"result": {"audit": {"read": 1}}}]}}
 }
--- _given/wrong/x.go --
-// Package scratch is where kiln's builds land.
-package scratch
-
-// X answers 41.
-func X() int { return 41 }
--- _given/wrong/acceptance/x/x_test.go --
-package x_test
-
-import (
-	"testing"
-
-	"example.com/scratch"
-)
-
-func TestAT1(t *testing.T) {
-	if got := scratch.X(); got != 42 {
-		t.Fatalf("X answers %d, want 42", got)
-	}
-}
--- _given/right/x.go --
+-- _given/x/x.go --
 // Package scratch is where kiln's builds land.
 package scratch
 

@@ -1,17 +1,11 @@
 # A monitor runs while a spec builds.
+# Only the built binary shows: kiln monitor run lands a fix beside a running kiln fire, each in its own process.
 
 # Given: kiln fire at work on a spec, whose build session has not ended its turn. The session touches .tmp/building,
 # then waits for .tmp/build-go.
 exec kiln queue x
 exec kiln fire &fire&
 exec await .tmp/building
-
-# A second kiln fire refuses, naming the kiln fire that holds its lane, after the name of the command that refuses.
-# It starts no session.
-exec exits 1 kiln fire
-stderr ': .*kiln fire'
-! exists .claude-calls/build/2
-! exists .claude-calls/build/1/2
 
 # A monitor is due: it never ran.
 
@@ -26,11 +20,6 @@ stdout '^current$'
 # while the build session is still at work.
 ! exists .tmp/build-go
 ! exec git cat-file -e main:x.txt
-
-# After that run ends, kiln status still shows the spec building.
-exec kiln status
-stdout '^x: building'
-stdout '^bump: landed, '
 
 # Once the session ends its turn, the build lands, and main holds both.
 exec touch .tmp/build-go
