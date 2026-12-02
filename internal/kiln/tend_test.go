@@ -18,9 +18,9 @@ import (
 )
 
 // standIn stands in for claude in a kiln tend. Called with -p, it is a build's session resumed headless. It keeps
-// its prompt in DIR/resumed-<session>, and ends its turn. Any other call is the tend session. It keeps its first
-// message in DIR/prompt, and writes DIR/note into the note's path. It waits for DIR/go, once it wrote DIR/started,
-// when DIR/wait is there. It exits with DIR/exit's code, or 0.
+// its prompt in DIR/resumed-<session>, and ends its turn. Any other call is the tend session. It adds its directory
+// to DIR/opened, keeps its first message in DIR/prompt, and writes DIR/note into the note's path. It waits for
+// DIR/go, once it wrote DIR/started, when DIR/wait is there. It exits with DIR/exit's code, or 0.
 const standIn = `#!/bin/sh
 case " $* " in
 *" -p "*)
@@ -29,6 +29,7 @@ case " $* " in
 	echo '{"type":"result","is_error":false,"result":"Done.","num_turns":1}'
 	exit 0;;
 esac
+pwd -P >>DIR/opened
 for a; do last=$a; done
 printf '%s' "$last" >DIR/prompt
 note=$(printf '%s\n' "$last" | sed -n 's/^A note for the build: //p')
@@ -109,8 +110,9 @@ func given(t *testing.T, r *Repo, recs []*record, entries []entry) {
 	}
 }
 
-// TestTendMessage holds the tend session's first message, for a spec or a monitor in each state the table names. A
-// session that exits non-zero fails kiln tend, and nothing goes on.
+// TestTendMessage holds the tend session's first message, for a spec or a monitor in each state the table names. kiln
+// tend opens one interactive session, in the developer's checkout. A session that exits non-zero fails kiln tend, and
+// nothing goes on.
 func TestTendMessage(t *testing.T) {
 	t.Parallel()
 	fixLine := func(build string) entry { return entry{Kind: monitorKind, Monitor: "m", Found: foundFix, Build: build} }
@@ -140,7 +142,7 @@ func TestTendMessage(t *testing.T) {
 		"a monitor whose fix needs you, held since": {name: "m",
 			entries: []entry{{Kind: monitorKind, Monitor: "m", Found: foundFix, Build: "b3", Summary: "it logged"}, {Kind: outcomeKind, Build: "b3", Outcome: outNeedsYou, Summary: "look",
 				Report: "the report"}, {Kind: monitorKind, Monitor: "m", Found: foundHeld}},
-			want: []string{"The monitor m: needs you\nit logged\nlook\nthe report\n"}},
+			want: []string{"The monitor m: needs you\nit logged\nlook\nthe report\nIts directory: .kiln/monitors/m/\n"}},
 		"a monitor that needs you, under a kiln.json kiln refuses": {name: "m", config: `{"gate": [`,
 			entries: []entry{{Kind: monitorKind, Monitor: "m", Found: outNeedsYou, Summary: "m: 70"}},
 			want: []string{"The monitor m: refused\nkiln could not read the monitors at main's tip: ",
@@ -183,8 +185,11 @@ func TestTendMessage(t *testing.T) {
 			writeAll(t, dir, map[string]string{"exit": "1"})
 			err := r.Tend(t.Context(), tc.name, Terminal{Out: io.Discard, Err: io.Discard})
 			prompt, _ := os.ReadFile(filepath.Join(dir, "prompt"))
-			if err == nil {
-				t.Errorf("kiln tend of a session that exited 1 answered no error")
+			opened, _ := os.ReadFile(filepath.Join(dir, "opened"))
+			checkout, _ := filepath.EvalSymlinks(repo)
+			if !claim.Holds(err != nil, string(opened) == checkout+"\n") {
+				t.Errorf("kiln tend of a session that exited 1 answered %v, and opened interactive sessions in %q; "+
+					"want an error, and one session, in %s", err, opened, checkout)
 			}
 
 			wantHolds(t, string(prompt), tc.want, tc.lack)

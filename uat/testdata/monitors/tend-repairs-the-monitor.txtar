@@ -6,6 +6,10 @@ env KILN_NOW=2026-11-14T10:00:00Z
 exec kiln monitor run
 stdout '^notes: needs you'
 
+# kiln monitor show names kiln tend as the next step.
+exec kiln monitor show notes
+stdout '(?s)notes: needs you.*^  next: .*\brun kiln tend notes\b'
+
 # When: the developer runs kiln tend with the monitor's name. The session changes the script, commits it on main,
 # and exits.
 env KILN_NOW=2026-11-14T10:05:00Z

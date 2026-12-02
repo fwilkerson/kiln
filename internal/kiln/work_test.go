@@ -385,6 +385,69 @@ func TestCutShortRun(t *testing.T) {
 	}
 }
 
+// TestLimitResumes holds a run that a usage limit ended. kiln says the build paused, and once the limit resets, it
+// resumes the same session, told the limit reset. Nothing else ends the run, and the ledger says why the run started.
+func TestLimitResumes(t *testing.T) {
+	t.Parallel()
+	b, repo, _ := landingBuild(t)
+	shell(t, repo, `mkdir -p .kiln/agents && echo 'Build it.' >.kiln/agents/build.md && `+
+		`echo 'Write the tests.' >.kiln/agents/verify.md && git add -A && git commit --quiet -m agents`)
+	session := claude.NewID()
+	b.set(func(r *record) {
+		r.Approved, r.Code.Session = git.Rev(shell(t, repo, "git rev-parse HEAD")), session
+		owe(r, codeSeat, message{Text: "Build x.", Why: whyFirst})
+	})
+
+	b.set(nil, entry{Kind: builtKind, Spec: "x"})
+	var said strings.Builder
+	b.out, b.side, b.job = &said, &sides{}, specJob{}
+	saw := t.TempDir()
+	// The first call meets a limit that reset long ago, so the pause ends at once.
+	program := filepath.Join(t.TempDir(), "claude")
+	script := fmt.Sprintf("#!/bin/sh\nif [ -e %[1]s/limited ]; then\necho \"$*\" >%[1]s/resumed\ncat >%[1]s/prompt\n"+
+		`echo '{"type":"result","is_error":false,"result":"done"}'`+"\nexit 0\nfi\n"+
+		"echo \"$*\" >%[1]s/limited\ncat >/dev/null\n"+
+		`echo '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1}}'`+"\n"+
+		`echo '{"type":"result","is_error":true,"result":"You hit your limit"}'`+"\nexit 1\n", saw)
+	if err := os.WriteFile(program, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	b.r.claude = claude.New(claude.Config{Program: program, Sessions: filepath.Join(t.TempDir(), "sessions")})
+	_, err := b.tell(t.Context(), []seatName{codeSeat})
+	first, resumed, prompt := readFile(t, saw, "limited"), readFile(t, saw, "resumed"), readFile(t, saw, "prompt")
+	if !claim.Holds(err == nil, strings.Contains(first, "--session-id "+session),
+		strings.Contains(resumed, "--resume "+session), prompt == limitReset,
+		strings.Contains(said.String(), "x: paused for a usage limit until "), b.now().Paused.IsZero()) {
+		t.Errorf("the run answered %v, said %q, and left paused until %v; it ran claude %q, then %q, told %q; "+
+			"want the same session resumed, told the limit reset", err, said.String(), b.now().Paused, first, resumed,
+			prompt)
+	}
+
+	builds := collect(ledgerLines(t, b.r.store))
+	runs := slices.DeleteFunc(slices.Clone(builds[0].runs), func(r run) bool { return r.role != buildRole })
+	if len(runs) != 2 || runs[1].why.Why != whyLimit {
+		t.Errorf("the ledger holds the build runs %+v; want 2, the second started after the limit", runs)
+	}
+}
+
+// TestSaysWhere holds the line that says where each session of a build works. A build alone names its branch and
+// worktree. Side by side, the line names the verify session's branch and clone too.
+func TestSaysWhere(t *testing.T) {
+	t.Parallel()
+	r := &Repo{trees: "/cache"}
+	for o, want := range map[order]string{
+		alone:      "x: building on kiln/x, in /cache/x\n",
+		sideBySide: "x: building on kiln/x, in /cache/x, and verifying on kiln/x.verify, in /cache/.verify-x\n",
+	} {
+		var said strings.Builder
+		b := &build{r: r, rec: record{Name: "x"}, tree: r.tree("x"), out: &said, order: o}
+		if b.saysWhere(); said.String() != want {
+			t.Errorf("in order %d, the build said %q; want %q", o, said.String(), want)
+		}
+	}
+}
+
 // TestTellAtOnce holds that tell runs each seat it names at once. Side by side, each session's run starts before the
 // other's ends. Each run here looks 1000 times at most for the other's start.
 func TestTellAtOnce(t *testing.T) {

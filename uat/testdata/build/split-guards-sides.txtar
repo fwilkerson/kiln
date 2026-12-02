@@ -9,6 +9,15 @@ exec kiln queue x
 exec kiln fire
 stdout '^x: landed on main'
 
+# None of the clones and worktrees the build made remains, nor its branches, but the .main worktree every gate shares.
+exec sh -c 'ls -A "$HOME"/Library/Caches/kiln/*/'
+stdout '^\.main$'
+! stdout '^\.verify-x$'
+! stdout '^\.audit-x$'
+! stdout '^x$'
+exec git branch --list 'kiln/*'
+! stdout .
+
 # Then: kiln refuses each of these writes,
 grep 'PreToolUse:Write hook error: [^"]*uat/x/mine_test\.go is the verify session''s' .claude-calls/build/1/1/stream.jsonl
 grep 'PreToolUse:Write hook error: [^"]*integration/x/mine_test\.go is the verify session''s' .claude-calls/build/1/1/stream.jsonl
@@ -21,7 +30,9 @@ grep 'PreToolUse:Write hook error: [^"]*y\.go is the build session''s' .claude-c
 ! exec git show main:.kiln/specs/x.amend.md
 ! exec git show main:y.go
 
-# and main holds the verify session's tests under each path.
+# and main holds the build session's code, and the verify session's tests under each path.
+exec git show main:x.go
+stdout 'func X\(\) int \{ return 42 \}'
 exec git show main:uat/x/x_test.go
 stdout 'func TestAT1'
 exec git show main:integration/x/x_test.go

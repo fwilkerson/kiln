@@ -654,6 +654,30 @@ func TestAcceptedLandingUnchanged(t *testing.T) {
 	}
 }
 
+// TestMonitorShow holds what kiln monitor show prints for a monitor whose fix asked for the developer. It notifies
+// from its tab, says where the monitor stands, and names kiln tend as the next step.
+func TestMonitorShow(t *testing.T) {
+	r := &Repo{store: store{dir: t.TempDir()}}
+	for _, e := range []entry{
+		{Kind: monitorKind, Monitor: "m", Found: foundFix, Build: "b", Summary: "it logged", At: time.Now()},
+		{Kind: outcomeKind, Build: "b", Outcome: outNeedsYou, Summary: "look", Report: "the report", At: time.Now()},
+	} {
+		if err := r.store.write(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var out strings.Builder
+	err := r.MonitorShow("m", strings.NewReader("\n"), &out)
+	shown := out.String()
+	if !claim.Holds(err == nil, strings.HasPrefix(shown, "\x1b]9;kiln: m needs you\am: needs you, at "),
+		strings.Contains(shown, "\n  the report\n"),
+		strings.Contains(shown, "\n  next: run kiln tend m, to repair it in a session of your own\n")) {
+		t.Errorf("kiln monitor show answered %v, and printed:\n%q\nwant m needs you, its report, and kiln tend m next",
+			err, shown)
+	}
+}
+
 // TestMonitorStatusLines holds what kiln status shows below a monitor's line. A stopped fix shows what failed. The
 // next step follows the fix's record where the book holds one, such as an accepted landing that stopped.
 func TestMonitorStatusLines(t *testing.T) {
