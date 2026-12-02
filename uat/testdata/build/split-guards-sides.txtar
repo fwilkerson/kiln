@@ -1,4 +1,5 @@
-# Each session writes only its side, under each acceptance path, and is told each path.
+# Each session writes only its side, under each acceptance path, and the build lands both sides.
+# Only the built binary shows: kiln's hook refuses each session's write across sides, and kiln fire lands both.
 
 # Given: the project chooses the workflow build-and-verify, and kiln.json names the harness and two acceptance paths,
 # uat/{spec}/ and integration/{spec}/.
@@ -37,12 +38,6 @@ exec git show main:uat/x/x_test.go
 stdout 'func TestAT1'
 exec git show main:integration/x/x_test.go
 stdout 'func TestAT1'
-
-# Each session's instructions name both of the spec's paths.
-grep '`uat/x/`' .claude-calls/build/1/1/system
-grep '`integration/x/`' .claude-calls/build/1/1/system
-grep '`uat/x/`' .claude-calls/verify/1/1/system
-grep '`integration/x/`' .claude-calls/verify/1/1/system
 
 -- .kiln/kiln.json --
 {"workflow": "build-and-verify", "rounds": 3, "testHelpers": ["harness/"], "acceptanceTests": ["uat/{spec}/", "integration/{spec}/"]}

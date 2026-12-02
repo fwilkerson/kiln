@@ -992,6 +992,31 @@ func TestCommandsLock(t *testing.T) {
 	})
 }
 
+// TestGateWaitsForLock holds that the gate on a build's work waits while another kiln holds commands.lock, and says
+// so. The test's clock is synctest's, so its retries take no time. The wait ends before the gate reads any git.
+func TestGateWaitsForLock(t *testing.T) {
+	b, _, _ := landingBuild(t)
+	synctest.Test(t, func(t *testing.T) {
+		other, err := b.r.store.lock(commandsLock, syscall.LOCK_EX)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		defer other()
+		var out strings.Builder
+		b.out = &out
+		ctx, cancel := context.WithTimeout(t.Context(), 3*commandsRetry)
+		defer cancel()
+		if _, err := b.judgeWork(ctx, gating{}, b.treeGuard()); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("the gate answered %v, want it to wait until the interrupt", err)
+		}
+
+		if out.String() != "x: waits while another kiln runs the project's commands\n" {
+			t.Errorf("the waiting gate said %q, want one line that it waits", out.String())
+		}
+	})
+}
+
 // TestNext holds which queued spec a kiln fire takes. One started for a single spec, as kiln accept starts it, takes
 // every landing of accepted amendments too. It takes each build kiln tend queued again, which owes a message. A kiln
 // accept or kiln tend that found it holding the specs' lane counts on it to.
@@ -1645,6 +1670,26 @@ func namedIn(t *testing.T, next string, rec *record) []string {
 	}
 
 	return named
+}
+
+// TestGateSeesTheCommit holds that the gate judges what lands. A file git ignores, which the session left in its
+// worktree, is not there when the gate runs. A file the commit holds is, and the session's file stays.
+func TestGateSeesTheCommit(t *testing.T) {
+	t.Parallel()
+	b, _, _ := landingBuild(t)
+	head := git.Rev(shell(t, string(b.tree), `echo '*.golden' >.gitignore && echo 42 >want.golden && `+
+		`echo kept >kept.txt && git add -A && git commit --quiet -m work && git rev-parse HEAD`))
+	c := config{Gate: []string{"test -e kept.txt", "test -e want.golden"}}
+	checks, err := b.r.atCommit(t.Context(), "x", head, c)
+	if err != nil || len(checks) != 2 {
+		t.Fatalf("the gate answered %v, and checked %+v; want its two commands checked", err, checks)
+	}
+
+	_, stays := os.Stat(filepath.Join(string(b.tree), "want.golden"))
+	if !claim.Holds(checks[0].Exit == 0, checks[1].Exit != 0, stays == nil) {
+		t.Errorf("the gate checked %+v; the session's want.golden is %v; want kept.txt seen, "+
+			"want.golden unseen, and the session's want.golden kept", checks, stays)
+	}
 }
 
 // TestFailedGate holds where a failed gate of the work goes. It goes back to the code session as a round, with the

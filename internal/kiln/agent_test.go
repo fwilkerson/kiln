@@ -626,13 +626,15 @@ func auditRounds(t *testing.T, b *build, works ...string) (read []int, stopped b
 
 // TestPromptByWorkflow holds which session's system prompt says how to write the acceptance tests, with the agents
 // kiln init wrote. Under the workflow build, the build session's does. Otherwise, the verify session's does, and the
-// build session's says a verify session writes them.
+// build session's says a verify session writes them. Side by side, each session's prompt names each acceptance path.
 func TestPromptByWorkflow(t *testing.T) {
 	t.Parallel()
 	const tests, split = "## Acceptance tests\n", "A verify session writes the code of its acceptance tests"
 	for name, tc := range map[string]struct {
 		workflow, role string
-		holds, lacks   []string
+		// acceptance is kiln.json's acceptanceTests, or "" for the preset's.
+		acceptance   string
+		holds, lacks []string
 	}{
 		"build writes the tests": {workflow: "build", role: buildRole,
 			holds: []string{tests, "`TestAT<N>`", "in `acceptance/x/`"}, lacks: []string{split}},
@@ -640,10 +642,14 @@ func TestPromptByWorkflow(t *testing.T) {
 			holds: []string{tests, "`TestAT<N>`", "in `acceptance/x/`"}},
 		"build-and-verify's build leaves them": {workflow: "build-and-verify", role: buildRole,
 			holds: []string{split}, lacks: []string{"Acceptance tests", "TestAT", "acceptance tests' code"}},
+		"build-and-verify's build names both paths": {workflow: "build-and-verify", role: buildRole,
+			acceptance: bothPaths, holds: []string{"`uat/x/`", "`integration/x/`"}},
+		"build-and-verify's verify names both paths": {workflow: "build-and-verify", role: verifyRole,
+			acceptance: bothPaths, holds: []string{"`uat/x/`", "`integration/x/`"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			system := promptOf(t, tc.workflow, tc.role)
+			system := promptOf(t, tc.workflow, tc.acceptance, tc.role)
 			held := func(s string) bool { return strings.Contains(system, s) }
 			lacks := slices.DeleteFunc(slices.Clone(tc.holds), held)
 			holds := slices.DeleteFunc(slices.Clone(tc.lacks), func(s string) bool { return !held(s) })
@@ -654,13 +660,20 @@ func TestPromptByWorkflow(t *testing.T) {
 	}
 }
 
+// bothPaths is a kiln.json value of acceptanceTests that names two paths.
+const bothPaths = `["uat/{spec}/", "integration/{spec}/"]`
+
 // promptOf is the system prompt of role's session in a build of x. kiln init wrote the agents, for the preset go.
-// kiln.json names workflow.
-func promptOf(t *testing.T, workflow, role string) string {
+// kiln.json names workflow, and acceptanceTests as its acceptanceTests, unless acceptanceTests is "".
+func promptOf(t *testing.T, workflow, acceptanceTests, role string) string {
 	r, repo := scratchRepo(t)
 	shell(t, repo, "printf 'module example.com/scratch\\n\\ngo 1.27\\n' >go.mod")
 	if err := r.Init(t.Context(), io.Discard, InitOptions{Preset: "go"}); err != nil {
 		t.Fatal(err)
+	}
+
+	if acceptanceTests != "" {
+		shell(t, repo, acceptance(acceptanceTests))
 	}
 
 	// kiln init's pre-commit hook runs the gate, which this commit does not need.
