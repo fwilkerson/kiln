@@ -406,14 +406,15 @@ into the branch. A fix with no session stops instead. Work that changes nothing 
 whose last line is {"ask": true, "summary": "..."} ends the fix needs you, with its report. One whose last line is
 {"title": "type(scope): summary"}, of at most 72 characters, titles the commit that lands the fix. A landing keeps
 the title of the fix the developer accepted. kiln status shows a landed fix's title as its summary, but for a
-gauge's. A failed session ends it session failed. A usage limit ends it at once, never waiting for the reset. A
-failed session ends it no connection instead, when kiln then asks for a connection, as below, and gets none. Its
-summary is the session's error. That is the fix's session, its verify session's or its audit's. In a landing,
-each of these stops it and keeps the fix. So does work that changes nothing on main. Only a fix whose agent
-ran gets the audit. A landing's audit reads each file whose own change since main differs from the accepted commit's.
-It runs when the work so differs from the commit the audit last read, outside .kiln/. It skips the session's answer
-to its findings, but for a path kiln.json's reaudit names. A landing whose turn kiln cut short resumes that turn
-first.
+gauge's. A run of the fix's session, or of its verify session, that fails runs once more while Claude's API replies.
+The session goes on where it stopped. A run that fails again ends the fix session failed. A usage limit ends it at
+once, never waiting for the reset. A failed session ends it no connection instead, when kiln then asks for a
+connection, as below, and gets none. Its summary is the session's error. That is the fix's session, its verify
+session's or its audit's. In a landing, each of these stops it and keeps the fix. So does work that changes nothing
+on main. Only a fix whose agent ran gets the audit. A landing's audit reads each file whose own change since main
+differs from the accepted commit's. It runs when the work so differs from the commit the audit last read, outside
+.kiln/. It skips the session's answer to its findings, but for a path kiln.json's reaudit names. A landing whose turn
+kiln cut short resumes that turn first.
 
 A monitor's gauge is named for the monitor, and kiln reads it after each landing too, as Gauges says. The
 monitor's run reads it over the whole repository. It reads in the check's worktree at main's tip, with git's empty

@@ -487,18 +487,29 @@ func (s setback) said() (goesBack, stops, prompt string) {
 // talk runs the session l launches, and answers how it ended. A usage limit pauses the build until it resets, and the
 // same session resumes. The ledger gets a line before each run of the session, with why it started, and one after. t
 // is the seat's turn the run tells, or nil for an audit's run. A fix's session that a limit ended ends the fix. So
-// does one that failed with no connection, as offline says.
+// does one that failed with no connection, as offline says. With a connection, a failed run of a fix's seat runs
+// once more, from where it stopped.
 //
 // The audit changes nothing, so kiln checks. It runs in a worktree of its own. Each audit run's start line names the
 // commit it read, and its end line each path the run changed. Then kiln puts that worktree back at the commit read.
 func (b *build) talk(ctx context.Context, l claude.Launch, why reason, t *turn) (claude.Ended, error) {
+	if t != nil {
+		t.retry = b.fix != nil
+	}
+
 	for {
 		ended, err := b.runOnce(ctx, l, why, t)
 		switch {
 		case err != nil:
 			return ended, err
 		case ended.Limit == nil:
-			return ended, b.offline(ctx, l, ended)
+			if lost := b.offline(ctx, l, ended); lost != nil || !t.retries(ended) {
+				return ended, lost
+			}
+
+			t.retry = false
+			l.Prompt, why.Why = failedRun, whyFailed
+			continue
 		case b.fix != nil:
 			return ended, errLimitEnded
 		}
@@ -809,4 +820,5 @@ const (
 	unchanged   = "Your work changes nothing on main, so it can't land. Build the spec, and end your turn."
 	limitReset  = "The usage limit has reset. Go on where you stopped."
 	interrupted = "kiln stopped while you worked. Go on where you stopped."
+	failedRun   = "Your last run ended on an error. Go on where you stopped."
 )

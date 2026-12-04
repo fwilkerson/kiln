@@ -490,7 +490,8 @@ func (b *build) tell(ctx context.Context, due []seatName) (over bool, err error)
 }
 
 // turn is one run of a seat's session, with what it tells. n counts the messages it tells, and told is the proved
-// commit its prompt tells of. heard reads its reply. over is set once the reply ended the build.
+// commit its prompt tells of. heard reads its reply. over is set once the reply ended the build. retry is set while
+// a failed run runs once more, as talk says.
 type turn struct {
 	seat  seatName
 	l     claude.Launch
@@ -499,6 +500,12 @@ type turn struct {
 	told  git.Rev
 	heard func(claude.Ended) answer
 	over  bool
+	retry bool
+}
+
+// retries reports whether the run of t that ended as ended, with no usage limit, runs once more. A nil turn never does.
+func (t *turn) retries(ended claude.Ended) bool {
+	return t != nil && t.retry && ended.Failed
 }
 
 // answer is what a run's reply gives: the build's end, the other seat's message, a title, or a report.
@@ -520,10 +527,15 @@ func (t *turn) starts(streamed int64) func(*record) {
 }
 
 // ends is the change of the write that follows the end of t's run, which ended as ended. It removes the messages t
-// told, with what the reply asked. A run a usage limit ended told nothing. A nil turn changes nothing. A failed
-// verify run answered no proof, so the next proof gates the verify session's clone again, as a round.
+// told, with what the reply asked. A run a usage limit ended told nothing. Neither did a failed run that runs once
+// more. A nil turn changes nothing. A failed verify run answered no proof, so the next proof gates the verify
+// session's clone again, as a round.
 func (t *turn) ends(ended claude.Ended) func(*record) {
 	if t == nil || ended.Limit != nil {
+		return nil
+	}
+
+	if t.retries(ended) {
 		return nil
 	}
 

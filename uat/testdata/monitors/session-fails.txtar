@@ -42,10 +42,34 @@ Compare the docs with the code.
     {
      "exit": 1
     }
+   ],
+   "2": [
+    {
+     "result": {
+      "is_error": true,
+      "result": "Invalid API key · Please run /login",
+      "api_error_status": 401
+     }
+    },
+    {
+     "exit": 1
+    }
    ]
   },
   "2": {
    "1": [
+    {
+     "result": {
+      "is_error": true,
+      "result": "Invalid API key · Please run /login",
+      "api_error_status": 401
+     }
+    },
+    {
+     "exit": 1
+    }
+   ],
+   "2": [
     {
      "result": {
       "is_error": true,

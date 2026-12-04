@@ -2,10 +2,12 @@ package kiln
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -150,6 +152,91 @@ func TestNotifiesAcrossLostConnections(t *testing.T) {
 	if !notifies(outFailed, histories(lines[2:])["m"]) {
 		t.Error("a session that failed after fixes that only lost their connection notifies nothing; want a notice")
 	}
+}
+
+// TestFailedFixRunResumes holds that a failed run of a fix's session runs once more, while Claude's API replies. The
+// turn hears only the second run, which a failure ends as before. With no connection, or in a spec's build, the
+// first failed run ends the turn.
+func TestFailedFixRunResumes(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		fails         int
+		fix, offline  bool
+		runs          string
+		heard         []bool
+		lost, endsFix bool
+	}{
+		"a run that fails once":               {fails: 1, fix: true, runs: "first, failed", heard: []bool{false}},
+		"a run that fails twice":              {fails: 2, fix: true, runs: "first, failed", heard: []bool{true}, endsFix: true},
+		"a run that fails with no connection": {fails: 1, fix: true, offline: true, runs: "first", lost: true},
+		"a spec's run that fails":             {fails: 1, runs: "first", heard: []bool{true}, endsFix: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b, _, _ := landingBuild(t)
+			failsFirst(t, b, tc.fails)
+			api := cmpOr(map[bool]string{true: offlineURL()}[tc.offline], os.Getenv(baseURLVar))
+			b.r.env = append(b.r.env, baseURLVar+"="+api)
+			if tc.fix {
+				b.fix = &fixing{}
+			}
+
+			var heard []bool
+			run := &turn{seat: codeSeat, heard: func(ended claude.Ended) answer {
+				heard = append(heard, ended.Failed)
+				return answer{over: ended.Failed}
+			}}
+
+			l := claude.Launch{Session: claude.NewID(), Prompt: "Fix it.", Dir: string(b.tree), Role: fixRole,
+				Silence: time.Minute}
+			_, err := b.talk(t.Context(), l, reason{Why: whyFirst}, run)
+			_, lost := errors.AsType[*lostConnection](err)
+			runs := startWhys(t, b)
+			if !claim.Holds(lost == tc.lost, lost || err == nil, runs == tc.runs, slices.Equal(heard, tc.heard),
+				run.over == tc.endsFix) {
+				t.Errorf("talk answered %v after the runs %q, the turn heard failures %v, and over is %v; want the "+
+					"runs %q, heard %v, over %v, and a lost connection %v", err, runs, heard, run.over, tc.runs,
+					tc.heard, tc.endsFix, tc.lost)
+			}
+		})
+	}
+}
+
+// failsFirst makes b's claude a program whose first fails runs end on an error, and whose later runs reply done.
+func failsFirst(t *testing.T, b *build, fails int) {
+	count := filepath.Join(t.TempDir(), "count")
+	script := fmt.Sprintf(`#!/bin/sh
+cat >/dev/null
+echo run >>%s
+if [ "$(grep -c run %s)" -le %d ]; then
+  echo '{"type":"result","is_error":true,"result":"API Error: Connection error (ECONNRESET)"}'
+else
+  echo '{"type":"result","is_error":false,"result":"done"}'
+fi
+`, count, count, fails)
+	program := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(program, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	b.r.claude = claude.New(claude.Config{Program: program, Sessions: filepath.Join(t.TempDir(), "sessions")})
+}
+
+// startWhys is why each run in b's ledger started, in order, joined with a comma and a space.
+func startWhys(t *testing.T, b *build) string {
+	entries, err := b.r.store.entries()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var whys []string
+	for _, e := range entries {
+		if e.Kind == startKind {
+			whys = append(whys, e.Why)
+		}
+	}
+
+	return strings.Join(whys, ", ")
 }
 
 // TestLostConnection holds that a fix's session that fails with no connection answers lostConnection, with the

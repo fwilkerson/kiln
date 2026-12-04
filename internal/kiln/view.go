@@ -341,6 +341,7 @@ func (w reason) shown() string {
 		whyUnchanged:   "work changed nothing on main, " + round,
 		whyLimit:       "after a usage limit",
 		whyInterrupted: "after kiln stopped",
+		whyFailed:      "after its run failed",
 		whyTended:      "after kiln tend",
 		whyCannotHold:  "tests the build can't meet",
 		whyNoTest:      "no test failed, " + round,

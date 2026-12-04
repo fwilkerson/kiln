@@ -183,6 +183,7 @@ const (
 	whyUnchanged   = "unchanged"
 	whyLimit       = "limit"
 	whyInterrupted = "interrupted"
+	whyFailed      = "failed"
 	whyTended      = "tended"
 	whyNoTest      = "no test"
 )
