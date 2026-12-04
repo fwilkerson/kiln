@@ -59,7 +59,7 @@ type config struct {
 	// confines a session's shell commands. Absent, a session calls no MCP server.
 	MCPServers map[string]json.RawMessage `json:"mcpServers,omitempty"`
 	// Workflow is how kiln builds a spec: "build", "build-and-verify" or "verify-first". Absent or "build", one build
-	// session writes the code and the acceptance tests. Otherwise a verify session writes the acceptance tests from
+	// session writes the code and the acceptance tests. Otherwise, a verify session writes the acceptance tests from
 	// the spec alone, and a build session writes the code. kiln proves the tests fail on main before the build session
 	// reads them. "build-and-verify" starts both sessions at once. "verify-first" starts the build session once the
 	// tests are proved. The verify session never reads the build session's work. A build uses the value that main held

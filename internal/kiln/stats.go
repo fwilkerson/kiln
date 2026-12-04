@@ -337,7 +337,9 @@ func workPlace(rec record, tree git.Worktree) string {
 	return fmt.Sprintf("%s is on %s, in %s", what, rec.Name.branch(), tree)
 }
 
-// roundsOf is the most rounds one session of rec's build used, of those kiln.json gave its last gate.
+// roundsOf returns text such as "2 of 3 rounds" for the build in rec. The first number is the most rounds that one
+// session of the build used. The second number is the rounds kiln.json gave the last gate of the build. Before any
+// gate has run, the text ends "of an unknown number of rounds".
 func roundsOf(rec record) string {
 	if rec.Limit == nil {
 		return fmt.Sprintf("%d of an unknown number of rounds", rec.rounds())

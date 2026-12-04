@@ -85,7 +85,7 @@ type settings struct {
 	// starts with {spec}. kiln refuses writesTests in a monitor with no command and no agent.md.
 	WritesTests bool `json:"writesTests"`
 	// Workflow is how kiln runs the monitor's fix: "build", "build-and-verify" or "verify-first". Absent or "build",
-	// one session of agent.md writes the fix and any test of it. Otherwise a verify session of verify.md writes tests
+	// one session of agent.md writes the fix and any test of it. Otherwise, a verify session of verify.md writes tests
 	// from the check's finding alone. That session writes only test files, which kiln.json's testFiles names. A
 	// session of agent.md writes the fix, and no test file. The agent.md session reads the tests once the gate fails
 	// on them alone. "build-and-verify" starts both sessions at once, and "verify-first" starts the fix session once
