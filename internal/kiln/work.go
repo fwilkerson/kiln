@@ -124,7 +124,7 @@ func paid(r *record, s seatName, n int) {
 }
 
 // toldOf is the reason of a run that tells owed: the oldest message's, at the highest round among them. Its Also
-// lists the later messages' whys, so the ledger keeps each fact a message carried.
+// lists the Why of each later message, so the ledger keeps each fact a message carried.
 func toldOf(owed []message) reason {
 	why := owed[0].reason
 	var also []string
@@ -337,7 +337,8 @@ func (b *build) refusedSince(ctx context.Context, tested, head git.Rev) ([]strin
 	return refused, nil
 }
 
-// verifyChanged lists each path from to to changed that the verify session may write.
+// verifyChanged lists each path that changed between the commits from and to, and that the verify
+// session may write.
 func (b *build) verifyChanged(ctx context.Context, from, to git.Rev) ([]string, error) {
 	changed, err := b.r.git.Changed(ctx, from, to)
 	g := b.verifyGuard()
@@ -362,9 +363,9 @@ func (b *build) changedNothing(ctx context.Context, unproved, head git.Rev) erro
 // changedNoTest is why a build stopped once the verify session changed nothing after a proof that did not stand.
 const changedNoTest = "the verify session changed no test after a proof that did not stand"
 
-// disproved sends v, a proof of head that did not stand, back to the verify session, as a round. A gate that
-// passed and one that failed on more than tests each say so. The write of the round, or of the stop past the last
-// round, records head as Unproved. So the verify session is told before changedNothing reads its work.
+// disproved sends v, a proof of head that did not stand, back to the verify session, as a round. The report says
+// whether the gate passed, or failed on more than tests. kiln records head as Unproved when it writes the round, or the
+// stop past the last round. So the verify session is told before changedNothing reads its work.
 func (b *build) disproved(head git.Rev, v verdict) error {
 	report := fmt.Sprintf(testPassed, b.job.asks(), b.job.wayOut())
 	if !v.passed {
@@ -724,8 +725,8 @@ func (b *build) sendBack(ctx context.Context, back setback) error {
 
 // mergeMainAt merges main into checkout, the checkout of the seat s. A clean merge is a commit of kiln's. A
 // conflict goes back to s, as a round, or stops a fix whose verify session's tests conflict. The round's write
-// clears MergeMain, since the round is the merge that kiln tend owed. Past the last round, goBack clears it before
-// the stop.
+// clears MergeMain, because the round does the merge that a tend session left owed. Past the last round, goBack clears
+// MergeMain before the stop.
 func (b *build) mergeMainAt(ctx context.Context, checkout git.Worktree, s seatName) error {
 	conflict, err := b.r.git.Merge(ctx, checkout, mainBranch, b.message("merge main"))
 	switch {

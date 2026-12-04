@@ -1764,9 +1764,9 @@ func TestSplitStopKeeps(t *testing.T) {
 }
 
 // brokenGate is a build of x, alone or side by side, with work whose gate prints broken and fails TestAT1. The gate
-// passes on main, which holds neither x.txt nor the test. kiln.json gives it 1 round, of which its code session spent
-// spent. Side by side, kiln proved the verify session's test,
-// acceptance/x/x_test.go, and joined it into the work. It answers the build, and its repository.
+// passes on main, which holds neither x.txt nor the test. kiln.json gives it 1 round, and spent counts the rounds its
+// code session used. For a side-by-side build, kiln proved the verify session's test, acceptance/x/x_test.go, and
+// joined it into the work. It answers the build, and its repository.
 func brokenGate(t *testing.T, split bool, spent int) (*build, string) {
 	var b *build
 	var repo string
@@ -2437,8 +2437,8 @@ func TestGaugeVerdict(t *testing.T) {
 	}
 }
 
-// TestGaugePrompt holds what the fix's first message says of a crossed gauge. It names the gauge's path, its reading
-// beside its line, and each line printed above the number.
+// TestGaugePrompt holds what the fix's first message says of a crossed gauge. That message names the gauge's path,
+// the reading beside the line, and each line printed above the number.
 func TestGaugePrompt(t *testing.T) {
 	t.Parallel()
 	s := config{}.shell(os.Environ())

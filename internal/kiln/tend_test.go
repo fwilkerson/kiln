@@ -431,7 +431,7 @@ func TestTendGoesOnSplit(t *testing.T) {
 	}
 }
 
-// wantRefusal holds that err is a refusal that says says.
+// wantRefusal holds that err is a refusal whose text contains says.
 func wantRefusal(t *testing.T, err error, says string) {
 	t.Helper()
 	if !claim.Holds(errors.Is(err, errRefused), strings.Contains(fmt.Sprint(err), says)) {
@@ -445,7 +445,7 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// TestSplitOwed holds that kiln tend's owed message goes to both sessions of a build with a verify session, once each.
+// TestSplitOwed holds that a tend session's owed message goes to both sessions of a split build, once each.
 // Then the record owes neither anything.
 func TestSplitOwed(t *testing.T) {
 	t.Parallel()

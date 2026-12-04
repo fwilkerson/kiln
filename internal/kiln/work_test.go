@@ -58,7 +58,7 @@ func TestDueSeats(t *testing.T) {
 
 // TestProvedThenCode holds what kiln does with a verify session's later commit that changes a path it may not write.
 // The commit never joins the work. It goes back to the verify session as a round, with the refusal. A first proof
-// does the same. This holds whether or not the commit changes a test, for a spec's verify session and a fix's.
+// does the same. This holds with or without a changed test in the commit, for a spec's verify session and a fix's.
 func TestProvedThenCode(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -163,7 +163,8 @@ func TestRefusedCodeTakenOut(t *testing.T) {
 
 // TestFailedVerifyRun holds that only a verify session's run that ended with a result can answer by changing nothing.
 // After a proof that did not stand, a run that failed gets the proof's report again, as its next round. Past the last
-// round, the build stops as any setback there does. A run that answered with no change stops it as unproved.
+// round, the failed run stops the build, like any other setback. A run that answered with no change stops it as
+// unproved.
 func TestFailedVerifyRun(t *testing.T) {
 	t.Parallel()
 	const failed = `{"type":"result","is_error":true,"result":"API Error: 500 Internal server error"}`
@@ -268,8 +269,9 @@ func TestPassedProofWayOut(t *testing.T) {
 	}
 }
 
-// disprovedBuild is splitBuild's build of x after a proof that did not stand. kiln.json gives it rounds rounds, and
-// the verify session's test passes on main's code. It answers the proof's report, which kiln owes the session.
+// disprovedBuild is splitBuild's build of x after a proof that did not stand. Its kiln.json limits the build to the
+// number in rounds. The verify session's test passes on main's code. It answers the proof's report, which kiln owes
+// the session.
 func disprovedBuild(t *testing.T, rounds int) (*build, message) {
 	b, repo := splitBuild(t, false)
 	shell(t, repo, fmt.Sprintf(`echo '{"gate": ["true"], "rounds": %d}' >.kiln/kiln.json && `, rounds)+
@@ -293,7 +295,7 @@ func disprovedBuild(t *testing.T, rounds int) (*build, message) {
 	return b, owed[0]
 }
 
-// replies makes b's claude a program that prints reply, a stream line, to each run.
+// replies makes b's claude a program that prints reply, one line of claude's stream, to each run.
 func replies(t *testing.T, b *build, reply string) {
 	program := filepath.Join(t.TempDir(), "claude")
 	if err := os.WriteFile(program, []byte("#!/bin/sh\ncat >/dev/null\necho '"+reply+"'\n"), 0o700); err != nil {
