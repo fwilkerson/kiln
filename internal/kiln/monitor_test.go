@@ -219,6 +219,45 @@ func TestStatusNeverRan(t *testing.T) {
 	}
 }
 
+// TestFailedSessionRunsAgain holds that kiln status shows a failed session of an agent's monitor, with its error. The
+// monitor here has only an agent. Its next due run starts the agent again.
+func TestFailedSessionRunsAgain(t *testing.T) {
+	t.Parallel()
+	r, repo := scratchRepo(t)
+	writeAll(t, repo, map[string]string{configFile: `{"gate": ["true"], "acceptanceTests": "a/{spec}/"}`,
+		agentFile(buildRole): "Build it.\n", agentFile(verifyRole): "Test it.\n"})
+	writeMonitor(t, repo, "drift", map[string]string{monitorAgent: "Keep the docs true.\n",
+		settingsFile: `{"hours": 1}`})
+	shell(t, repo, "git add -A && git commit --quiet -m start")
+	dir := t.TempDir()
+	program := filepath.Join(dir, "claude")
+	failing := "#!/bin/sh\ncat >/dev/null\necho run >>" + dir + "/runs\n" +
+		`echo '{"type":"result","is_error":true,"result":"Invalid API key · Please run /login"}'` + "\nexit 1\n"
+	if err := os.WriteFile(program, []byte(failing), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	r.claude = claude.New(claude.Config{Program: program, Env: os.Environ(), Sessions: filepath.Join(dir, "sessions")})
+	env := r.env
+	runs := func() int { return strings.Count(shell(t, dir, "cat runs"), "run") }
+	r.env = append(env, nowVar+"=2026-11-14T10:00:00Z")
+	_ = r.MonitorRun(t.Context(), "", io.Discard)
+	first := runs()
+	var status strings.Builder
+	err := r.monitorStatus(t.Context(), &status)
+	if !claim.Holds(err == nil, strings.Contains(status.String(), "\ndrift: session failed, "),
+		strings.Contains(status.String(), "Invalid API key")) {
+		t.Errorf("kiln status shows the monitors:\n%s\n%v; want drift's session failed, with its error", &status, err)
+	}
+
+	r.env = append(env, nowVar+"=2026-11-14T11:00:00Z")
+	_ = r.MonitorRun(t.Context(), "", io.Discard)
+	if first == 0 || runs() != 2*first {
+		t.Errorf("claude ran %d times in the first run, and %d in all; want the second run to start it again", first,
+			runs())
+	}
+}
+
 // TestMonitorRunRefused holds that kiln monitor run runs each monitor kiln can read, beside one it refuses. It says
 // why it refused that one, and notifies of the refusal once. A run by the refused one's name refuses with the refusal.
 // kiln status and kiln tui list it as refused, with why, and the gauges still read the healthy monitor's.

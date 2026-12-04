@@ -1251,6 +1251,49 @@ func TestAcceptRetires(t *testing.T) {
 	}
 }
 
+// TestAcceptInterruptedRemovingWorktree holds what the next kiln accept does after an interrupted one. The interrupt
+// came as git removed the worktree, once main held the spec's retirement. The next run retires the spec no second
+// time. It drops the record, the branch and the worktree.
+func TestAcceptInterruptedRemovingWorktree(t *testing.T) {
+	t.Parallel()
+	r, repo := scratchRepo(t)
+	writeAll(t, repo, map[string]string{configFile: `{"gate": ["true"], "rounds": 1}`,
+		".kiln/specs/x.md": "# Spec 1: x\n\n- **Then**: it answers 42.\n"})
+	shell(t, repo, "git add -A && git commit --quiet -m start")
+	given(t, r, []*record{{Name: "x", State: landed, Build: "b-x"}}, nil)
+	stalled, goOn := stallGit(t, r, "worktree remove")
+	ctx, interrupt := context.WithCancel(t.Context())
+	first := make(chan error, 1)
+	go func() { first <- r.Accept(ctx, "x", io.Discard) }()
+	for !exists(stalled) {
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	const retired = "docs(x): retire the accepted spec"
+	retiredFirst := shell(t, repo, "git log -1 --format=%s main") == retired
+	interrupt()
+	if err := os.WriteFile(goOn, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	firstErr := <-first
+	var out strings.Builder
+	err := r.Accept(t.Context(), "x", &out)
+	k, readErr := r.store.read()
+	retirements := strings.Count(shell(t, repo, "git log --format=%s main"), retired)
+	branch := exec.Command("git", "rev-parse", "--verify", "--quiet", "refs/heads/kiln/x")
+	branch.Dir = repo
+	worktrees := shell(t, repo, "git worktree list")
+	if !claim.Holds(retiredFirst, firstErr != nil, err == nil, strings.Contains(out.String(), "\nx: accepted"),
+		readErr == nil, k.find("x") == nil, retirements == 1, branch.Run() != nil,
+		!strings.Contains(worktrees, "kiln/x"), !exists(string(r.tree("x")))) {
+		t.Errorf("main held the retirement as git stalled: %v. The interrupted kiln accept answered %v; the next "+
+			"answered %v, and said:\n%s\nThe book holds x %v, %v; main retires it %d times; git lists the worktrees:\n"+
+			"%s\nwant the next to accept x, with one retirement, and no record, branch or worktree of x",
+			retiredFirst, firstErr, err, &out, k.find("x") != nil, readErr, retirements, worktrees)
+	}
+}
+
 // TestAcceptDuringReinstall holds that kiln accept, refused while kiln is being reinstalled, changes nothing.
 func TestAcceptDuringReinstall(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
@@ -2509,13 +2552,15 @@ func TestGaugeTree(t *testing.T) {
 }
 
 // TestGaugeReadsNothing holds that a gauge whose command prints nothing read nothing in that landing. kiln says so,
-// and writes no reading, so kiln status keeps showing the last reading kiln took, with its landing.
+// and writes no reading, so kiln status keeps showing the last reading kiln took, with its landing. A gauge whose
+// command fails reads unknown, never the number it printed.
 func TestGaugeReadsNothing(t *testing.T) {
 	t.Parallel()
 	r, repo := scratchRepo(t)
 	t.Cleanup(func() { _ = removeTree(r.trees) })
 	writeAll(t, repo, map[string]string{configFile: `{"gate": ["true"]}`})
 	writeMonitor(t, repo, "n", map[string]string{"gauge": countTxt, "monitor.json": `{"atMost": 5}`})
+	writeMonitor(t, repo, "broken", map[string]string{"gauge": "echo 0; exit 3", "monitor.json": `{"atLeast": 0}`})
 	shell(t, repo, "git add . && git commit --quiet -m start")
 	var out strings.Builder
 	start := git.Rev(shell(t, repo, "git rev-parse HEAD"))
@@ -2533,7 +2578,8 @@ func TestGaugeReadsNothing(t *testing.T) {
 
 	var status strings.Builder
 	err := r.gaugeStatus(t.Context(), &status)
-	want := "gauge n: 1, line ≤ 5, at x's landing " + landings[0] + "\n"
+	want := "gauge broken: unknown, line ≥ 0, at x's landing " + landings[1] + "\n" +
+		"gauge n: 1, line ≤ 5, at x's landing " + landings[0] + "\n"
 	said := strings.Contains(out.String(), "x: gauge n: nothing to read in this landing, as its command printed "+
 		"nothing")
 	if !claim.Holds(err == nil, said, status.String() == want) {
