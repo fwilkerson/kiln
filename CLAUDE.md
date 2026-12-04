@@ -61,6 +61,10 @@ for macOS.
   Before a key, wait for a screen it acts on. `kiln tui`'s monitors are checked that way alone: no acceptance test
   drives them in a pseudo-terminal.
 - Comments: as the guide's "Comments" says. A comment inside a body says why, never what.
+- Inspections: a session kiln runs clears GoLand's findings in the files it changed, before its last commit. Commit,
+  then run `KILN_BASE=$(git merge-base main HEAD) sh .kiln/monitors/inspect/gauge`, which reads commits and takes
+  about 30 seconds. Clear each finding it prints in a file you may change, as `.kiln/monitors/inspect/agent.md`
+  "What you change" says.
 - Commits: [Conventional Commits](https://www.conventionalcommits.org), `type(scope): summary`, imperative and under
   72 characters. The body says why. `go test ./...` passes at each commit. In a session the developer runs, commit each
   change to main as soon as it passes, without asking. A session kiln runs commits on its branch, as kiln's
