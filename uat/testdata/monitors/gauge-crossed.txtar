@@ -1,9 +1,9 @@
 # A crossed gauge starts a fix, and the gauge holds the fix to its line, over what the fix changed.
+# Only the built binary shows: kiln monitor run reads the gauge over a fix's landing, beside its reading of main.
 
 # Given: a monitor that names a gauge, and a main that holds two files the gauge counts against its line. Main's
 # last commit changed neither file.
-# The agent's first turn changes one of the two files, and leaves it counting against the line. Its second turn
-# changes that file so that it no longer counts. No turn changes the other file.
+# The agent's turn changes one of the two files so that it no longer counts, and leaves the other.
 cp $WORK/_given/other.md other.md
 exec git add other.md
 exec git commit -q -m 'add other.md'
@@ -11,22 +11,7 @@ exec git commit -q -m 'add other.md'
 # When: kiln monitor run runs.
 exec kiln monitor run
 
-# Then: a fix starts.
-exists .claude-calls/fix/1/1/prompt
-
-# The agent's first message holds what the gauge printed of each of the two files, and the reading beside the
-# gauge's line.
-grep 'low: a\.txt' .claude-calls/fix/1/1/prompt
-grep 'low: b\.txt' .claude-calls/fix/1/1/prompt
-grep 'lows: 2, line ≤ 0, crossed' .claude-calls/fix/1/1/prompt
-
-# The gate fails after the first turn, and the agent's next message holds what the gauge printed of the file it
-# changed, and nothing of the other file.
-exists .claude-calls/fix/1/2/prompt
-grep 'low: a\.txt' .claude-calls/fix/1/2/prompt
-! grep 'b\.txt' .claude-calls/fix/1/2/prompt
-
-# The fix lands after the second turn, though the other file still counts against the line.
+# Then: the fix lands, though the other file still counts against the line.
 exec git show main:a.txt
 stdout '^fine a$'
 exec git show main:b.txt
@@ -42,7 +27,7 @@ stdout '^gauge lows: 0, line ≤ 0, at '
 ! stdout '^gauge lows: .*crossed'
 
 -- .kiln/kiln.json --
-{"gate": ["true"], "rounds": 2}
+{"gate": ["true"], "rounds": 1}
 -- .kiln/monitors/lows/gauge --
 n=0
 read=
@@ -72,15 +57,9 @@ low b
 other work
 -- claude.json --
 {
-  "fix": {"1": {
-    "1": [
-      {"tool": {"name": "Bash", "input": {"command": "echo 'low a, edited' >a.txt"}}},
-      {"result": {"result": "Edited a.txt."}}
-    ],
-    "2": [
-      {"tool": {"name": "Bash", "input": {"command": "echo 'fine a' >a.txt"}}},
-      {"result": {"result": "a.txt says fine."}}
-    ]
-  }},
+  "fix": {"1": {"1": [
+    {"tool": {"name": "Bash", "input": {"command": "echo 'fine a' >a.txt"}}},
+    {"result": {"result": "a.txt says fine."}}
+  ]}},
   "audit": {"1": {"1": [{"result": {"audit": {"read": 1}}}]}}
 }

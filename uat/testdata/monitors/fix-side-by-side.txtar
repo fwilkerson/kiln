@@ -1,4 +1,5 @@
-# A monitor's fix runs side by side.
+# A monitor's fix runs side by side, proves its tests before the gate, and lands.
+# Only the built binary shows: kiln monitor run proves a fix's tests before its first gate, and lands both sides.
 
 # Given: a monitor whose monitor.json says "workflow": "build-and-verify", and a check that finds a problem.
 # The check finds note.txt missing. The verify session's test reads note.txt, and the fix session writes it.
@@ -6,12 +7,7 @@
 # When: kiln monitor run fixes it.
 exec kiln monitor run
 
-# Then: the verify session's first run and the fix session's each start before the other's ends,
-exec jq -se 'def at(f): map(f) | index(true); (map(select(.kind=="build" and .monitor=="stale")) | last | .build) as $b | map(select(.build==$b)) | (.[at(.kind=="start" and .role=="verify")].session) as $v | (.[at(.kind=="start" and .role=="fix")].session) as $w | at(.kind=="start" and .role=="verify") < at(.kind=="end" and .session==$w) and at(.kind=="start" and .role=="fix") < at(.kind=="end" and .session==$v)' .git/kiln/ledger.jsonl
-
-# a proof gate failed before the first gate of both sessions' work,
-exec kiln ledger --kind gate
-stdout '"passed":false[^\n]*"proof":true'
+# Then: a proof gate failed before the first gate of both sessions' work,
 exec jq -se 'def at(f): map(f) | index(true); (map(select(.kind=="build" and .monitor=="stale")) | last | .build) as $b | map(select(.build==$b)) | at(.kind=="gate" and .proof==true and .passed!=true) as $p | at(.kind=="gate" and .proof!=true) as $g | $p != null and $g != null and $p < $g' .git/kiln/ledger.jsonl
 
 # and the fix lands.

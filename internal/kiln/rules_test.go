@@ -1692,6 +1692,21 @@ func TestGateSeesTheCommit(t *testing.T) {
 	}
 }
 
+// TestSidesAsQueued holds that a build's sides are kiln.json's when the spec was queued. A kiln.json that main commits
+// later, with a second acceptance path, changes no path a session may write.
+func TestSidesAsQueued(t *testing.T) {
+	t.Parallel()
+	b, repo, _ := landingBuild(t)
+	b.rec.Approved = git.Rev(shell(t, repo, `echo '{"workflow": "build-and-verify", "gate": ["true"], `+
+		`"acceptanceTests": "uat/{spec}/"}' >.kiln/kiln.json && git commit --quiet -am queued && git rev-parse HEAD`))
+	shell(t, repo, `echo '{"workflow": "build-and-verify", "gate": ["true"], `+
+		`"acceptanceTests": ["uat/{spec}/", "integration/{spec}/"]}' >.kiln/kiln.json && git commit --quiet -am two`)
+	s, err := b.sides(t.Context())
+	if err != nil || !claim.Holds(s.order == sideBySide, slices.Equal(s.acceptance, []string{"uat/x/"})) {
+		t.Errorf("the build's sides are %+v, %v; want side by side, with uat/x/ alone", s, err)
+	}
+}
+
 // TestFailedGate holds where a failed gate of the work goes. It goes back to the code session as a round, with the
 // gate's report, and starts no audit. Side by side, the verify session is owed nothing, and spends no round. There the
 // code session's next run opens with the note of the joined tests' files, before the gate's report.
@@ -2419,6 +2434,24 @@ func TestGaugeVerdict(t *testing.T) {
 		if want := fmt.Sprintf("%v %v %q %q", tc.ran, tc.fix, tc.summary, tc.found); err != nil || got != want {
 			t.Errorf("%s: got %s, %v; want %s", name, got, err, want)
 		}
+	}
+}
+
+// TestGaugePrompt holds what the fix's first message says of a crossed gauge. It names the gauge's path, its reading
+// beside its line, and each line printed above the number.
+func TestGaugePrompt(t *testing.T) {
+	t.Parallel()
+	s := config{}.shell(os.Environ())
+	c, err := s.measured(t.Context(), gaugeTreeOf(t, "echo low: a.txt; echo low: b.txt; echo 2"), counted, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	prompt := (&fixing{monitor: counted, checked: c}).prompt("")
+	want := "The monitor's gauge, `.kiln/monitors/count/gauge`, crossed its line over the whole repository: " +
+		"count: 2, line ≤ 0, crossed\n\nIt printed:\n\nlow: a.txt\nlow: b.txt\n\n"
+	if !strings.HasPrefix(prompt, want) {
+		t.Errorf("the fix's first message is\n%s\nwant it to open with\n%s", prompt, want)
 	}
 }
 
