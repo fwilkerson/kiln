@@ -217,6 +217,44 @@ func TestRecountAudit(t *testing.T) {
 	}
 }
 
+// TestAuditEndLine holds that an audit run's end line names each path the audit changed in its worktree, committed
+// or not. Then kiln puts the worktree back at the commit the audit read, so no build's commit holds the change.
+func TestAuditEndLine(t *testing.T) {
+	t.Parallel()
+	r, read := auditedRepo(t)
+	tree := r.auditTree("x")
+	shot := filepath.Join(string(tree), "shot.png")
+	if err := os.WriteFile(shot, []byte("a screen"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	note := exec.Command("sh", "-c", "echo a note > note.txt && git add note.txt && "+
+		"git -c user.name=t -c user.email=t@t commit --quiet -m note")
+	note.Dir = string(tree)
+	if out, err := note.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+
+	b := &build{r: r, rec: record{Name: "x"}, out: io.Discard}
+	end, err := b.endLine(t.Context(), claude.Launch{Session: "a", Role: auditRole, Dir: string(tree)}, read,
+		claude.Ended{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := fmt.Sprint(end.Changed); got != "[note.txt shot.png]" {
+		t.Errorf("the audit's end line names %s as changed, want [note.txt shot.png]", got)
+	}
+
+	head, changed, err := r.git.Status(t.Context(), tree)
+	switch {
+	case err != nil:
+		t.Fatal(err)
+	case head != read, len(changed) > 0:
+		t.Errorf("the audit's worktree is at %s with %v changed, want it back at %s, clean", head, changed, read)
+	}
+}
+
 // auditedRepo is a repository with one commit, and the audit of x's worktree detached at it. It answers the commit.
 func auditedRepo(t *testing.T) (*Repo, git.Rev) {
 	repo := t.TempDir()

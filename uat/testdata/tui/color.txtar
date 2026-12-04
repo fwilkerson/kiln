@@ -1,7 +1,8 @@
-# 8. Color marks what failed.
+# Color marks what failed, and what passed.
+# Only the built binary shows: kiln tui draws red and green in a real terminal.
 
-# Given: a build with a failed gate, a refused call and a passed gate.
-# Its first run writes to specs/, which kiln's hook refuses, and code the gate fails. Its second fixes the code.
+# Given: a build with a failed gate and a passed gate.
+# Its first run writes code the gate fails. Its second fixes the code.
 exec kiln queue x
 exec kiln fire
 stdout '^x: landed on main'
@@ -12,12 +13,9 @@ screen 'builds of x · approved once'
 keys enter
 screen '^x · build 1 · '
 
-# Then: the failed gate and the refusal are drawn in one color, and the passed gate in another, each beside a glyph
-# that says the same.
+# Then: the failed gate is drawn in red, and the passed gate in green, each beside a glyph that says the same.
 screen '^ +gate +✗ failed '
 color red '✗ failed'
-screen '^✗ +1 +refused: '
-color red '✗   1  refused: '
 screen '^ +gate +✓ passed · landing '
 color green '✓ passed · landing'
 
@@ -31,7 +29,6 @@ color green '✓ passed · landing'
 {
   "build": {"1": {
     "1": [
-      {"tool": {"name": "Write", "input": {"file_path": ".kiln/specs/x.md", "content": "changed"}}},
       {"tool": {"name": "Bash", "input": {"command": "cp -R \"$WORK/_given/wrong/.\" ."}}},
       {"result": {"result": "Built x."}}
     ],

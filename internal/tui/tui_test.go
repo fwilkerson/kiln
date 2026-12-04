@@ -389,8 +389,9 @@ func TestGateMarks(t *testing.T) {
 }
 
 // TestBuildRuns holds a build's screen. Its title names the approval, the tests and the outcome. It shows each run in
-// order, with its role, why it started, its time, turns, cost and failed calls. Each gate shows between the runs, and
-// a last row says how the build ended.
+// order, with its role, why it started, its time, turns, cost and failed calls. Below an audit's run, a red row names
+// each path the audit changed in the build's tree. Each gate shows between the runs, and a last row says how the build
+// ended.
 func TestBuildRuns(t *testing.T) {
 	at := time.Now().Add(-time.Hour)
 	run := func(role, why string, turns int, cost float64, failed int) *Run {
@@ -404,18 +405,37 @@ func TestBuildRuns(t *testing.T) {
 		return &Gate{Start: at, End: at.Add(time.Second), Passed: passed, Landing: landing}
 	}
 
+	audit := run("audit", "audit, try 1", 1, 0.75, 0)
+	audit.Changed = []string{"shot.png"}
 	b := &Build{Spec: "x", Approved: "0123456789abcdef", Size: 1, Started: at, Outcome: "landed", Ended: Landed,
 		Steps: []Step{
 			run("build", "first run", 2, 0.50, 1), gate(false, false), run("build", "round 1 of 1", 1, 0.25, 0),
-			gate(true, false), run("audit", "audit, try 1", 1, 0.75, 0), run("build", "audit's findings", 1, 0.25, 0),
-			gate(true, false), gate(true, true)}}
+			gate(true, false), audit, run("build", "audit's findings", 1, 0.25, 0), gate(true, false),
+			gate(true, true)}}
 	src := source{specs: []Spec{{Name: "x", State: UAT, Builds: []*Build{b}}}}
-	shows(t, drive(t, src, "x", sized(120, 30), press(tea.KeyEnter)),
+	m := drive(t, src, "x", sized(120, 30), press(tea.KeyEnter))
+	shows(t, m,
 		`(?m)^x · build 1 · approved at 0123456789ab · 1 test · ✓ landed *$`, `(?m)^ +run +took +turns +cost +failed`,
 		`(?m)^1 +build +first run +\S+ +2 +\$0\.50 +1 .*\n +gate +✗ failed +\S+\n2 +build +round 1 of 1 +\S+ +1 +`+
-			`\$0\.25 +0 .*\n +gate +✓ passed +\S+\n3 +audit +audit, try 1 +\S+ +1 +\$0\.75 +0 .*\n4 +build +`+
-			`audit's findings +\S+ +1 +\$0\.25 +0 .*\n +gate +✓ passed +\S+\n +gate +✓ passed · landing +\S+\n +`+
-			`✓ landed *$`)
+			`\$0\.25 +0 .*\n +gate +✓ passed +\S+\n3 +audit +audit, try 1 +\S+ +1 +\$0\.75 +0 .*\n +✗ changed the `+
+			`tree: shot\.png *\n4 +build +audit's findings +\S+ +1 +\$0\.25 +0 .*\n +gate +✓ passed +\S+\n +gate +`+
+			`✓ passed · landing +\S+\n +✓ landed *$`)
+	if got := colorOf(t, m, "✗ changed the tree"); !sameColor(got, dark.failed.GetForeground()) {
+		t.Errorf("the audit's changed tree is drawn in %v, want red:\n%s", got, screenOf(m))
+	}
+}
+
+// TestRefusedCause holds that a build's screen lists a refused call among its failed calls by cause, in red.
+func TestRefusedCause(t *testing.T) {
+	now := time.Now()
+	r := &Run{Role: "build", Session: "s", Why: "first run", Start: now, End: now, Totals: claude.Totals{
+		Failed: []claude.Failure{{Tool: "Write", Input: ".kiln/specs/x.md", Cause: "no", Refused: true}}}}
+	src := source{specs: []Spec{{Name: "x", State: UAT, Builds: []*Build{{Spec: "x", Started: now, Steps: []Step{r}}}}}}
+	m := drive(t, src, "x", sized(120, 30), press(tea.KeyEnter))
+	shows(t, m, `(?m)^✗ +1 +refused: no +Write \.kiln/specs/x\.md`)
+	if got := colorOf(t, m, "✗   1  refused: no"); !sameColor(got, dark.failed.GetForeground()) {
+		t.Errorf("the refused call's cause is drawn in %v, want red:\n%s", got, screenOf(m))
+	}
 }
 
 // TestSpecText holds that s opens the spec as its build's approval held it. It does so from a run as from a build.
@@ -638,6 +658,27 @@ func TestLiveRun(t *testing.T) {
 	tops("call 17 ")
 	m = sendAll(m, press('g'))
 	tops("Built x.")
+}
+
+// TestResumedRun holds the screen of a run that resumed its session after a failed gate, and is still running. Home's
+// now panel names its round, and opens it. Its title names the run, its round and its role. Below the title come its
+// time, its idle time, its refused calls, and its unknown cost.
+func TestResumedRun(t *testing.T) {
+	now := time.Now()
+	first := &Run{Role: "build", Session: "s", Why: "first run", Start: now.Add(-time.Hour), End: now.Add(-time.Hour)}
+	round := &Run{Role: "build", Session: "s", Why: "round 1 of 3", Round: 1, Rounds: 3, Start: now.Add(-time.Minute),
+		To: -1}
+	calls := claude.Recounted{Written: now, Actions: []claude.Action{
+		{At: now, Tool: "Write", Input: ".kiln/specs/x.md", Failed: true, Refused: true, Cause: "no"},
+		{At: now, Tool: "Bash", Input: "touch waiting", Open: true}}}
+	b := &Build{Spec: "x", Started: first.Start, Steps: []Step{first, &Gate{Start: now, End: now}, round}}
+	src := source{specs: []Spec{{Name: "x", State: Running, Builds: []*Build{b}}},
+		calls: map[string]claude.Recounted{"s": calls}}
+	m := drive(t, src, "", sized(120, 30))
+	shows(t, m, `▶ x · build role · round 1 of 3 · running`)
+	shows(t, sendAll(m, press(tea.KeyTab), press(tea.KeyEnter)),
+		`(?m)^x · build 1 · run 2: round 1 of 3 · build role · session `,
+		`(?m)^▶ running \S+ · idle \d+:\d\d · .* · 1 refused · .*cost \?`)
 }
 
 // TestNewBuild holds that a new build leaves both of home's selections where they were. So does a spec that moves

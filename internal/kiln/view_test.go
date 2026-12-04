@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -113,7 +115,8 @@ func TestView(t *testing.T) {
 }
 
 // TestBuildsApart holds that a spec approved twice reads as two builds, oldest first. Each holds only its own runs
-// and gates, its own outcome, and the cost of its own runs. Each run holds the totals of its own end line.
+// and gates, its own outcome, and the cost of its own runs. Each run holds the totals and changed paths of its own
+// end line.
 func TestBuildsApart(t *testing.T) {
 	r := &Repo{store: store{dir: t.TempDir()}}
 	at := time.Now().Add(-time.Hour)
@@ -125,10 +128,11 @@ func TestBuildsApart(t *testing.T) {
 		}
 	}
 
-	run := func(build, role string, why reason, cost float64) {
+	run := func(build, role string, why reason, cost float64, changed ...string) {
 		session := build + "-" + role
 		line(build, entry{Kind: startKind, Role: role, Session: session, PID: os.Getpid(), reason: why})
-		line(build, entry{Kind: endKind, Session: session, Ended: endedResult, Totals: &claude.Totals{CostUSD: &cost}})
+		line(build, entry{Kind: endKind, Session: session, Ended: endedResult, Totals: &claude.Totals{CostUSD: &cost},
+			Changed: changed})
 	}
 
 	line("b-1", entry{Kind: builtKind, Spec: "b"})
@@ -138,7 +142,7 @@ func TestBuildsApart(t *testing.T) {
 	line("b-2", entry{Kind: builtKind, Spec: "b"})
 	run("b-2", "build", reason{Why: whyFirst}, 0.20)
 	line("b-2", entry{Kind: gateKind, End: at, Passed: true})
-	run("b-2", "audit", reason{Why: whyAudit, Try: 1}, 0.01)
+	run("b-2", "audit", reason{Why: whyAudit, Try: 1}, 0.01, "shot.png")
 	line("b-2", entry{Kind: outcomeKind, Outcome: outLanded})
 
 	specs, err := view{r}.Specs(context.Background())
@@ -165,7 +169,7 @@ func TestBuildsApart(t *testing.T) {
 
 	want := []string{
 		"b stopped $0.10: first run ended $0.10, gate failed",
-		"b landed $0.21: first run ended $0.20, gate passed, audit, try 1 ended $0.01",
+		"b landed $0.21: first run ended $0.20, gate passed, audit, try 1 ended $0.01 changed [shot.png]",
 	}
 	if g, w := strings.Join(got, "\n"), strings.Join(want, "\n"); g != w {
 		t.Errorf("the view reads\n%s\nwant\n%s", g, w)
@@ -206,13 +210,18 @@ func shownReadings(readings []tui.Reading) []string {
 	return shown
 }
 
-// shownCosted words a step as shownStep does, then a run's own cost, when known.
+// shownCosted words a step as shownStep does, then a run's own cost, when known, and the paths it changed.
 func shownCosted(step tui.Step) string {
+	shown := shownStep(step)
 	if r, ok := step.(*tui.Run); ok && r.Totals.CostUSD != nil {
-		return fmt.Sprintf("%s $%.2f", shownStep(step), *r.Totals.CostUSD)
+		shown += fmt.Sprintf(" $%.2f", *r.Totals.CostUSD)
 	}
 
-	return shownStep(step)
+	if r, ok := step.(*tui.Run); ok && len(r.Changed) > 0 {
+		shown += fmt.Sprintf(" changed %v", r.Changed)
+	}
+
+	return shown
 }
 
 func shownStep(step tui.Step) string {
@@ -232,6 +241,66 @@ func shownStep(step tui.Step) string {
 	}
 
 	return "?"
+}
+
+// TestResumedRunReadsItsOwn holds that a run which resumes its session starts where the session's stream ended.
+// The view reads that run's calls alone, and none of the earlier run's.
+func TestResumedRunReadsItsOwn(t *testing.T) {
+	t.Parallel()
+	program := filepath.Join(t.TempDir(), "claude")
+	calling := `#!/bin/sh
+cat >/dev/null
+n=$(($(cat "$0.n" 2>/dev/null || echo 0) + 1))
+echo $n >"$0.n"
+echo '{"type":"assistant","message":{"id":"m'$n'","content":[{"type":"tool_use","id":"t'$n'","name":"Bash",'\
+'"input":{"command":"call of run '$n'"}}],"usage":{}}}'
+echo '{"type":"result","result":"Done."}'
+`
+	if err := os.WriteFile(program, []byte(calling), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	r := &Repo{store: store{dir: t.TempDir()},
+		claude: claude.New(claude.Config{Program: program, Sessions: filepath.Join(t.TempDir(), "sessions")})}
+	b := &build{r: r, rec: record{Name: "x", Build: "b1"}, out: io.Discard}
+	b.set(nil, entry{Kind: builtKind, Spec: "x"})
+	l := claude.Launch{Session: "0b0f5f6e-6d2a-4c38-9d3e-1f2a3b4c5d6e", Role: buildRole, Prompt: "Build x.",
+		Dir: t.TempDir(), Silence: time.Minute}
+	for _, why := range []reason{{Why: whyFirst}, {Why: whyGate, Round: 1, Rounds: 3}} {
+		if _, err := b.runOnce(t.Context(), l, why, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	specs, err := view{r}.Specs(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var calls []string
+	for _, step := range specs[0].Builds[0].Steps {
+		run, ok := step.(*tui.Run)
+		if !ok {
+			continue
+		}
+
+		counted, err := view{r}.Recount(run)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var inputs []string
+		for _, a := range counted.Actions {
+			inputs = append(inputs, a.Input)
+		}
+
+		calls = append(calls, fmt.Sprintf("%s: %s", run.Why, strings.Join(inputs, ", ")))
+	}
+
+	want := "first run: call of run 1\nround 1 of 3: call of run 2"
+	if got := strings.Join(calls, "\n"); got != want {
+		t.Errorf("the view reads each run's calls as\n%s\nwant\n%s", got, want)
+	}
 }
 
 // TestBeforeSpec3 holds how the view reads lines kiln wrote before spec 3, whose end lines hold no stream length. A
