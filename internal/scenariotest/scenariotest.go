@@ -174,7 +174,7 @@ func (t tests) Run() int {
 	return t.m.Run()
 }
 
-// buildKiln builds kiln into bin, with the build tags tags, and lists the files it is built from in kilnSource.
+// buildKiln builds kiln into bin with tags as build tags, and lists kiln's source files in kilnSource.
 func buildKiln(bin, tags string) error {
 	build := exec.Command("go", "build", "-tags", tags, "-o", filepath.Join(bin, "kiln"), kilnCommand)
 	if out, err := build.CombinedOutput(); err != nil {

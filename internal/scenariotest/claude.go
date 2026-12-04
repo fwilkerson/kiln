@@ -148,7 +148,7 @@ func (a ClaudeAudit) check() error {
 	return nil
 }
 
-// text is the reply a, in the form of kiln's contract.
+// text is the audit's reply, in the form of kiln's contract.
 func (a ClaudeAudit) text() string {
 	var b strings.Builder
 	if a.Prose != "" {

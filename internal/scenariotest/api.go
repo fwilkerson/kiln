@@ -23,7 +23,7 @@ func apiURL(work string) (string, error) {
 }
 
 // apiListener starts the stand-in once, and answers its address. A request's path is a script's $WORK. While that
-// script's offlineFile exists, the stand-in closes the request's connection with no reply. Otherwise it replies 404,
+// script's offlineFile exists, the stand-in closes the request's connection with no reply. Otherwise, it replies 404,
 // as Claude's API replies to a request with no sign-in.
 var apiListener = sync.OnceValues(func() (string, error) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")

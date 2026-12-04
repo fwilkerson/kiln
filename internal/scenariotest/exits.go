@@ -21,7 +21,7 @@ import (
 //
 //	exits <status> <program> [args...]
 //
-// It runs the program with exits's own input, output and variables, and exits 0 when the program ends with status.
+// It runs the program with the input, output and variables of exits. It exits 0 when the program ends with status.
 func exitsMain() int {
 	const usage = "usage: exits <status> <program> [args...], with a status from 1 to 255"
 	args := os.Args[1:]
@@ -30,7 +30,7 @@ func exitsMain() int {
 		return 2
 	}
 
-	// A bit size of 8 limits the status to 255, as a process's own is.
+	// A bit size of 8 limits the status to 255, the highest status of a process.
 	want, err := strconv.ParseUint(args[0], 10, 8)
 	if err != nil || want == 0 {
 		fmt.Fprintln(os.Stderr, usage)
@@ -42,7 +42,7 @@ func exitsMain() int {
 	return exits(int(want), cmd, os.Stderr)
 }
 
-// exits runs cmd, and answers 0 when cmd ends with the status want. Otherwise it writes what cmd ended with to
+// exits runs cmd, and answers 0 when cmd ends with the status want. Otherwise, it writes what cmd ended with to
 // stderr, and answers 1. A signal that ends cmd gives it the status sh reports: 128 plus the signal's number. exits
 // passes SIGINT and SIGTERM on to cmd, since a script's kill signals exits itself.
 func exits(want int, cmd *exec.Cmd, stderr io.Writer) int {

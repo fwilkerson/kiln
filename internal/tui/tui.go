@@ -121,8 +121,8 @@ const (
 	Landed
 	// CutShort is a build that kiln dropped before it ended.
 	CutShort
-	// The States below are a monitor's alone. Its last fix may stand at Running, Stopped, Waits, Rejected, Landed or
-	// CutShort too. A held monitor stands where the fix that holds it ended.
+	// NeverRun and the States after it are a monitor's alone. By its last fix, a monitor may also stand at an earlier
+	// State, such as Queued, Halted or Landed. A held monitor stands where the fix that holds it ended.
 	NeverRun
 	Healthy
 	NeedsYou
