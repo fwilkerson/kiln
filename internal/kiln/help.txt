@@ -550,10 +550,23 @@ command past it refuses the commit.
 Each queue is a new build, with its own ID. kiln's ledger records every build, session run and gate, and how each
 build ended. A build's time is its session runs' time plus its gates'. A pause for a usage limit adds nothing. Its
 turns, cost and failed calls sum its runs. A number kiln could not read shows as unknown, never as zero. A landed
-build's commit holds its time, cost, turns and failed calls. An accepted fix's landing commit adds a line before
-them, which names each file changed since kiln accept:
+build's commit holds its time, cost, turns and failed calls, in its last line. The commit that lands a monitor's fix
+holds each reply of the fix's agent, in order, above that last line:
+
+	fix(tui): keep each row linear
+
+	kiln fixed it for the monitor inspect, from main at 77937d478365.
+
+	<the agent's first reply>
+
+	<the agent's next reply>
 
 	Changed since kiln accept: <path>, <path>
+	Build: 14 min · $3.53 · 75 turns · 0 failed calls
+
+A reply's last line stays out of the commit when that line is a JSON object, such as a title. The landing of an
+accepted fix keeps the replies from before kiln accept, and adds none. Its commit names each file changed since kiln
+accept, when one changed.
 
 # kiln ledger
 

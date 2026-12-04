@@ -687,11 +687,16 @@ func (b *build) landingTitle() string {
 }
 
 // landing is the message of the commit that lands the build, under its title. It holds the build's time, cost,
-// turns and failed calls, so git log shows what each landed build cost.
+// turns and failed calls, so git log shows what each landed build cost. A fix's holds each reply of the fix's agent
+// first, so git log shows what the agent reported.
 func (b *build) landing() string {
 	// The body names no step, so any step's message gives it.
 	_, body, _ := strings.Cut(b.message(""), "\n")
 	message := b.landingTitle() + "\n" + body + "\n"
+	if len(b.rec.Replies) > 0 {
+		message += strings.Join(b.rec.Replies, "\n\n") + "\n\n"
+	}
+
 	if b.fix != nil && len(b.fix.since) > 0 {
 		message += "Changed since kiln accept: " + strings.Join(b.fix.since, ", ") + "\n"
 	}

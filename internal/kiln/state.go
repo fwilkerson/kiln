@@ -83,6 +83,9 @@ type record struct {
 	Monitor bool `json:"monitor,omitempty"`
 	// Title is the title the fix's agent last gave the commit that lands it, in place of kiln's own.
 	Title string `json:"title,omitempty"`
+	// Replies are the replies of the fix's agent, in order, each without the last line that titles the commit. The
+	// commit that lands the fix holds them.
+	Replies []string `json:"replies,omitempty"`
 	// Tended is true from when kiln tend queues the stopped build until a kiln takes it. Any run in the specs'
 	// lane takes it meanwhile. A build halted since then waits for kiln fire, as any halted build does.
 	Tended bool `json:"tended,omitempty"`
@@ -378,7 +381,7 @@ func (b *book) accept(name Spec) (record, error) {
 		*r = record{Name: name, State: queued, Approved: r.Approved, Build: r.Build, Code: r.Code.again(),
 			Verify: r.Verify.again(), OldTests: r.OldTests, Tested: r.Tested, Proof: r.Proof, Proved: r.Proved,
 			Told: r.Told, Limit: r.Limit, Audited: r.Audited, Accepted: true, AcceptedAt: r.AcceptedAt,
-			Before: r.Before, Monitor: r.Monitor, Title: r.Title}
+			Before: r.Before, Monitor: r.Monitor, Title: r.Title, Replies: r.Replies}
 	}
 
 	return was, nil

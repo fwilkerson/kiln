@@ -336,6 +336,17 @@ func titleOf(text string) string {
 	return t.Title
 }
 
+// reportOf is an agent's reply without its last line, when that line is a JSON object, such as a title.
+func reportOf(text string) string {
+	last, above := lastOf(text)
+	var object map[string]any
+	if jsonLine(last, &object) {
+		return strings.TrimSpace(above)
+	}
+
+	return strings.TrimSpace(text)
+}
+
 // conventionalTitle is true of a title of at most titleMax characters, as Conventional Commits writes one.
 func conventionalTitle(title string) bool {
 	return utf8.RuneCountInString(title) <= titleMax && conventional.MatchString(title)
@@ -367,7 +378,8 @@ func (f *fixing) launch(ctx context.Context, b *build, s seatName, prompt string
 }
 
 // heard ends the fix once the session failed, or asked for the developer. Otherwise, the fix session's reply may
-// title the landing. A landing keeps the title of the fix the developer accepted.
+// title the landing, and the landing's commit holds the reply's report. A landing keeps the title and the replies of
+// the fix the developer accepted.
 func (f *fixing) heard(b *build, s seatName, ended claude.Ended) answer {
 	rec := b.now()
 	f.ending.Lock()
@@ -381,7 +393,7 @@ func (f *fixing) heard(b *build, s seatName, ended claude.Ended) answer {
 		return answer{}
 	}
 
-	return answer{title: titleOf(ended.Text)}
+	return answer{title: titleOf(ended.Text), report: reportOf(ended.Text)}
 }
 
 func (*fixing) asks() string { return "what the monitor found" }

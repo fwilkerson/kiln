@@ -2706,6 +2706,23 @@ func TestLandedFixSummary(t *testing.T) {
 	}
 }
 
+// TestLandingHoldsReplies holds that the commit that lands a fix holds each reply of the fix's agent, in order. The
+// last line of a reply that titles the commit stays out.
+func TestLandingHoldsReplies(t *testing.T) {
+	b := gaugedFix(t, "echo fine >a.txt", checkScript)
+	replies := []string{"I moved two checks.\n{\"title\": \"fix(m): mend a.txt\"}", "I answered the audit.\n"}
+	for _, text := range replies {
+		run := &turn{seat: codeSeat, heard: func(ended claude.Ended) answer { return b.fix.heard(b, codeSeat, ended) }}
+		run.ends(claude.Ended{Text: text})(&b.rec)
+	}
+
+	const want = "fix(m): mend a.txt\n\nkiln fixed it for the monitor m, from main at .\n\nI moved two checks.\n\n" +
+		"I answered the audit.\n\nBuild: "
+	if got := b.landing(); !strings.HasPrefix(got, want) {
+		t.Errorf("the landing's commit says:\n%s\nwant it to start:\n%s", got, want)
+	}
+}
+
 // TestFixEndSums holds that a fix's end prints its time, cost, turns and failed calls, as a spec's build does.
 func TestFixEndSums(t *testing.T) {
 	b := gaugedFix(t, "echo fine >a.txt", checkScript)

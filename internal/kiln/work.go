@@ -501,11 +501,12 @@ type turn struct {
 	over  bool
 }
 
-// answer is what a run's reply asks: the build's end, a message to the other seat, or a title.
+// answer is what a run's reply gives: the build's end, the other seat's message, a title, or a report.
 type answer struct {
-	over  bool
-	owed  *message
-	title string
+	over   bool
+	owed   *message
+	title  string
+	report string
 }
 
 // starts is the change of the write that holds t's start line: it marks the run, at streamed. A nil turn changes
@@ -543,6 +544,9 @@ func (t *turn) ends(ended claude.Ended) func(*record) {
 		}
 
 		r.Title = cmpOr(a.title, r.Title)
+		if a.report != "" {
+			r.Replies = append(r.Replies, a.report)
+		}
 	}
 }
 
