@@ -40,8 +40,10 @@
 //	hooks.PreToolUse        Hook, before each Edit, Write, MultiEdit and NotebookEdit, when set
 //
 // The session inherits what [proc.Session] keeps of Config.Env. Run adds CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 and
-// CLAUDE_CODE_RESUME_INTERRUPTED_TURN=1. Run runs the session by [proc.RunSession], which kills every process the
-// session left behind.
+// CLAUDE_CODE_RESUME_INTERRUPTED_TURN=1. Run sets BASH_DEFAULT_TIMEOUT_MS and BASH_MAX_TIMEOUT_MS too. So Claude Code
+// kills a session's command after 15 minutes. A call may give a timeout of its own, of at most 30 minutes. Claude
+// Code's own 2 minutes would kill a test suite that the session waits for. Run runs the session by
+// [proc.RunSession], which kills every process the session left behind.
 //
 // A session that prints nothing for Launch.Silence is hung. Run kills it, with each process it started, and answers
 // a *Silent.
@@ -175,6 +177,13 @@ const (
 	stderrFile = "stderr"
 )
 
+// bashDefault is how long a session's command may run when its call gives no timeout. bashMax is the longest timeout
+// a call may give.
+const (
+	bashDefault = 15 * time.Minute
+	bashMax     = 30 * time.Minute
+)
+
 var uuid = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 // Run starts the session l names and waits for it to end. Its error is one that kept the session from starting, or
@@ -283,7 +292,10 @@ func arguments(l Launch, dir string, begun bool) []string {
 }
 
 func sessionEnv(env []string) []string {
-	own := []string{"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1", "CLAUDE_CODE_RESUME_INTERRUPTED_TURN=1"}
+	own := []string{"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1", "CLAUDE_CODE_RESUME_INTERRUPTED_TURN=1",
+		fmt.Sprintf("BASH_DEFAULT_TIMEOUT_MS=%d", bashDefault.Milliseconds()),
+		fmt.Sprintf("BASH_MAX_TIMEOUT_MS=%d", bashMax.Milliseconds())}
+	// Of two values of one variable, the last wins. So these replace any that kiln's environment holds.
 	return append(proc.Session.Env(env), own...)
 }
 

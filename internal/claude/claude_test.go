@@ -160,6 +160,26 @@ const echoing = `#!/bin/sh
 printf '{"type":"result","is_error":false,"result":"%s %s"}\n' "$2" "$(cat)"
 `
 
+// TestBashTimeouts holds how long a session's command may run before Claude Code kills it. Run sets both limits, over
+// any that kiln's environment holds.
+func TestBashTimeouts(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	program := filepath.Join(dir, "claude")
+	script := "#!/bin/sh\ncat >/dev/null\n" + `printf '{"type":"result","is_error":false,"result":"%s %s"}\n' ` +
+		`"$BASH_DEFAULT_TIMEOUT_MS" "$BASH_MAX_TIMEOUT_MS"` + "\n"
+	if err := os.WriteFile(program, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	env := append(os.Environ(), "BASH_DEFAULT_TIMEOUT_MS=1", "BASH_MAX_TIMEOUT_MS=2")
+	c := claude.New(claude.Config{Program: program, Env: env, Sessions: filepath.Join(dir, "sessions")})
+	l := claude.Launch{Session: claude.NewID(), Role: "build", Prompt: "Build x.", Dir: dir, Silence: time.Hour}
+	if ended, err := c.Run(t.Context(), l); err != nil || ended.Text != "900000 1800000" {
+		t.Errorf("Run answered %q, %v; want 15 and 30 minutes, in milliseconds", ended.Text, err)
+	}
+}
+
 // TestBegun holds that Run starts a session with First while its stream holds no line. Run resumes it once the stream
 // holds one. A kiln killed before a session's first line leaves a session Claude Code never held.
 func TestBegun(t *testing.T) {
