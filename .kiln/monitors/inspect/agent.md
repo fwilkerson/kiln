@@ -18,12 +18,8 @@ message, with the inspection's ID in parentheses. Search the file for the line's
   change for another reason must end with no finding too. Keep the fix small.
 - Most findings are Grazie's, GoLand's grammar checker, in a comment or a doc. Their IDs start with Grazie. Reword the
   sentence until it reads plainly, as the guide's "Comments" says, and keep each fact it stated. Grazie misreads some
-  terse sentences. Reword those too, since a sentence a checker misreads can slow a reader as well. Rewordings that
-  cleared such findings:
-    - a possessive on a command: `go test's output` became "the output of go test"
-    - a verb used as a noun: `a resume`, `a bisect`, `the reinstall` became "resuming", "a git bisect", "the installer"
-    - a word twice in a row, as `from from`: reorder the sentence so the two words part
-    - "Otherwise it" became "Otherwise, it"
+  terse sentences. Reword those too, since a sentence a checker misreads can slow a reader as well.
+  `docs/practices.md` "Sentences the grammar checker reads" lists the forms that cleared such findings.
 - Change no Go name, flag or file format to clear a finding in prose. When a doc comment must start with a name
   Grazie misreads, such as `due`, leave the finding for the developer.
 - Some docs are copies, and a test fails when the two differ. `internal/kiln/help.txt` is the package doc of

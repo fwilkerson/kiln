@@ -24,6 +24,24 @@ differ, this file decides for kiln.
 - The `docs` monitor, in `.kiln/monitors/docs/`, reads the docs of each package whose code changed against that code.
   Its fix lands without `kiln accept`.
 
+### Sentences the grammar checker reads
+
+GoLand's grammar checker reads each comment and each doc. The gauge of the `inspect` monitor counts each sentence the
+checker flags, and its line is 0. The checker misreads some terse sentences, and such a sentence can slow a reader too.
+So write the form on the left, which the checker and a reader both follow:
+
+| Write                               | In place of                 | The rule                                      |
+|-------------------------------------|-----------------------------|-----------------------------------------------|
+| the timeout of go test              | `go test's timeout`         | A command or a code name takes no possessive. |
+| the error for the path p            | `the error of p`            | A code name follows the noun that names it.   |
+| Otherwise, it answers nil.          | `Otherwise it answers nil.` | A comma follows an opening "Otherwise".       |
+| the reason for the stop             | `the stop's why`            | A noun stands where a noun belongs.           |
+| resuming the session                | `a resume`                  | A verb is not used as a noun.                 |
+| It reads the path that git printed. | `It reads from from.`       | No word falls twice in a row.                 |
+
+A doc comment starts with the name it documents, and the checker reads some names as words, such as `due`. The
+developer keeps such a finding in `.kiln/monitors/inspect/lib/kept`, which the gauge leaves out.
+
 ## Tests
 
 - Prove a rule with the cheapest test that fails when the rule breaks, among those the session may write. A test

@@ -36,6 +36,8 @@ contract" and "Mechanical checks". This work rests on the guide's "Docs are the 
 - Run `go vet ./...` and `go test -p 2 -timeout 30m ./...`. Format each Go file with `gofmt`, and run
   `go tool style -l .`.
 - Read `go doc` on each package you changed, as its reader does.
+- Run the `prose` agent as a subagent on the sentences you changed. Give it each file and the lines to judge. Fix
+  each piece it rejects, then run it once more on the pieces you fixed.
 
 ## When to ask for the developer
 

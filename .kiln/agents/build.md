@@ -37,3 +37,9 @@ decided and why.
   you add scores 10. When a file you change scores lower, fix the code. When a file listed in `held`, in
   `style_test.go`, reaches 10, delete its line. Never add a line to `held`, and never lower one.
 - Format each Go file with `gofmt`.
+
+## Prose
+
+Before you end your turn, run the `prose` agent as a subagent on the prose you wrote or changed. Give it each file
+and the lines to judge, so it judges your sentences and no others. Fix each piece it rejects, then run it once more on
+the pieces you fixed.
