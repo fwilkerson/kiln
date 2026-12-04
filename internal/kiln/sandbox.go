@@ -56,8 +56,8 @@ func (b *build) kept(s sides, role string) string {
 }
 
 // reached adds to l what kiln.json at main's tip says a session reaches. Those are the hosts its commands reach, the
-// paths beside its worktree they write, and the MCP servers it calls. Its commands may reach Unix sockets
-// too. It adds how long the session may print nothing.
+// paths beside its worktree they write, and the MCP servers it calls. A session's shell prints those paths. Its
+// commands may reach Unix sockets too. It adds how long the session may print nothing.
 func (r *Repo) reached(ctx context.Context, l claude.Launch) (claude.Launch, error) {
 	_, c, err := r.mainConfig(ctx)
 	if err != nil {
@@ -65,7 +65,7 @@ func (r *Repo) reached(ctx context.Context, l claude.Launch) (claude.Launch, err
 	}
 
 	for _, command := range c.WritablePathCommands {
-		paths, err := r.printed(ctx, c.shell(r.env), command)
+		paths, err := r.printed(ctx, c.shell(r.env).inSession(), command)
 		if err != nil {
 			return l, err
 		}

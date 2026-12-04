@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -22,6 +23,8 @@ type projectShell struct {
 	limit time.Duration
 	// bound names the setting that gave limit, for the message of what kiln killed.
 	bound string
+	// login is the shell that starts sh, so sh inherits what its startup files export. Empty starts sh alone.
+	login string
 }
 
 // kilnVar names the path of the kiln that runs a script. The script runs it in place of a kiln on the PATH.
@@ -30,6 +33,18 @@ const kilnVar = "KILN"
 // with is s, with vars added to its env, such as "KILN_BASE=<commit>".
 func (s projectShell) with(vars ...string) projectShell {
 	s.env = append(slices.Clone(s.env), vars...)
+	return s
+}
+
+// inSession is s, run as a session's shell runs a command. The shell that SHELL names in s.env starts sh, when it is
+// zsh or bash, and /bin/zsh does otherwise. So command sees what that shell's startup files export, such as GOPATH.
+func (s projectShell) inSession() projectShell {
+	s.login = "/bin/zsh"
+	// Claude Code runs a session's commands in zsh or bash alone. Another shell, such as tcsh, never binds "$1" as sh.
+	if shell := envValue(s.env, "SHELL"); slices.Contains([]string{"zsh", "bash"}, filepath.Base(shell)) {
+		s.login = shell
+	}
+
 	return s
 }
 
@@ -46,8 +61,14 @@ func (s projectShell) run(ctx context.Context, dir git.Worktree, command string)
 	both := &lockedBuffer{}
 	ctx, stop := context.WithTimeoutCause(ctx, s.limit, &ranPast{limit: s.limit, bound: s.bound})
 	defer stop()
+	path, args := "/bin/sh", []string{"-c", command}
+	if s.login != "" {
+		// The login shell runs only this sh line, so command keeps sh's syntax whatever the login shell is.
+		path, args = s.login, []string{"-c", `exec /bin/sh -c "$1"`, "sh", command}
+	}
+
 	// Of two values of one variable, the last wins. So this kiln's path replaces one a caller passed on.
-	err = proc.Run(ctx, proc.Command{Path: "/bin/sh", Args: []string{"-c", command}, Dir: string(dir),
+	err = proc.Run(ctx, proc.Command{Path: path, Args: args, Dir: string(dir),
 		Env: append(slices.Clone(s.env), kilnVar+"="+exe), Stdout: io.MultiWriter(&stdout, both),
 		Stderr: io.MultiWriter(&stderr, both)})
 	return output{stdout: stdout.String(), stderr: stderr.String(), both: both.String()}, err
