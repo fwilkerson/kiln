@@ -30,9 +30,9 @@
   ],
   "allowUnixSockets": true,
   "writablePathCommands": [
-    "go env GOCACHE GOMODCACHE",
-    "echo \"$(go env GOPATH | cut -d: -f1)/pkg/sumdb\"",
-    "uv cache dir"
+    "zsh -c 'go env GOCACHE GOMODCACHE'",
+    "zsh -c 'echo \"$(go env GOPATH | cut -d: -f1)/pkg/sumdb\"'",
+    "zsh -c 'uv cache dir'"
   ],
   "notify": ".kiln/notify"
 }
