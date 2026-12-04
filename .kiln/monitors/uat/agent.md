@@ -37,10 +37,18 @@ scenarios that bring the same fixture. Or it is a weighing: the costliest scenar
 `docs/practices.md` "Acceptance tests" says what a weighing moves, drops and keeps. Take each check of the scenario
 in turn:
 
-- A unit test already holds its rule: drop the check.
-- A cheaper test could hold the rule: write it, in a test that exists where you can. Break the rule in kiln's code,
-  watch the test fail, and undo the break. Then drop the check.
+- A cheaper test already holds the check's rule: prove that with a planted bug, as below. Then drop the check.
+- A cheaper test could hold the check's rule: write that test, in a test that exists where you can. Prove with a
+  planted bug that the new test holds the check's rule. Then drop the check.
 - Only the built binary shows it: keep the check.
+
+A planted bug proves that a cheaper test holds a check's rule. Plant the bug in the code of kiln that the check runs,
+so that the check would fail. Then run the cheaper test that holds the check's rule. Drop the check only when that
+cheaper test fails on the bug. Last, take the bug out. One kind of cheaper test fails this proof most:
+
+- The cheaper test sets a value by hand, or calls a function directly. Such a test holds only the code that reads the
+  value, or the function it calls. The code that computes the value, or makes the call, needs a test of its own. A
+  test that calls `Repo.Takes`, for one, skips how `cmd/kiln` joins a command's words.
 
 Then drop each step that only a dropped check needed, since steps are what a scenario costs. Last, drop or merge
 the scenario, or add the line that says why it stays.
@@ -56,5 +64,6 @@ the scenario, or add the line that says why it stays.
 
 The developer reads it once the fix lands. Give a table of each scenario you moved, merged, dropped or weighed: where
 it was, and where its checks are now. For each scenario you weighed, give its sessions and kiln commands before and
-after. Then list each check `lost` printed, with the check that took its place, or the test that holds its rule. Name a
-test as `internal/kiln/rules_test.go` `TestGate` "a guarded path changed".
+after. Then list each check `lost` printed, with the check that took its place, or the test that holds its rule. For
+each check you dropped, name the bug you planted, and the test that failed on the bug. Name a test as
+`internal/kiln/rules_test.go` `TestGate` "a guarded path changed".

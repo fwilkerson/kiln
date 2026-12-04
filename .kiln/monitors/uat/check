@@ -6,7 +6,8 @@
 #   at main's tip    asks for a fold while an accepted spec still has a folder under uat/, or two scenarios bring the
 #                    same fixture. With neither, it lists the three costliest scenarios not yet weighed.
 #   in a fix's gate  passes once nothing is left to fold, and each scenario listed at the fix's base is gone or is
-#                    weighed. It fails while the fix changes a file outside the tests.
+#                    weighed. It fails while the fix changes a file outside the tests, or a weighed scenario holds
+#                    more checks than at the fix's base.
 #
 # A scenario is weighed once its script holds a comment line that says what only the built binary shows, such as:
 #
@@ -28,6 +29,9 @@ count() { grep -c . || true; }
 
 # script prints a scenario's script: its lines above the first file it brings.
 script() { sed '/^-- .* --$/,$d'; }
+
+# checks prints how many checks the script it reads holds, as lib/lost lists a check.
+checks() { script | grep -cE '^((! )?(stdout|stderr|grep|screen|color|exists|cmp)|exec exits) ' || true; }
 
 # scenarios prints each folded scenario that commit $1 holds.
 scenarios() { git ls-tree -r --name-only "$1" -- uat/testdata | grep '^uat/testdata/[^/]*/[^/]*\.txtar$' || true; }
@@ -107,10 +111,26 @@ unweighed=$(printf '%s\n' "$listed" | while read -r f; do
   fi
 done)
 
+# The gate counts the checks of each scenario that is weighed at the fix's base and at HEAD. A count that rose shows a
+# check that no run weighed, which a merge adds. The gate then fails until the fix takes the scenario's line
+# "$weighed" out, so the next run weighs the scenario again. A fix that adds one check and drops another keeps the
+# count, and passes.
+gained=$(git diff --name-only --diff-filter=M "$base" HEAD -- uat/testdata | while read -r f; do
+  was=$(git show "$base:$f")
+  now=$(git show "HEAD:$f")
+  printf '%s\n' "$was" | script | grep -q "^$weighed." || continue
+  printf '%s\n' "$now" | script | grep -q "^$weighed." || continue
+  held=$(printf '%s\n' "$was" | checks)
+  holds=$(printf '%s\n' "$now" | checks)
+  if [ "$holds" -gt "$held" ]; then
+    echo "$f holds $holds checks, and held $held at the fix's base: take out its line \"$weighed<what>\"."
+  fi
+done)
+
 # A fix writes tests alone: a unit test's file, a test's data, uat/, or the harness that seeds each scenario.
 code=$(git diff --name-only "$base" HEAD | grep -Ev '^uat/|^internal/scenariotest/|_test\.go$|(^|/)testdata/' || true)
 
-if [ -z "$todo$unweighed$code" ]; then
+if [ -z "$todo$unweighed$gained$code" ]; then
   weighs=""
   [ -z "$listed" ] || weighs=", and weighed $(echo "$listed" | count) scenarios"
   echo "{\"fix\": false, \"summary\": \"the fix left nothing to fold$weighs\"}"
@@ -125,6 +145,10 @@ fi
 if [ -n "$unweighed" ]; then
   echo "$unweighed"
   left="$left, $(echo "$unweighed" | count) to weigh"
+fi
+if [ -n "$gained" ]; then
+  echo "$gained"
+  left="$left, $(echo "$gained" | count) that gained a check"
 fi
 if [ -n "$code" ]; then
   echo "The fix changes code outside the tests. Undo each change, since a fix of this monitor writes tests alone:"
