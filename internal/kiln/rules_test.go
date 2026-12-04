@@ -582,6 +582,7 @@ func TestStatusLine(t *testing.T) {
 		state           state
 		why, amendments string
 		kind            stopKind
+		accepted        bool
 		want            string
 	}{
 		"a stop past its last round says why under it": {state: stopped, why: "the gate still failed after its last round:\nFAIL",
@@ -590,9 +591,14 @@ func TestStatusLine(t *testing.T) {
 			want: "x: stopped: the verify session changed no test after a proof that did not stand\n"},
 		"amendments wait on the spec's branch": {state: amended, amendments: "### New\n\n- **Then**: 43.",
 			want: "x: waiting on its branch with amendments, kiln/x\n  ### New\n  \n  - **Then**: 43.\n"},
+		"a stopped landing of accepted amendments says so": {state: stopped, accepted: true, kind: stopKiln,
+			why: couldNotGoOn + "main's checkout", want: "x: stopped, landing accepted amendments\n  " + couldNotGoOn +
+				"main's checkout\n"},
+		"a build whose kiln fire is gone is halted": {state: building,
+			want: "x: halted\n  its kiln fire is gone: kiln fire takes it up again\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := record{Name: "x", State: tc.state, Amendments: tc.amendments}
+			r := record{Name: "x", State: tc.state, Amendments: tc.amendments, Accepted: tc.accepted}
 			r.Why, r.Kind = tc.why, tc.kind
 			var out strings.Builder
 			r.status(&out)

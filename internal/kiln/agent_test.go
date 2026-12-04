@@ -398,6 +398,26 @@ func TestQueueLandedSpec(t *testing.T) {
 	}
 }
 
+// TestCompleteSpecs holds which specs the shell completes after kiln accept and kiln queue. kiln accept takes the spec
+// waiting for UAT alone. kiln queue takes the queued spec, and x, of which kiln holds no record. It takes neither the
+// spec waiting for UAT, which main holds unchanged, nor d, whose Status is Proposed.
+func TestCompleteSpecs(t *testing.T) {
+	t.Parallel()
+	h, tree := approvedX(t)
+	r, _ := historyRepo(t, h)
+	template := readFile(t, tree, ".kiln/skills/shape/template.md")
+	approved := proposed.ReplaceAllLiteralString(template, "Status: Approved")
+	main := h.CommitFiles(mainBranch, gittest.Files{Spec("a").file(): approved, Spec("b").file(): approved,
+		Spec("d").file(): template})
+	given(t, r, []*record{{Name: "a", State: landed, Approved: main}, {Name: "b", State: queued, Approved: main}}, nil)
+	accept, aerr := r.Takes(t.Context(), acceptCommand)
+	queue, qerr := r.Takes(t.Context(), queueCommand)
+	if !claim.Holds(aerr == nil, qerr == nil, slices.Equal(accept, []string{"a"}),
+		slices.Equal(queue, []string{"b", "x"})) {
+		t.Errorf("kiln accept takes %q, %v, and kiln queue %q, %v; want [a] and [b x]", accept, aerr, queue, qerr)
+	}
+}
+
 // approveX is a shell command that approves a spec x from /shape's template.
 const approveX = "mkdir -p .kiln/specs && " +
 	"sed 's/^Status: Proposed/Status: Approved/' .kiln/skills/shape/template.md >.kiln/specs/x.md"

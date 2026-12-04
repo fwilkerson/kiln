@@ -1,59 +1,45 @@
 # An accepted landing that stops says so, and can land again.
+# Only the built binary shows: kiln accept's exit, error and notification when main's checkout stops it, and a retry.
 
-# Given: a spec waiting on its branch, whose landing stops once accepted.
-# Main's checkout holds an uncommitted PRODUCT.md, which the landing writes, so main can't move to it.
+# Given: a spec waiting on its branch with amendments.
 exec kiln queue x
 exec kiln fire
 stdout '^x: waits on kiln/x'
+
+# When: the developer accepts it, while main's checkout holds an uncommitted PRODUCT.md, which the landing writes.
 cp _given/PRODUCT.md PRODUCT.md
 exec exits 1 kiln accept x
-cp stdout .tmp/accept
+
+# Then: kiln accept says the landing stopped.
 stdout '^x: stopped: '
 stderr '^kiln accept: the landing of x stopped'
 
-# kiln accept's output holds one notification, which names the spec and the state kiln status shows for it, stopped,
-# landing accepted amendments.
+# Its output holds one notification, which names the spec and the state kiln status shows for it.
 stdout -count=1 '\x1b\]9;'
 stdout '^\x1b\]9;kiln: x stopped, landing accepted amendments\x07'
 
-# After the line that says the build stopped, the output names kiln accept and kiln reject as what to run next, and
-# doesn't name kiln queue.
-exec cat .tmp/accept
-stdout '(?s)^x: stopped: .*^  next: .*kiln accept x\b.*kiln reject x\b'
-! stdout 'kiln queue'
+# Main lacks the spec's work.
 exec git log --format=%H main -- x.go
 ! stdout .
 
-# When: the developer runs kiln queue on it,
-exec exits 1 kiln queue x
-
-# Then: the queue is refused, and kiln status shows the spec stopped, landing accepted amendments.
-stderr '^kiln queue: refused: '
-exec kiln status
-stdout '^x: stopped, landing accepted amendments$'
-
-# When: then fixes what stopped the landing and runs kiln accept again.
+# When: the developer commits PRODUCT.md, and runs kiln accept again.
 exec git add PRODUCT.md
 exec git commit --quiet -m 'docs: start the product'
 exec kiln accept x
-stdout '^x: accepted, and main is at '
 
-# Then: after the second accept, main holds the spec's work,
+# Then: main holds the spec's work,
+stdout '^x: accepted, and main is at '
 exec git diff --quiet main
 exists x.go acceptance/x/x_test.go
-exec go test ./acceptance/x/
-stdout '^ok'
 
-# the spec as accepted, amendments folded in, is retired, and PRODUCT.md shows it from a commit on main,
+# and the spec, its amendments folded in, is retired, and PRODUCT.md shows it from a commit on main,
 ! exists .kiln/specs/x.md .kiln/specs/x.amend.md
 exec sh -c '$(sed -n "s/^- Spec 1: x: .\(git show .*\).$/\1/p" PRODUCT.md)'
 stdout '^- \*\*Then\*\*: it answers 43.$'
 ! stdout 'answers 42'
 exec sh -c 'git merge-base --is-ancestor "$(sed -n "s/.*git show \([0-9a-f]*\):.kiln\/specs\/x.md.*/\1/p" PRODUCT.md)" main'
-exec kiln status
-stdout '^kiln holds no approved spec$'
 
-# and PRODUCT.md names it, once.
+# and PRODUCT.md keeps the developer's line, and names the spec once.
 grep '^The developer''s own product page.$' PRODUCT.md
 grep '^- Spec 1: x: `git show [0-9a-f]{12}:.kiln/specs/x.md`$' PRODUCT.md
 exec grep -c '.kiln/specs/x.md' PRODUCT.md
