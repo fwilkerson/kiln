@@ -229,7 +229,7 @@ type tending struct {
 	name Spec
 	// why is why it waits: a build's why and what failed, a monitor's summary and report, or kiln's refusal.
 	why string
-	// rec is the book's record of the name, or nil.
+	// The book's record of the name, or nil.
 	rec     *record
 	monitor bool
 	// refused says why kiln tend refuses the name, or is "" when it takes it.
