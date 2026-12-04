@@ -259,8 +259,9 @@ func (r *Repo) tending(ctx context.Context, name Spec) (tending, error) {
 	return t, nil
 }
 
-// monitorTending answers where the monitor called name stands. rec is the book's record of its fix, or nil. A monitor
-// kiln refuses at main's tip waits on a repair. So does one whose fix stopped, or whose last run waits on one.
+// monitorTending answers where the monitor called name stands. The book's record of the monitor's fix is the
+// parameter rec, or nil. A monitor kiln refuses at main's tip waits on a repair. So does one whose fix stopped, or
+// whose last run waits on one.
 func (r *Repo) monitorTending(ctx context.Context, name Spec, rec *record) (tending, error) {
 	t := tending{kind: "The monitor", name: name, rec: rec, monitor: true}
 	main, _, reads, err := r.mainMonitors(ctx)
