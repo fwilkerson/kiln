@@ -389,9 +389,9 @@ func TestGateMarks(t *testing.T) {
 }
 
 // TestBuildRuns holds a build's screen. Its title names the approval, the tests and the outcome. It shows each run in
-// order, by role, with the reason the run started. Each run also shows the time, turns, cost and failed calls of the
-// run. Below an audit's run, a red row names each path the audit changed in the build's tree. Each gate shows between
-// the runs, and a last row says how the build ended.
+// order, with the role of the run and the reason the run started. Each run also shows the time, turns, cost and failed
+// calls of the run. Below an audit's run, a red row names each path the audit changed in the build's tree. Each gate
+// shows between the runs, and a last row says how the build ended.
 func TestBuildRuns(t *testing.T) {
 	at := time.Now().Add(-time.Hour)
 	run := func(role, why string, turns int, cost float64, failed int) *Run {
