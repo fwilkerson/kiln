@@ -1,0 +1,18 @@
+#!/bin/sh
+# The command of the vuln monitor, for a Go project. For each module lib/called names, it requires the newest version
+# that fixes a vulnerability the code calls. It then tidies go.mod and go.sum, and vendors the modules again where the
+# project vendors them.
+#
+# It requires a fixed version whatever its age, unlike the deps monitor's 7-day rule. It skips a vulnerability in
+# stdlib or toolchain, and one with no fixed version. The gate's check then fails, and the agent gets each.
+set -eu
+
+fixes=$(sh "$(dirname "$0")/lib/called" |
+  awk '$2 != "stdlib" && $2 != "toolchain" && $4 != "-" { print $2, $4 }' |
+  sort -k1,1 -k2,2V | awk '{ newest[$1] = $2 } END { for (m in newest) print m "@" newest[m] }')
+[ -n "$fixes" ] || exit 0
+
+# shellcheck disable=SC2086 # each fix is one argument.
+go get $fixes
+go mod tidy
+[ ! -d vendor ] || go mod vendor

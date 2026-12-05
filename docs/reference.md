@@ -327,7 +327,7 @@ kiln monitor run ─▶ due? ─▶ online? ─▶ no connection, for a monitor 
 
 **Adding one.** `kiln monitor add bugs` writes the `bugs` monitor kiln ships into `.kiln/monitors/bugs/`.
 `kiln monitor add ../monitors/deps` writes the one in that directory, by a path that starts with `.` or `/`. Commit
-what it writes on main. The copy is yours from then on. kiln ships four:
+what it writes on main. The copy is yours from then on. kiln ships five:
 
 | Monitor        | Its check asks for a fix while                       | Its fix                                       | Runs      | Lands           |
 |----------------|------------------------------------------------------|-----------------------------------------------|-----------|-----------------|
@@ -335,9 +335,14 @@ what it writes on main. The copy is yours from then on. kiln ships four:
 | `go/deps`      | a Go module has a newer release at least 7 days old  | updates each, and adapts the code             | each week | once you accept |
 | `go/docs`      | a Go package's code changed since its docs were read | corrects each doc the code contradicts        | each day  | once you accept |
 | `go/gate-time` | the gate takes 50% longer than it did                | makes the slowest Go tests faster             | each day  | once you accept |
+| `go/vuln`      | the Go code calls a known vulnerable function        | requires each fixed version, however new      | each day  | once you accept |
 
 The `go/deps` check's summary also names each deprecated module that `go.mod` requires directly. A deprecation starts
 no fix, since you choose the module that replaces it.
+
+The `go/vuln` check runs `go tool govulncheck`. Before you add the monitor, pin govulncheck in `go.mod` with
+`go get -tool golang.org/x/vuln/cmd/govulncheck`, and `go/deps` then keeps it current. A vulnerability in Go itself, or
+one with no fixed version yet, needs you.
 
 When a monitor's source changes, `kiln status` says the monitor is behind, and `kiln init` merges the new version
 with your edits. A monitor you deleted stays deleted.

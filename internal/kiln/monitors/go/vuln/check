@@ -1,0 +1,30 @@
+#!/bin/sh
+# The check of the vuln monitor, for a Go project. It asks for a fix while the code calls a function with a known
+# vulnerability, as lib/called says. It prints each vulnerability, for the monitor's agent. Its last line is the JSON
+# object kiln reads.
+#
+# It couldn't run when go.mod names no govulncheck tool, or govulncheck fails, such as offline. kiln then runs it
+# again next time.
+set -eu
+
+found=$(sh "$(dirname "$0")/lib/called")
+count=$(printf '%s\n' "$found" | grep -c . || true)
+noun=vulnerabilities
+[ "$count" -ne 1 ] || noun=vulnerability
+
+if [ "$count" -eq 0 ]; then
+  echo '{"fix": false, "summary": "the code calls no function with a known vulnerability"}'
+  exit 0
+fi
+
+echo "The code calls a function with each known vulnerability below. The monitor's command requires each fixed version"
+echo "of a module. A newer Go fixes a vulnerability in stdlib or toolchain."
+echo
+printf '%s\n' "$found" | awk '{
+  id = $1; module = $2; at = $3; fixed = $4
+  $1 = $2 = $3 = $4 = ""
+  sub(/^ +/, "")
+  printf "  %s in %s %s, %s: %s\n", id, module, at, (fixed == "-" ? "no fixed version yet" : "fixed in " fixed), $0
+}'
+echo
+echo "{\"fix\": true, \"summary\": \"the code calls $count known $noun\"}"

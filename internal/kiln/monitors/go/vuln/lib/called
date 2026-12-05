@@ -1,0 +1,31 @@
+#!/bin/sh
+# called prints each known vulnerability the code calls, one per line, sorted, such as:
+#
+#   GO-2022-1059 golang.org/x/text v0.3.7 v0.3.8 Denial of service via crafted Accept-Language header in ...
+#
+# A line holds the ID, the module, the version the build selects, the fixed version, then the summary. A version
+# govulncheck leaves out is "-".
+#
+# It runs govulncheck as go tool govulncheck, so go.mod pins its version. A vulnerability in a module the code
+# imports but never calls is left out. The module stdlib is Go's standard library, and toolchain the go command.
+#
+# It exits non-zero, with its reason as the last line, when go.mod names no govulncheck tool, or govulncheck fails.
+set -eu
+export LC_ALL=C
+
+if ! go tool -n govulncheck >/dev/null 2>&1; then
+  echo "go.mod names no govulncheck tool. Add it with: go get -tool golang.org/x/vuln/cmd/govulncheck" >&2
+  exit 1
+fi
+
+if ! report=$(go tool govulncheck -format json ./...); then
+  echo "govulncheck could not scan the code, so no vulnerability can be found." >&2
+  exit 1
+fi
+
+# A finding names a function only when the code calls it. Other findings name just a module or a package.
+printf '%s\n' "$report" | jq -rs '
+  (map(.osv // empty | {key: .id, value: .summary}) | from_entries) as $summary
+  | map(.finding // empty | select(.trace[0].function))
+  | unique_by([.osv, .trace[0].module])[]
+  | "\(.osv) \(.trace[0].module) \(.trace[0].version // "-") \(.fixed_version // "-") \($summary[.osv] // "")"' | sort

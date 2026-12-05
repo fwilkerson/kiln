@@ -15,7 +15,8 @@ for macOS.
   packages against their code. `code-health` refactors the files `go tool health` scores lowest, as its `gauge` lists
   them. `inspect` clears the findings of GoLand's inspections in the files its `gauge` lists. `gate-time` makes the
   tests faster once the gate's times in kiln's ledger rise. `deps` requires each module's newest release at least 7 days
-  old, and writes `docs/guide.md` again when the practices module moves.
+  old, and writes `docs/guide.md` again when the practices module moves. `vuln` requires the fixed version of each
+  module whose vulnerable function the code calls, as `go tool govulncheck` reports.
 - `bugs/<name>.md`: a bug the developer filed, with what happened and what should happen. `bugs`, a monitor, takes
   the first by name each hour, as `.kiln/monitors/bugs/agent.md` says. A build never fixes one.
 - `PRODUCT.md`: each spec the developer accepted, and the `git show` command that prints it as it last stood.
