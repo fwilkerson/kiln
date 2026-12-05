@@ -13,7 +13,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/charmbracelet/x/vt"
+	"charm.land/cvt"
 	"github.com/rogpeppe/go-internal/testscript"
 
 	"github.com/fwilkerson/kiln/internal/proc"
@@ -46,9 +46,9 @@ var terminalCommands = map[string]func(*testscript.TestScript, bool, []string){
 }
 
 var keyNames = map[string]rune{
-	"enter": vt.KeyEnter, "esc": vt.KeyEscape, "tab": vt.KeyTab, "up": vt.KeyUp, "down": vt.KeyDown,
-	"home": vt.KeyHome, "end": vt.KeyEnd, "pgup": vt.KeyPgUp, "pgdown": vt.KeyPgDown, "backspace": vt.KeyBackspace,
-	"space": vt.KeySpace,
+	"enter": cvt.KeyEnter, "esc": cvt.KeyEscape, "tab": cvt.KeyTab, "up": cvt.KeyUp, "down": cvt.KeyDown,
+	"home": cvt.KeyHome, "end": cvt.KeyEnd, "pgup": cvt.KeyPgUp, "pgdown": cvt.KeyPgDown, "backspace": cvt.KeyBackspace,
+	"space": cvt.KeySpace,
 }
 
 // colors match the colors a script names. A hue matches each of its shades, so a check holds on any theme, in 256

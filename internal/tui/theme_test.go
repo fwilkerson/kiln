@@ -10,8 +10,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/cvt"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/vt"
 
 	"github.com/fwilkerson/kiln/internal/claude"
 )
@@ -41,7 +41,7 @@ func TestContrast(t *testing.T) {
 
 // lowContrast lists each glyph on m's screen whose color falls short against its background, once per color pair.
 func lowContrast(m model, terminal color.Color) []string {
-	emu := vt.NewEmulator(m.w, m.h)
+	emu := cvt.NewEmulator(m.w, m.h)
 	_, _ = emu.WriteString(strings.ReplaceAll(m.View().Content, "\n", "\r\n"))
 	seen := map[string]bool{}
 	var low []string

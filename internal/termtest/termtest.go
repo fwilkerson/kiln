@@ -5,9 +5,9 @@
 //	err = term.Wait(ctx, func() error { _, err := term.Find("build-stats"); return err })
 //	at, err := term.Find("build-stats")
 //	term.Click(at)
-//	term.Press(vt.KeyEnter)
+//	term.Press(cvt.KeyEnter)
 //
-// The program's output feeds an emulator from charmbracelet/x/vt. The emulator encodes each key and mouse event in
+// The program's output feeds an emulator from charm.land/cvt. The emulator encodes each key and mouse event in
 // the modes the program asked for, such as SGR mouse reports. It also answers the program's queries about the terminal.
 //
 // A check reads the screen as it is, and the program draws in its own time. So after an input, wait for a fact the
@@ -29,13 +29,13 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/charmbracelet/x/vt"
+	"charm.land/cvt"
 	"github.com/creack/pty"
 )
 
 // Term is one program running in a pseudo-terminal.
 type Term struct {
-	emu *vt.SafeEmulator
+	emu *cvt.SafeEmulator
 	tty *os.File
 	cmd *exec.Cmd
 	// waited closes once the program has exited.
@@ -70,7 +70,7 @@ func Start(cmd *exec.Cmd, size Size) (*Term, error) {
 		return nil, err
 	}
 
-	term := &Term{emu: vt.NewSafeEmulator(size.W, size.H), tty: tty, cmd: cmd, waited: make(chan struct{}),
+	term := &Term{emu: cvt.NewSafeEmulator(size.W, size.H), tty: tty, cmd: cmd, waited: make(chan struct{}),
 		exited: make(chan struct{}), drawn: make(chan struct{}, 1)}
 	// The copy from the terminal ends with an error once no process holds the terminal. No caller needs that error.
 	drained := make(chan struct{})
@@ -122,17 +122,17 @@ func (term *Term) Close() error {
 }
 
 // Press sends each key, as the terminal would encode it in the program's current modes. A key is a character or one
-// of vt's keys, such as vt.KeyEnter. Esc goes as CSI 27 u. Ghostty sends Esc so once a program asks to tell keys
+// of vt's keys, such as cvt.KeyEnter. Esc goes as CSI 27 u. Ghostty sends Esc so once a program asks to tell keys
 // apart, as Bubble Tea does. A program reads a bare Esc as a key only once no byte follows it within a timeout. On
 // a loaded machine, no pause would keep the next key out of that timeout.
 func (term *Term) Press(codes ...rune) {
 	for _, code := range codes {
-		if code == vt.KeyEscape {
+		if code == cvt.KeyEscape {
 			term.emu.SendText(escapeKey)
 			continue
 		}
 
-		term.emu.SendKey(vt.KeyPressEvent{Code: code})
+		term.emu.SendKey(cvt.KeyPressEvent{Code: code})
 	}
 }
 
@@ -144,18 +144,18 @@ func (term *Term) Type(text string) { term.emu.SendText(text) }
 
 // Click presses and releases the left button on the cell at.
 func (term *Term) Click(at Pos) {
-	term.emu.SendMouse(vt.MouseClick{X: at.X, Y: at.Y, Button: vt.MouseLeft})
-	term.emu.SendMouse(vt.MouseRelease{X: at.X, Y: at.Y, Button: vt.MouseLeft})
+	term.emu.SendMouse(cvt.MouseClick{X: at.X, Y: at.Y, Button: cvt.MouseLeft})
+	term.emu.SendMouse(cvt.MouseRelease{X: at.X, Y: at.Y, Button: cvt.MouseLeft})
 }
 
 // WheelUp turns the wheel up once over the cell at.
 func (term *Term) WheelUp(at Pos) {
-	term.emu.SendMouse(vt.MouseWheel{X: at.X, Y: at.Y, Button: vt.MouseWheelUp})
+	term.emu.SendMouse(cvt.MouseWheel{X: at.X, Y: at.Y, Button: cvt.MouseWheelUp})
 }
 
 // WheelDown turns the wheel down once over the cell at.
 func (term *Term) WheelDown(at Pos) {
-	term.emu.SendMouse(vt.MouseWheel{X: at.X, Y: at.Y, Button: vt.MouseWheelDown})
+	term.emu.SendMouse(cvt.MouseWheel{X: at.X, Y: at.Y, Button: cvt.MouseWheelDown})
 }
 
 // Size answers the terminal's size.

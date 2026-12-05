@@ -13,8 +13,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/cvt"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/vt"
 
 	"github.com/fwilkerson/kiln/internal/claude"
 )
@@ -481,7 +481,7 @@ func TestSpecText(t *testing.T) {
 func colorOf(t *testing.T, m model, text string) color.Color {
 	t.Helper()
 	x, y := locate(t, m, text)
-	emu := vt.NewEmulator(m.w, m.h)
+	emu := cvt.NewEmulator(m.w, m.h)
 	_, _ = emu.WriteString(strings.ReplaceAll(m.View().Content, "\n", "\r\n"))
 	return emu.CellAt(x, y).Style.Fg
 }
