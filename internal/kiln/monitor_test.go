@@ -763,12 +763,13 @@ func TestMonitorState(t *testing.T) {
 		lines []entry
 		want  tui.State
 	}{
-		"never ran":                {want: tui.NeverRun},
-		"healthy":                  {lines: []entry{ran(foundHealthy)}, want: tui.Healthy},
-		"its check failed":         {lines: []entry{ran(foundCouldNot)}, want: tui.CouldNotRun},
-		"held past a timeout":      {lines: []entry{past}, want: tui.CouldNotRun},
-		"a fix that needs you":     {lines: []entry{fix, ended(outNeedsYou)}, want: tui.NeedsYou},
-		"held by a fix that waits": {lines: []entry{fix, ended(outWaits), ran(foundHeld)}, want: tui.Waits},
+		"never ran":                 {want: tui.NeverRun},
+		"healthy":                   {lines: []entry{ran(foundHealthy)}, want: tui.Healthy},
+		"healthy once a fix landed": {lines: []entry{fix, ended(outLanded), ran(foundHealthy)}, want: tui.Healthy},
+		"its check failed":          {lines: []entry{ran(foundCouldNot)}, want: tui.CouldNotRun},
+		"held past a timeout":       {lines: []entry{past}, want: tui.CouldNotRun},
+		"a fix that needs you":      {lines: []entry{fix, ended(outNeedsYou)}, want: tui.NeedsYou},
+		"held by a fix that waits":  {lines: []entry{fix, ended(outWaits), ran(foundHeld)}, want: tui.Waits},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := histories(tc.lines)["m"].standing(monitor{Name: "m"}, nil)

@@ -498,6 +498,65 @@ func TestCommandRunsPast(t *testing.T) {
 	}
 }
 
+// TestHangsStop holds that a session silent past kiln.json's timeout stops its build, as a gate's command past it
+// does. kiln fire's output, its notifications and kiln status say what ran past, and for how long. Each summary's
+// next step names kiln tend and kiln queue. y's session hangs, and x's reaches the gate, which hangs.
+func TestHangsStop(t *testing.T) {
+	t.Parallel()
+	init, err := inited()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r, repo := scratchRepo(t)
+	t.Cleanup(func() { _ = removeTree(r.trees) })
+	// The timeout also bounds how long x's session may print nothing. Only a hang reaches 10 s, however loaded.
+	shell(t, repo, "tar -C '"+init+"' --exclude ./.git -cf - . | tar -xf - && "+approveX+
+		" && cp .kiln/specs/x.md .kiln/specs/y.md && "+
+		`echo '{"gate": ["sleep 600"], "timeout": "10s", "acceptanceTests": "acceptance/{spec}/"}' `+
+		">.kiln/kiln.json && "+
+		"git add -A && git commit --quiet --no-verify -m start")
+	dir := t.TempDir()
+	program := filepath.Join(dir, "claude")
+	script := fmt.Sprintf("#!/bin/sh\ncat >/dev/null\nif [ ! -e %[1]s/hung ]; then touch %[1]s/hung; sleep 600; fi\n"+
+		`echo '{"type":"result","is_error":false,"result":"done"}'`+"\n", dir)
+	if err := os.WriteFile(program, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	r.claude = claude.New(claude.Config{Program: program, Env: os.Environ(), Sessions: filepath.Join(dir, "sessions")})
+	for _, name := range []Spec{"y", "x"} {
+		if err := r.Queue(t.Context(), name, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var fired, status strings.Builder
+	fireErr := r.Fire(t.Context(), &fired)
+	statusErr := r.Status(t.Context(), &status)
+	const past = "ran past kiln.json's timeout of 10s, so kiln killed it"
+	silent := "the build session printed nothing past kiln.json's timeout of 10s, so kiln killed it"
+	gate := `the gate's "sleep 600": ` + past
+	for _, want := range []string{
+		"\ny: stopped: " + couldNotGoOn + silent + "\n",
+		"\nx: stopped: " + couldNotGoOn + gate + "\n",
+		"\x1b]9;kiln: y stopped\a",
+		"\x1b]9;kiln: x stopped\a",
+		"\n  next: run kiln tend y, to repair it in a session of your own; or kiln queue y, which builds anew\n",
+		"\n  next: run kiln tend x, to repair it in a session of your own; or kiln queue x, which builds anew\n",
+	} {
+		if !strings.Contains("\n"+fired.String(), want) {
+			t.Errorf("kiln fire answered %v, and said:\n%s\nwant it to say %q", fireErr, &fired, want)
+		}
+	}
+
+	for _, want := range []string{"\ny: stopped\n", silent, "\nx: stopped\n", gate} {
+		if !strings.Contains("\n"+status.String(), want) {
+			t.Errorf("kiln status answered %v, and said:\n%s\nwant it to say %q", statusErr, &status, want)
+		}
+	}
+}
+
 // commandRunners are the ways kiln runs one of the project's commands, as s runs it. Each answers what it printed.
 func commandRunners(t *testing.T, s projectShell) map[string]func(dir git.Worktree, command string) (string, error) {
 	return map[string]func(dir git.Worktree, command string) (string, error){
@@ -2585,6 +2644,63 @@ func TestGaugeReadsNothing(t *testing.T) {
 	if !claim.Holds(err == nil, said, status.String() == want) {
 		t.Errorf("the landings said:\n%s\nkiln status shows %q, %v; want the second to read nothing, and %q",
 			out.String(), status.String(), err, want)
+	}
+}
+
+// TestAcceptReadsGauge holds that kiln accept reads each gauge over its landing, from main before it. kiln fire reads
+// none while the build waits. A landing of amendments is two commits, the work then the spec's retirement. The gauge
+// here counts the files both changed outside .kiln/, so it reads 2: ready and x.txt.
+func TestAcceptReadsGauge(t *testing.T) {
+	t.Parallel()
+	init, err := inited()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r, repo := scratchRepo(t)
+	t.Cleanup(func() { _ = removeTree(r.trees) })
+	spec := "# Spec 1: x\n\nStatus: Approved\n\n## Overview\n\n## Goals\n\n## Non-goals\n\n## Open Questions\n\n" +
+		"## Acceptance tests\n\n### 1. X is ready\n\n- **Given**: nothing.\n- **When**: the gate runs.\n" +
+		"- **Then**: ready is there.\n\n## Technical Plan\n\n## Alternatives Considered\n"
+	amendment := "# Amendments to .kiln/specs/x.md\n\n## Acceptance test 1: X is ready\n\n### Old\n\n" +
+		"- **Then**: ready is there.\n\n### New\n\n- **Then**: ready and x.txt are there.\n\n### Reason\n\n" +
+		"x.txt is the work.\n"
+	shell(t, repo, "tar -C '"+init+"' --exclude ./.git -cf - . | tar -xf - && "+
+		`echo '{"gate": ["test -e ready"], "acceptanceTests": "acceptance/{spec}/"}' >.kiln/kiln.json`)
+	writeAll(t, repo, map[string]string{Spec("x").file(): spec})
+	writeMonitor(t, repo, "changed", map[string]string{"monitor.json": `{"atMost": 10}`,
+		"gauge": `git diff --name-only "$KILN_BASE" HEAD -- . ':!.kiln' ':!PRODUCT.md' | wc -l`})
+	shell(t, repo, "git add -A && git commit --quiet --no-verify -m start")
+	dir := t.TempDir()
+	writeAll(t, dir, map[string]string{"work/ready": "", "work/x.txt": "x's work\n",
+		"work/.kiln/specs/x.amend.md": amendment})
+	// The first run is the build session, which copies the work in. The second is the audit, which reads it.
+	program := filepath.Join(dir, "claude")
+	script := fmt.Sprintf("#!/bin/sh\ncat >/dev/null\nif [ ! -e %[1]s/built ]; then touch %[1]s/built\n"+
+		"cp -R %[1]s/work/. .\n"+`echo '{"type":"result","is_error":false,"result":"Built it."}'`+"\nexit 0\nfi\n"+
+		`echo '{"type":"result","is_error":false,"result":"read 1 directory, found 0, reported 0"}'`+"\n", dir)
+	if err := os.WriteFile(program, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	r.claude = claude.New(claude.Config{Program: program, Env: os.Environ(), Sessions: filepath.Join(dir, "sessions")})
+	if err := r.Queue(t.Context(), "x", io.Discard); err != nil {
+		t.Fatal(err)
+	}
+
+	var fired, accepted, status strings.Builder
+	fireErr := r.Fire(t.Context(), &fired)
+	acceptErr := r.Accept(t.Context(), "x", &accepted)
+	statusErr := r.Status(t.Context(), &status)
+	work, main := shell(t, repo, "git log -1 --format=%s main~1"), git.Rev(shell(t, repo, "git rev-parse main"))
+	if !claim.Holds(fireErr == nil, strings.Contains(fired.String(), "x: waits on kiln/x"),
+		!strings.Contains(fired.String(), "gauge"), acceptErr == nil, work == "feat(x): land the approved spec",
+		strings.Contains("\n"+accepted.String(), "\nx: accepted, and main is at "+short(main)+"\n"),
+		strings.Contains(accepted.String(), "\nx: gauge changed: 2, line ≤ 10\n"),
+		strings.Contains(status.String(), "\ngauge changed: 2, line ≤ 10, at x's landing "+short(main)+"\n")) {
+		t.Errorf("kiln fire answered %v, and said:\n%s\nkiln accept answered %v, and said:\n%s\nmain~1 is %q. "+
+			"kiln status answered %v, and said:\n%s\nwant x to wait, then land in two commits, and the gauge to "+
+			"read 2 at main only once it lands", fireErr, &fired, acceptErr, &accepted, work, statusErr, &status)
 	}
 }
 
