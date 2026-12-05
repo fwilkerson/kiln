@@ -211,6 +211,9 @@ tests go:
 - Each host is a bare host name, such as `proxy.golang.org` or `*.example.org`, with no scheme, port or path. Each
   command of `"writablePathCommands"` prints only absolute paths, or no session starts.
 - A session's shell commands may listen on a local port, so a test that starts a server runs in a session.
+- A session of a build or a fix may run the project's app as a server, on ports that start at `$KILN_PORT`. A
+  browser from `"mcpServers"`, such as Playwright's MCP server, loads the app's pages. kiln stops each server when
+  the session's run ends. `go doc ./internal/kiln` says, under "Agents", which ports a session gets.
 - With `"allowUnixSockets": true`, a session's shell commands may connect to and listen on any Unix socket. Set it
   for a tool that opens a Unix socket, such as GoLand, which `go tool inspect` starts. A Unix socket can reach a local
   service outside the sandbox, such as Docker.

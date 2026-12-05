@@ -1,0 +1,58 @@
+# 3. A session's later run is given the same ports.
+
+# Given: an approved spec, queued, whose build fails the gate once, so its build session runs twice.
+# The build session's first run makes X answer 41, which its test refuses. Its second run makes X answer 42.
+exec kiln queue x
+
+# When: kiln builds it, and a command of the build session reads its port in each run.
+exec kiln fire
+stdout '^x: landed on main'
+exists .claude-calls/build/1/2/call.json
+
+# Then: the command finds the same port in both runs.
+grep '^[0-9]+$' .claude-calls/port-build-1
+grep '^[0-9]+$' .claude-calls/port-build-2
+cmp .claude-calls/port-build-1 .claude-calls/port-build-2
+
+-- .kiln/specs/x.md --
+### 1. X answers
+
+- **Given**: nothing.
+- **When**: X is called.
+- **Then**: it answers 42.
+-- claude.json --
+{
+  "build": {"1": {
+    "1": [
+      {"tool": {"name": "Bash", "input": {"command": "echo \"$KILN_PORT\" >\"$WORK/.claude-calls/port-build-1\""}}},
+      {"tool": {"name": "Bash", "input": {"command": "cp -R \"$WORK/_given/x/.\" ."}}},
+      {"result": {"result": "Built x."}}
+    ],
+    "2": [
+      {"tool": {"name": "Bash", "input": {"command": "echo \"$KILN_PORT\" >\"$WORK/.claude-calls/port-build-2\""}}},
+      {"tool": {"name": "Edit", "input": {"file_path": "x.go", "old_string": "return 41", "new_string": "return 42"}}},
+      {"result": {"result": "X answers 42 now."}}
+    ]
+  }},
+  "audit": {"1": {"1": [{"result": {"audit": {"read": 2}}}]}}
+}
+-- _given/x/x.go --
+// Package scratch is where kiln's builds land.
+package scratch
+
+// X answers 42.
+func X() int { return 41 }
+-- _given/x/acceptance/x/x_test.go --
+package x_test
+
+import (
+	"testing"
+
+	"example.com/scratch"
+)
+
+func TestAT1(t *testing.T) {
+	if got := scratch.X(); got != 42 {
+		t.Fatalf("X answers %d, want 42", got)
+	}
+}

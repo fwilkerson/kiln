@@ -101,6 +101,8 @@ kiln keeps its own files out of the working tree. Main is the branch named main:
 	                               session's tend.md, and the note.md it leaves for the build
 	<user cache dir>/kiln/         ~/Library/Caches/kiln/
 	  build.lock                   shared by each kiln that drives a build session; HoldBuilds takes it alone
+	  ports/<port>                 held by the run of a session whose block of ports starts at <port>, as
+	                               Agents says
 	  <repo>-<8 hex>/              <trees>, the repository's checkouts, named for its directory and git common dir
 	    <name>/                    a build's or a fix's worktree on kiln/<name>, where its code session works
 	    .audit-<name>/             the audit's worktree, at the build's commit
@@ -176,6 +178,18 @@ with it. It refuses a path that path.Clean changes, but for its last slash, or o
 refuses a list in which one path's part before {spec} starts another's, or equals it, with case folded. It
 refuses a spec when a testHelpers path is one of its paths, or holds one, or lies under one. It refuses a build
 agent that says where the tests live. Such an agent names a path's part before {spec}, where the part starts a path.
+
+Each run of a build's or a fix's session holds a block of 10 ports, for the app it builds. Its commands find the
+first port in KILN_PORT, and its ports are KILN_PORT to KILN_PORT + 9. A block's first port is 20000 plus a
+multiple of 10, below 30000. macOS gives a listener on port 0 a port from 49152 up, never one of these. kiln starts
+its search at the block that a hash of the session's ID picks. It goes on to the next, around the range. So a
+session gets the same block in each run, while no other session holds it. kiln takes the first free block that it
+can lock without waiting. A block is free when no port of it answers a connection, to 127.0.0.1 or to ::1. The lock
+is a flock on the block's file in ports/, held until the run ends. The kernel drops the lock of a kiln that dies.
+The directory is the user's, so no two sessions of the user that run at once share a port. With no block free, the
+run fails with an error that names the range. The build then stops, or the fix ends. A kiln tend session gets no
+block. The contract tells each session how to start a server and how to stop one. kiln kills each server when the
+run ends, with each process the session started.
 
 # Builds
 

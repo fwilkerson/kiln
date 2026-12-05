@@ -538,8 +538,15 @@ func (b *build) offline(ctx context.Context, l claude.Launch, ended claude.Ended
 
 // runOnce runs the session l launches once, between its start line and its end line. The update of each line marks
 // t's run, as turn.starts and turn.ends say. Once kiln is interrupted, it answers the context's error. A session
-// kiln's interrupt ended has not ended on its own, so how it ended says nothing.
+// kiln's interrupt ended has not ended on its own, so how it ended says nothing. The run holds a block of ports until
+// runOnce returns. With no block free, runOnce answers the error of withPorts, and runs nothing.
 func (b *build) runOnce(ctx context.Context, l claude.Launch, why reason, t *turn) (claude.Ended, error) {
+	l, release, err := withPorts(l)
+	if err != nil {
+		return claude.Ended{}, err
+	}
+
+	defer release()
 	streamed, err := b.r.claude.Streamed(l.Session)
 	if err != nil {
 		b.say("kiln could not measure session %s's stream: %v", l.Session, err)

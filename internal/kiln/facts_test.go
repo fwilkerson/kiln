@@ -25,6 +25,9 @@ func TestFacts(t *testing.T) {
 		`and "rounds": 3`:                      sharedRounds(t) == 3,
 		"kiln asks again each second":          onlineEvery == time.Second,
 		"or 15 s have passed":                  onlineFor == 15*time.Second,
+		"holds a block of 10 ports":            blockSize == 10,
+		"port is 20000 plus a multiple of 10":  portsFrom == 20000 && blockSize == 10,
+		"below 30000":                          portsTo == 30000,
 	})
 }
 

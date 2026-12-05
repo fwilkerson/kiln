@@ -39,11 +39,12 @@
 //	advisorModel            Advisor, when set
 //	hooks.PreToolUse        Hook, before each Edit, Write, MultiEdit and NotebookEdit, when set
 //
-// The session inherits what [proc.Session] keeps of Config.Env. Run adds CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 and
-// CLAUDE_CODE_RESUME_INTERRUPTED_TURN=1. Run sets BASH_DEFAULT_TIMEOUT_MS and BASH_MAX_TIMEOUT_MS too. So Claude Code
-// kills a session's command after 15 minutes. A call may give a timeout of its own, of at most 30 minutes. Claude
-// Code's own 2 minutes would kill a test suite that the session waits for. Run runs the session by
-// [proc.RunSession], which kills every process the session left behind.
+// The session inherits what [proc.Session] keeps of Config.Env, and then gains Launch.Env. Run's own variables come
+// after both, so they win. Run adds CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 and CLAUDE_CODE_RESUME_INTERRUPTED_TURN=1.
+// Run sets BASH_DEFAULT_TIMEOUT_MS and BASH_MAX_TIMEOUT_MS too. So Claude Code kills a session's command after 15
+// minutes. A call may give a timeout of its own, of at most 30 minutes. Claude Code's own 2 minutes would kill a test
+// suite that the session waits for. Run runs the session by [proc.RunSession], which kills every process the session
+// left behind.
 //
 // A session that prints nothing for Launch.Silence is hung. Run kills it, with each process it started, and answers
 // a *Silent.
@@ -75,6 +76,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -141,6 +143,8 @@ type Launch struct {
 	DenyRead, AllowRead []string
 	// Silence is how long the session may print nothing before Run kills it as hung. Run refuses a Launch without one.
 	Silence time.Duration
+	// Env are the variables the session's environment gains, each as name=value.
+	Env []string
 }
 
 // Silent is Run's error for a session that printed nothing for too long. For is how long the session printed nothing.
@@ -216,8 +220,8 @@ func (c Claude) Run(ctx context.Context, l Launch) (Ended, error) {
 
 	defer stream.Close()
 
-	session := proc.Command{Path: program, Args: arguments(l, dir, begun), Dir: l.Dir, Env: sessionEnv(c.c.Env),
-		Stdin: strings.NewReader(l.Prompt)}
+	session := proc.Command{Path: program, Args: arguments(l, dir, begun), Dir: l.Dir,
+		Env: sessionEnv(c.c.Env, l.Env), Stdin: strings.NewReader(l.Prompt)}
 	ended, stderr, err := run(ctx, session, stream, l.Silence)
 	return ended, errors.Join(err, os.WriteFile(filepath.Join(dir, stderrFile), []byte(stderr), 0o600))
 }
@@ -291,12 +295,12 @@ func arguments(l Launch, dir string, begun bool) []string {
 		"--output-format", "stream-json", "--verbose")
 }
 
-func sessionEnv(env []string) []string {
+func sessionEnv(env, added []string) []string {
 	own := []string{"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1", "CLAUDE_CODE_RESUME_INTERRUPTED_TURN=1",
 		fmt.Sprintf("BASH_DEFAULT_TIMEOUT_MS=%d", bashDefault.Milliseconds()),
 		fmt.Sprintf("BASH_MAX_TIMEOUT_MS=%d", bashMax.Milliseconds())}
 	// Of two values of one variable, the last wins. So these replace any that kiln's environment holds.
-	return append(proc.Session.Env(env), own...)
+	return slices.Concat(proc.Session.Env(env), added, own)
 }
 
 // run runs c, a session ready to start, and copies each line it prints to stream. It kills a session that prints

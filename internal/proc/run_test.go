@@ -1,9 +1,12 @@
 package proc_test
 
 import (
+	"context"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"testing"
 	"time"
@@ -51,4 +54,92 @@ func answers(pid int, file string) bool {
 
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// TestRunSessionEndsServer holds that no server a session started outlives RunSession. A session starts one as kiln's
+// contract says: in the background, disowned, so the shell exits and leaves it. Its working directory may lie inside
+// Command.Dir or outside it. The server's port refuses a connection once RunSession returns, whether the shell exited
+// or the ctx ended.
+func TestRunSessionEndsServer(t *testing.T) {
+	t.Parallel()
+	for _, shell := range []string{"/bin/zsh", "/bin/bash"} {
+		for _, where := range []string{"inside", "outside"} {
+			for _, end := range []string{"the shell exits", "the ctx ends"} {
+				t.Run(fmt.Sprintf("%s, %s Dir, %s", filepath.Base(shell), where, end), func(t *testing.T) {
+					t.Parallel()
+					serverEnds(t, shell, where == "inside", end == "the ctx ends")
+				})
+			}
+		}
+	}
+}
+
+// serverEnds fails t when a server that shell starts still answers once RunSession returns. The shell starts the server
+// on a free port, and waits until it answers. The server's working directory lies under Command.Dir when inside, and
+// elsewhere otherwise. When cancel, the shell then waits, and serverEnds ends the ctx that RunSession runs with.
+func serverEnds(t *testing.T, shell string, inside, cancel bool) {
+	dir, cwd := t.TempDir(), t.TempDir()
+	if inside {
+		cwd = filepath.Join(dir, "app")
+		if err := os.Mkdir(cwd, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	port := freePort(t)
+	ready := filepath.Join(dir, "ready")
+	script := fmt.Sprintf(`cd %q && nc -lk 127.0.0.1 %d >/dev/null 2>&1 & disown
+until nc -z 127.0.0.1 %d; do sleep 0.05; done; touch %q`, cwd, port, port, ready)
+	if cancel {
+		script += "; sleep 60"
+	}
+
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	done := make(chan error, 1)
+	go func() {
+		done <- proc.RunSession(ctx, proc.Command{Path: shell, Args: []string{"-c", script}, Dir: dir})
+	}()
+
+	if cancel {
+		for _, err := os.Stat(ready); err != nil; _, err = os.Stat(ready) {
+			time.Sleep(10 * time.Millisecond)
+		}
+
+		stop()
+	}
+
+	err := <-done
+	if _, statErr := os.Stat(ready); statErr != nil {
+		t.Fatalf("the server never answered: %v", err)
+	}
+
+	if answered(port) {
+		t.Fatalf("the server on port %d outlived RunSession", port)
+	}
+}
+
+// freePort answers a port that no listener holds, as the system picks one for port 0.
+func freePort(t *testing.T) int {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+// answered is whether port still takes connections after a second. A killed process may hold its port for a moment.
+func answered(port int) bool {
+	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		c, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+		if err != nil {
+			return false
+		}
+
+		c.Close()
+	}
+
+	return true
 }
