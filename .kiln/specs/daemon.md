@@ -22,7 +22,8 @@ of the launchd job, and none shows when the job fires. `.kiln/specs/linux.md` is
   a window, with no one at the keyboard.
 - A monitor that falls due while the machine sleeps runs soon after the machine wakes.
 - `kiln monitor install` sets up the job that keeps the daemon running, in place of the hourly job.
-- The daemon's runs are the installed kiln's. A kiln installed over the daemon's own makes the next run.
+- The daemon's runs are the installed kiln's. A kiln installed over the daemon's own makes the next run. The daemon
+  itself gives way to it too: it exits before its next look, and the job starts the installed kiln's daemon.
 - `kiln monitor off <name>` keeps a monitor from running until `kiln monitor on <name>`. With no name, each command
   takes every monitor that main holds. Neither is a commit.
 - A monitor's `monitor.json` names its windows, the hours of the day in which a run of it may start.
@@ -138,6 +139,11 @@ of the launchd job, and none shows when the job fires. `.kiln/specs/linux.md` is
   changed, and the daemon looks. No code reads a wake event.
 - `$KILN_NOW` stands for the daemon's clock, as it does for `kiln monitor run`, and the look inherits it. A scenario
   sets it, so its daemon looks once, at its start.
+- Before each look after its first, the daemon compares the file at its path to the file it started as. When the
+  two differ, it looks no more. It prints `kiln monitor daemon: kiln changed at <path>, exiting so the job starts it`,
+  frees the lock and exits 0. The job's `KeepAlive` starts the daemon again, which is the installed kiln's, and
+  that daemon looks at its start. A daemon the developer started by hand exits the same way, and nothing starts it
+  again: `kiln doctor` then notes that no daemon runs. The `synctest` test below holds the exit.
 - A look that fails changes nothing in the daemon. `kiln monitor run` exits 1 while another kiln holds the monitors'
   lane, and during a reinstall. The daemon prints what it printed, and looks again at the next hour, as the hourly
   job does today.
@@ -255,10 +261,20 @@ of the launchd job, and none shows when the job fires. `.kiln/specs/linux.md` is
 
 ### A daemon that replaces itself when kiln changes
 
-- **Pros**: The daemon's own loop would be the installed kiln's too.
-- **Cons**: It compares files, hands a lock across an `exec`, and can start a binary an install has half written.
-- **Reason for Rejection**: A look that is a child process runs the installed kiln with none of that. The loop
-  that remains holds no rule of the monitors.
+- **Pros**: The new daemon starts with no help from launchd, so a daemon started by hand goes on too.
+- **Cons**: It hands a lock across an `exec`, and can start a binary an install has half written, with nothing to
+  start it again.
+- **Reason for Rejection**: A daemon that exits leaves the restart to the job, which tries again until the binary
+  is whole. A look that is a child process already runs the installed kiln.
+
+### kiln init restarts the job
+
+- **Pros**: The daemon compares no file. A developer who updates kiln often runs `kiln init` next.
+- **Cons**: kiln has no update command, so nothing runs when a binary is replaced. A developer who runs no
+  `kiln init` keeps the old daemon. `kiln init` would call `launchctl`, and `systemctl` on Linux.
+  `kiln doctor` changes nothing today, so it could only note an old daemon.
+- **Reason for Rejection**: The developer chose the daemon's own exit on 2026-12-05. The one sign each update gives
+  is the binary that changed, and the daemon is the process placed to see it.
 
 ### The off switch as a key of monitor.json
 
