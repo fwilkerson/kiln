@@ -15,6 +15,7 @@ command required each that `go get` took, then tidied `go.mod`, and the gate fai
 - A file a tool writes from a module, such as one `go generate` or a `go tool` writes: run that tool again, rather
   than editing the file.
 - Never require a version the check did not print, and never edit `go.mod` or `go.sum` by hand.
+- Keep each deprecated module the check names. The developer chooses the module that replaces it, never the fix.
 - Each check stays: loosen, skip or delete no test.
 
 ## How you check the fix

@@ -1,0 +1,23 @@
+#!/bin/sh
+# deprecated prints each deprecated module that go.mod requires directly, one a line, sorted. A line holds the
+# module's path, then its deprecation, such as the module to use instead.
+#
+# go reads a deprecation from the module's newest release, however recent. A deprecation describes the whole module,
+# not one release.
+#
+# It exits non-zero, with its reason as the last line, when go cannot list the modules go.mod requires. When go cannot
+# reach the module proxy, it lists no deprecation and still exits zero. So the check runs lib/updates first, which
+# fails then.
+set -eu
+export LC_ALL=C
+
+required=$(go mod edit -json | jq -r '.Require[]? | select(.Indirect | not) | .Path')
+[ -n "$required" ] || exit 0
+
+# -mod=readonly reads go.mod, even where the project vendors its modules, and never writes it.
+# shellcheck disable=SC2086 # each path is one argument.
+if ! listed=$(go list -mod=readonly -m -u -json $required); then
+  echo "go could not list the modules go.mod requires, so no deprecation can be found." >&2
+  exit 1
+fi
+printf '%s\n' "$listed" | jq -r 'select(.Deprecated) | "\(.Path) \(.Deprecated | gsub("\\s+"; " ") | sub(" $"; ""))"' | sort

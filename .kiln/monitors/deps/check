@@ -3,23 +3,39 @@
 # release at least 7 days old, as lib/updates says. It prints each update, for the monitor's agent. Its last line is the
 # JSON object kiln reads.
 #
+# The check's output and summary also name each deprecated module that go.mod requires directly, as lib/deprecated
+# says. A deprecation alone starts no fix, since the module that replaces it is the developer's choice.
+#
 # monitor.json keeps it out of the fix's gate. A release that came of age while the fix ran would fail its landing.
 # It couldn't run when go cannot reach the module proxy, so kiln runs it again next time.
 set -eu
 
-updates=$(sh "$(dirname "$0")/lib/updates")
+dir=$(dirname "$0")
+updates=$(sh "$dir/lib/updates")
+deprecated=$(sh "$dir/lib/deprecated")
 count=$(printf '%s\n' "$updates" | grep -c . || true)
 noun=updates
 [ "$count" -ne 1 ] || noun=update
 
 if [ "$count" -eq 0 ]; then
-  echo '{"fix": false, "summary": "no module go.mod requires has an update at least 7 days old"}'
-  exit 0
+  summary="no module go.mod requires has an update at least 7 days old"
+else
+  echo "The monitor's command requires each update below, a release at least 7 days old, then tidies go.mod:"
+  echo
+  printf '%s\n' "$updates" |
+    awk '{ printf "  %s %s => %s, released %s%s\n", $1, $2, $3, $4, ($5 == "-" ? "" : ", raises go to " $5) }'
+  echo
+  summary="$count $noun at least 7 days old"
 fi
 
-echo "The monitor's command requires each update below, a release at least 7 days old, then tidies go.mod:"
-echo
-printf '%s\n' "$updates" |
-  awk '{ printf "  %s %s => %s, released %s%s\n", $1, $2, $3, $4, ($5 == "-" ? "" : ", raises go to " $5) }'
-echo
-echo "{\"fix\": true, \"summary\": \"$count $noun at least 7 days old\"}"
+if [ -n "$deprecated" ]; then
+  echo "Each module below is deprecated. The developer chooses its replacement, so the fix keeps it:"
+  echo
+  printf '%s\n' "$deprecated" | awk '{ path = $1; $1 = ""; printf "  %s:%s\n", path, $0 }'
+  echo
+  summary="$summary; $(printf '%s\n' "$deprecated" |
+    awk '{ path = $1; $1 = ""; printf "%s%s is deprecated:%s", sep, path, $0; sep = "; " }')"
+fi
+
+jq -cn --argjson fix "$([ "$count" -eq 0 ] && echo false || echo true)" --arg summary "$summary" \
+  '{fix: $fix, summary: $summary}'

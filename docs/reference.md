@@ -336,6 +336,9 @@ what it writes on main. The copy is yours from then on. kiln ships four:
 | `go/docs`      | a Go package's code changed since its docs were read | corrects each doc the code contradicts        | each day  | once you accept |
 | `go/gate-time` | the gate takes 50% longer than it did                | makes the slowest Go tests faster             | each day  | once you accept |
 
+The `go/deps` check's summary also names each deprecated module that `go.mod` requires directly. A deprecation starts
+no fix, since you choose the module that replaces it.
+
 When a monitor's source changes, `kiln status` says the monitor is behind, and `kiln init` merges the new version
 with your edits. A monitor you deleted stays deleted.
 
