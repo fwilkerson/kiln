@@ -23,7 +23,7 @@ type projectShell struct {
 	limit time.Duration
 	// bound names the setting that gave limit, for the message of what kiln killed.
 	bound string
-	// login is the shell that starts sh, so sh inherits what its startup files export. Empty starts sh alone.
+	// login is the shell that starts sh, so sh inherits what the startup file of login exports. Empty starts sh alone.
 	login string
 }
 
@@ -37,7 +37,9 @@ func (s projectShell) with(vars ...string) projectShell {
 }
 
 // inSession is s, run as a session's shell runs a command. The shell that SHELL names in s.env starts sh, when it is
-// zsh or bash, and /bin/zsh does otherwise. So command sees what that shell's startup files export, such as GOPATH.
+// zsh or bash, and /bin/zsh does otherwise. Under zsh, a command that s runs sees the variables that .zshenv
+// exports, such as GOPATH. zsh reads .zshenv from ZDOTDIR, or from HOME when ZDOTDIR is unset. Under bash, a command
+// that s runs sees the variables that the file in BASH_ENV exports.
 func (s projectShell) inSession() projectShell {
 	s.login = "/bin/zsh"
 	// Claude Code runs a session's commands in zsh or bash alone. Another shell, such as tcsh, never binds "$1" as sh.

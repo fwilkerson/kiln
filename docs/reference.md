@@ -217,9 +217,10 @@ tests go:
 - These run outside the sandbox, with the environment kiln has: an MCP server, the gate's commands, a monitor's
   scripts and the `notify` program. The gate runs the code a session wrote, so that code runs outside the sandbox too.
   `$KILN` holds the path of the kiln that runs each script.
-- Each command of `"writablePathCommands"` runs outside the sandbox too, in the environment a session's shell gives a
-  command. The shell that `SHELL` names, when it is zsh or bash, and `/bin/zsh` otherwise, reads its startup files,
-  such as `~/.zshenv`. It then runs the command with `sh -c`.
+- Each command of `"writablePathCommands"` runs outside the sandbox too, with `sh -c`. kiln starts `sh` from the
+  shell that `SHELL` names, when that is zsh or bash. Otherwise, kiln starts `sh` from `/bin/zsh`. Under zsh, the
+  command sees the variables that `.zshenv` exports, such as `GOPATH`. zsh reads `.zshenv` from `ZDOTDIR`, or from
+  `~` when `ZDOTDIR` is unset. Under bash, the command sees the variables that the file in `BASH_ENV` exports.
 - A session's file tools are held by kiln's hook, not by the sandbox.
 
 ### notify

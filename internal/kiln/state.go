@@ -83,8 +83,8 @@ type record struct {
 	Monitor bool `json:"monitor,omitempty"`
 	// Title is the title the fix's agent last gave the commit that lands it, in place of kiln's own.
 	Title string `json:"title,omitempty"`
-	// Replies are the replies of the fix's agent, in order, each without the last line that titles the commit. The
-	// commit that lands the fix holds them.
+	// Replies are the replies of the fix's agent, in order. Each drops its last line when that line is a JSON object,
+	// such as {"title": "..."}. The commit that lands the fix holds them.
 	Replies []string `json:"replies,omitempty"`
 	// Tended is true from when kiln tend queues the stopped build until a kiln takes it. Any run in the specs'
 	// lane takes it meanwhile. A build halted since then waits for kiln fire, as any halted build does.
