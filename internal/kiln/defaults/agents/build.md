@@ -30,3 +30,8 @@ decided and why.
 <!-- Tailor this: the commands that check this project's work, and what each needs. -->
 
 <!-- kiln:preset build-checks -->
+
+## How this project runs its app
+
+<!-- Tailor this: the command that starts this project's app, the flag that sets each port the app listens on, how to
+tell that the app serves, and each service the app needs. Delete this section in a project with no app. -->
