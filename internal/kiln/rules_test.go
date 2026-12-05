@@ -557,6 +557,99 @@ func TestHangsStop(t *testing.T) {
 	}
 }
 
+// TestGateStops holds a build whose gate still fails past its last round. kiln fire says the work went back, stops
+// it with one notification, and leaves main as it was. The summary names the failing test, the branch and worktree
+// that hold the work, and kiln tend. kiln status shows the stop, with the gate's report.
+func TestGateStops(t *testing.T) {
+	t.Parallel()
+	// The test fails only beside the work's x.go, so main passes the gate.
+	const gate = `test ! -e x.go || { printf -- '--- FAIL: TestAT1 (0.00s)\n    x_test.go:9: X answers 41, want 42\n` +
+		`FAIL\nFAIL\texample.com/scratch/acceptance/x\t0.1s\n'; exit 1; }`
+	raw, _ := json.Marshal(map[string]any{"gate": []string{gate}, "rounds": 1, "acceptanceTests": "acceptance/{spec}/"})
+	f := fireX(t, string(raw))
+	stopped := regexp.MustCompile(`(?s)\nx: stopped: .*\n  failing: TestAT1 \(example\.com/scratch/acceptance/x\)\n` +
+		`(?:.*\n)?  the work is on kiln/x, in ([^\n]+)\n(?:.*\n)?  next: run kiln tend x, `).FindStringSubmatch(f.fired)
+	var branch string
+	if stopped != nil {
+		branch = shell(t, stopped[1], "git branch --show-current")
+	}
+
+	if !claim.Holds(stopped != nil, branch == "kiln/x", f.main == f.approved,
+		strings.Contains(f.fired, "\nx: the gate failed; it goes back to the session, round 1 of 1\n"),
+		strings.Count(f.fired, "\x1b]9;") == 1, strings.Contains(f.fired, "\x1b]9;kiln: x stopped\a"),
+		strings.Contains("\n"+f.status, "\nx: stopped\n  the gate still failed after its last round:\n"),
+		strings.Contains(f.status, "--- FAIL: TestAT1 "), strings.Contains(f.status, "X answers 41, want 42")) {
+		t.Errorf("kiln fire said:\n%s\nkiln status said:\n%s\nthe work's branch is %q, and main moved %v; want x "+
+			"back once, then stopped with one notification, its failing test, branch kiln/x, kiln tend next, "+
+			"the gate's report in kiln status, and main as approved", f.fired, f.status, branch, f.main != f.approved)
+	}
+}
+
+// TestFailingAtMainLands holds that a test that fails at main too, as a flaky one does, blocks no build. The build
+// lands, and kiln status names the test as failing at main.
+func TestFailingAtMainLands(t *testing.T) {
+	t.Parallel()
+	const gate = `printf -- '--- FAIL: TestFlaky (0.00s)\nFAIL\nFAIL\texample.com/scratch\t0.1s\n'; exit 1`
+	raw, _ := json.Marshal(map[string]any{"gate": []string{gate}, "acceptanceTests": "acceptance/{spec}/"})
+	f := fireX(t, string(raw))
+	landed := shell(t, f.repo, "git show main:x.go")
+	if !claim.Holds(strings.Contains("\n"+f.fired, "\nx: landed on main"), strings.Contains(landed, "return 42"),
+		strings.Contains("\n"+f.status, "\nx: waiting for UAT\n"+
+			"  failing at main before the build: TestFlaky (example.com/scratch)\n")) {
+		t.Errorf("kiln fire said:\n%s\nkiln status said:\n%s\nmain's x.go is %q; want x landed, waiting for UAT, "+
+			"with TestFlaky failing at main", f.fired, f.status, landed)
+	}
+}
+
+// fired is what fireX left: what kiln fire and kiln status said, the repository, and main before and after.
+type fired struct {
+	fired, status, repo string
+	approved, main      git.Rev
+}
+
+// fireX queues the spec x in a repository kiln init set up, with config as kiln.json. It then runs kiln fire and kiln
+// status. The build session's first run adds x.go, whose X answers 42. Each later run of claude only answers.
+func fireX(t *testing.T, config string) fired {
+	init, err := inited()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r, repo := scratchRepo(t)
+	t.Cleanup(func() { _ = removeTree(r.trees) })
+	shell(t, repo, "tar -C '"+init+"' --exclude ./.git -cf - . | tar -xf - && "+approveX)
+	writeAll(t, repo, map[string]string{configFile: config})
+	shell(t, repo, "git add -A && git commit --quiet --no-verify -m start")
+	dir := t.TempDir()
+	work := "package scratch\n\n// X answers 42.\nfunc X() int { return 42 }\n"
+	writeAll(t, dir, map[string]string{"work/x.go": work})
+	program := filepath.Join(dir, "claude")
+	script := fmt.Sprintf("#!/bin/sh\ncat >/dev/null\nif [ ! -e %[1]s/built ]; then touch %[1]s/built\n"+
+		"cp -R %[1]s/work/. .\nfi\n"+
+		`echo '{"type":"result","is_error":false,"result":"read 1 directory, found 0, reported 0"}'`+"\n", dir)
+	if err := os.WriteFile(program, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	r.claude = claude.New(claude.Config{Program: program, Env: os.Environ(), Sessions: filepath.Join(dir, "sessions")})
+	if err := r.Queue(t.Context(), "x", io.Discard); err != nil {
+		t.Fatal(err)
+	}
+
+	f := fired{repo: repo, approved: git.Rev(shell(t, repo, "git rev-parse main"))}
+	var out, status strings.Builder
+	if err := r.Fire(t.Context(), &out); err != nil {
+		t.Errorf("kiln fire answered %v", err)
+	}
+
+	if err := r.Status(t.Context(), &status); err != nil {
+		t.Errorf("kiln status answered %v", err)
+	}
+
+	f.fired, f.status, f.main = out.String(), status.String(), git.Rev(shell(t, repo, "git rev-parse main"))
+	return f
+}
+
 // commandRunners are the ways kiln runs one of the project's commands, as s runs it. Each answers what it printed.
 func commandRunners(t *testing.T, s projectShell) map[string]func(dir git.Worktree, command string) (string, error) {
 	return map[string]func(dir git.Worktree, command string) (string, error){

@@ -17,10 +17,11 @@ import (
 	"github.com/fwilkerson/practices/claim"
 )
 
-// standIn stands in for claude in a kiln tend. Called with -p, it is a build's session resumed headless. It keeps
-// its prompt in DIR/resumed-<session>, and ends its turn. Any other call is the tend session. It adds its directory
-// to DIR/opened, keeps its first message in DIR/prompt, and writes DIR/note into the note's path. It waits for
-// DIR/go, once it wrote DIR/started, when DIR/wait is there. It exits with DIR/exit's code, or 0.
+// standIn stands in for claude in a kiln tend. Called with -p, it is a headless session, a fix or a resumed build. It
+// keeps its prompt in DIR/resumed-<session>, where <session> is empty for a new session, and ends its turn. Any other
+// call is the tend session. It adds its directory to DIR/opened, keeps its first message in DIR/prompt, and writes
+// DIR/note into the note's path. It waits for DIR/go, once it wrote DIR/started, when DIR/wait is there. It runs
+// DIR/repair with sh, where the session runs, when that file is there. It exits with DIR/exit's code, or 0.
 const standIn = `#!/bin/sh
 case " $* " in
 *" -p "*)
@@ -38,6 +39,7 @@ if [ -e DIR/wait ]; then
 	touch DIR/started
 	while [ ! -e DIR/go ]; do sleep 0.05; done
 fi
+[ -e DIR/repair ] && sh DIR/repair
 exit $(cat DIR/exit 2>/dev/null || echo 0)
 `
 
@@ -483,6 +485,41 @@ func TestSplitOwed(t *testing.T) {
 
 	if b.owesAny() {
 		t.Errorf("the record still owes %+v and %+v", b.now().Code.Owed, b.now().Verify.Owed)
+	}
+}
+
+// TestTendRunsMonitorAgain holds kiln tend of a monitor that needs the developer, whose session repairs its check
+// on main. Once the session exits, kiln runs the monitor again, which finds nothing to fix and starts no fix. kiln
+// status then shows the monitor healthy, and a second kiln tend refuses it with no session.
+func TestTendRunsMonitorAgain(t *testing.T) {
+	t.Parallel()
+	r, repo, dir := tendRepo(t, tendConfig)
+	writeMonitor(t, repo, "notes", map[string]string{"agent.md": "Mark each note done.\n",
+		"check": `echo '{"fix": true, "summary": "a note waits to be done"}'`})
+	shell(t, repo, "git add . && git commit --quiet -m notes")
+	given(t, r, nil, []entry{
+		{Kind: monitorKind, Monitor: "notes", Found: foundFix, Build: "b", Summary: "a note waits", At: time.Now()},
+		{Kind: outcomeKind, Build: "b", Outcome: outNeedsYou, Summary: "the check is wrong", At: time.Now()},
+	})
+	writeAll(t, dir, map[string]string{"repair": `echo "echo '{\"fix\": false, \"summary\": \"done\"}'" ` +
+		`>.kiln/monitors/notes/check && git commit --quiet -am repair`})
+	var tended, status strings.Builder
+	err := r.Tend(t.Context(), "notes", Terminal{Out: &tended, Err: io.Discard})
+	fixes, _ := filepath.Glob(filepath.Join(dir, "resumed-*"))
+	statusErr := r.Status(t.Context(), &status)
+	if err := os.Remove(filepath.Join(dir, "prompt")); err != nil {
+		t.Fatal(err)
+	}
+
+	again := r.Tend(t.Context(), "notes", Terminal{Out: io.Discard, Err: io.Discard})
+	_, opened := os.Stat(filepath.Join(dir, "prompt"))
+	if !claim.Holds(err == nil, strings.Contains("\n"+tended.String(), "\nnotes: healthy"), len(fixes) == 0,
+		statusErr == nil, strings.Contains("\n"+status.String(), "\nnotes: healthy"),
+		!strings.Contains(status.String(), "needs you"), errors.Is(again, errRefused),
+		strings.Contains(fmt.Sprint(again), "notes: it is healthy"), opened != nil) {
+		t.Errorf("kiln tend answered %v, and said:\n%s\nfix sessions %q. kiln status answered %v, and said:\n%s\n"+
+			"a second kiln tend answered %v, and opened a session: %v; want notes healthy with no fix, and the "+
+			"second tend refused with no session", err, &tended, fixes, statusErr, &status, again, opened == nil)
 	}
 }
 
