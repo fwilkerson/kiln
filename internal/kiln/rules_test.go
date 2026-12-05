@@ -566,7 +566,7 @@ func TestGateStops(t *testing.T) {
 	const gate = `test ! -e x.go || { printf -- '--- FAIL: TestAT1 (0.00s)\n    x_test.go:9: X answers 41, want 42\n` +
 		`FAIL\nFAIL\texample.com/scratch/acceptance/x\t0.1s\n'; exit 1; }`
 	raw, _ := json.Marshal(map[string]any{"gate": []string{gate}, "rounds": 1, "acceptanceTests": "acceptance/{spec}/"})
-	f := fireX(t, string(raw))
+	f := fireX(t, map[string]string{configFile: string(raw)})
 	stopped := regexp.MustCompile(`(?s)\nx: stopped: .*\n  failing: TestAT1 \(example\.com/scratch/acceptance/x\)\n` +
 		`(?:.*\n)?  the work is on kiln/x, in ([^\n]+)\n(?:.*\n)?  next: run kiln tend x, `).FindStringSubmatch(f.fired)
 	var branch string
@@ -591,7 +591,7 @@ func TestFailingAtMainLands(t *testing.T) {
 	t.Parallel()
 	const gate = `printf -- '--- FAIL: TestFlaky (0.00s)\nFAIL\nFAIL\texample.com/scratch\t0.1s\n'; exit 1`
 	raw, _ := json.Marshal(map[string]any{"gate": []string{gate}, "acceptanceTests": "acceptance/{spec}/"})
-	f := fireX(t, string(raw))
+	f := fireX(t, map[string]string{configFile: string(raw)})
 	landed := shell(t, f.repo, "git show main:x.go")
 	if !claim.Holds(strings.Contains("\n"+f.fired, "\nx: landed on main"), strings.Contains(landed, "return 42"),
 		strings.Contains("\n"+f.status, "\nx: waiting for UAT\n"+
@@ -601,15 +601,95 @@ func TestFailingAtMainLands(t *testing.T) {
 	}
 }
 
-// fired is what fireX left: what kiln fire and kiln status said, the repository, and main before and after.
-type fired struct {
-	fired, status, repo string
-	approved, main      git.Rev
+// TestSessionsRunTheirAgents holds what each session of a build runs with, from the agents' files on main. Each
+// session's prompt is its agent's body, then kiln's contract. Under the workflow build, the verify agent's body comes
+// between them. With the files kiln init wrote, the audit has its file's tools and no effort. Each session may reach
+// the hosts of the preset go, and write Go's build cache.
+func TestSessionsRunTheirAgents(t *testing.T) {
+	t.Parallel()
+	init, err := inited()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The preset's gate runs go vet, which needs a module the scratch repository lacks.
+	var config map[string]any
+	if err := json.Unmarshal([]byte(readFile(t, init, configFile)), &config); err != nil {
+		t.Fatal(err)
+	}
+
+	config["gate"] = []string{"true"}
+	raw, _ := json.Marshal(config)
+	cache := regexp.QuoteMeta(shell(t, t.TempDir(), "go env GOCACHE"))
+	for name, tc := range map[string]struct {
+		files        map[string]string
+		holds, lacks []seen
+	}{
+		"the agents kiln init wrote": {
+			holds: []seen{
+				{"build/build.md", `\AYou build one spec: `}, {"build/build.md", "\n\n## kiln's contract\n"},
+				{"audit/args", "\n--tools\nRead,Grep,Glob,Bash\n"},
+				{"build/settings.json", `"proxy\.golang\.org"`}, {"build/settings.json", `"` + cache + `"`},
+				{"audit/settings.json", `"proxy\.golang\.org"`}, {"audit/settings.json", `"` + cache + `"`},
+			},
+			lacks: []seen{{"audit/args", "\n--effort\n"}},
+		},
+		"the project's own agents": {
+			files: map[string]string{
+				agentFile(buildRole):  "---\nmodel: opus\n---\n\nWrite every comment in American English.\n",
+				agentFile(verifyRole): "Write the acceptance tests.\n", agentFile(auditRole): "Audit the packages.\n",
+			},
+			holds: []seen{
+				{"build/build.md", "\\AWrite every comment in American English\\.\n\n" +
+					"Write the acceptance tests\\.\n\n## kiln's contract\n"},
+				{"build/build.md", "You are building `\\.kiln/specs/x\\.md`, a spec the developer approved"},
+				{"build/build.md", "\n`\\.kiln/specs/x\\.amend\\.md`\\."},
+				{"build/build.md", "Never push, and never move or reset main: kiln lands your work\\."},
+				{"audit/audit.md", "\\AAudit the packages\\.\n\n## kiln's contract\n"},
+				{"audit/audit.md", "End your reply with one line: `read N directories, found M, reported K`"},
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			files := map[string]string{configFile: string(raw)}
+			maps.Copy(files, tc.files)
+			f := fireX(t, files)
+			if !strings.Contains("\n"+f.fired, "\nx: landed on main") {
+				t.Errorf("kiln fire said:\n%s\nwant x landed", f.fired)
+			}
+
+			wantSeen(t, f.calls, tc.holds, true)
+			wantSeen(t, f.calls, tc.lacks, false)
+		})
+	}
 }
 
-// fireX queues the spec x in a repository kiln init set up, with config as kiln.json. It then runs kiln fire and kiln
-// status. The build session's first run adds x.go, whose X answers 42. Each later run of claude only answers.
-func fireX(t *testing.T, config string) fired {
+// seen is a file a session's call left, under fired's calls, and a regexp to match its content against.
+type seen struct{ file, re string }
+
+// wantSeen fails the test unless each file under calls matches its regexp, when match is true, or doesn't, when false.
+func wantSeen(t *testing.T, calls string, files []seen, match bool) {
+	t.Helper()
+	for _, s := range files {
+		if got := readFile(t, calls, s.file); regexp.MustCompile(s.re).MatchString(got) != match {
+			t.Errorf("%s is:\n%s\nwant a match of %q: %v", s.file, got, s.re, match)
+		}
+	}
+}
+
+// fired is what fireX left: what kiln fire and kiln status said, the repository, and main before and after. The
+// field calls names a directory that holds <role>/ for each role whose session ran. That directory keeps the last
+// call's <role>.md and settings.json. Its file args lists the call's arguments, one to a line.
+type fired struct {
+	fired, status, repo, calls string
+	approved, main             git.Rev
+}
+
+// fireX queues the spec x in a repository kiln init set up, with files written over what kiln init wrote. It then runs
+// kiln fire and kiln status. The build session's first run adds x.go, whose X answers 42. Each later run of claude
+// only answers.
+func fireX(t *testing.T, files map[string]string) fired {
 	init, err := inited()
 	if err != nil {
 		t.Fatal(err)
@@ -618,14 +698,18 @@ func fireX(t *testing.T, config string) fired {
 	r, repo := scratchRepo(t)
 	t.Cleanup(func() { _ = removeTree(r.trees) })
 	shell(t, repo, "tar -C '"+init+"' --exclude ./.git -cf - . | tar -xf - && "+approveX)
-	writeAll(t, repo, map[string]string{configFile: config})
+	writeAll(t, repo, files)
 	shell(t, repo, "git add -A && git commit --quiet --no-verify -m start")
 	dir := t.TempDir()
 	work := "package scratch\n\n// X answers 42.\nfunc X() int { return 42 }\n"
 	writeAll(t, dir, map[string]string{"work/x.go": work})
 	program := filepath.Join(dir, "claude")
-	script := fmt.Sprintf("#!/bin/sh\ncat >/dev/null\nif [ ! -e %[1]s/built ]; then touch %[1]s/built\n"+
-		"cp -R %[1]s/work/. .\nfi\n"+
+	// The system prompt's file names the session's role, and lies beside its settings.
+	script := fmt.Sprintf("#!/bin/sh\ncat >/dev/null\nprev=\nfor a; do\n"+
+		"if [ \"$prev\" = --append-system-prompt-file ]; then\n"+
+		"c=%[1]s/calls/$(basename \"$a\" .md); mkdir -p \"$c\"; cp \"$a\" \"$(dirname \"$a\")/settings.json\" \"$c\"\n"+
+		"printf '%%s\\n' \"$@\" >\"$c/args\"\nfi\nprev=$a\ndone\n"+
+		"if [ ! -e %[1]s/built ]; then touch %[1]s/built\ncp -R %[1]s/work/. .\nfi\n"+
 		`echo '{"type":"result","is_error":false,"result":"read 1 directory, found 0, reported 0"}'`+"\n", dir)
 	if err := os.WriteFile(program, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
@@ -636,7 +720,7 @@ func fireX(t *testing.T, config string) fired {
 		t.Fatal(err)
 	}
 
-	f := fired{repo: repo, approved: git.Rev(shell(t, repo, "git rev-parse main"))}
+	f := fired{repo: repo, calls: filepath.Join(dir, "calls"), approved: git.Rev(shell(t, repo, "git rev-parse main"))}
 	var out, status strings.Builder
 	if err := r.Fire(t.Context(), &out); err != nil {
 		t.Errorf("kiln fire answered %v", err)

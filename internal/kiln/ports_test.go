@@ -4,6 +4,7 @@ import (
 	"net"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/fwilkerson/practices/claim"
 )
@@ -25,9 +26,8 @@ func TestBlocks(t *testing.T) {
 
 	releaseOther()
 	release()
-	again, release := block(t, dir, "s")
-	release()
-	if again != first {
+	// Another package's test may listen a moment in the block, and then the session rightly gets another.
+	if again := blockAgain(t, dir, "s", first); again != first {
 		t.Errorf("the session got the block from %d after letting go the block from %d", again, first)
 	}
 
@@ -44,6 +44,24 @@ func TestBlocks(t *testing.T) {
 			t.Errorf("the session got the block from %d, though %s listens on its last port", got, host)
 		}
 	}
+}
+
+// blockAgain takes and releases a block for session, up to 5 times, until it gets the block from first. It answers the
+// first port of the last block taken.
+func blockAgain(t *testing.T, dir, session string, first int) int {
+	var got int
+	for range 5 {
+		var release func()
+		got, release = block(t, dir, session)
+		release()
+		if got == first {
+			break
+		}
+
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	return got
 }
 
 // block locks a block for session in dir, and answers its first port and the func that unlocks it. It fails t when no
