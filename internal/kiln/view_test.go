@@ -101,10 +101,12 @@ func TestView(t *testing.T) {
 		t.Errorf("the view reads\n%s\nwant\n%s", g, w)
 	}
 
-	// One of the done build's runs gives no reason, so its rounds are unknown. Each of its runs ended.
-	if done := specs[len(specs)-1].Builds[0]; done.Rounds != nil || done.Took == nil {
-		t.Errorf("the done build's rounds are %v and its time %v, want unknown rounds and a known time", done.Rounds,
-			done.Took)
+	// One of the done build's runs gives no reason, so its rounds are unknown. Each of its runs ended. The live
+	// build's round still runs, so its time and failed calls are unknown.
+	done, live := specs[len(specs)-1].Builds[0], specs[1].Builds[0]
+	if !claim.Holds(done.Rounds == nil, done.Took != nil, live.Took == nil, live.Failed == nil) {
+		t.Errorf("done's rounds %v and time %v, want unknown and known; live's time %v and failed calls %v, want "+
+			"unknown", done.Rounds, done.Took, live.Took, live.Failed)
 	}
 
 	readings := shownReadings(specs[len(specs)-1].Builds[0].Readings)

@@ -272,6 +272,42 @@ func TestRoundsUnknown(t *testing.T) {
 	}
 }
 
+// TestRunningUnknown holds that each screen marks the unknown numbers of a run in progress with a question mark.
+// No screen says "unknown". The run's screen lists its calls newest first.
+func TestRunningUnknown(t *testing.T) {
+	now := time.Now()
+	r := &Run{Role: "build", Session: "s", Why: "first run", Start: now.Add(-time.Minute), To: -1}
+	b := &Build{Spec: "x", Started: r.Start, Size: 1, Rounds: new(0), Steps: []Step{r}}
+	calls := claude.Recounted{Written: now, Actions: []claude.Action{
+		{At: now, Tool: "Bash", Input: "echo the first call"}, {At: now, Tool: "Bash", Input: "echo the second call"},
+		{At: now, Tool: "Bash", Input: "touch waiting", Open: true}}}
+	src := source{specs: []Spec{{Name: "x", State: Running, Builds: []*Build{b}}},
+		calls: map[string]claude.Recounted{"s": calls}}
+	screens := []struct {
+		keys  []tea.Msg
+		shows []string
+	}{
+		{nil, []string{`▶ x · build role · first run · running`,
+			`(?m)\w{3} \d\d \d\d:\d\d x +▶ running +1 test +\d+[sm] +\? +\? +\? +0 +│$`}},
+		{[]tea.Msg{press('j')}, []string{`builds of x · approved once`,
+			`(?m) #1 +▶ running +1 test +\d+[sm] +\? +\? +\? +0 +│$`}},
+		{[]tea.Msg{press('j'), press(tea.KeyEnter)}, []string{
+			`(?m)^time \?: .* · cost \? · \? turns · \? failed, \? refused *$`,
+			`(?m)^1 +build +first run +▶ \S+ +\? +\? +\? `}},
+		{[]tea.Msg{press('j'), press(tea.KeyEnter), press(tea.KeyEnter)}, []string{
+			`(?m)^▶ running .* · turns \? · cost \? *$`,
+			`\n\n▶ \d\d:\d\d:\d\d Bash +touch waiting .*running *\n  \d\d:\d\d:\d\d Bash +echo the second call .*\n` +
+				`  \d\d:\d\d:\d\d Bash +echo the first call `}},
+	}
+	for _, s := range screens {
+		m := drive(t, src, "", append([]tea.Msg{sized(120, 30)}, s.keys...)...)
+		shows(t, m, s.shows...)
+		if strings.Contains(screenOf(m), "unknown") {
+			t.Errorf("the screen says unknown:\n%s", screenOf(m))
+		}
+	}
+}
+
 // TestHomeWheel holds that the wheel on home scrolls the pane under the pointer, which then takes the keys.
 func TestHomeWheel(t *testing.T) {
 	now := time.Now().Truncate(time.Hour)
@@ -498,10 +534,18 @@ func TestSpecText(t *testing.T) {
 // colorOf answers the color the first cell of text is drawn in, as a terminal draws the view.
 func colorOf(t *testing.T, m model, text string) color.Color {
 	t.Helper()
+	fg, _ := colorsOf(t, m, text)
+	return fg
+}
+
+// colorsOf answers the color and background of text's first cell, as a terminal draws the view.
+func colorsOf(t *testing.T, m model, text string) (fg, bg color.Color) {
+	t.Helper()
 	x, y := locate(t, m, text)
 	emu := cvt.NewEmulator(m.w, m.h)
 	_, _ = emu.WriteString(strings.ReplaceAll(m.View().Content, "\n", "\r\n"))
-	return emu.CellAt(x, y).Style.Fg
+	style := emu.CellAt(x, y).Style
+	return style.Fg, style.Bg
 }
 
 // dark is the theme of a terminal that has not said its background is light.
@@ -600,8 +644,11 @@ func TestMarkdown(t *testing.T) {
 		{"a table's row is cut", "| " + long + "|", nil, "| word word word word word word wo…", "", ""},
 		{"a fenced line is cut", "```\n" + long + "\n```", nil, "```\nword word word word word word word…\n```", "", ""},
 		{"l scrolls sideways", "| " + long + "|", []tea.Msg{press('l')}, " word word word word word word word", "", ""},
-		{"a fence in a list item is colored by its language", "- An item:\n\n  ```go\n  func X() {}\n  ```", nil,
-			"- An item:\n\n  ```go\n  func X() {}\n  ```", "func", ""},
+		{"a fence in a list item is colored by its language, with a blank line after it",
+			"- An item:\n\n  ```go\n  func X() {}\n  ```\n\n  The text after.", nil,
+			"- An item:\n\n  ```go\n  func X() {}\n  ```\n\n  The text after.", "func", ""},
+		{"a table in a list item keeps the blank line after it", "- A table:\n\n  | X | 42 |\n\n  The text after.", nil,
+			"- A table:\n\n  | X | 42 |\n\n  The text after.", "", ""},
 		{"no line's syntax reaches the next", "It fails when w < 0.\n\nThe plain prose after it.", nil,
 			"It fails when w < 0.\n\nThe plain prose after it.", "", "The plain prose"},
 	} {
@@ -626,6 +673,17 @@ func TestMarkdown(t *testing.T) {
 				t.Errorf("%q is drawn in %v, not the terminal's own color", tc.plain, got)
 			}
 		})
+	}
+}
+
+// TestInlineCode holds that the spec text draws inline code as written, on the terminal's own background.
+func TestInlineCode(t *testing.T) {
+	b := &Build{Spec: "x", Steps: []Step{&Run{Role: "build", Session: "s"}}}
+	src := source{specs: []Spec{{Name: "x", State: UAT, Builds: []*Build{b}}}, text: "It shows `kiln tui`."}
+	m := drive(t, src, "x", sized(35, 20), press('s'))
+	shows(t, m, "(?m)^It shows `kiln tui`\\. *$")
+	if _, bg := colorsOf(t, m, "`kiln tui`"); bg != nil {
+		t.Errorf("`kiln tui` is drawn on %v, not the terminal's own background", bg)
 	}
 }
 

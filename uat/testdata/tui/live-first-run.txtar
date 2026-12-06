@@ -1,59 +1,26 @@
-# A running first run: one mark for what kiln does not know, and its calls newest first.
+# A running run's screen takes each call its session makes, with no key pressed.
+# Only the built binary shows: kiln tui redraws a call that a running kiln fire, its own process, writes.
 
-# Given: a build whose session has made several calls and is inside another, so kiln does not yet know its cost, its
-# turns or its time.
+# Given: a build whose session has made several calls and is inside another.
 # Its run makes two calls, then runs a command that waits for go-on, and touches waiting first, so the script knows
-# it is inside the call. Until its result event, its cost and turns are unknown, and so are the build's cost, turns
-# and time.
+# it is inside the call.
 exec kiln queue x
 exec kiln fire &
 exec await waiting
 
-# When: the developer opens kiln tui,
+# When: the developer opens the running run from kiln tui's home,
 term 120 30 kiln tui
 screen '▶ x · build role · first run · running'
-
-# Then: each number kiln does not know shows as ?, and no screen shows the word "unknown".
-screen '\w{3} \d\d \d\d:\d\d x +▶ running +1 test +\d+[sm] +\? +\? +\? +0 +│$'
-! screen 'unknown'
-
-# When: the spec's builds,
-keys j
-screen 'builds of x · approved once'
-
-# Then:
-screen ' #1 +▶ running +1 test +\d+[sm] +\? +\? +\? +0 +│$'
-! screen 'unknown'
-
-# When: the build,
-keys enter
-screen '^x · build 1 · '
-
-# Then:
-screen '^time \?: .* · cost \? · \? turns · \? failed, \? refused$'
-screen '^1 +build +first run +▶ \S+ +\? +\? +\? '
-! screen 'unknown'
-
-# When: and the running run.
-keys enter
-screen '^x · build 1 · run 1: first run · build role · session '
-
-# Then:
-screen '^▶ running .* · turns \? · cost \?$'
-! screen 'unknown'
-
-# The calls are listed newest first,
+keys tab enter
 screen '\n\n▶ \d\d:\d\d:\d\d Bash +touch .* running\n  \d\d:\d\d:\d\d Bash +echo the second call .*\n  \d\d:\d\d:\d\d Bash +echo the first call '
-! screen 'echo the next call'
 
-# When: and the session makes another call.
+# and the session makes another call.
 exec touch go-on
 
-# Then: and the new call appears at the top with no key pressed.
+# Then: the new call appears at the top with no key pressed.
 screen '\n\n▶ \d\d:\d\d:\d\d Bash +echo the next call .* running\n  \d\d:\d\d:\d\d Bash +touch .*\n  \d\d:\d\d:\d\d Bash +echo the second call '
 exec touch done
 wait
-stdout '^x: landed on main'
 
 -- .kiln/kiln.json --
 {"rounds": 0}

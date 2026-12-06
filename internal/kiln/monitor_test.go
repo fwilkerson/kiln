@@ -325,6 +325,46 @@ func TestAsksOnce(t *testing.T) {
 	}
 }
 
+// TestCommandThenAgent holds that a monitor's agent fixes what its command left failing. The agent's first message
+// holds the check's finding, and what the gate printed after the command. Main then holds
+// the command's work and the agent's.
+func TestCommandThenAgent(t *testing.T) {
+	t.Parallel()
+	r, repo := scratchRepo(t)
+	t.Cleanup(func() { _ = removeTree(r.trees) })
+	writeAll(t, repo, map[string]string{configFile: `{"gate": ["sh .kiln/gate"], "acceptanceTests": "a/{spec}/"}`,
+		agentFile(buildRole): "Build it.\n", agentFile(verifyRole): "Test it.\n", agentFile(auditRole): "Read it.\n",
+		".kiln/gate": "if [ -e deps.txt ] && [ ! -e fix.txt ]; then echo 'the gate: deps.txt needs fix.txt'; " +
+			"exit 1; fi\n"})
+	writeMonitor(t, repo, "deps", map[string]string{monitorAgent: "Make the gate pass.\n",
+		commandScript: "echo bumped >deps.txt\n",
+		checkScript: "if [ -e deps.txt ]; then echo '{\"fix\": false, \"summary\": \"there\"}'; else " +
+			"echo 'finding: deps.txt is missing'; echo '{\"fix\": true, \"summary\": \"missing\"}'; fi\n"})
+	shell(t, repo, "git add -A && git commit --quiet -m start")
+	// The agent keeps its first message, and writes fix.txt. An audit finds nothing.
+	dir := t.TempDir()
+	fixing := "#!/bin/sh\ncase \"$*\" in *audit.md*) cat >/dev/null\n" +
+		`echo '{"type":"result","is_error":false,"result":"read 1 directory, found 0, reported 0"}'; exit;; esac` +
+		"\ncat >>" + dir + "/prompt\necho fixed >fix.txt\n" +
+		`echo '{"type":"result","is_error":false,"result":"Wrote fix.txt."}'` + "\n"
+	writeAll(t, dir, map[string]string{"claude": fixing})
+	shell(t, dir, "chmod +x claude")
+	r.claude = claude.New(claude.Config{Program: filepath.Join(dir, "claude"), Env: os.Environ(),
+		Sessions: filepath.Join(dir, "sessions")})
+	var out strings.Builder
+	err := r.MonitorRun(t.Context(), "", &out)
+	prompt := shell(t, dir, "cat prompt 2>/dev/null || true")
+	if !claim.Holds(err == nil, strings.Contains(prompt, "finding: deps.txt is missing"),
+		strings.Contains(prompt, "the gate: deps.txt needs fix.txt")) {
+		t.Errorf("kiln monitor run: %v, said\n%s\nthe agent was told\n%s\nwant the finding and the gate's report",
+			err, &out, prompt)
+	}
+
+	if got := shell(t, repo, "git show main:deps.txt main:fix.txt"); got != "bumped\nfixed" {
+		t.Errorf("main holds %q, want the command's deps.txt and the agent's fix.txt", got)
+	}
+}
+
 // TestCommandWritesKiln holds that a fix lands what its monitor's command wrote under .kiln/, where no session writes.
 func TestCommandWritesKiln(t *testing.T) {
 	t.Parallel()
