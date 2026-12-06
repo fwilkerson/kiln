@@ -1,0 +1,34 @@
+#!/bin/sh
+# The check of kiln's init monitor. It asks for a fix while kiln's own .kiln/ is behind the defaults kiln init writes,
+# as this checkout's code holds them. TestOwnInitRecord says so, under -own. Its last line is the JSON object kiln
+# reads.
+#
+# The fix's gate runs it again, on what the monitor's command merged. There it also asks for a fix while a file under
+# .kiln/ holds a conflict kiln init left. The monitor has no agent, so that fix stops for the developer.
+#
+# It couldn't run when the test fails for another reason, such as code that does not compile. kiln then runs it again
+# next time.
+set -eu
+
+# kiln init labels a conflict's first marker with the file's path from the checkout's top.
+conflicts=$(grep -rlE '^<<<<<<< \.kiln/' .kiln || true)
+if [ -n "$conflicts" ]; then
+  echo "kiln init left a conflict in each file below, between the usual markers. In kiln's checkout, run"
+  echo "go run ./cmd/kiln init, resolve each conflict, and commit .kiln/ on main:"
+  echo
+  printf '%s\n' "$conflicts" | sed 's/^/  /'
+  echo
+  echo '{"fix": true, "summary": "kiln init left a conflict under .kiln/"}'
+  exit 0
+fi
+
+if out=$(go test ./internal/kiln -run '^TestOwnInitRecord$' -own 2>&1); then
+  echo '{"fix": false, "summary": ".kiln/ records the defaults kiln init writes now"}'
+  exit 0
+fi
+
+printf '%s\n' "$out"
+case $out in
+*"is behind"*) echo '{"fix": true, "summary": ".kiln/ is behind the defaults kiln init writes now"}' ;;
+*) exit 1 ;;
+esac

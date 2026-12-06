@@ -1,0 +1,23 @@
+#!/bin/sh
+# The command of kiln's init monitor. It runs kiln init in the fix's worktree, as this checkout's code builds it. The
+# kiln on the PATH was built before a default changed, and would write the older default.
+#
+# kiln init also writes the repository's pre-commit hook, for the kiln that runs it. go run deletes that kiln once it
+# exits. So the command puts the hook back as the developer had it.
+set -eu
+
+hook=$(git rev-parse --path-format=absolute --git-path hooks/pre-commit)
+kept=$(mktemp "${TMPDIR:-/tmp}/init.XXXXXX")
+had=false
+if [ -e "$hook" ]; then
+  cp -p "$hook" "$kept"
+  had=true
+fi
+
+restore() {
+  if $had; then cp -p "$kept" "$hook"; else rm -f "$hook"; fi
+  rm -f "$kept"
+}
+trap restore EXIT
+
+go run ./cmd/kiln init

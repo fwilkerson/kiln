@@ -3,6 +3,7 @@ package kiln
 import (
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -127,9 +128,17 @@ func TestInitAgain(t *testing.T) {
 		[]string{"wrote .kiln/reviewers/zoom-out.md"})
 }
 
-// TestOwnInitRecord holds that kiln's own .kiln/generated/init.json records the defaults kiln init writes now. So kiln
-// status never says that kiln's own .kiln/ is behind.
+// ownRecord is -own, which runs TestOwnInitRecord.
+var ownRecord = flag.Bool("own", false, "check kiln's own .kiln/ against the defaults kiln init writes")
+
+// TestOwnInitRecord holds that kiln's own .kiln/generated/init.json records the defaults kiln init writes now. It runs
+// under -own alone, for the check of kiln's init monitor, whose command renews the record. The gate skips it. A build
+// that changes a default writes nothing under .kiln/, so the test would stop that build.
 func TestOwnInitRecord(t *testing.T) {
+	if !*ownRecord {
+		t.Skip("the check of kiln's init monitor runs this test, with -own")
+	}
+
 	top, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
@@ -147,7 +156,7 @@ func TestOwnInitRecord(t *testing.T) {
 	}
 
 	if err != nil || len(stale) > 0 {
-		t.Errorf("kiln's own %s is behind %v, %v: run kiln init in kiln's checkout, and commit what it merges",
+		t.Errorf("kiln's own %s is behind %v, %v: kiln's init monitor renews it, as go run ./cmd/kiln init would",
 			initFile, stale, err)
 	}
 }

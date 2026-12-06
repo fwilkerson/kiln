@@ -27,9 +27,10 @@ message, with the inspection's ID in parentheses. Search the file for the line's
   doc's phrase, such as `TestFacts`, names the phrase in its failure. Keep the phrase.
 - Text kiln prints may change. When an acceptance scenario checks the line, leave the finding for the developer,
   since a fix writes nothing under `uat/`.
-- A file in `internal/kiln/defaults/` reaches kiln's own `.kiln/` only through `kiln init`, which no fix may run.
-  So does the doc of a field of `config` in `internal/kiln/config.go`, or of `settings` in
-  `internal/kiln/monitor.go`. Leave such a finding for the developer.
+- A file in `internal/kiln/defaults/` is a default that `kiln init` writes. Clear its finding there. kiln's `init`
+  monitor brings kiln's own `.kiln/` up to date once your fix lands.
+- The doc of a field of `config` in `internal/kiln/config.go`, or of `settings` in `internal/kiln/monitor.go`, is
+  copied into a default's schema. Change the doc, then run `go test ./internal/kiln -run TestSchema -write`.
 - Add a word to `.idea/dictionaries/project.xml` only when it is a real name, such as a tool's, spelled right.
 - For a finding in code, fix what the inspection names, and change no behavior: rename a variable that hides a
   builtin or a package, close a resource on each path, or compare an error with `errors.Is`. Leave for the developer

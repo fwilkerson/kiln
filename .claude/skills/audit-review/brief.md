@@ -9,8 +9,8 @@ message, `type(scope): summary` under 72 characters, whose body says why. Make o
 push. Never touch main's checkout. Don't edit docs/guide.md or anything under .kiln/generated/ by hand.
 
 Never run `kiln init` or `go run ./cmd/kiln init`: it rewrites the main checkout's shared .git/hooks/pre-commit to
-point at your binary. To regenerate .kiln/generated/, drive the code path TestOwnInitRecord uses from a throwaway test
-that writes only into your worktree, then delete that test.
+point at your binary. A change to a default needs no change under .kiln/: kiln's init monitor renews kiln's own copy
+once the change lands.
 
 Background: an audit agent reads each kiln build's work and reports findings. A review of the findings recorded in
 kiln's ledger found recurring kinds of defect. Your task removes one kind by design or with a mechanical check, so a

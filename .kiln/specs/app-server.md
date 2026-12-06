@@ -49,9 +49,7 @@ What is missing:
   chose on 2026-12-05.
 - Stopping the servers of a session whose kiln was itself killed. Nothing watches that session's processes.
 - The section "How this project runs its app" of the build agent's file, which `kiln init` writes. The developer's
-  session commits it on main with this spec. A build cannot: `TestOwnInitRecord` fails until kiln's own
-  `.kiln/generated/init.json` records the new default, and no build session writes under `.kiln/`. The build of
-  spec 17 stopped at its gate for that reason.
+  session commits it on main with this spec.
 
 ## Open Questions
 
