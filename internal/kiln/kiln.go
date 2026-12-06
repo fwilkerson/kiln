@@ -455,7 +455,8 @@
 // A monitor is held, and starts no fix, by its last fix's outcome. A change since that fix started releases it:
 //
 //	last fix                                held until a change to
-//	stopped, or rejected                    main's tip, any file in the monitor's directory, or what it printed
+//	stopped, with an agent                  any file in the monitor's directory, or what it printed
+//	stopped with no agent, or rejected      main's tip, any file in the monitor's directory, or what it printed
 //	needs you, with a check or a gauge      its directory, or what it printed
 //	needs you, with no check or gauge       main's tip, or its directory
 //	unchanged, with a check or a gauge      its directory, or what it printed

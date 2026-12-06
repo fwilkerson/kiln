@@ -166,7 +166,11 @@ func (c change) finding() bool {
 
 // holding says, by the result of a monitor's last finding, whether that finding holds the monitor after c.
 var holding = map[string]func(m monitor, c change) bool{
-	outStopped:  stillStopped,
+	// A stopped fix that an agent built is paid work, which waits for kiln tend. A move of main's tip makes it no
+	// better, and a new fix would cost as much again.
+	outStopped: func(m monitor, c change) bool {
+		return m.agent && c.finding() || stillStopped(m, c)
+	},
 	outRejected: stillStopped,
 	// An hourly monitor that finds the same errors asks once, as does one that fixes nothing and reads the same. With
 	// no finding, main's tip is all that can change.
@@ -195,7 +199,8 @@ var holding = map[string]func(m monitor, c change) bool{
 	},
 }
 
-// stillStopped holds a monitor whose fix stopped or was rejected, until main's tip or its finding changes.
+// stillStopped holds a monitor whose fix was rejected, or stopped with no agent, until main's tip or its finding
+// changes.
 func stillStopped(_ monitor, c change) bool {
 	return c.finding() && !c.main
 }

@@ -476,7 +476,8 @@ func TestStuck(t *testing.T) {
 }
 
 // TestHold holds what releases a monitor its last fix holds. That is a change to main's tip, its entry, or what its
-// check or gauge printed. The fix's outcome and the monitor's check or gauge say which.
+// check or gauge printed. The fix's outcome, the monitor's check or gauge, and whether an agent built the fix say
+// which.
 func TestHold(t *testing.T) {
 	gated := monitor{Name: "m", finder: checkScript, command: true}
 	outside := monitor{Name: "m", finder: checkScript, agent: true, Recheck: new(false)}
@@ -492,6 +493,8 @@ func TestHold(t *testing.T) {
 		"stopped, main moved":                {m: gated, outcome: outStopped, main: true},
 		"stopped, its entry changed":         {m: gated, outcome: outStopped, entry: true},
 		"stopped, its check printed another": {m: gated, outcome: outStopped, printed: true},
+		"an agent's fix stopped, main moved": {m: outside, outcome: outStopped, main: true, held: true},
+		"an agent's fix stopped, it printed": {m: outside, outcome: outStopped, printed: true},
 		"rejected, nothing changed":          {m: gated, outcome: outRejected, held: true},
 		"rejected, main moved":               {m: gated, outcome: outRejected, main: true},
 		"asked, main moved":                  {m: outside, outcome: outNeedsYou, main: true, held: true},
