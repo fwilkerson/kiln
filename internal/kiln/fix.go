@@ -501,7 +501,9 @@ func (b *build) fixFindings(ctx context.Context, route func(r *record, findings 
 		// The guide says not to audit the fix for an audit finding.
 		found, err = b.findings(ctx, route)
 	case unread:
-		found, err = b.audit(ctx, func(r *record, findings string) { route(r, findings, reason{Why: whyFindings}) })
+		found, err = b.audit(ctx, false, func(r *record, findings string) {
+			route(r, findings, reason{Why: whyFindings})
+		})
 	}
 
 	if err != nil {

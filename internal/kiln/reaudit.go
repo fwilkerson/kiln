@@ -27,6 +27,15 @@ func (r *Repo) reaudits(ctx context.Context, read, now git.Rev) (bool, error) {
 	return change != then, err
 }
 
+// names reports whether one of paths matches the file p, as a literal pathspec of git does. A path matches the file
+// of its name, and each file in the directory of its name.
+func names(paths []string, p string) bool {
+	return slices.ContainsFunc(paths, func(q string) bool {
+		q = strings.TrimSuffix(q, "/")
+		return p == q || strings.HasPrefix(p, q+"/")
+	})
+}
+
 // ownChange is the work at tip's own change to paths, since it left main: the diff from their merge base. It drops
 // what names the commits or the lines, so the same change reads the same on any base.
 func (r *Repo) ownChange(ctx context.Context, main, tip git.Rev, paths []string) (string, error) {

@@ -82,9 +82,9 @@ type config struct {
 	// files, and its fix session writes none. Absent, kiln refuses each such monitor.
 	TestFiles []string `json:"testFiles,omitempty"`
 	// Reaudit lists paths whose changes the audit must read before the work lands, such as ["migrations/"]. The
-	// audit reads the work once. When the work changes one of these paths after that, the audit reads the work again.
-	// That second reading uses a round. Absent, the audit never reads what a session changes in answer to the audit's
-	// findings.
+	// first audit reads the whole work. The work may change one of these paths after an audit read it. A later audit
+	// then reads that change alone. Each later audit spends a round of the session that writes the code. Past rounds,
+	// the build stops. Absent, the audit never reads what a session changes in answer to the audit's findings.
 	Reaudit []string `json:"reaudit,omitempty"`
 	// Notify is a command that receives each notification, such as ".kiln/notify". A notification says that a build
 	// or a fix needs the developer. The command runs with sh -c, and reads the notification as JSON from the

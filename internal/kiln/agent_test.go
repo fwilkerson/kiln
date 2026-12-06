@@ -605,6 +605,28 @@ func TestReaudit(t *testing.T) {
 	}
 }
 
+// TestReauditReadsTheChange checks what rereadFiles returns once the work changes harness/h.go and x.go after an
+// audit. kiln.json's reaudit names harness/ alone. So the audit reads harness and harness/h.go alone, and its prompt
+// names the commit in Audited.
+func TestReauditReadsTheChange(t *testing.T) {
+	t.Parallel()
+	b := reauditBuild(t, 0)
+	auditRounds(t, b, "mkdir harness && echo 'package h' >harness/h.go && echo 'package x' >x.go")
+	read := b.now().Audited
+	shell(t, string(b.tree), "echo 'package h // fixed' >harness/h.go && echo 'package x // fixed' >x.go && "+
+		"git add -A && git commit --quiet -m answer")
+	_, dirs, files, err := b.rereadFiles(t.Context())
+	prompt, promptErr := b.auditPrompt(t.Context(), dirs, files, true)
+	later := "The build changed these files: harness/h.go. This is a later reading. An audit read the work at the " +
+		"commit " + string(read) + "."
+	if !claim.Holds(err == nil, promptErr == nil, read != "", fmt.Sprint(dirs, files) == "[harness] [harness/h.go]",
+		strings.Contains(prompt, later)) {
+		t.Errorf("after a change to harness/h.go and x.go, the audit reads %v, the files %v, with %v; its "+
+			"prompt is %q, with %v; want harness and harness/h.go alone, and a prompt that holds %q", dirs, files,
+			err, prompt, promptErr, later)
+	}
+}
+
 // reauditBuild is a build of x whose kiln.json gives it 1 round, and names harness/ to reaudit. Its code session has
 // had rounds of them. Its audit answers twice.
 func reauditBuild(t *testing.T, rounds int) *build {

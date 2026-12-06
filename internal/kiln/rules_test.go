@@ -1749,7 +1749,7 @@ func TestAuditPrompt(t *testing.T) {
 	main := git.Rev(shell(t, repo, "git rev-parse main"))
 	b.set(func(r *record) { r.Tested, r.Proved = main, []string{"TestAT1"} })
 	dirs := []string{".", "acceptance/x", "harness"}
-	prompt, err := b.auditPrompt(t.Context(), dirs, []string{"harness/h.go", "x.go"})
+	prompt, err := b.auditPrompt(t.Context(), dirs, []string{"harness/h.go", "x.go"}, false)
 	if !claim.Holds(err == nil, strings.Contains(prompt, "Audit these directories: `.`, `acceptance/x`, `harness`."),
 		strings.Contains(prompt, "failed on these tests: TestAT1. "),
 		strings.Contains(prompt, "files of the test harness, which the tests run through: harness/h.go. "),

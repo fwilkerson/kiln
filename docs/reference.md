@@ -205,8 +205,8 @@ tests go:
 - A failed gate goes to the build session. A test the build session says cannot hold, and the audit's findings, go
   to the verify session first.
 - A spec whose tests main already passes stops, once its verify session changes no test.
-- `"reaudit"` lists paths that never land unread, such as test helpers or migrations. When the work's change to one
-  differs from what the audit last read, the audit reads the work again. That second reading spends a round.
+- `"reaudit"` lists paths that never land unread, such as test helpers or migrations. "Builds" in
+  `go doc ./internal/kiln` says when the audit reads a change to such a path, and what that reading costs.
 
 ### allowedHosts, allowUnixSockets, writablePathCommands and mcpServers
 

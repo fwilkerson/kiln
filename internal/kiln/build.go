@@ -314,9 +314,9 @@ func (b *build) keepFailingAtMain(atMain []string) {
 }
 
 // findings runs the audit, unless it has read the work. It runs it again when the work changed a path kiln.json's
-// reaudit names otherwise than the audit last read. That audit counts as a round, and past the last one the build
-// stops. route owes the findings to the sessions, in the write that records the audit's read. It answers whether the
-// audit found any.
+// reaudit names otherwise than the audit last read. That audit reads the change alone. It counts as a round, and
+// past the last one the build stops. route owes the findings to the sessions, in the write that records the audit's
+// read. It answers whether the audit found any.
 func (b *build) findings(ctx context.Context, route func(r *record, findings string, why reason)) (bool, error) {
 	head, err := b.r.git.Head(ctx, b.tree)
 	if err != nil {
@@ -335,7 +335,7 @@ func (b *build) findings(ctx context.Context, route func(r *record, findings str
 		}
 	}
 
-	return b.audit(ctx, func(r *record, findings string) { route(r, findings, why) })
+	return b.audit(ctx, b.rec.Audited != "", func(r *record, findings string) { route(r, findings, why) })
 }
 
 // reauditRound counts an audit past the first as a round of the code session's. Past the last round, it stops the
@@ -347,7 +347,7 @@ func (b *build) reauditRound() (reason, error) {
 	}
 
 	b.set(func(r *record) { r.Code.Rounds++ })
-	b.say("the work changed a path the audit must read; it reads the work again, round %d of %d", b.rec.Code.Rounds,
+	b.say("the work changed a path the audit must read; it reads that change, round %d of %d", b.rec.Code.Rounds,
 		rounds)
 	return reason{Why: whyFindings, Round: b.rec.Code.Rounds, Rounds: rounds}, nil
 }

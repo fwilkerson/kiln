@@ -14,19 +14,24 @@ import (
 	"github.com/fwilkerson/kiln/internal/git"
 )
 
-// audit runs the audit agent on the directories the build changed, and its acceptance tests. It answers whether the
-// audit found any finding. An audit that names no finding count is all findings. An audit that ends with no result
-// runs again, in a new session, up to auditTries times. An empty result is no result. Once the audit answers, one
-// write records its read in the record's Audited, and deliver owes its findings there. A build that changed nothing
-// to read records no read.
-func (b *build) audit(ctx context.Context, deliver func(r *record, findings string)) (bool, error) {
-	head, dirs, files, err := b.changedFiles(ctx)
+// audit runs the audit agent on the directories the build changed, and its acceptance tests. With again, it reads
+// rereadFiles alone, as a later reading. It answers whether the audit found any finding. An audit that names no
+// finding count is all findings. An audit that ends with no result runs again, in a new session, up to auditTries
+// times. An empty result is no result. Once the audit answers, one write records its read in the record's Audited,
+// and deliver owes its findings there. A build that changed nothing to read records no read.
+func (b *build) audit(ctx context.Context, again bool, deliver func(r *record, findings string)) (bool, error) {
+	read := b.changedFiles
+	if again {
+		read = b.rereadFiles
+	}
+
+	head, dirs, files, err := read(ctx)
 	if err != nil || len(dirs) == 0 {
 		return false, err
 	}
 
 	b.say("the audit reads %s", strings.Join(dirs, " "))
-	prompt, err := b.auditPrompt(ctx, dirs, files)
+	prompt, err := b.auditPrompt(ctx, dirs, files, again)
 	if err != nil {
 		return false, err
 	}
@@ -56,8 +61,9 @@ func (b *build) audit(ctx context.Context, deliver func(r *record, findings stri
 }
 
 // auditPrompt is what the audit is told: the directories it reads, and the files the work changed there. It names
-// the tests that failed at the proof, and each harness file the build session changed.
-func (b *build) auditPrompt(ctx context.Context, dirs, files []string) (string, error) {
+// the tests that failed at the proof, and each harness file the build session changed. With again, it says that the
+// reading is a later one, and names the commit the audit last read.
+func (b *build) auditPrompt(ctx context.Context, dirs, files []string, again bool) (string, error) {
 	about, subject := auditing, b.rec.Name.file()
 	switch {
 	case b.fix != nil && b.rec.Accepted:
@@ -67,6 +73,10 @@ func (b *build) auditPrompt(ctx context.Context, dirs, files []string) (string, 
 	}
 
 	prompt := fmt.Sprintf(about, "`"+strings.Join(dirs, "`, `")+"`", subject, strings.Join(files, ", "))
+	if again {
+		prompt += fmt.Sprintf(auditingAgain, b.rec.Audited)
+	}
+
 	harness, err := b.harnessChanged(ctx)
 	if err != nil {
 		return "", err
@@ -86,6 +96,13 @@ func (b *build) auditPrompt(ctx context.Context, dirs, files []string) (string, 
 
 	return prompt, nil
 }
+
+// auditingAgain is what auditPrompt adds for a later reading. That reading covers the files changed since the commit
+// in Audited, under the paths kiln.json's reaudit names. An audit of the whole work finds something new each time, so
+// the rounds of such audits would never end.
+const auditingAgain = " This is a later reading. An audit read the work at the commit %s. The files named above " +
+	"are all that changed since, under the paths kiln.json's reaudit names. Read each one's change, with git diff " +
+	"from that commit. Report a finding only in what changed since."
 
 // auditingProof tells the audit which tests failed at the proof. Any other test may pass on main's code too.
 const auditingProof = " The proof, the gate on the verify session's tests alone, failed on these tests: %s. Read " +
@@ -331,6 +348,31 @@ func (b *build) changedFiles(ctx context.Context) (head git.Rev, dirs, files []s
 	}
 
 	files = slices.DeleteFunc(changed, func(p string) bool { return !outsideKiln(p) })
+	dirs, err = b.changedDirs(ctx, head, files)
+	return head, dirs, files, err
+}
+
+// rereadFiles returns what a later reading of the audit reads. head is the tip of the build's tree. files are the
+// files under a path kiln.json's reaudit names that changed since the commit in Audited. A file changed when the
+// work's change to it since main differs between the two commits. files is empty while Audited is empty. dirs are the
+// directories changedDirs finds for files. kiln.json is read at main's tip.
+func (b *build) rereadFiles(ctx context.Context) (head git.Rev, dirs, files []string, err error) {
+	head, err = b.r.git.Head(ctx, b.tree)
+	if err != nil {
+		return "", nil, nil, err
+	}
+
+	_, c, err := b.r.mainConfig(ctx)
+	if err != nil {
+		return "", nil, nil, err
+	}
+
+	changed, err := b.r.changedSince(ctx, b.rec.Audited, head)
+	if err != nil {
+		return "", nil, nil, err
+	}
+
+	files = slices.DeleteFunc(changed, func(p string) bool { return !names(c.Reaudit, p) })
 	dirs, err = b.changedDirs(ctx, head, files)
 	return head, dirs, files, err
 }
