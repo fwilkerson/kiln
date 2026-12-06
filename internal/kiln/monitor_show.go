@@ -228,7 +228,7 @@ func (s *standing) scheduled(h *history, m monitor, now time.Time) bool {
 }
 
 // when says when the monitor last ran, when kiln skipped it since, and when it runs next. A look now starts the
-// monitor when start is true. A monitor that is off says off, in place of when it runs next.
+// monitor when start is true. For a disabled monitor, the answer ends with "off" and gives no time for the next run.
 func (s standing) when(start bool) string {
 	last := "never ran"
 	if !s.last.IsZero() {

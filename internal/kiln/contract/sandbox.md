@@ -16,8 +16,8 @@ test suite or a build, in the foreground, and wait for it.
 `$KILN_PORT` is the first of 10 ports that no other session is given: `$KILN_PORT` to `$KILN_PORT` + 9. A server you
 start listens on `localhost`, on those ports alone. If subagents run the app, give each subagent one of the 10 ports.
 Name each server's log, `.run` and `.up` files for its port, so no two servers share one. A listener in a test takes
-port 0, never `$KILN_PORT`: the gate runs the tests without that variable. Connect to no other port from 20000 to
-29999. Other sessions' servers listen there, and may serve files the sandbox keeps from you.
+port 0, never `$KILN_PORT`: the gate runs the tests without that variable. Connect to no other port from
+20000 to 29999. Other sessions' servers listen there, and may serve files the sandbox keeps from you.
 
 The sandbox hides the process list, so `pkill`, `pgrep` and `ps` fail, and a later command cannot signal your server.
 Stop the server with this command. It returns once the server, and each process the server started, has ended, so a

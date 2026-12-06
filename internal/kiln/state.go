@@ -137,7 +137,8 @@ type book struct {
 	Specs []*record `json:"specs"`
 	// Main holds the gate's checks at main, by the commit and the commands they ran.
 	Main map[string][]check `json:"main,omitempty"`
-	// Off holds the name of each monitor kiln monitor off turned off, until kiln monitor on turns it on.
+	// Off holds the name of each monitor disabled by kiln monitor off. A name stays until kiln monitor on enables
+	// the monitor again.
 	Off []Spec `json:"off,omitempty"`
 	// Lines are the ledger lines of the last update, and Ledger the ledger's length when that update began. The
 	// ledger holds Lines from there on, once a kiln has appended them, as settle says.

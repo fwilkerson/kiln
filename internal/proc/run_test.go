@@ -77,7 +77,7 @@ func TestRunSessionEndsServer(t *testing.T) {
 
 // serverEnds fails t when a server that shell starts still answers once RunSession returns. The shell starts the server
 // on a free port, and waits until it answers. The server's working directory lies under Command.Dir when inside, and
-// elsewhere otherwise. When cancel, the shell then waits, and serverEnds ends the ctx that RunSession runs with.
+// elsewhere otherwise. When cancel is true, the shell then waits, and serverEnds ends the ctx of RunSession.
 func serverEnds(t *testing.T, shell string, inside, cancel bool) {
 	dir, cwd := t.TempDir(), t.TempDir()
 	if inside {

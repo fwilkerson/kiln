@@ -16,8 +16,8 @@ type window struct {
 // windowForm matches a window as monitor.json writes it, such as 22-6.
 var windowForm = regexp.MustCompile(`^(\d{1,2})-(\d{1,2})$`)
 
-// parseWindow reads text, a window as monitor.json writes it. It answers false for another form, for an hour above
-// 23, and for a window whose from is its to.
+// parseWindow reads text, a window as monitor.json writes it. It answers false for another form or an hour above
+// 23. It also answers false when the from and to hours are equal.
 func parseWindow(text string) (window, bool) {
 	m := windowForm.FindStringSubmatch(text)
 	if m == nil {
