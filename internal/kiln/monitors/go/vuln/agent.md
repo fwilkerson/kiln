@@ -20,7 +20,9 @@ runs the check again, so the fix passes only once the code calls no known vulner
 
 ## How you check the fix
 
-- Run `go vet ./...` and `go test ./...`, and format each Go file you changed with `gofmt`.
+- Run `go vet ./...`, and `go test` on each package the gate's report names, and each you changed. Format each Go
+  file you changed with `gofmt`.
+- Never run `go test ./...`. The gate runs it whole once you end your turn, and a failure comes back to you.
 
 ## When to ask for the developer
 

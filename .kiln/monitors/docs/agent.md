@@ -33,8 +33,9 @@ contract" and "Mechanical checks". This work rests on the guide's "Docs are the 
 
 ## How you check the fix
 
-- Run `go vet ./...` and `go test -p 2 -timeout 30m ./...`. Format each Go file with `gofmt`, and run
-  `go tool style -l .`.
+- Run `go vet ./...`, `go test .`, and `go test` on each package you changed. Format each Go file with `gofmt`, and
+  run `go tool style -l .`.
+- Never run `go test ./...`. The gate runs it whole once you end your turn, and a failure comes back to you.
 - Read `go doc` on each package you changed, as its reader does.
 - Run the `prose` agent as a subagent on the sentences you changed. Give it each file and the lines to judge. Fix
   each piece it rejects, then run it once more on the pieces you fixed.

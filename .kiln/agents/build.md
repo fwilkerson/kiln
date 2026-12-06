@@ -31,9 +31,10 @@ decided and why.
 
 <!-- Tailor this: the commands that check this project's work, and what each needs. -->
 
-- Run `go vet ./...` and `go test -p 2 -timeout 30m ./...` before you end your turn. The gate runs them too. Keep the
-  timeout: a busy machine can slow the tests past the 10 minutes `go test` allows by default.
-- `go test ./...` holds the score of each Go file from `go tool health .`, and `TestHealth` fails when one moves. A file
+- Before you end your turn, run `go vet ./...`, `go test .`, and `go test` on each package you changed. Run
+  `go test ./uat/...` too when you changed what a `kiln` command does.
+- Never run `go test ./...`. The gate runs it whole once you end your turn, and a failure comes back to you.
+- `go test .` holds the score of each Go file from `go tool health .`, and `TestHealth` fails when one moves. A file
   you add scores 10. When a file you change scores lower, fix the code. When a file listed in `held`, in
   `style_test.go`, reaches 10, delete its line. Never add a line to `held`, and never lower one.
 - Format each Go file with `gofmt`.

@@ -1,2 +1,3 @@
-- Run `go vet ./...` and `go test ./...` before you end your turn. The gate runs them too.
+- Before you end your turn, run `go vet ./...`, and `go test` on each package you changed.
+- Never run `go test ./...`. The gate runs it whole once you end your turn, and a failure comes back to you.
 - Format each Go file with `gofmt`.
