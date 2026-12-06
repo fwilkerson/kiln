@@ -384,6 +384,9 @@ with your edits. A monitor you deleted stays deleted.
 - A fix's session never writes under `.kiln/`. The monitor's `command` may write under `.kiln/` or a `.claude`
   directory, as `kiln help gate` says. Without `"writesTests": true`, a fix never writes under an
   `"acceptanceTests"` path's part before `{spec}` either, so the fix cannot change a lasting suite.
+- Beside a verify session, the agent sends a test back with one line of its reply: `cannot hold: TestTotal`. The line
+  names each test that no right fix passes, or that still holds the behavior the fix changes. kiln then passes the
+  reply to the verify session, as `kiln help fixes-with-a-verify-session` says.
 - An agent asks for you with the last line of its reply: `{"ask": true, "summary": "..."}`. kiln then drops what the
   agent changed, and `kiln status` shows the report. In the landing of a fix you accepted, kiln keeps the fix.
 - An agent titles the commit that lands its fix with the last line of its reply: `{"title": "fix(tui): ..."}`, a

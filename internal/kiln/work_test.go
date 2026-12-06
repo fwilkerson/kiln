@@ -531,6 +531,86 @@ func TestHeard(t *testing.T) {
 	}
 }
 
+// TestFixSendsBack holds which reply of a fix's session kiln owes its verify session, whole. A line of it says a
+// test cannot hold. A proof stands by then, the fix session has a round left, and the developer has not accepted the
+// fix. The reply spends a round, so two sessions that disagree stop.
+func TestFixSendsBack(t *testing.T) {
+	const says = "TestA wants 43, and the bug says 42.\ncannot hold: TestA"
+	proved, limit := record{Tested: "t"}, 2
+	for name, tc := range map[string]struct {
+		order order
+		rec   record
+		text  string
+		sent  bool
+	}{
+		"in turn":                             {order: inTurn, rec: proved, text: says, sent: true},
+		"side by side":                        {order: sideBySide, rec: proved, text: says, sent: true},
+		"with no verify session":              {order: alone, rec: proved, text: says},
+		"before a proof stands":               {order: sideBySide, text: says},
+		"past the fix session's last round":   {order: inTurn, rec: record{Tested: "t", Code: seat{Rounds: 2}}, text: says},
+		"once the developer accepted the fix": {order: inTurn, rec: record{Tested: "t", Accepted: true}, text: says},
+		"a reply that never says it":          {order: inTurn, rec: proved, text: "Fixed A."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := fixBuild(t, tc.order, tc.rec, limit)
+			was := b.rec.Code.Rounds
+			endTurn(b, codeSeat, 0, tc.text)
+			var want []message
+			if tc.sent {
+				want = []message{{Text: fmt.Sprintf(fixCannotHold, says), Why: whyCannotHold}}
+				was++
+			}
+
+			if !reflect.DeepEqual(b.rec.Verify.Owed, want) || b.rec.Code.Rounds != was {
+				t.Errorf("kiln owes the verify session %+v, at round %d of the fix session; want %+v, at round %d",
+					b.rec.Verify.Owed, b.rec.Code.Rounds, want, was)
+			}
+		})
+	}
+}
+
+// TestFixAnswered holds that the verify session's reply to a test sent back goes to the fix session, whole. So that
+// session learns why the verify session kept a test. Its reply to any other message goes nowhere.
+func TestFixAnswered(t *testing.T) {
+	const answers = "TestA wants 42 now."
+	for name, tc := range map[string]struct {
+		why  string
+		told bool
+	}{
+		"a test sent back":     {why: whyCannotHold, told: true},
+		"the audit's findings": {why: whyFindings},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := fixBuild(t, inTurn, record{Tested: "t", Code: seat{Rounds: 1}}, 2)
+			owe(&b.rec, verifySeat, message{Text: "read this", Why: tc.why})
+			endTurn(b, verifySeat, 1, answers)
+			var want []message
+			if tc.told {
+				why := reason{Why: whyCannotHold, Round: 1, Rounds: 2}
+				want = []message{{Text: fmt.Sprintf(fixAnswered, answers), reason: why}}
+			}
+
+			if !reflect.DeepEqual(b.rec.Code.Owed, want) {
+				t.Errorf("kiln owes the fix session %+v, want %+v", b.rec.Code.Owed, want)
+			}
+		})
+	}
+}
+
+// fixBuild is a monitor's fix in the order o, whose record is rec, with limit rounds for each session.
+func fixBuild(t *testing.T, o order, rec record, limit int) *build {
+	t.Helper()
+	rec.Limit = &limit
+	r := &Repo{claude: claude.New(claude.Config{Sessions: t.TempDir()})}
+	return &build{r: r, order: o, rec: rec, fix: &fixing{}}
+}
+
+// endTurn ends a run of the seat s of b's fix that told n messages, with the reply text.
+func endTurn(b *build, s seatName, n int, text string) {
+	run := &turn{seat: s, n: n, heard: func(ended claude.Ended) answer { return b.fix.heard(b, s, ended) }}
+	run.ends(claude.Ended{Text: text})(&b.rec)
+}
+
 // TestLaunchSides holds that both orders with a verify session launch each session alike. Each session gets the same
 // guard on what it writes, and the same blinds on what it reads. Those deny the other session's checkout, and kiln's
 // checkouts to the sandbox. A build alone gets neither its side nor blinds.

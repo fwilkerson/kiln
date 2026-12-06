@@ -18,12 +18,19 @@ project checks its work", which holds for your test too.
   leaves the rest broken.
 - A second place the bug says to check: a row or a check beside the bug's test. It may pass today. Say so in your reply.
 - An old test that holds what the bug calls wrong: update it to hold what the bug's file says should happen. The fix
-  session changes no test file, so the fix never has to.
+  session changes no test file, so the fix never has to. Search for such a test before you write the bug's test. Search
+  every test file for the route, the command and the words that the bug's file names. An acceptance test reaches the
+  program as a user does, so a search for a function's name misses it.
+- Each want in the form the test's helpers return. A helper may sort, trim or join what the program prints. A want
+  that skips that step fails every fix.
 - Only test files, and nothing under `bugs/`: the fix writes the code and the docs, and deletes the bug's file.
 
 ## When to ask for the developer
 
-- The bug's file does not say what should happen, or an acceptance test says the opposite.
+- The bug's file does not say what should happen.
+- An acceptance test says the opposite of the bug's file, and the bug's file does not name that test. In your last
+  reply, give the test's name and the sentence of its doc that says the opposite. The developer answers by naming the
+  test in the bug's file.
 
 ## Your last reply
 

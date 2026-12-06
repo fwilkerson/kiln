@@ -1,0 +1,105 @@
+# A test of a fix that no right fix passes goes back to the verify session, and the fix session's work is kept.
+# Only the built binary shows: kiln monitor run passes the fix session's reply on, proves the answer, and lands the fix.
+
+# Given: a monitor whose monitor.json says "workflow": "verify-first", and a check that finds note.txt missing.
+# The verify session's first test wants a note that reads "notes". The fix session writes "noted", and says the test
+# cannot hold. The verify session's second test wants "noted".
+
+# When: kiln monitor run fixes it.
+exec kiln monitor run
+
+# Then: the verify session gets the fix session's reply that the test cannot hold,
+grep 'cannot hold: TestNote' .claude-calls/verify/1/2/prompt
+grep 'TestNote wants notes' .claude-calls/verify/1/2/prompt
+
+# kiln proves the verify session's first test, and then its answer,
+exec kiln ledger --kind gate
+stdout -count=2 '"proof":true\}'
+
+# the fix session's next run gets the verify session's reply, and finds its answer joined, beside the note it wrote,
+grep 'TestNote wants noted now' .claude-calls/fix/1/2/prompt
+grep 'kiln joined the verify session.s tests into your branch' .claude-calls/fix/1/2/prompt
+grep 'want noted' .claude-calls/fix-saw
+grep '^noted$' .claude-calls/fix-saw
+
+# the reply that sent the test back spent one round of the fix session,
+exec kiln ledger --kind build
+stdout '"rounds":1'
+
+# and the fix lands, under the title of the fix session's last reply.
+exec git log -1 --format=%s main
+stdout '^fix\(notes\): write the missing note$'
+exec git show main:note.txt
+stdout '^noted$'
+exec git show main:note_test.go
+stdout 'want noted'
+
+-- .kiln/kiln.json --
+{"testFiles": ["*_test.go"]}
+-- .kiln/monitors/stale/monitor.json --
+{"workflow": "verify-first"}
+-- .kiln/monitors/stale/check --
+if [ -e note.txt ]; then
+  echo '{"fix": false, "summary": "note.txt is there"}'
+else
+  echo '{"fix": true, "summary": "note.txt is missing"}'
+fi
+-- .kiln/monitors/stale/verify.md --
+Write a test that fails while the note is missing.
+-- .kiln/monitors/stale/agent.md --
+Write the missing note.
+
+Write the note.
+-- claude.json --
+{
+  "verify": {"1": {
+    "1": [
+      {"tool": {"name": "Bash", "input": {"command": "cp -R \"$WORK/_given/notes/.\" ."}}},
+      {"result": {"result": "TestNote reads note.txt."}}
+    ],
+    "2": [
+      {"tool": {"name": "Bash", "input": {"command": "cp -R \"$WORK/_given/noted/.\" ."}}},
+      {"result": {"result": "TestNote wants noted now."}}
+    ]
+  }},
+  "fix": {"1": {
+    "1": [
+      {"tool": {"name": "Bash", "input": {"command": "echo noted >note.txt"}}},
+      {"result": {"result": "Wrote note.txt. TestNote wants notes, and the note the check names reads noted.\ncannot hold: TestNote"}}
+    ],
+    "2": [
+      {"tool": {"name": "Bash", "input": {"command": "cat note_test.go note.txt >>\"$WORK/.claude-calls/fix-saw\""}}},
+      {"result": {"result": "Wrote note.txt.\n{\"title\": \"fix(notes): write the missing note\"}"}}
+    ]
+  }},
+  "audit": {"1": {"1": [{"result": {"audit": {"read": 1}}}]}}
+}
+-- doc.go --
+// Package scratch is where kiln's builds land.
+package scratch
+-- _given/notes/note_test.go --
+package scratch
+
+import (
+	"os"
+	"testing"
+)
+
+func TestNote(t *testing.T) {
+	if b, _ := os.ReadFile("note.txt"); string(b) != "notes\n" {
+		t.Fatalf("note.txt holds %q, want notes", b)
+	}
+}
+-- _given/noted/note_test.go --
+package scratch
+
+import (
+	"os"
+	"testing"
+)
+
+func TestNote(t *testing.T) {
+	if b, _ := os.ReadFile("note.txt"); string(b) != "noted\n" {
+		t.Fatalf("note.txt holds %q, want noted", b)
+	}
+}

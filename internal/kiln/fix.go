@@ -379,9 +379,10 @@ func (f *fixing) launch(ctx context.Context, b *build, s seatName, prompt string
 	return b.fixLaunch(ctx, prompt)
 }
 
-// heard ends the fix once the session failed, or asked for the developer. Otherwise, the fix session's reply may
-// title the landing, and the landing's commit holds the reply's report. A landing keeps the title and the replies of
-// the fix the developer accepted.
+// heard ends the fix once the session failed, or asked for the developer. Until the developer accepts the fix, its
+// sessions may send a test back and answer, as sentBack and answered say. Otherwise, the fix session's reply may title
+// the landing, and the landing's commit holds the reply's report. A landing keeps the title and the replies of the fix
+// the developer accepted.
 func (f *fixing) heard(b *build, s seatName, ended claude.Ended) answer {
 	rec := b.now()
 	f.ending.Lock()
@@ -391,11 +392,41 @@ func (f *fixing) heard(b *build, s seatName, ended claude.Ended) answer {
 		return answer{over: true}
 	}
 
-	if s != codeSeat || rec.Accepted {
+	switch {
+	case rec.Accepted:
 		return answer{}
+	case s == verifySeat:
+		return f.answered(b, rec, ended.Text)
+	case f.sendsBack(b, rec, ended.Text):
+		text := fmt.Sprintf(fixCannotHold, strings.TrimSpace(ended.Text))
+		return answer{owed: &message{Text: text, Why: whyCannotHold}, round: true}
 	}
 
 	return answer{title: titleOf(ended.Text), report: reportOf(ended.Text)}
+}
+
+// sendsBack is whether reply, the fix session's, sends a test back to the verify session. A line of such a reply
+// starts "cannot hold:". kiln then owes the verify session the whole reply, and the fix session spends a round. No
+// reply sends a test back before a proof stands, or past the fix session's last round. The gate judges the work then.
+func (*fixing) sendsBack(b *build, rec record, reply string) bool {
+	if _, found := lastLine(reply, "cannot hold:"); !found {
+		return false
+	}
+
+	return b.order.isolated() && rec.Tested != "" && rec.Code.Rounds < b.limit()
+}
+
+// answered is the answer to reply, the verify session's. Where its run told it of a test sent back, kiln owes the fix
+// session the reply. kiln tells it once the verify session's tests are proved and joined.
+func (*fixing) answered(b *build, rec record, reply string) answer {
+	sent := func(m message) bool { return m.Why == whyCannotHold }
+	if !slices.ContainsFunc(rec.Verify.Owed, sent) {
+		return answer{}
+	}
+
+	text := fmt.Sprintf(fixAnswered, strings.TrimSpace(reply))
+	return answer{again: &message{Text: text, Why: whyCannotHold, Round: rec.Code.Rounds,
+		Rounds: b.limit()}}
 }
 
 func (*fixing) asks() string { return "what the monitor found" }
@@ -807,7 +838,11 @@ func (f *fixing) contract(name Spec) string {
 	case f.side.verifiesFirst():
 		tests = fmt.Sprintf("Nor is any test file: %s. A verify session writes the tests that judge your fix, and "+
 			"kiln joins them into your branch once they fail on main's code. It updates each old test that holds "+
-			"the behavior your fix changes.", f.side.testWords())
+			"the behavior your fix changes. One of its tests may fail every right fix, or an old test may still hold "+
+			"that behavior. Then keep your fix, and end your reply with one line that names each such test, such "+
+			"as `cannot hold: TestTotal, TestRefund`. Say why above that line: the verify session reads your "+
+			"reply, and never your code. It answers with its tests alone. kiln proves them, joins them into your "+
+			"branch, and passes you its reply.", f.side.testWords())
 	case len(f.side.acceptance) > 0:
 		tests = fmt.Sprintf("Nor is anything under %s, the acceptance tests, which judge your fix.",
 			quoted(f.side.acceptance))
@@ -828,6 +863,14 @@ const (
 	testsAudited = "The audit read the work: your tests, and the fix another session wrote. Answer each finding " +
 		"on your tests with commits to the tests alone, and leave each finding on the code to the fix session. " +
 		"Then end your turn: kiln proves your tests again.\n\n%s"
+	fixCannotHold = "The fix session says no right fix passes the tests that its reply names. You never read its " +
+		"code, and its reply follows. Fix each test the reply is right about, with commits to the tests alone. " +
+		"Leave a test as it is where the reply is wrong, and say why in your own reply: kiln passes that to the fix " +
+		"session. Then end your turn, and kiln proves your tests again.\n\n%s"
+	fixAnswered = "The verify session read your reply that a test can't hold. kiln proved and joined each test " +
+		"that it changed, and its reply follows. Run the tests, finish the fix, and end your turn. The verify " +
+		"session may have kept a test that no right fix passes. Ask for the developer about such a test, as your " +
+		"contract says.\n\n%s"
 	fixAuditedTests = "The audit read the directories the fix and the tests changed. The verify session answered " +
 		"its findings on the tests, and kiln merged its answer here. Fix each finding on the code, or say in your " +
 		"reply why it is wrong. Then end your turn.\n\n%s"

@@ -20,10 +20,19 @@ holds for your fix too.
   as `docs/practices.md` "Docs are the contract" says. A doc the fix leaves as it was goes stale.
 - The bug's file: delete it. Change no other file under `bugs/`.
 
+## When a test is wrong
+
+kiln's contract says how to send a test back to the verify session, with `cannot hold:`. Keep your fix, and send back:
+
+- The bug's test, where it checks what the bug's file does not say, so no right fix passes it.
+- An old test that fails after your fix, where the bug's file says that its behavior changes. For an accepted scenario, the
+  bug's file must name it.
+
 ## When to ask for the developer
 
-- The bug's test checks what the bug's file does not say, so no right fix passes it.
-- An accepted scenario says the opposite of the bug's file.
+- An accepted scenario says the opposite of the bug's file, and the bug's file does not name that scenario. In your
+  last reply, give the scenario's name and the line of its script that says the opposite. The developer answers by
+  naming the scenario in the bug's file.
 - An old test fails after your fix, and the bug's file does not say that its behavior changes.
 
 ## Your last reply

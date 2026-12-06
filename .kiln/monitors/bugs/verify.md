@@ -23,12 +23,19 @@ holds for your test too.
   leaves the rest broken.
 - A second place the bug says to check: a row or a check beside the bug's test. It may pass today. Say so in your reply.
 - An old test that holds what the bug calls wrong: update it to hold what the bug's file says should happen. The fix
-  session changes no test file, so the fix never has to.
+  session changes no test file, so the fix never has to. Search for such a test before you write the bug's test. Search
+  every test file for the command, the file and the words that the bug's file names. A scenario runs the kiln
+  binary as a developer does, so a search for a function's name misses it.
+- Each want in the form the test's helpers return. A helper may sort, trim or join what the program prints. A want
+  that skips that step fails every fix.
 - Only test files, and nothing under `bugs/`: the fix writes the code and the docs, and deletes the bug's file.
 
 ## When to ask for the developer
 
-- The bug's file does not say what should happen, or an accepted scenario says the opposite.
+- The bug's file does not say what should happen.
+- An accepted scenario says the opposite of the bug's file, and the bug's file does not name that scenario. In your
+  last reply, give the scenario's name and the line of its script that says the opposite. The developer answers by
+  naming the scenario in the bug's file.
 
 ## Your last reply
 

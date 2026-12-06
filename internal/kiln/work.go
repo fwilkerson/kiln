@@ -508,12 +508,32 @@ func (t *turn) retries(ended claude.Ended) bool {
 	return t != nil && t.retry && ended.Failed
 }
 
-// answer is what a run's reply gives: the build's end, the other seat's message, a title, or a report.
+// answer is what a run's reply gives: the build's end, a message for a seat, a title, or a report.
 type answer struct {
-	over   bool
-	owed   *message
+	over bool
+	// owed is a message for the verify seat.
+	owed *message
+	// again is a message for the code seat.
+	again *message
+	// round is whether the reply spends a round of its own seat.
+	round  bool
 	title  string
 	report string
+}
+
+// passes writes to r what a, a reply of the seat s, passes on. That is a message for either seat, and a round spent.
+func (a answer) passes(r *record, s seatName) {
+	if a.owed != nil {
+		owe(r, verifySeat, *a.owed)
+	}
+
+	if a.again != nil {
+		owe(r, codeSeat, *a.again)
+	}
+
+	if a.round {
+		r.seat(s).Rounds++
+	}
 }
 
 // starts is the change of the write that holds t's start line: it marks the run, at streamed. A nil turn changes
@@ -551,9 +571,7 @@ func (t *turn) ends(ended claude.Ended) func(*record) {
 			r.Unproved = ""
 		}
 
-		if a.owed != nil {
-			owe(r, verifySeat, *a.owed)
-		}
+		a.passes(r, t.seat)
 
 		r.Title = cmpOr(a.title, r.Title)
 		if a.report != "" {

@@ -19,6 +19,10 @@ not compile on main's code names no failed test, so it proves nothing. Write no 
 An old test may hold the behavior that the fix will change. Update it to hold what should happen, as part of your
 tests: the fix session changes no test file, so no one else can.
 
+The fix session may say that a test cannot hold: no right fix passes it, or it still holds the behavior the fix
+changes. kiln then passes you its reply, and says how to answer. You never read the fix session's code. kiln proves
+your tests again, and merges them into the fix.
+
 The audit may later send you its findings. Answer each finding on your tests with commits to the tests alone, and end
 your turn. kiln proves your tests again, and merges them into the fix.
 
