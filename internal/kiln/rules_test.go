@@ -3206,7 +3206,7 @@ func TestFixEndSums(t *testing.T) {
 }
 
 // TestGateLineAfterError holds that a fix's gate whose gated gauge couldn't run is written as failed. Its commands
-// passed, and ran at main, so the line still says so.
+// passed, so the gate ran none at main, and the line still says so.
 func TestGateLineAfterError(t *testing.T) {
 	t.Parallel()
 	b := gaugedFix(t, "echo fine >a.txt", checkScript)
@@ -3223,8 +3223,8 @@ func TestGateLineAfterError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !strings.HasSuffix(out.String(), `"passed":false,"landing":false,"ran_main":true,"proof":false}`+"\n") {
-		t.Errorf("the gate's line is %s, want it failed, and ran at main", out.String())
+	if !strings.HasSuffix(out.String(), `"passed":false,"landing":false,"ran_main":false,"proof":false}`+"\n") {
+		t.Errorf("the gate's line is %s, want it failed, with no run at main", out.String())
 	}
 }
 

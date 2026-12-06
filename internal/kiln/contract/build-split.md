@@ -36,8 +36,8 @@ its tests. kiln proves its answer, and joins it into your branch.
 
 ### How the build goes
 
-You work in your own worktree, on the spec's branch. Commit as you go, or leave your changes: when you end your
-turn, kiln commits what is left. Once the proved tests are joined, it runs the gate. The gate runs
-`.kiln/kiln.json`'s commands at your commit and at main. Make every one pass, but for a test that fails at main too.
-A failing gate comes back to you, and so do the audit's findings, once the verify session answered those on its
-tests. Never push, and never move or reset main: kiln lands your work.
+You work in your own worktree, on the spec's branch. Commit as you go, or leave your changes: when you end your turn,
+kiln commits what is left. Once the proved tests are joined, it runs the gate. The gate runs `.kiln/kiln.json`'s
+commands at your commit. Make every one pass, but for a test that fails at main too. A failing gate comes back to
+you, and so do the audit's findings, once the verify session answered those on its tests.
+Never push, and never move or reset main: kiln lands your work.

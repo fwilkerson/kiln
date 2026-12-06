@@ -310,8 +310,8 @@ func (c check) namesNothing() bool {
 }
 
 // gate runs the gate on the commit checked out at the first guard's checkout, a build's checkout. It runs
-// kiln.json's commands there, and at main's tip. It checks the paths each guard's work changed since it left
-// main, as that guard says.
+// kiln.json's commands there, and at main's tip once one fails there. It checks the paths each guard's work changed
+// since it left main, as that guard says.
 func (held commands) gate(ctx context.Context, guards ...guard) (verdict, error) {
 	r := held.r
 	main, c, err := r.mainConfig(ctx)
@@ -336,7 +336,7 @@ func (held commands) gate(ctx context.Context, guards ...guard) (verdict, error)
 		return verdict{}, err
 	}
 
-	atMain, ran, err := held.atMain(ctx, main, c)
+	atMain, ran, err := held.atMain(ctx, main, c, tip)
 	if err != nil {
 		return verdict{}, err
 	}
@@ -508,10 +508,15 @@ func (r *Repo) accepted(ctx context.Context, g guard, main git.Rev, p string) ([
 	return file, found, nil
 }
 
-// atMain runs c's gate at main's tip, in a worktree of its own. It keeps the checks, and runs them again only once
-// main or the commands change. Its bool is whether it ran them. It runs under held, so every kiln shares the
-// worktree, one at a time.
-func (held commands) atMain(ctx context.Context, main git.Rev, c config) ([]check, bool, error) {
+// atMain answers c's gate at main's tip, which judge reads to excuse what failed in tip. A tip whose commands all
+// exited 0 has nothing to excuse, so atMain answers no check then. Otherwise it runs the gate in a worktree of its
+// own. It keeps the checks, and runs them again only once main or the commands change. Its bool is whether it ran
+// them. It runs under held, so every kiln shares the worktree, one at a time.
+func (held commands) atMain(ctx context.Context, main git.Rev, c config, tip []check) ([]check, bool, error) {
+	if !slices.ContainsFunc(tip, func(c check) bool { return c.Exit != 0 }) {
+		return nil, false, nil
+	}
+
 	r, gate := held.r, c.Gate
 	key := strings.Join(append([]string{string(main)}, gate...), "\x00")
 	b, err := r.store.read()

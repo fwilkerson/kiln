@@ -324,14 +324,13 @@ reads the work.
 
 # The gate
 
-The gate runs kiln.json's commands, read from main's tip, with sh -c at the build's commit and at main. It passes
-when every command exits 0, but for tests that fail at main too. A command names its failed tests in the output of go
-test. Or it writes them as JUnit XML, to the path kiln gives it in $KILN_JUNIT. A failure that names no test is never
-excused. With JUnit XML, a run cut short fails too: each test run at main must run at the build's commit. kiln keeps
-the last 16 KiB of each command's output. It runs them at main again only once main or the commands change. The
-gate holds commands.lock,
-with the check or gauge it reads, so no gate runs beside another. Its line in the ledger starts once it holds the
-lock, so a build's time counts no wait.
+The gate runs kiln.json's commands, read from main's tip, with sh -c at the build's commit. Once one fails there, it
+runs them at main too. It passes when every command exits 0, but for tests that fail at main too. A command names its
+failed tests in the output of go test. Or it writes them as JUnit XML, to the path kiln gives it in $KILN_JUNIT. A
+failure that names no test is never excused. With JUnit XML, a run cut short fails too: each test run at main must
+run at the build's commit. kiln keeps the last 16 KiB of each command's output. It runs them at main again only once
+main or the commands change. The gate holds commands.lock, with the check or gauge it reads, so no gate runs beside
+another. Its line in the ledger starts once it holds the lock, so a build's time counts no wait.
 
 The gate also fails on a change to a guarded path, however the path was written. A session's hook refuses an Edit
 or a Write there before it happens. Each name is folded as APFS folds it:
@@ -706,7 +705,7 @@ second, as jq's fromdate reads it. A field whose type allows null holds null whi
 	  seconds       number         its time
 	  passed        bool           whether it passed; a gate that stopped on an error did not
 	  landing       bool           whether it gated a landing, the work rebased onto main
-	  ran_main      bool|null      whether it ran the commands at main too, rather than read the checks kept there
+	  ran_main      bool|null      whether it ran the commands at main too; it runs none there while none fails
 	  proof         bool           whether it gated the verify session's tests alone, which must fail
 	reading                        a gauge's reading of a landing
 	  build         string         the landed build's ID

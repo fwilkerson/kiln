@@ -43,9 +43,9 @@ exec kiln ledger --kind finding --name x
 stdout -count=1 '^\{'
 stdout '^\{"kind":"finding","build":"[a-z0-9]{12}","name":"x","fix":false,"session":"[^"]+","at":"[^"]+","parsed":true,"rank":1,"path":"x\.go","line":3,"category":"false comment","reaches":"the doc says 41","chance":null,"harm":null,"design":"none","patch":"say 42","proof":null,"reply":null\}$'
 
-# Its first gate ran the gate's commands at main too. Its landing's gate read the checks kept there.
+# Each of its gates passed at the build's commit, so none ran the gate's commands at main.
 exec kiln ledger --kind gate --name x
-stdout '\A\{"kind":"gate",[^\n]*"landing":false,"ran_main":true,"proof":false\}\n'
+stdout '\A\{"kind":"gate",[^\n]*"landing":false,"ran_main":false,"proof":false\}\n'
 stdout '"landing":true,"ran_main":false,"proof":false\}\n\z'
 
 # The audit's finding went back to the session, which fixed it before the work landed.
