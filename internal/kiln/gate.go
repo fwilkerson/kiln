@@ -358,9 +358,8 @@ func (r *Repo) atCommit(ctx context.Context, spec Spec, head git.Rev, c config) 
 	return runChecks(ctx, tree, c.Gate, c.shell(r.env))
 }
 
-// refused says, by path, why the build may not change each path its work changed since it left main. It judges each
-// file g.tested changed too. So it refuses a code session's work that puts a test back as main holds it. It answers
-// the commit it read at g's place, or g.head.
+// refused says, by path, why the build may not change each path judgedPaths lists. Those are the paths its work
+// changed since it left main, and more. It answers the commit it read at g's place, or g.head.
 func (r *Repo) refused(ctx context.Context, g guard, main git.Rev) (map[string]string, git.Rev, error) {
 	if g.head == "" {
 		var err error
@@ -403,15 +402,40 @@ func (r *Repo) refused(ctx context.Context, g guard, main git.Rev) (map[string]s
 	return refused, g.head, nil
 }
 
-// judgedPaths lists, sorted, each path g.head changed since it left main, and each that g.tested changed.
+// judgedPaths lists, sorted, each path g.head changed since it left main. It lists each path that g.tested or
+// g.commanded changed too. So the gate refuses a session's work that puts such a file back as main holds it. It
+// leaves out what a monitor's command wrote and no session changed, as withoutCommanded says.
 func (r *Repo) judgedPaths(ctx context.Context, g guard, main git.Rev) ([]string, error) {
 	changed, err := r.git.Branched(ctx, main, g.head)
-	if err != nil || g.tested == "" {
-		return changed, err
+	for _, kept := range []git.Rev{g.tested, g.commanded} {
+		if err != nil || kept == "" {
+			continue
+		}
+
+		var more []string
+		more, err = r.git.Branched(ctx, main, kept)
+		changed = slices.Concat(changed, more)
 	}
 
-	tests, err := r.git.Branched(ctx, main, g.tested)
-	return slices.Compact(slices.Sorted(slices.Values(slices.Concat(changed, tests)))), err
+	if err != nil {
+		return nil, err
+	}
+
+	return r.withoutCommanded(ctx, g, slices.Compact(slices.Sorted(slices.Values(changed))))
+}
+
+// withoutCommanded is paths, less each that g.head holds exactly as g.commanded does, by content and mode. It drops
+// only a path a monitor's command may write, as guard.commandWrites says. So the gate refuses a session's change to
+// such a path. It refuses main's change too, which the monitor's next run takes in.
+func (r *Repo) withoutCommanded(ctx context.Context, g guard, paths []string) ([]string, error) {
+	if g.commanded == "" {
+		return paths, nil
+	}
+
+	since, err := r.git.Changed(ctx, g.commanded, g.head)
+	return slices.DeleteFunc(paths, func(p string) bool {
+		return g.commandWrites(p) && !slices.Contains(since, p)
+	}), err
 }
 
 // proved reads each of paths as the proved tests hold it. That is main's file where g.head left main, with their

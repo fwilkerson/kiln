@@ -222,7 +222,8 @@ func (b *build) commanded(ctx context.Context) (*string, error) {
 }
 
 // commandGate runs the monitor's command in the fix's worktree, outside the sandbox, then commits and gates its work.
-// A command that ran past kiln.json's timeout stops the fix. Its half-done work is no work to gate.
+// The record keeps that commit, so each gate of the fix passes what the command wrote under .kiln/. A command that ran
+// past kiln.json's timeout stops the fix. Its half-done work is no work to gate.
 func (b *build) commandGate(ctx context.Context) (verdict, git.Rev, error) {
 	_, c, err := b.r.mainConfig(ctx)
 	if err != nil {
@@ -248,6 +249,7 @@ func (b *build) commandGate(ctx context.Context) (verdict, git.Rev, error) {
 		return verdict{}, "", err
 	}
 
+	b.set(func(r *record) { r.Commanded = head })
 	v, err := b.gate(ctx, head)
 	return v, head, err
 }

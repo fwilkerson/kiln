@@ -264,6 +264,25 @@ func TestFailedSessionRunsAgain(t *testing.T) {
 	}
 }
 
+// TestCommandWritesKiln holds that a fix lands what its monitor's command wrote under .kiln/, where no session writes.
+func TestCommandWritesKiln(t *testing.T) {
+	t.Parallel()
+	r, repo := scratchRepo(t)
+	t.Cleanup(func() { _ = removeTree(r.trees) })
+	writeAll(t, repo, map[string]string{configFile: `{"gate": ["true"], "acceptanceTests": "a/{spec}/"}`,
+		".kiln/record": "old\n"})
+	writeMonitor(t, repo, "renew", map[string]string{commandScript: "echo new >.kiln/record\n",
+		checkScript: "if grep -qx new .kiln/record; then echo '{\"fix\": false, \"summary\": \"new\"}'; " +
+			"else echo '{\"fix\": true, \"summary\": \"old\"}'; fi\n"})
+	shell(t, repo, "git add -A && git commit --quiet -m start")
+	var out strings.Builder
+	err := r.MonitorRun(t.Context(), "", &out)
+	if got := shell(t, repo, "git show main:.kiln/record"); err != nil || got != "new" {
+		t.Errorf("kiln monitor run: %v, said\n%s\nmain's .kiln/record holds %q; want what the command wrote", err,
+			out.String(), got)
+	}
+}
+
 // TestMonitorRunRefused holds that kiln monitor run runs each monitor kiln can read, beside one it refuses. It says
 // why it refused that one, and notifies of the refusal once. A run by the refused one's name refuses with the refusal.
 // kiln status and kiln tui list it as refused, with why, and the gauges still read the healthy monitor's.

@@ -67,6 +67,9 @@ type record struct {
 	// AcceptedAt is the commit of a monitor's fix the developer accepted: its branch's tip when kiln accept took it.
 	// For a spec, it is kiln's commit that folded the amendments the developer accepted.
 	AcceptedAt git.Rev `json:"accepted_at,omitempty"`
+	// Commanded is the commit of the work the monitor's command left on kiln/<name>, in a fix whose monitor holds
+	// one. The gate passes a path under .kiln/ or a .claude directory only as Commanded holds it.
+	Commanded git.Rev `json:"commanded,omitempty"`
 	// Before is the commit kiln/<name> stood at when its landing began. It is set only while a landing runs. A
 	// landing that doesn't move main puts the branch back there.
 	Before git.Rev `json:"before,omitempty"`
@@ -384,7 +387,7 @@ func (b *book) accept(name Spec) (record, error) {
 		*r = record{Name: name, State: queued, Approved: r.Approved, Build: r.Build, Code: r.Code.again(),
 			Verify: r.Verify.again(), OldTests: r.OldTests, Tested: r.Tested, Proof: r.Proof, Proved: r.Proved,
 			Told: r.Told, Limit: r.Limit, Audited: r.Audited, Accepted: true, AcceptedAt: r.AcceptedAt,
-			Before: r.Before, Monitor: r.Monitor, Title: r.Title, Replies: r.Replies}
+			Commanded: r.Commanded, Before: r.Before, Monitor: r.Monitor, Title: r.Title, Replies: r.Replies}
 	}
 
 	return was, nil

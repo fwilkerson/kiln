@@ -33,6 +33,10 @@ type guard struct {
 	// accepted is kiln's commit that folded an accepted spec's amendments, or "". The build then writes nothing under
 	// .kiln/. The gate takes the spec's files only as accepted holds them, with main's changes merged.
 	accepted git.Rev
+	// commanded is the commit of the work the monitor's command left, or "". The gate passes each path commandWrites
+	// names only as commanded holds it. The hook's command line leaves it out, since the hook refuses each guarded
+	// path to a session.
+	commanded git.Rev
 	// side is what one session may write, or the zero side where the build has one session.
 	side side
 }
@@ -63,7 +67,7 @@ const fixRole = "fix"
 // session's, or the fix session's.
 func (s side) verifiesFirst() bool { return len(s.tests) > 0 }
 
-// fixes is whether s is a side of a monitor's fix, which writes nothing under .kiln/.
+// fixes is whether s is a side of a monitor's fix, whose sessions write nothing under .kiln/.
 func (s side) fixes() bool { return s.role == fixRole || s.verifiesFirst() }
 
 // valid is whether s is a side kiln builds. A side of a spec's isolated workflow has an acceptance path, and no test
@@ -197,8 +201,8 @@ func (g guard) guarded(rel string) string {
 	case slices.Contains(names, fold(".git")):
 		return rel + " is in a git directory, which only git and kiln write"
 	case names[0] == fold(kilnDir) && g.side.fixes():
-		return rel + " is under .kiln/, which holds what the developer approved, the agents and the gate: a " +
-			"monitor's fix writes nothing there"
+		return rel + " is under .kiln/, which holds what the developer approved, the agents and the gate: in a " +
+			"monitor's fix, only its command writes there"
 	case names[0] == fold(kilnDir) && g.accepted != "":
 		return rel + " is under .kiln/, which holds what the developer approved, the agents and the gate: the " +
 			"developer accepted the spec as it stands, so a build writes nothing there"
@@ -213,6 +217,13 @@ func (g guard) guarded(rel string) string {
 	}
 
 	return g.side.refusal(rel, folded, g.spec)
+}
+
+// commandWrites is whether a monitor's command may write p, a guarded path. The command is the developer's own
+// script, so it may write under .kiln/ or a .claude directory. An acceptance test stays guarded, since no part of a
+// fix changes a lasting suite.
+func (g guard) commandWrites(p string) bool {
+	return g.commanded != "" && g.side.refusal(p, fold(path.Clean(p)), g.spec) == ""
 }
 
 // hookCall is what Claude Code gives a PreToolUse hook on its standard input.

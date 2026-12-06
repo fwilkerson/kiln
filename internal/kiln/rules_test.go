@@ -297,6 +297,77 @@ func TestAcceptedSpecKept(t *testing.T) {
 	}
 }
 
+// TestCommandKept holds that the gate passes what a monitor's command wrote under .kiln/ or a .claude directory. It
+// refuses a session's change to such a path, however made. A path passes only as the command's commit holds it, by
+// content and mode. So a fix whose command's file main changed does not land, and the monitor's next run takes it in.
+func TestCommandKept(t *testing.T) {
+	t.Parallel()
+	r, repo := scratchRepo(t)
+	shell(t, repo, "mkdir -p .kiln/agents .claude/agents && printf 'a\\nb\\nc\\nd\\ne\\n' >.kiln/agents/build.md && "+
+		"echo old >.kiln/record.json && echo start >x.txt && git add . && git commit --quiet -m main && "+
+		"git checkout --quiet -b kiln/m && sed -i '' s/b/merged/ .kiln/agents/build.md && "+
+		"echo new >.kiln/record.json && echo linked >.claude/agents/new.md && git add . && "+
+		"git commit --quiet -m command && git checkout --quiet -b aside main && echo moved >x.txt && "+
+		"git commit --quiet -am aside && git checkout --quiet -b moved main && "+
+		"sed -i '' s/e/moved/ .kiln/agents/build.md && git commit --quiet -am moved")
+	commanded := git.Rev(shell(t, repo, "git rev-parse kiln/m"))
+	wrote := []string{".claude/agents/new.md", ".kiln/agents/build.md", ".kiln/record.json"}
+	for name, tc := range map[string]struct {
+		// onto is the branch the work lands on, or "" for work on the command's commit, before main moved.
+		onto, change string
+		// uncommanded is a fix whose record holds no commit of a command. ownCommand is one whose command made the
+		// row's change.
+		uncommanded, ownCommand bool
+		refused                 []string
+	}{
+		"the command wrote under .kiln/ and .claude/": {change: "true"},
+		"a session then changes code":                 {change: "echo fixed >y.txt"},
+		"a session changes what the command wrote": {change: "sed -i '' s/merged/weaker/ .kiln/agents/build.md",
+			refused: []string{".kiln/agents/build.md"}},
+		"a session puts back what the command wrote": {change: "git checkout main -- .kiln/record.json",
+			refused: []string{".kiln/record.json"}},
+		"a session deletes a file the command made": {change: "rm .claude/agents/new.md",
+			refused: []string{".claude/agents/new.md"}},
+		"a session changes a mode alone": {change: "chmod +x .kiln/record.json",
+			refused: []string{".kiln/record.json"}},
+		"a session changes the mode of a file the command left alone": {
+			change:  "echo '{}' >.kiln/kiln.json && git add . && git commit --quiet -m main && chmod +x .kiln/kiln.json",
+			refused: []string{".kiln/kiln.json"}},
+		"a session writes another file under .kiln/": {change: "echo '{}' >.kiln/other.json",
+			refused: []string{".kiln/other.json"}},
+		"no command wrote them": {change: "true", uncommanded: true, refused: wrote},
+		"the command wrote an acceptance test": {change: "mkdir -p uat/y && echo weaker >uat/y/y_test.go",
+			ownCommand: true, refused: []string{"uat/y/y_test.go"}},
+		"the fix lands after main changed another file": {onto: "aside", change: "true"},
+		"the fix lands after main changed the command's file": {onto: "moved", change: "true",
+			refused: []string{".kiln/agents/build.md"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			from, main := string(commanded), "main"
+			if tc.onto != "" {
+				from, main = tc.onto+" && git cherry-pick --no-commit "+string(commanded), tc.onto
+			}
+
+			shell(t, repo, "git checkout --quiet --detach "+from+" && "+tc.change+
+				" && git add -A && git commit --quiet --allow-empty -m fix")
+			g := guard{spec: "m", place: git.Worktree(repo), commanded: commanded,
+				side: side{role: fixRole, acceptance: []string{"uat/"}},
+				head: git.Rev(shell(t, repo, "git rev-parse HEAD"))}
+			switch {
+			case tc.uncommanded:
+				g.commanded = ""
+			case tc.ownCommand:
+				g.commanded = g.head
+			}
+
+			refused, _, err := r.refused(t.Context(), g, git.Rev(main))
+			if got := slices.Sorted(maps.Keys(refused)); err != nil || !slices.Equal(got, tc.refused) {
+				t.Errorf("the gate refused %q, %v; want %q", got, err, tc.refused)
+			}
+		})
+	}
+}
+
 // TestFailsOnTests holds when a gate shows a verify-first fix's tests: it fails on tests alone, and on one at least.
 // A package cut short counts each test it names with --- FAIL as failed. One that names none shows nothing.
 func TestFailsOnTests(t *testing.T) {
@@ -1022,7 +1093,7 @@ func givenBook(given string) book {
 		Audited: "read", Why: "w", FailingAtMain: []string{"TestF"}, Monitor: fix, AcceptedAt: "taken",
 		Title: "fix(x): t"}
 	if fix {
-		r.Verify, r.Tested = seat{Session: "t"}, "proved"
+		r.Verify, r.Tested, r.Commanded = seat{Session: "t"}, "proved", "commanded"
 	}
 
 	return book{Specs: []*record{r}}
@@ -1077,7 +1148,7 @@ func (tc specState) want() commanded {
 
 // carries is what x's record should carry of the build before, if the row checks it. A new queue carries nothing.
 // A landing accepted again keeps its build, session, audit, rounds' limit, title, accepted commit and cut turns. A
-// fix's landing keeps its verify session and proved tests too, which judge each later gate.
+// fix's landing keeps its verify session, its proved tests and its command's commit too, which judge each later gate.
 func (tc specState) carries() (carried, bool) {
 	switch {
 	case tc.then == "":
@@ -1104,7 +1175,7 @@ type carried struct {
 	failingAtMain              bool
 	// landing is what a landing keeps to go back to its session: its limit, title, accepted commit and cut turns.
 	landing bool
-	// tested is a fix's verify session and proved tests.
+	// tested is a fix's verify session, its proved tests and its command's commit.
 	tested bool
 }
 
@@ -1112,7 +1183,7 @@ func carriedOf(r *record) carried {
 	landing := r.Limit != nil && r.Title != "" && r.AcceptedAt != "" && len(r.Code.Owed) > 0
 	return carried{approved: r.Approved, session: r.Code.Session, why: r.Why, oldBuild: r.Build == "b",
 		noBuild: r.Build == "", audited: r.Audited != "", rounds: r.rounds(), failingAtMain: r.FailingAtMain != nil,
-		landing: landing, tested: r.Verify.Session == "t" && r.Tested == "proved"}
+		landing: landing, tested: r.Verify.Session == "t" && r.Tested == "proved" && r.Commanded == "commanded"}
 }
 
 // thenOf words the state of r as a row's then does.

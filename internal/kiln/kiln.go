@@ -74,7 +74,7 @@
 //	.kiln/agents/audit.md       the audit
 //	.kiln/reviewers/            the agents /shape runs on a spec before it is approved, which no build runs
 //	.kiln/skills/shape/         /shape, which writes a spec with the developer, and its template
-//	.kiln/monitors/<name>/      a monitor: its scripts, its agent and its settings, out of a fix's reach
+//	.kiln/monitors/<name>/      a monitor: its scripts, its agent and its settings, out of a session's reach
 //	.kiln/generated/            the files kiln owns, which kiln init writes over, so never edit one:
 //	  kiln.schema.json          kiln.json's JSON Schema, for an editor
 //	  monitor.schema.json       each monitor.json's JSON Schema, for an editor
@@ -337,13 +337,19 @@
 //
 //	a .git directory          only git and kiln write there
 //	.kiln/                    but .kiln/specs/<name>.amend.md, which only the verify session writes, where there is
-//	                          one; a monitor's fix writes nothing there
+//	                          one; in a monitor's fix, only its command writes there
 //	a .claude directory       the developer's Claude Code settings, agents and skills, whose hooks run unsandboxed
 //	the other side            with a verify session, the build session writes neither the acceptance tests nor the
 //	                          amendments; the verify session writes only those, and the testHelpers paths
 //	the acceptance tests      to a monitor's fix, each path starting with an acceptance path's part before {spec},
 //	                          unless its monitor says "writesTests": true
 //	the test files            to the fix session of a fix with a verify session, and all but them to that session
+//
+// A monitor's command is the developer's own script, so it may write under .kiln/ or a .claude directory. kiln
+// commits the command's work. A file under .kiln/ or a .claude directory then passes the gate only as the command's
+// commit holds it. The gate compares the content and the mode of the file. So a session's change to a file under
+// .kiln/ fails the gate. A commit on main that changes a file the command wrote fails the fix's gate too. That fix
+// stops, and the monitor's next run starts a new fix.
 //
 // # Monitors
 //

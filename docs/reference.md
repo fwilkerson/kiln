@@ -381,7 +381,8 @@ with your edits. A monitor you deleted stays deleted.
   kiln holds each session to its part, and where the audit's findings go.
 - A fix must pass the gate, with the check or gauge added to it. `"recheck": false` leaves them out, for a check that
   reads something no fix changes until the fix is deployed.
-- A fix never writes under `.kiln/`. Without `"writesTests": true`, a fix never writes under an
+- A fix's session never writes under `.kiln/`. The monitor's `command` may write under `.kiln/` or a `.claude`
+  directory, as `kiln help gate` says. Without `"writesTests": true`, a fix never writes under an
   `"acceptanceTests"` path's part before `{spec}` either, so the fix cannot change a lasting suite.
 - An agent asks for you with the last line of its reply: `{"ask": true, "summary": "..."}`. kiln then drops what the
   agent changed, and `kiln status` shows the report. In the landing of a fix you accepted, kiln keeps the fix.

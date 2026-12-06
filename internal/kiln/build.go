@@ -752,8 +752,9 @@ func (b *build) judgeWork(ctx context.Context, how gating, guards ...guard) (ver
 // its side. Each file the verify session alone writes stays as the proved commit holds it. The hook of a session in
 // that worktree and the gate there both take it from here. A spec's build with one session has no sides.
 func (b *build) treeGuard(allowed ...string) guard {
+	rec := b.now()
 	return guard{spec: b.rec.Name, place: b.tree, allowed: allowed, accepted: b.acceptedSpec(),
-		side: b.sideOf(codeSeat), tested: b.now().Tested}
+		side: b.sideOf(codeSeat), tested: rec.Tested, commanded: rec.Commanded}
 }
 
 // verifyGuard is the guard on the verify session's work, in its clone. It keeps the session to its side.
