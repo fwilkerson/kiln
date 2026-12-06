@@ -152,8 +152,9 @@ func TestMonitors(t *testing.T) {
 	}
 }
 
-// TestMonitorOff holds how the view shows a monitor that kiln monitor off turned off. Its row keeps its state's word,
-// is drawn dim, and ends off. Selected, its title ends off in place of when it runs next, however narrow.
+// TestMonitorOff holds how the view shows a monitor that the developer turned off, with kiln monitor off. Its row
+// keeps its state's word, is drawn dim, and ends off. Selected, its title ends off in place of when it runs next,
+// however narrow.
 func TestMonitorOff(t *testing.T) {
 	now := time.Now().Truncate(time.Minute)
 	src := source{monitors: []Spec{{Name: "night", State: Healthy, Monitor: &Monitor{Result: "healthy",
@@ -864,6 +865,122 @@ func TestKeyListScrolls(t *testing.T) {
 	if !shows(m, keys[0]) {
 		t.Errorf("j moved a list that fits, so it opens part way down after a resize:\n%s", screenOf(m))
 	}
+}
+
+// TestRunAnswer holds that an audit's run shows its whole answer as Markdown. Its headings and inline code are
+// colored, and its prose is not. An answer longer than the screen shows the rest once the developer pages down.
+func TestRunAnswer(t *testing.T) {
+	now := time.Now()
+	const answer = "# Audit of x\n\nI read package `scratch` and the code of acceptance test 1.\n\n" +
+		"## What I checked\n\n" +
+		"- `X` answers 42, as test 1's Then says.\n- The test calls `scratch.X` through the package's API.\n" +
+		"- No exported name lacks a doc comment.\n\n## What I did not check\n\n" +
+		"- The gate's own commands, which kiln runs.\n- Any package the build did not change.\n\n## Findings\n\n" +
+		"None. Each line of this answer is shown in the view.\n\nThe answer ends with its count.\n\n" +
+		"read 1 directory, found 0, reported 0"
+	b := &Build{Spec: "x", Started: now, Steps: []Step{
+		&Run{Role: "build", Session: "s1", Why: "first run", Start: now, End: now},
+		&Run{Role: "audit", Session: "s2", Why: "audit, try 1", Start: now, End: now}}}
+	src := source{specs: []Spec{{Name: "x", State: UAT, Builds: []*Build{b}}},
+		calls: map[string]claude.Recounted{"s2": {Answer: answer}}}
+	m := drive(t, src, "x", sized(100, 20), press(tea.KeyEnter), press('j'), press(tea.KeyEnter))
+	shows(t, m, `(?m)^x · build 1 · run 2: audit, try 1 · audit role · session `, `(?m)^# Audit of x *$`,
+		"(?m)^I read package `scratch` and the code of acceptance test 1\\. *$", `(?m)^## What I checked *$`,
+		"(?m)^- `X` answers 42, as test 1's Then says\\. *$",
+		"(?m)^- The test calls `scratch\\.X` through the package's API\\. *$",
+		`(?m)^- No exported name lacks a doc comment\. *$`, `(?m)^## What I did not check *$`,
+		`(?m)^- The gate's own commands, which kiln runs\. *$`, `(?m)^- Any package the build did not change\. *$`)
+	if strings.Contains(screenOf(m), "The answer ends with its count") {
+		t.Errorf("the answer's end shows on its first page:\n%s", screenOf(m))
+	}
+
+	for _, colored := range []string{"# Audit of x", "## What I checked", "`scratch`"} {
+		if colorOf(t, m, colored) == nil {
+			t.Errorf("%q is drawn in the terminal's own color:\n%s", colored, screenOf(m))
+		}
+	}
+
+	if got := colorOf(t, m, "I read package"); got != nil {
+		t.Errorf("the answer's prose is drawn in %v, not the terminal's own color", got)
+	}
+
+	m = sendAll(m, press(tea.KeySpace))
+	shows(t, m, `(?m)^## Findings *$`, `(?m)^None\. Each line of this answer is shown in the view\. *$`,
+		`(?m)^The answer ends with its count\. *$`, `(?m)^read 1 directory, found 0, reported 0 *$`)
+	if colorOf(t, m, "## Findings") == nil {
+		t.Errorf("## Findings is drawn in the terminal's own color:\n%s", screenOf(m))
+	}
+}
+
+// TestKeyLists holds that ? on each screen of a build lists every key that screen takes, over the screen. Esc closes
+// the list, and the screen shows again. Home's footer names its keys.
+func TestKeyLists(t *testing.T) {
+	now := time.Now()
+	call := claude.Action{At: now, Tool: "Bash", Input: `cp -R "$WORK/_given/right/." .`, Took: 50 * time.Millisecond}
+	b := &Build{Spec: "x", Approved: "0123456789abcdef", Size: 1, Started: now, Outcome: "landed", Ended: Landed,
+		Steps: []Step{&Run{Role: "build", Session: "s", Why: "first run", Start: now, End: now.Add(time.Second)},
+			&Gate{Start: now, End: now.Add(time.Second), Passed: true},
+			&Run{Role: "audit", Session: "a", Why: "audit, try 1", Start: now, End: now.Add(time.Second)},
+			&Gate{Start: now, End: now.Add(2 * time.Second), Passed: true, Landing: true}}}
+	src := source{specs: []Spec{{Name: "x", State: Landed, Builds: []*Build{b}}},
+		calls: map[string]claude.Recounted{"s": {Answer: "Built x.", Actions: []claude.Action{call}}},
+		text: "# Spec 1: x\n\n## Overview\n\nX answers.\n\n## Acceptance tests\n\n### 1. X answers\n\n" +
+			"- **Given**: nothing.\n- **When**: X is called.\n"}
+	scrolls := []string{"j ↓", "k ↑", "f space pgdn", "b pgup", "d ctrl+d", "u ctrl+u", "h ←", "l →", "g home",
+		"G end"}
+	m := drive(t, src, "", sized(120, 30))
+	if foot := footOf(m); !regexp.MustCompile(`^ j/k select · tab panel · / filter · enter open · ` +
+		`s spec as approved · \? keys · q quit *$`).MatchString(foot) {
+		t.Errorf("home's footer is %q", foot)
+	}
+
+	// Each screen opens from the one before, by the keys open. row is a row of it that the key list covers.
+	for _, tc := range []struct {
+		name string
+		open []tea.Msg
+		row  string
+		// keys are the rows of the key list, each a binding's keys. lacks is a row it must not hold.
+		keys  []string
+		lacks string
+	}{
+		{"home", nil, `(?m) x +✓ landed +1 test `,
+			[]string{"j ↓", "k ↑", "tab", "shift+tab", "/", "enter", "s", "esc", "?", "q ctrl+c"}, ""},
+		{"a build", []tea.Msg{press('j'), press(tea.KeyEnter)}, `(?m)^ +gate +✓ passed · landing +\d+[sm] *$`,
+			[]string{"j ↓", "k ↑", "space pgdn", "b pgup", "g home", "G end", "enter", "s", "esc", "?", "q ctrl+c"},
+			""},
+		{"a run", []tea.Msg{press(tea.KeyEnter)}, `(?m)^  \d\d:\d\d:\d\d Bash +cp -R .* +\d+\.\ds *$`,
+			append(slices.Clone(scrolls), "s", "esc", "?", "q ctrl+c"), ""},
+		{"the spec text", []tea.Msg{press('s')}, `(?m)^- \*\*Given\*\*: nothing\. *$`,
+			append(slices.Clone(scrolls), "esc", "?", "q ctrl+c"), "│ s  "},
+	} {
+		m = sendAll(m, tc.open...)
+		shows(t, m, tc.row)
+		m = sendAll(m, tea.KeyPressMsg{Code: '?', Text: "?"})
+		listed := screenOf(m)
+		if !regexp.MustCompile(`│ keys +│`).MatchString(listed) {
+			t.Errorf("%s: the key list has no title keys:\n%s", tc.name, listed)
+		}
+
+		for _, k := range tc.keys {
+			if !strings.Contains(listed, "│ "+k+"  ") {
+				t.Errorf("%s: the key list names no %q:\n%s", tc.name, k, listed)
+			}
+		}
+
+		switch {
+		case tc.lacks != "" && strings.Contains(listed, tc.lacks),
+			regexp.MustCompile(tc.row).MatchString(listed):
+			t.Errorf("%s: the key list holds %q, or does not cover %s:\n%s", tc.name, tc.lacks, tc.row, listed)
+		}
+
+		if m = sendAll(m, press(tea.KeyEscape)); strings.Contains(screenOf(m), "│ keys ") {
+			t.Errorf("%s: esc left the key list open:\n%s", tc.name, screenOf(m))
+		}
+
+		shows(t, m, tc.row)
+	}
+
+	shows(t, m, `(?m)^x · as approved at 0123456789ab *$`)
 }
 
 // TestGauges holds home's gauges panel: a row per gauge, with its newest line. Its readings follow, as kiln wrote

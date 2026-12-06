@@ -244,7 +244,7 @@ func shownStep(step tui.Step) string {
 }
 
 // TestResumedRunReadsItsOwn holds that a run which resumes its session starts where the session's stream ended.
-// The view reads that run's calls alone, and none of the earlier run's.
+// The view reads that run's calls and its whole answer alone, and none of the earlier run's.
 func TestResumedRunReadsItsOwn(t *testing.T) {
 	t.Parallel()
 	program := filepath.Join(t.TempDir(), "claude")
@@ -254,7 +254,7 @@ n=$(($(cat "$0.n" 2>/dev/null || echo 0) + 1))
 echo $n >"$0.n"
 echo '{"type":"assistant","message":{"id":"m'$n'","content":[{"type":"tool_use","id":"t'$n'","name":"Bash",'\
 '"input":{"command":"call of run '$n'"}}],"usage":{}}}'
-echo '{"type":"result","result":"Done."}'
+printf '%s\n' '{"type":"result","result":"Run '$n' is done.\nIts answer ends here."}'
 `
 	if err := os.WriteFile(program, []byte(calling), 0o700); err != nil {
 		t.Fatal(err)
@@ -294,12 +294,13 @@ echo '{"type":"result","result":"Done."}'
 			inputs = append(inputs, a.Input)
 		}
 
-		calls = append(calls, fmt.Sprintf("%s: %s", run.Why, strings.Join(inputs, ", ")))
+		calls = append(calls, fmt.Sprintf("%s: %s → %s", run.Why, strings.Join(inputs, ", "), counted.Answer))
 	}
 
-	want := "first run: call of run 1\nround 1 of 3: call of run 2"
+	want := "first run: call of run 1 → Run 1 is done.\nIts answer ends here.\n" +
+		"round 1 of 3: call of run 2 → Run 2 is done.\nIts answer ends here."
 	if got := strings.Join(calls, "\n"); got != want {
-		t.Errorf("the view reads each run's calls as\n%s\nwant\n%s", got, want)
+		t.Errorf("the view reads each run's calls and answer as\n%s\nwant\n%s", got, want)
 	}
 }
 

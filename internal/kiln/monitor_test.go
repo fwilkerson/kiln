@@ -264,6 +264,67 @@ func TestFailedSessionRunsAgain(t *testing.T) {
 	}
 }
 
+// TestAsksOnce holds that an agent's fix that asks for the developer leaves main as it was. kiln status shows that
+// the monitor needs the developer, with the ask's summary. A move of main's tip then holds the monitor, and starts no
+// agent. A check that prints another finding starts the agent again.
+func TestAsksOnce(t *testing.T) {
+	t.Parallel()
+	r, repo := scratchRepo(t)
+	t.Cleanup(func() { _ = removeTree(r.trees) })
+	dir := t.TempDir()
+	writeAll(t, dir, map[string]string{"finding": "error: card declined\n"})
+	writeAll(t, repo, map[string]string{configFile: `{"gate": ["true"], "acceptanceTests": "a/{spec}/"}`,
+		agentFile(buildRole): "Build it.\n", agentFile(verifyRole): "Test it.\n", agentFile(auditRole): "Read it.\n"})
+	writeMonitor(t, repo, "errors", map[string]string{monitorAgent: "Fix the error, or ask for the developer.\n",
+		checkScript:  "cat " + dir + "/finding\necho '{\"fix\": true, \"summary\": \"an error\"}'\n",
+		settingsFile: `{"hours": 1, "recheck": false}`})
+	shell(t, repo, "git add -A && git commit --quiet -m start")
+	// The agent changes a file, then asks. An audit, which only a fix that goes on starts, finds nothing.
+	asking := "#!/bin/sh\ncat >/dev/null\ncase \"$*\" in *audit.md*)\n" +
+		`echo '{"type":"result","is_error":false,"result":"read 1 directory, found 0, reported 0"}'; exit;; esac` +
+		"\necho run >>" + dir + "/runs\necho looked >notes.txt\n" +
+		`printf '%s\n' '{"type":"result","is_error":false,"result":"Nothing here fixes it.\n{\"ask\": true, ` +
+		`\"summary\": \"the payment provider refuses cards\"}"}'` + "\n"
+	writeAll(t, dir, map[string]string{"claude": asking})
+	shell(t, dir, "chmod +x claude")
+	r.claude = claude.New(claude.Config{Program: filepath.Join(dir, "claude"), Env: os.Environ(),
+		Sessions: filepath.Join(dir, "sessions")})
+	env := r.env
+	runs := func() int { return strings.Count(shell(t, dir, "cat runs 2>/dev/null || true"), "run") }
+	status := func() string {
+		var out strings.Builder
+		if err := r.monitorStatus(t.Context(), &out); err != nil {
+			t.Fatal(err)
+		}
+
+		return out.String()
+	}
+
+	before := shell(t, repo, "git rev-parse main")
+	r.env = append(env, nowVar+"=2026-11-14T10:00:00Z")
+	_ = r.MonitorRun(t.Context(), "", io.Discard)
+	if s := status(); !claim.Holds(runs() == 1, shell(t, repo, "git rev-parse main") == before,
+		strings.Contains(s, "errors: needs you"), strings.Contains(s, "the payment provider refuses cards")) {
+		t.Errorf("after an ask, claude ran %d times, and kiln status shows:\n%s\nwant main as it was, and the ask",
+			runs(), s)
+	}
+
+	shell(t, repo, "echo other >other.txt && git add other.txt && git commit --quiet -m other")
+	r.env = append(env, nowVar+"=2026-11-14T11:00:00Z")
+	_ = r.MonitorRun(t.Context(), "", io.Discard)
+	if s := status(); runs() != 1 || !strings.Contains(s, "errors: held") {
+		t.Errorf("once main moved, claude ran %d times, and kiln status shows:\n%s\nwant errors held, and no run",
+			runs(), s)
+	}
+
+	writeAll(t, dir, map[string]string{"finding": "error: the database refused a connection\n"})
+	r.env = append(env, nowVar+"=2026-11-14T12:00:00Z")
+	_ = r.MonitorRun(t.Context(), "", io.Discard)
+	if runs() != 2 {
+		t.Errorf("once the check printed another finding, claude ran %d times in all, want 2", runs())
+	}
+}
+
 // TestCommandWritesKiln holds that a fix lands what its monitor's command wrote under .kiln/, where no session writes.
 func TestCommandWritesKiln(t *testing.T) {
 	t.Parallel()
