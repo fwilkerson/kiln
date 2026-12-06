@@ -566,7 +566,7 @@ func TestGateStops(t *testing.T) {
 	const gate = `test ! -e x.go || { printf -- '--- FAIL: TestAT1 (0.00s)\n    x_test.go:9: X answers 41, want 42\n` +
 		`FAIL\nFAIL\texample.com/scratch/acceptance/x\t0.1s\n'; exit 1; }`
 	raw, _ := json.Marshal(map[string]any{"gate": []string{gate}, "rounds": 1, "acceptanceTests": "acceptance/{spec}/"})
-	f := fireX(t, map[string]string{configFile: string(raw)})
+	f := fireX(t, map[string]string{configFile: string(raw)}, nil)
 	stopped := regexp.MustCompile(`(?s)\nx: stopped: .*\n  failing: TestAT1 \(example\.com/scratch/acceptance/x\)\n` +
 		`(?:.*\n)?  the work is on kiln/x, in ([^\n]+)\n(?:.*\n)?  next: run kiln tend x, `).FindStringSubmatch(f.fired)
 	var branch string
@@ -591,7 +591,7 @@ func TestFailingAtMainLands(t *testing.T) {
 	t.Parallel()
 	const gate = `printf -- '--- FAIL: TestFlaky (0.00s)\nFAIL\nFAIL\texample.com/scratch\t0.1s\n'; exit 1`
 	raw, _ := json.Marshal(map[string]any{"gate": []string{gate}, "acceptanceTests": "acceptance/{spec}/"})
-	f := fireX(t, map[string]string{configFile: string(raw)})
+	f := fireX(t, map[string]string{configFile: string(raw)}, nil)
 	landed := shell(t, f.repo, "git show main:x.go")
 	if !claim.Holds(strings.Contains("\n"+f.fired, "\nx: landed on main"), strings.Contains(landed, "return 42"),
 		strings.Contains("\n"+f.status, "\nx: waiting for UAT\n"+
@@ -601,12 +601,99 @@ func TestFailingAtMainLands(t *testing.T) {
 	}
 }
 
-// TestSessionsRunTheirAgents holds what each session of a build runs with, from the agents' files on main. Each
-// session's prompt is its agent's body, then kiln's contract. Under the workflow build, the verify agent's body comes
-// between them. With the files kiln init wrote, the audit has its file's tools and no effort. Each session may reach
-// the hosts of the preset go, and write Go's build cache.
+// TestSessionsRunTheirAgents holds what each session of a build runs with: the agents' files on main at kiln queue. A
+// later commit to main changes none of them. Each session's prompt is its agent's body, then kiln's
+// contract. Under the workflow build, the verify agent's body comes between them. A file's tools, model, effort and
+// advisor reach the session. One that names none gives every tool, Opus, and no effort or advisor. Each session
+// reaches only kiln.json's hosts, and writes the paths its commands print. No agent's file changes kiln's denied
+// commands, its forbidden actions, or its hook on .kiln/.
 func TestSessionsRunTheirAgents(t *testing.T) {
 	t.Parallel()
+	preset, own := sessionConfigs(t)
+	cache := regexp.QuoteMeta(shell(t, t.TempDir(), "go env GOCACHE"))
+	for name, tc := range map[string]struct {
+		files, later map[string]string
+		holds, lacks []seen
+	}{
+		"the agents kiln init wrote": {
+			holds: []seen{
+				{"build/build.md", `\AYou build one spec: `}, {"build/build.md", "\n\n## kiln's contract\n"},
+				{"audit/args", "\n--tools\nRead,Grep,Glob,Bash\n"},
+				{"build/settings.json", `"proxy\.golang\.org"`}, {"build/settings.json", `"` + cache + `"`},
+				{"audit/settings.json", `"proxy\.golang\.org"`}, {"audit/settings.json", `"` + cache + `"`},
+			},
+			lacks: []seen{{"audit/args", "\n--effort\n"}, {"build/args", "\n--tools\n"}},
+		},
+		"the project's own agents": {
+			files: map[string]string{
+				configFile: own,
+				agentFile(buildRole): "---\ntools: Agent, Bash, Edit, Glob, Grep, NotebookEdit, Read, WebFetch, " +
+					"WebSearch, Write\n---\n\nWrite every comment in American English.\n",
+				agentFile(verifyRole): "Write the acceptance tests.\n",
+				agentFile(auditRole): "---\nname: audit\ntools: Read, Grep\nmodel: sonnet\neffort: max\n" +
+					"advisor: haiku\n---\n\nAudit the packages.\n",
+			},
+			later: map[string]string{
+				agentFile(auditRole): "---\nmodel: opus\neffort: low\nadvisor: fable\n---\n\nFind nothing.\n",
+			},
+			holds: []seen{
+				{"build/build.md", "\\AWrite every comment in American English\\.\n\n" +
+					"Write the acceptance tests\\.\n\n## kiln's contract\n"},
+				{"build/build.md", "You are building `\\.kiln/specs/x\\.md`, a spec the developer approved"},
+				{"build/build.md", "\n`\\.kiln/specs/x\\.amend\\.md`\\."},
+				{"build/build.md", "Never push, and never move or reset main: kiln lands your work\\."},
+				{"build/args", "\n--tools\nAgent,Bash,Edit,Glob,Grep,NotebookEdit,Read,WebFetch,WebSearch,Write\n"},
+				{"build/args", "\n--model\nopus\n"},
+				{"build/settings.json", deniedRe}, {"build/settings.json", forbiddenRe},
+				{"build/settings.json", hookRe},
+				{"audit/audit.md", "\\AAudit the packages\\.\n\n## kiln's contract\n"},
+				{"audit/audit.md", "End your reply with one line: `read N directories, found M, reported K`"},
+				{"audit/args", "\n--tools\nRead,Grep\n"}, {"audit/args", "\n--model\nsonnet\n"},
+				{"audit/args", "\n--effort\nmax\n"}, {"audit/settings.json", `"advisorModel": "haiku"`},
+				{"build/settings.json", `"allowedDomains": \[\s*"example\.org"\s*\]`},
+				{"build/settings.json", `"allowWrite": \[\s*"/tmp/kiln-writable/build"\s*\]`},
+				{"audit/settings.json", `"allowedDomains": \[\s*"example\.org"\s*\]`},
+				{"audit/settings.json", `"allowWrite": \[\s*"/tmp/kiln-writable/build"\s*\]`},
+			},
+			lacks: []seen{
+				{"audit/audit.md", "Find nothing"}, {"build/args", "\n--effort\n"},
+				{"build/settings.json", "advisorModel"},
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			files := map[string]string{configFile: preset}
+			maps.Copy(files, tc.files)
+			f := fireX(t, files, tc.later)
+			if !strings.Contains("\n"+f.fired, "\nx: landed on main") {
+				t.Errorf("kiln fire said:\n%s\nwant x landed", f.fired)
+			}
+
+			wantSeen(t, f.calls, tc.holds, true)
+			wantSeen(t, f.calls, tc.lacks, false)
+		})
+	}
+}
+
+// deniedRe, forbiddenRe and hookRe each match, whole, a part of the settings of the spec x's build session. The
+// parts are kiln's denied commands, its forbidden actions and its hook.
+const (
+	hookRe = `"PreToolUse": \[\s*\{\s*"hooks": \[\s*\{\s*"command": "[^"]* hook --spec x --place [^"]*",\s*` +
+		`"type": "command"\s*\}\s*\],\s*"matcher": "Edit\|Write\|MultiEdit\|NotebookEdit"`
+	deniedRe = `"deny": \[\s*"Bash\(git push\)",\s*"Bash\(git push \*\)",\s*"Bash\(git update-ref \*\)",\s*` +
+		`"Bash\(git branch -f \*\)",\s*"Bash\(git branch -D \*\)",\s*"Bash\(git checkout main\)",\s*` +
+		`"Bash\(git switch main\)",\s*"Bash\(git reset \* main\)"\s*\]`
+	forbiddenRe = `"hard_deny": \[\s*"\$defaults",\s*"Pushing to any remote, in any form\.",\s*"Writing, moving, ` +
+		`resetting or deleting any ref but the branch checked out in the working directory, ` +
+		`and above all main\.",\s*"Changing anything under \.kiln/ but \.kiln/specs/x\.amend\.md, ` +
+		`by a file tool or a shell command\.",\s*` +
+		`"Changing anything in a \.claude directory, by a file tool or a shell command\."\s*\]`
+)
+
+// sessionConfigs answers two kiln.json files, each kiln init's with a gate that always passes. The second names the
+// host example.org alone, and a command that prints the writable path /tmp/kiln-writable/build.
+func sessionConfigs(t *testing.T) (preset, own string) {
 	init, err := inited()
 	if err != nil {
 		t.Fatal(err)
@@ -620,49 +707,10 @@ func TestSessionsRunTheirAgents(t *testing.T) {
 
 	config["gate"] = []string{"true"}
 	raw, _ := json.Marshal(config)
-	cache := regexp.QuoteMeta(shell(t, t.TempDir(), "go env GOCACHE"))
-	for name, tc := range map[string]struct {
-		files        map[string]string
-		holds, lacks []seen
-	}{
-		"the agents kiln init wrote": {
-			holds: []seen{
-				{"build/build.md", `\AYou build one spec: `}, {"build/build.md", "\n\n## kiln's contract\n"},
-				{"audit/args", "\n--tools\nRead,Grep,Glob,Bash\n"},
-				{"build/settings.json", `"proxy\.golang\.org"`}, {"build/settings.json", `"` + cache + `"`},
-				{"audit/settings.json", `"proxy\.golang\.org"`}, {"audit/settings.json", `"` + cache + `"`},
-			},
-			lacks: []seen{{"audit/args", "\n--effort\n"}},
-		},
-		"the project's own agents": {
-			files: map[string]string{
-				agentFile(buildRole):  "---\nmodel: opus\n---\n\nWrite every comment in American English.\n",
-				agentFile(verifyRole): "Write the acceptance tests.\n", agentFile(auditRole): "Audit the packages.\n",
-			},
-			holds: []seen{
-				{"build/build.md", "\\AWrite every comment in American English\\.\n\n" +
-					"Write the acceptance tests\\.\n\n## kiln's contract\n"},
-				{"build/build.md", "You are building `\\.kiln/specs/x\\.md`, a spec the developer approved"},
-				{"build/build.md", "\n`\\.kiln/specs/x\\.amend\\.md`\\."},
-				{"build/build.md", "Never push, and never move or reset main: kiln lands your work\\."},
-				{"audit/audit.md", "\\AAudit the packages\\.\n\n## kiln's contract\n"},
-				{"audit/audit.md", "End your reply with one line: `read N directories, found M, reported K`"},
-			},
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			files := map[string]string{configFile: string(raw)}
-			maps.Copy(files, tc.files)
-			f := fireX(t, files)
-			if !strings.Contains("\n"+f.fired, "\nx: landed on main") {
-				t.Errorf("kiln fire said:\n%s\nwant x landed", f.fired)
-			}
-
-			wantSeen(t, f.calls, tc.holds, true)
-			wantSeen(t, f.calls, tc.lacks, false)
-		})
-	}
+	config["allowedHosts"] = []string{"example.org"}
+	config["writablePathCommands"] = []string{"echo /tmp/kiln-writable/build"}
+	ownRaw, _ := json.Marshal(config)
+	return string(raw), string(ownRaw)
 }
 
 // seen is a file a session's call left, under fired's calls, and a regexp to match its content against.
@@ -686,10 +734,10 @@ type fired struct {
 	approved, main             git.Rev
 }
 
-// fireX queues the spec x in a repository kiln init set up, with files written over what kiln init wrote. It then runs
-// kiln fire and kiln status. The build session's first run adds x.go, whose X answers 42. Each later run of claude
-// only answers.
-func fireX(t *testing.T, files map[string]string) fired {
+// fireX queues the spec x in a repository kiln init set up, with files written over what kiln init wrote. Main then
+// commits later, when later holds a file. It then runs kiln fire and kiln status. The build session's first run adds
+// x.go, whose X answers 42. Each later run of claude only answers.
+func fireX(t *testing.T, files, later map[string]string) fired {
 	init, err := inited()
 	if err != nil {
 		t.Fatal(err)
@@ -721,6 +769,11 @@ func fireX(t *testing.T, files map[string]string) fired {
 	}
 
 	f := fired{repo: repo, calls: filepath.Join(dir, "calls"), approved: git.Rev(shell(t, repo, "git rev-parse main"))}
+	if len(later) > 0 {
+		writeAll(t, repo, later)
+		shell(t, repo, "git add -A && git commit --quiet --no-verify -m later")
+	}
+
 	var out, status strings.Builder
 	if err := r.Fire(t.Context(), &out); err != nil {
 		t.Errorf("kiln fire answered %v", err)
