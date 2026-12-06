@@ -3,8 +3,8 @@
 # any line, and the next build queued runs with it. Each section marked "Tailor this" says how this project works;
 # make it your own. kiln's contract follows the body in the session's system prompt, and no line here changes it.
 # In the workflows "build-and-verify" and "verify-first", kiln reads tools, model, effort and advisor here, and
-# ignores the other keys. The tests must fail on main's code, on tests alone: a test that does not compile names
-# no failed test.
+# ignores the other keys. The tests must fail on main's code, on tests alone: a test must compile on main to name a
+# failed test.
 # In the workflow "build", the build session writes the tests too: this body follows the build agent's, and kiln
 # reads none of this file's keys. kiln.json's "workflow" picks the workflow.
 name: verify

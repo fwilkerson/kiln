@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -385,4 +386,29 @@ func teamPreset(t *testing.T, dir string) string {
 	}
 
 	return dir
+}
+
+// TestVerifyAgentOneNegation holds each sentence of the comment that opens the default verify agent to one negation.
+// GoLand's grammar inspection reports two negations in one sentence as a double negative. A project whose
+// inspections must print nothing then keeps a wording of its own.
+func TestVerifyAgentOneNegation(t *testing.T) {
+	t.Parallel()
+	body, err := fs.ReadFile(defaults, "defaults/agents/verify.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var comment []string
+	for line := range strings.Lines(string(body)) {
+		if text, ok := strings.CutPrefix(line, "# "); ok {
+			comment = append(comment, strings.TrimSpace(text))
+		}
+	}
+
+	negation := regexp.MustCompile(`(?i)\b(not|no|never|nothing|none|nobody|neither|nor|without|\w+n't)\b`)
+	for _, sentence := range regexp.MustCompile(`[.:;]\s+`).Split(strings.Join(comment, " "), -1) {
+		if n := len(negation.FindAllString(sentence, -1)); n > 1 {
+			t.Errorf("verify.md's opening comment holds %d negations in %q; say it with at most one", n, sentence)
+		}
+	}
 }
