@@ -106,28 +106,38 @@ type commands struct {
 	release func()
 }
 
-// lockCommands takes commandsLock, for the spec or monitor name. While another kiln holds it, it says so once on out,
-// and waits. It answers the context's error once kiln is interrupted. A blocking flock would ignore the interrupt, so
-// it tries the lock without blocking.
+// lockCommands takes commandsLock, for the spec or monitor name, and answers it held. While another kiln holds it, it
+// says so once on out, and waits. It answers the error of ctx once ctx ends, or an error when kiln cannot open the
+// lock.
 func (r *Repo) lockCommands(ctx context.Context, name Spec, out io.Writer) (commands, error) {
-	for said := false; ; said = true {
-		unlock, err := r.store.lock(commandsLock, syscall.LOCK_EX|syscall.LOCK_NB)
-		if err == nil {
-			return commands{r: r, release: unlock}, nil
-		}
+	unlock, err := r.store.waitLock(ctx, commandsLock, commandsRetry, func() {
+		fmt.Fprintf(out, "%s: waits while another kiln runs the project's commands\n", name)
+	})
+	if err != nil {
+		return commands{}, err
+	}
 
-		if !errors.Is(err, syscall.EWOULDBLOCK) {
-			return commands{}, err
+	return commands{r: r, release: unlock}, nil
+}
+
+// waitLock takes the lock file name, and answers the func that frees it. While another kiln holds it, waitLock calls
+// waiting once, and tries again each retry. It answers the error of ctx once ctx ends. A blocking flock would ignore
+// the interrupt, so it tries the lock without blocking.
+func (s store) waitLock(ctx context.Context, name string, retry time.Duration, waiting func()) (func(), error) {
+	for said := false; ; said = true {
+		unlock, err := s.lock(name, syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil || !errors.Is(err, syscall.EWOULDBLOCK) {
+			return unlock, err
 		}
 
 		if !said {
-			fmt.Fprintf(out, "%s: waits while another kiln runs the project's commands\n", name)
+			waiting()
 		}
 
 		select {
 		case <-ctx.Done():
-			return commands{}, ctx.Err()
-		case <-time.After(commandsRetry):
+			return nil, ctx.Err()
+		case <-time.After(retry):
 		}
 	}
 }

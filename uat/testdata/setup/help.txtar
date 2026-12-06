@@ -26,9 +26,9 @@ exec exits 2 kiln queue
 ! stdout .
 stderr '\Akiln queue: takes one spec''s name\nusage:\n  kiln queue <name> +queue a build of .*\nrun kiln help for every command\n\z'
 exec exits 2 kiln monitor bogus
-stderr '\Akiln monitor: takes add \[<name>\|<dir>\], install, run \[<name>\] or show <name>\nusage:\n(  kiln monitor .*\n|   +\S.*\n)+run kiln help for every command\n\z'
+stderr '\Akiln monitor: takes add \[<name>\|<dir>\], daemon, install, off \[<name>\], on \[<name>\], run \[<name>\] or show <name>\nusage:\n(  kiln monitor .*\n|   +\S.*\n)+run kiln help for every command\n\z'
 stderr '^  kiln monitor add \[<name>\|<dir>\]\n +copy a monitor into'
-stderr '^  kiln monitor install +set up a launchd job'
+stderr '^  kiln monitor install +set up a launchd job that keeps kiln monitor daemon running'
 stderr '^  kiln monitor run \[<name>\]\n +run each monitor that is due'
 stderr '^  kiln monitor show <name> show how'
 exec exits 2 kiln ledger --kind gates

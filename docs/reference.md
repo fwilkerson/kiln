@@ -58,7 +58,12 @@ kiln monitor add [<name>|<dir>]
                          copy a monitor into .kiln/monitors/: one kiln ships, such as bugs or go/docs, or the
                          one in a directory, by a path that starts with . or /; with neither, list those kiln
                          ships, and the preset each fits
-kiln monitor install     set up a launchd job that runs kiln monitor run in the repository each hour
+kiln monitor daemon      run each monitor that is due, each hour, until stopped
+kiln monitor install     set up a launchd job that keeps kiln monitor daemon running in the repository
+kiln monitor off [<name>]
+                         keep a monitor from running, until kiln monitor on; with no name, every monitor
+kiln monitor on [<name>]
+                         let a monitor run again; with no name, every monitor
 kiln monitor run [<name>]
                          run each monitor that is due; or run one now, due or not
 kiln monitor show <name> show how a monitor's last run ended, then wait for return
@@ -260,8 +265,8 @@ printf '%s' "$KILN_NOTICE" |
 
 - Drop the `jq` line to post the notice as it is, for a webhook that reads kiln's JSON. macOS ships `jq` in
   `/usr/bin`.
-- The launchd job of `kiln monitor install` writes kiln's output to `.git/kiln/monitor.log`, where no terminal shows
-  OSC 9. To hear of a fix that job makes, name a `notify` program.
+- The launchd job of `kiln monitor install` writes the daemon's output to `.git/kiln/monitor.log`, where no terminal
+  shows OSC 9. To hear of a fix that job makes, name a `notify` program.
 - That job passes on only your `PATH` and `TMPDIR`, beside launchd's own `HOME`. Keep a secret, such as a webhook's
   URL, in a file under your home directory, never in the repository.
 - kiln kills a `notify` program that runs past 30 seconds, and prints the notification as OSC 9 instead.
@@ -311,6 +316,7 @@ and no `command`. Its `monitor.json` names no `"writesTests"`.
 |-----------------|--------------------------------------------------------------------------------|------------------------|
 | `"$schema"`     | `"../../generated/monitor.schema.json"`, the schema an editor reads            | no editor help         |
 | `"hours"`       | Whole hours between runs, from 0 to 65535. 0: each `kiln monitor run` runs it. | 24                     |
+| `"windows"`     | The hours of the day a run may start in, such as `["22-6"]`: 10 pm to 6 am     | any hour               |
 | `"recheck"`     | `false` keeps the check or gauge out of the fix's gate                         | the gate runs it again |
 | `"mustAccept"`  | `true` keeps each passing fix on its branch until `kiln accept <name>`         | a passing fix lands    |
 | `"writesTests"` | `true` lets a fix write every spec's acceptance tests                          | a fix writes none      |
@@ -384,18 +390,23 @@ with your edits. A monitor you deleted stays deleted.
 
 **When a monitor runs.**
 
-- `kiln monitor install` sets up a launchd job, which runs `kiln monitor run` each hour.
-- A monitor is due half an hour before its interval has passed, so the hourly job never misses it by a few seconds.
+- `kiln monitor install` sets up a launchd job that keeps `kiln monitor daemon` running. The daemon runs
+  `kiln monitor run` as it starts, then within a minute after each hour begins.
+- A monitor is due half an hour before its interval has passed, so the hourly run never misses it by a few seconds.
+- `"windows"` limits the hours of the day in which a monitor starts. `kiln monitor off` stops it from running until
+  `kiln monitor on`, but for `kiln monitor run <name>`.
+  `kiln status` shows when each runs next.
 - A monitor is held, and starts no fix, by how its last fix ended, until a change releases it. A monitor that only
   watches is held by its last `needs you`.
 - `kiln monitor run` runs beside `kiln fire`, but never beside another `kiln monitor run`.
-- The launchd job gets the `PATH` that `kiln monitor install` ran with, and its `TMPDIR` if it has one. The gate's
-  tests write their temporary files there. Spotlight indexes macOS's own temporary directory, so a heavy suite runs
+- The job gets the `PATH` that `kiln monitor install` ran with, and its `TMPDIR` if it has one. The gate's tests
+  write their temporary files there. Spotlight indexes macOS's own temporary directory, so a heavy suite runs
   lighter with `TMPDIR` on a volume that holds `.metadata_never_index`. Set it, then install again.
 
-`kiln help monitors` lists each hold and what releases it, what `kiln monitor add` refuses, and how an accepted fix
-lands once main has moved. It says when kiln skips a due monitor with no connection to Claude's API, and what kiln
-asks. `kiln help lanes` says how a monitor's run and `kiln fire` share the gate.
+`kiln help daemon` and `kiln help windows` say when the daemon runs a monitor, and what holds one back. `kiln help
+monitors` lists each hold and what releases it, what `kiln monitor add` refuses, and how an accepted fix lands once main
+has moved. It says when kiln skips a due monitor with no connection to Claude's API, and what kiln asks. `kiln help
+lanes` says how a monitor's run and `kiln fire` share the gate.
 
 ### Gauges
 

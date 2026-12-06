@@ -1,0 +1,35 @@
+# A monitor turned on runs again.
+
+# Given: a due monitor that was turned off, then on.
+env KILN_NOW=2026-12-05T10:00:00Z
+exec kiln monitor off fresh
+exec kiln monitor on fresh
+
+# When: kiln monitor daemon runs in the repository.
+exec sh _given/daemon .tmp/daemon.out &daemon&
+exec await .tmp/daemon.out '^(fresh: |kiln monitor daemon ended)'
+kill -INT daemon
+wait daemon
+
+# Then: the monitor runs, and kiln status no longer shows it off.
+grep -count=1 'ran' $WORK/_given/fresh.log
+exec kiln status
+stdout '^fresh: '
+! stdout '^fresh: .*, off$'
+
+-- .kiln/kiln.json --
+{"gate": ["true"]}
+-- .kiln/monitors/fresh/check --
+echo ran >>"$WORK/_given/fresh.log"
+echo '{"fix": false, "summary": "all is well"}'
+-- .kiln/monitors/fresh/command --
+true
+-- _given/fresh.log --
+-- _given/daemon --
+# daemon runs kiln monitor daemon, and writes what it prints to $1. A SIGINT stops the daemon, then exits 0.
+kiln monitor daemon >>"$1" 2>&1 &
+pid=$!
+trap 'kill -TERM $pid; wait $pid; exit 0' INT
+wait $pid
+echo "kiln monitor daemon ended by itself, with status $?" >>"$1"
+exit 1

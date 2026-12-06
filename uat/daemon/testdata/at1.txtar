@@ -1,0 +1,43 @@
+# The daemon runs what is due.
+
+# Given: a repository with two monitors. One is due, and one ran and is not yet due.
+env KILN_NOW=2026-12-05T10:00:00Z
+exec kiln monitor run daily
+grep -count=1 'ran' $WORK/_given/daily.log
+! grep 'ran' $WORK/_given/fresh.log
+
+# When: kiln monitor daemon runs in the repository.
+env KILN_NOW=2026-12-05T11:00:00Z
+exec sh _given/daemon .tmp/daemon.out &daemon&
+exec await .tmp/daemon.out '^(fresh: |kiln monitor daemon ended)'
+kill -INT daemon
+wait daemon
+
+# Then: the due monitor runs, and the other does not. No one ran kiln monitor run.
+grep -count=1 'ran' $WORK/_given/fresh.log
+grep -count=1 'ran' $WORK/_given/daily.log
+
+-- .kiln/kiln.json --
+{"gate": ["true"]}
+-- .kiln/monitors/daily/check --
+echo ran >>"$WORK/_given/daily.log"
+echo '{"fix": false, "summary": "all is well"}'
+-- .kiln/monitors/daily/command --
+true
+-- .kiln/monitors/daily/monitor.json --
+{"hours": 24}
+-- .kiln/monitors/fresh/check --
+echo ran >>"$WORK/_given/fresh.log"
+echo '{"fix": false, "summary": "all is well"}'
+-- .kiln/monitors/fresh/command --
+true
+-- _given/daily.log --
+-- _given/fresh.log --
+-- _given/daemon --
+# daemon runs kiln monitor daemon, and writes what it prints to $1. A SIGINT stops the daemon, then exits 0.
+kiln monitor daemon >>"$1" 2>&1 &
+pid=$!
+trap 'kill -TERM $pid; wait $pid; exit 0' INT
+wait $pid
+echo "kiln monitor daemon ended by itself, with status $?" >>"$1"
+exit 1

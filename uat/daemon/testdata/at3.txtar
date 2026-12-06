@@ -1,0 +1,42 @@
+# A monitor that is off does not run.
+
+# Given: a repository with two due monitors, and kiln monitor off run for one of them.
+env KILN_NOW=2026-12-05T10:00:00Z
+exec kiln monitor off muted
+
+# When: kiln monitor daemon runs in the repository.
+exec sh _given/daemon .tmp/daemon.out &daemon&
+exec await .tmp/daemon.out '^(running: |kiln monitor daemon ended)'
+kill -INT daemon
+wait daemon
+
+# Then: the monitor that is on runs.
+grep -count=1 'ran' $WORK/_given/running.log
+
+# The monitor that is off does not, and kiln status shows it off.
+! grep 'ran' $WORK/_given/muted.log
+exec kiln status
+stdout '^muted: .*, off$'
+
+-- .kiln/kiln.json --
+{"gate": ["true"]}
+-- .kiln/monitors/muted/check --
+echo ran >>"$WORK/_given/muted.log"
+echo '{"fix": false, "summary": "all is well"}'
+-- .kiln/monitors/muted/command --
+true
+-- .kiln/monitors/running/check --
+echo ran >>"$WORK/_given/running.log"
+echo '{"fix": false, "summary": "all is well"}'
+-- .kiln/monitors/running/command --
+true
+-- _given/muted.log --
+-- _given/running.log --
+-- _given/daemon --
+# daemon runs kiln monitor daemon, and writes what it prints to $1. A SIGINT stops the daemon, then exits 0.
+kiln monitor daemon >>"$1" 2>&1 &
+pid=$!
+trap 'kill -TERM $pid; wait $pid; exit 0' INT
+wait $pid
+echo "kiln monitor daemon ended by itself, with status $?" >>"$1"
+exit 1

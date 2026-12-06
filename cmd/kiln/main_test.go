@@ -28,7 +28,7 @@ func TestHelp(t *testing.T) {
 		{args: []string{"help", "gate"}, out: "# The gate\n"},
 		{args: []string{"help", "gates"}, code: 2, stderr: "kiln help: usage: kiln help has no topic gates, only all"},
 		{args: []string{"complete", "help"}, out: "all\nspecs\nfiles\npresets\n"},
-		{args: []string{"complete", "monitor"}, out: "add\ninstall\nrun\nshow\n"},
+		{args: []string{"complete", "monitor"}, out: "add\ndaemon\ninstall\noff\non\nrun\nshow\n"},
 		{args: []string{"complete", "monitor", "add"}, out: "bugs\ngo/deps\ngo/docs\ngo/gate-time\n", repo: true},
 		{args: []string{"complete", "monitor", "run"}, out: "m\n", repo: true},
 	} {

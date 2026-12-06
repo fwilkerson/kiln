@@ -14,8 +14,8 @@ import (
 func TestDoctor(t *testing.T) {
 	project := doctorProject(t)
 	const monitor = "mkdir -p .kiln/monitors/deps && cd .kiln/monitors/deps && "
-	const launchd = "note: .kiln/monitors/ holds monitors, but no launchd job runs them in any checkout of this " +
-		"repository: run kiln monitor install, or run kiln monitor run by hand"
+	const daemon = "note: .kiln/monitors/ holds monitors, but no kiln monitor daemon runs in this repository: run " +
+		"kiln monitor install, or run kiln monitor daemon"
 	for name, tc := range map[string]doctorCase{
 		"kiln init's files": {want: []string{"found no problem"}},
 		"each refusal of kiln.json at once": {
@@ -47,21 +47,15 @@ func TestDoctor(t *testing.T) {
 				"printf -- '---\neffort: huge\n---\nFix it.\n' >agent.md",
 			want: []string{".kiln/monitors/deps/ holds README, a file kiln does not read",
 				".kiln/monitors/deps/ names atLeast or atMost, a gauge's line, but holds no gauge",
-				`.kiln/monitors/deps/agent.md, as the working tree holds it, its effort, "huge", is none of`, launchd}},
+				`.kiln/monitors/deps/agent.md, as the working tree holds it, its effort, "huge", is none of`, daemon}},
 		"a file directly under .kiln/monitors/": {change: "mkdir -p .kiln/monitors && touch .kiln/monitors/deps",
 			want: []string{".kiln/monitors/deps is a file, where a monitor is a directory: move it into"}},
-		"a monitor whose launchd job runs in another checkout": {
-			change: monitor + "printf 'true\\n' >command && chmod +x command && cd - && " +
-				`mkdir -p sub "$HOME/Library/LaunchAgents" && printf ` +
-				`'<key>WorkingDirectory</key>\n  <string>%s/sub</string>\n' "$PWD" ` +
-				`>"$HOME/Library/LaunchAgents/dev.kiln.monitor.other.plist"`,
-			want: []string{"found no problem"}},
 		"monitors' untracked files beside their tracked ones": {change: untrackedBesideTracked,
-			want: []string{launchd, "found no problem"}},
+			want: []string{daemon, "found no problem"}},
 		"a monitor's script that is not executable, beside a file git ignores": {
 			change: monitor + "touch command .DS_Store && echo .DS_Store >../../../.gitignore",
 			want: []string{"the working tree holds .kiln/monitors/deps/command without the executable bit, so kiln " +
-				"cannot run it: run chmod +x .kiln/monitors/deps/command, and commit it", launchd},
+				"cannot run it: run chmod +x .kiln/monitors/deps/command, and commit it", daemon},
 		},
 		"a notify program the working tree lacks": {change: withKeys(`"notify": ".kiln/notify-me",`),
 			want: []string{".kiln/kiln.json runs .kiln/notify-me, which the working tree lacks: write it",
@@ -97,20 +91,6 @@ const untrackedBesideTracked = "for m in deps inspect; do mkdir -p .kiln/monitor
 	"git commit --quiet --no-verify -m monitors && " +
 	"for m in deps inspect; do printf 'true\\n' >.kiln/monitors/$m/lib/helper; done"
 
-// TestDoctorJobWithoutDir holds that a launchd job whose file names no working directory runs in no checkout. kiln
-// doctor, run in the repository, still notes that no job runs its monitors.
-func TestDoctorJobWithoutDir(t *testing.T) {
-	project := doctorProject(t)
-	job := filepath.Join(os.Getenv("HOME"), "Library", "LaunchAgents", launchdPrefix+"nodir.plist")
-	t.Cleanup(func() { _ = os.Remove(job) })
-	shell(t, project, "mkdir -p .kiln/monitors/deps "+filepath.Dir(job)+" && printf 'true\\n' "+
-		">.kiln/monitors/deps/command && chmod +x .kiln/monitors/deps/command && printf '<key>Label</key>\\n' >"+job)
-	// A job that names no directory would run git where kiln runs, which is this repository.
-	t.Chdir(project)
-	doctorCase{want: []string{"note: .kiln/monitors/ holds monitors, but no launchd job runs them",
-		"found no problem"}}.doctor(t, project)
-}
-
 // TestDoctorAddedConflict holds that kiln doctor reads each file kiln monitor add recorded, for a conflict kiln init
 // left there.
 func TestDoctorAddedConflict(t *testing.T) {
@@ -131,7 +111,7 @@ func TestDoctorAddedConflict(t *testing.T) {
 		">>.kiln/monitors/deps/lib/run")
 	doctorCase{want: []string{`.kiln/monitors/deps/lib/run holds a conflict's marker, ` +
 		`"<<<<<<< .kiln/monitors/deps/lib/run": resolve the conflict, then commit the file`,
-		"note: .kiln/monitors/ holds monitors, but no launchd job runs them"}}.doctor(t, project)
+		"note: .kiln/monitors/ holds monitors, but no kiln monitor daemon runs"}}.doctor(t, project)
 }
 
 // TestDoctorMainAndTools holds what kiln doctor finds missing outside .kiln/: main, its kiln.json, claude and the

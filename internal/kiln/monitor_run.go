@@ -10,12 +10,13 @@ import (
 	"github.com/fwilkerson/kiln/internal/git"
 )
 
-// MonitorRun runs, at main's tip, each monitor in .kiln/monitors/ that is due, one at a time. With a name, it runs that
-// monitor alone, due or not, and held or not by its last finding. It never starts a second fix while one builds, waits
-// or lands. It works in the monitors' lane, beside a kiln fire. It refuses while another kiln monitor run, or a kiln
-// accept that lands a fix, holds that lane. It refuses while kiln is being reinstalled. First it drops each fix a kiln
-// cut short, and lands each fix's accepted landing that is queued. It skips a monitor while a kiln tend is at work on
-// it. A run that finds nothing to fix drops the monitor's stopped fix, unless the developer accepted it.
+// MonitorRun runs, at main's tip, each monitor in .kiln/monitors/ that is due, one at a time. It skips a monitor that
+// is off, and one outside its windows. With a name, it runs that monitor alone. It ignores whether the monitor is due,
+// off, outside its windows or held by its last finding. It never starts a second fix while one builds, waits or lands.
+// It works in the monitors' lane, beside a kiln fire. It refuses while another kiln monitor run, or a kiln accept that
+// lands a fix, holds that lane. It refuses while kiln is being reinstalled. First it drops each fix a kiln cut short,
+// and lands each fix's accepted landing that is queued. It skips a monitor while a kiln tend is at work on it. A run
+// that finds nothing to fix drops the monitor's stopped fix, unless the developer accepted it.
 func (r *Repo) MonitorRun(ctx context.Context, name Spec, out io.Writer) error {
 	unlock, err := r.lockLane(monitorsLane, monitorHolder)
 	if err != nil {
@@ -212,14 +213,17 @@ func (run *monitorRunning) pass(ctx context.Context, m monitor, dueOrNot bool) (
 		return false, nil
 	}
 
+	if run.skipsOff(k, m) {
+		return false, nil
+	}
+
 	entries, err := r.store.entries()
 	if err != nil {
 		return false, err
 	}
 
 	h := histories(entries)[m.Name]
-	if !dueOrNot && !h.due(m, r.now()) {
-		fmt.Fprintf(run.out, "%s: not due until %s\n", m.Name, shownTime(h.next(m)))
+	if run.waits(m, h, dueOrNot) {
 		return false, nil
 	}
 
@@ -232,6 +236,34 @@ func (run *monitorRunning) pass(ctx context.Context, m monitor, dueOrNot bool) (
 	}
 
 	return run.check(ctx, m, h, k.find(m.Name))
+}
+
+// skipsOff says that the run skips m, which the book k holds off, and answers whether it skips m. A run by name never
+// skips it, since the developer who names a monitor is at the keyboard.
+func (run *monitorRunning) skipsOff(k book, m monitor) bool {
+	if run.named || !k.off(m.Name) {
+		return false
+	}
+
+	fmt.Fprintf(run.out, "%s: off, until kiln monitor on %s\n", m.Name, m.Name)
+	return true
+}
+
+// waits says why a look does not start m, and answers whether it waits. m waits when it is not due, or when it is
+// due outside its windows. A run due or not, as one by name, never waits. h is the history of m.
+func (run *monitorRunning) waits(m monitor, h *history, dueOrNot bool) bool {
+	now := run.r.now()
+	at, start := h.starts(m, now)
+	switch {
+	case dueOrNot || start:
+		return false
+	case h.due(m, now):
+		fmt.Fprintf(run.out, "%s: waits for its window, until %s\n", m.Name, shownTime(at.Local()))
+	default:
+		fmt.Fprintf(run.out, "%s: not due until %s\n", m.Name, shownTime(at))
+	}
+
+	return true
 }
 
 // heldStuck holds m while main's tip and m's directory stay as they were when m's check or gauge timed out. It
@@ -306,6 +338,20 @@ func (run *monitorRunning) check(ctx context.Context, m monitor, h *history, rec
 
 	if line.Found != foundFix {
 		return false, run.noFix(ctx, line, rec)
+	}
+
+	// The check may have run long enough for the developer to turn the monitor off. Its line still records what
+	// it found.
+	k, err := run.r.store.read()
+	if err != nil {
+		return false, err
+	}
+
+	if !run.named && k.off(m.Name) {
+		line.Found = foundHeld
+		line.Summary = "no fix started, since kiln monitor off turned the monitor off while its check ran: " +
+			line.Summary
+		return false, run.write(line)
 	}
 
 	line.Build = newBuild()

@@ -9,17 +9,16 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/fwilkerson/kiln/internal/proc"
 )
 
-// MonitorInstall sets up a launchd job that runs kiln monitor run in the repository each hour. It writes the job to
-// ~/Library/LaunchAgents/, named for a hash of the repository's path, and loads it with launchctl bootstrap. The job
-// runs at the minute of the hour it was installed at. launchd runs such a job on wake when its minute passed during
-// sleep. The job runs with the PATH of the kiln monitor install that set it up. It keeps that command's TMPDIR
-// too, when it has one. It writes what it prints to monitor.log, beside kiln's ledger. Installed again, it replaces
-// the job.
+// MonitorInstall sets up a launchd job that keeps kiln monitor daemon running in the checkout. It writes the job to
+// ~/Library/LaunchAgents/, named for a hash of the checkout's path, and loads it with launchctl bootstrap. launchd
+// starts the daemon at once and at login. launchd starts the daemon again each time the daemon exits, while the
+// checkout's top exists. The job runs with the PATH of the kiln monitor install that set it up. It keeps that command's
+// TMPDIR too, when it has one. The daemon writes what it prints to monitor.log, beside kiln's ledger. Installed again,
+// MonitorInstall replaces the job. It answers an error when kiln cannot write the job, or launchctl bootstrap fails.
 func (r *Repo) MonitorInstall(ctx context.Context, out io.Writer) error {
 	label, plist, err := r.launchdPlist()
 	if err != nil {
@@ -30,8 +29,7 @@ func (r *Repo) MonitorInstall(ctx context.Context, out io.Writer) error {
 		return err
 	}
 
-	minute := time.Now().Minute()
-	job := r.launchdJob(label, minute)
+	job := r.launchdJob(label)
 	if err := os.WriteFile(plist, job, 0o644); err != nil {
 		return err
 	}
@@ -46,8 +44,7 @@ func (r *Repo) MonitorInstall(ctx context.Context, out io.Writer) error {
 		return fmt.Errorf("launchctl bootstrap %s %s: %w: %s", domain, plist, err, strings.TrimSpace(said.String()))
 	}
 
-	fmt.Fprintf(out, "installed %s, which runs kiln monitor run in %s at minute %d of each hour\n", plist, r.top,
-		minute)
+	fmt.Fprintf(out, "installed %s, which keeps kiln monitor daemon running in %s\n", plist, r.top)
 	return nil
 }
 
@@ -65,8 +62,9 @@ func (r *Repo) launchdPlist() (label, plist string, err error) {
 	return label, filepath.Join(home, "Library", "LaunchAgents", label+".plist"), nil
 }
 
-// launchdJob is the property list of the launchd job named label, which runs kiln monitor run at minute.
-func (r *Repo) launchdJob(label string, minute int) []byte {
+// launchdJob is the property list of the launchd job named label. It keeps kiln monitor daemon running while the
+// checkout's top exists.
+func (r *Repo) launchdJob(label string) []byte {
 	log := filepath.Join(r.store.dir, "monitor.log")
 	var b strings.Builder
 	b.WriteString(xml.Header)
@@ -75,7 +73,7 @@ func (r *Repo) launchdJob(label string, minute int) []byte {
 	key := func(k, v string) { fmt.Fprintf(&b, "  <key>%s</key>\n  <string>%s</string>\n", k, escaped(v)) }
 	key("Label", label)
 	b.WriteString("  <key>ProgramArguments</key>\n  <array>\n")
-	for _, arg := range []string{r.exe, "monitor", "run"} {
+	for _, arg := range []string{r.exe, "monitor", "daemon"} {
 		fmt.Fprintf(&b, "    <string>%s</string>\n", escaped(arg))
 	}
 
@@ -89,8 +87,9 @@ func (r *Repo) launchdJob(label string, minute int) []byte {
 	}
 
 	b.WriteString("  </dict>\n")
-	fmt.Fprintf(&b, "  <key>StartCalendarInterval</key>\n  <dict>\n    <key>Minute</key>\n    <integer>%d</integer>\n"+
-		"  </dict>\n", minute)
+	b.WriteString("  <key>RunAtLoad</key>\n  <true/>\n")
+	fmt.Fprintf(&b, "  <key>KeepAlive</key>\n  <dict>\n    <key>PathState</key>\n    <dict>\n      <key>%s</key>\n"+
+		"      <true/>\n    </dict>\n  </dict>\n", escaped(r.top))
 	key("StandardOutPath", log)
 	key("StandardErrorPath", log)
 	b.WriteString("</dict>\n</plist>\n")

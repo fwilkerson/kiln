@@ -189,6 +189,28 @@ var flows = []flow{
 		},
 	},
 	{
+		// The developer turns the monitor off, runs it by its name, and turns it on once it is done.
+		name:    "off",
+		given:   "fix",
+		subject: "bump",
+		landed:  []string{`\bbump\b`},
+		outcome: "landed",
+		next: func(s *scratch) []string {
+			shown := s.shown(s.subject)
+			off := strings.HasSuffix(shown, ", off")
+			switch done := strings.HasPrefix(shown, "landed") || strings.HasPrefix(shown, "healthy"); {
+			case done && off:
+				return []string{"monitor", "on", "bump"}
+			case done:
+				return nil
+			case off:
+				return []string{"monitor", "run", "bump"}
+			}
+
+			return []string{"monitor", "off", "bump"}
+		},
+	},
+	{
 		name:    "split",
 		subject: "v",
 		landed:  []string{`^feat\(v\): land the approved spec$`},

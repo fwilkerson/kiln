@@ -317,7 +317,12 @@ func (m model) recentTitle(width int) string {
 func (m model) sideWidth() int {
 	need := 0
 	for _, s := range m.specs {
-		need = max(need, ansi.StringWidth(s.Name)+len(s.State.String())+3)
+		w := ansi.StringWidth(s.Name) + len(s.State.String()) + 3
+		if s.off() {
+			w += len(" off")
+		}
+
+		need = max(need, w)
 	}
 
 	return max(20, min(need+2, 40, m.w/3))
@@ -339,9 +344,7 @@ func (m model) sideRows(p pane, in area) []row {
 	for i := max(0, sel-room+1); i <= len(specs) && len(rows) < in.h; i++ {
 		text := all
 		if i > 0 {
-			s := specs[i-1]
-			text = m.theme.marked(s.State) + " " + fit(s.Name, max(1, in.w-3-len(s.State.String()))) + " " +
-				m.theme.stated(s.State)
+			text = m.sideRow(specs[i-1], in.w)
 		}
 
 		rows = append(rows, row{m.theme.pick(text, m.focus == p && i == sel), target{paneTargets[p], i}})
@@ -352,6 +355,18 @@ func (m model) sideRows(p pane, in area) []row {
 	}
 
 	return rows
+}
+
+// sideRow is the row of s in a side panel w cells wide. It holds a glyph, the name and the word of the state. The row
+// of a monitor that is off is drawn dim, and ends off.
+func (m model) sideRow(s Spec, w int) string {
+	word := s.State.String()
+	if s.off() {
+		_, glyph := m.theme.look(s.State)
+		return m.theme.dim.Render(glyph + " " + fit(s.Name, max(1, w-7-len(word))) + " " + word + " off")
+	}
+
+	return m.theme.marked(s.State) + " " + fit(s.Name, max(1, w-3-len(word))) + " " + m.theme.stated(s.State)
 }
 
 // filterRow is the filter as the specs panel shows it: its text, with a cursor while it takes keys.
@@ -482,7 +497,10 @@ func monitorTitle(s Spec, w int) string {
 	}
 
 	next := "due"
-	if !mon.Due {
+	switch {
+	case mon.Off:
+		next = "off"
+	case !mon.Due:
 		next = "next " + mon.Next.Local().Format("Jan 02 15:04")
 	}
 

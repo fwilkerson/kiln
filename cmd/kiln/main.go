@@ -18,7 +18,12 @@
 //	                         copy a monitor into .kiln/monitors/: one kiln ships, such as bugs or go/docs, or the
 //	                         one in a directory, by a path that starts with . or /; with neither, list those kiln
 //	                         ships, and the preset each fits
-//	kiln monitor install     set up a launchd job that runs kiln monitor run in the repository each hour
+//	kiln monitor daemon      run each monitor that is due, each hour, until stopped
+//	kiln monitor install     set up a launchd job that keeps kiln monitor daemon running in the repository
+//	kiln monitor off [<name>]
+//	                         keep a monitor from running, until kiln monitor on; with no name, every monitor
+//	kiln monitor on [<name>]
+//	                         let a monitor run again; with no name, every monitor
 //	kiln monitor run [<name>]
 //	                         run each monitor that is due; or run one now, due or not
 //	kiln monitor show <name> show how a monitor's last run ended, then wait for return
@@ -45,9 +50,9 @@
 //
 // kiln complete lists kiln's commands, one per line. With a command, it lists the names that command would not refuse.
 // For accept and reject, those include the waiting fixes. For tend, they are the specs and monitors that wait on a
-// repair. For monitor run and monitor show, they are every monitor,
-// refused ones too, so monitor run can say why. For monitor add, they are the monitors kiln ships that fit the preset
-// .kiln/generated/init.json records. For help, they are the topics of kiln's docs.
+// repair. For monitor run, show, off and on, they are every monitor, refused ones too, so monitor run can say why. For
+// monitor add, they are the monitors kiln ships that fit the preset .kiln/generated/init.json records. For help, they
+// are the topics of kiln's docs.
 //
 // kiln exits 0 when the command did what it says, and 1 when it refused or failed. kiln help prints the usage to
 // stdout. A usage error exits 2, and prints to stderr a line that names the mistake. Under it come the command's own
@@ -91,7 +96,12 @@ const usage = `usage:
                            copy a monitor into .kiln/monitors/: one kiln ships, such as bugs or go/docs, or the
                            one in a directory, by a path that starts with . or /; with neither, list those kiln
                            ships, and the preset each fits
-  kiln monitor install     set up a launchd job that runs kiln monitor run in the repository each hour
+  kiln monitor daemon      run each monitor that is due, each hour, until stopped
+  kiln monitor install     set up a launchd job that keeps kiln monitor daemon running in the repository
+  kiln monitor off [<name>]
+                           keep a monitor from running, until kiln monitor on; with no name, every monitor
+  kiln monitor on [<name>]
+                           let a monitor run again; with no name, every monitor
   kiln monitor run [<name>]
                            run each monitor that is due; or run one now, due or not
   kiln monitor show <name> show how a monitor's last run ended, then wait for return
@@ -158,13 +168,14 @@ var onRepo = map[string]repoCommand{
 	"ledger":  ledger,
 }
 
-// monitor is kiln monitor add [<name>|<dir>], kiln monitor install, kiln monitor run [<name>], or kiln monitor show
+// monitor is kiln monitor add [<name>|<dir>], daemon, install, off [<name>], on [<name>], run [<name>], or show
 // <name>.
 func monitor(ctx context.Context, r *kiln.Repo, args []string, out *os.File) error {
 	usage := strings.Join(args[:min(1, len(args))], "") + "/" + fmt.Sprint(len(args))
 	do, ok := monitorCommands[usage]
 	if !ok {
-		return usageError("takes add [<name>|<dir>], install, run [<name>] or show <name>")
+		return usageError("takes add [<name>|<dir>], daemon, install, off [<name>], on [<name>], run [<name>] " +
+			"or show <name>")
 	}
 
 	return do(ctx, r, strings.Join(args[min(1, len(args)):], ""), out)
@@ -173,6 +184,16 @@ func monitor(ctx context.Context, r *kiln.Repo, args []string, out *os.File) err
 // monitorRun is kiln monitor run, for every monitor that is due, or for the one named.
 func monitorRun(ctx context.Context, r *kiln.Repo, name string, out *os.File) error {
 	return r.MonitorRun(ctx, kiln.Spec(name), out)
+}
+
+// monitorOff is kiln monitor off, for every monitor main's tip holds, or for the one named.
+func monitorOff(ctx context.Context, r *kiln.Repo, name string, out *os.File) error {
+	return r.MonitorOff(ctx, kiln.Spec(name), out)
+}
+
+// monitorOn is kiln monitor on, for every monitor that is off, or for the one named.
+func monitorOn(ctx context.Context, r *kiln.Repo, name string, out *os.File) error {
+	return r.MonitorOn(ctx, kiln.Spec(name), out)
 }
 
 // monitorCommands holds kiln monitor's commands, by their name and their count of arguments, the name included. Each
@@ -184,9 +205,16 @@ var monitorCommands = map[string]func(context.Context, *kiln.Repo, string, *os.F
 	"add/2": func(_ context.Context, r *kiln.Repo, source string, out *os.File) error {
 		return r.MonitorAdd(source, out)
 	},
+	"daemon/1": func(ctx context.Context, r *kiln.Repo, _ string, out *os.File) error {
+		return r.MonitorDaemon(ctx, out)
+	},
 	"install/1": func(ctx context.Context, r *kiln.Repo, _ string, out *os.File) error {
 		return r.MonitorInstall(ctx, out)
 	},
+	"off/1": monitorOff,
+	"off/2": monitorOff,
+	"on/1":  monitorOn,
+	"on/2":  monitorOn,
 	"run/1": monitorRun,
 	"run/2": monitorRun,
 	"show/2": func(ctx context.Context, r *kiln.Repo, name string, out *os.File) error {
@@ -392,8 +420,8 @@ func nameOrNone(args []string) (kiln.Spec, error) {
 }
 
 // complete lists kiln's commands, or with a command, the names it takes. kiln monitor takes its own commands. kiln
-// monitor run and show take the monitors' names. kiln monitor add takes the names of those kiln ships that fit. kiln
-// help takes the topics of kiln's docs.
+// monitor run, show, off and on take the monitors' names. kiln monitor add takes the names of those kiln ships that
+// fit. kiln help takes the topics of kiln's docs.
 func complete(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) > 2 {
 		return usageError("takes a command, and its subcommand")
@@ -417,7 +445,7 @@ func takes(ctx context.Context, args []string) ([]string, error) {
 	case len(args) == 0:
 		return commands, nil
 	case len(args) == 1 && args[0] == "monitor":
-		return []string{"add", "install", "run", "show"}, nil
+		return []string{"add", "daemon", "install", "off", "on", "run", "show"}, nil
 	case len(args) == 1 && args[0] == "help":
 		return kiln.Topics(), nil
 	}

@@ -1,0 +1,35 @@
+# The job keeps the daemon running.
+
+# Given: a repository, on a Mac. A stand-in launchctl, first on the PATH, loads nothing.
+chmod 755 _given/bin/launchctl
+env PATH=$WORK/_given/bin${:}$PATH
+
+# When: the developer runs kiln monitor install.
+exec kiln monitor install
+
+# Then: the job launchd is given runs kiln monitor daemon in the repository.
+exec sh _given/job ProgramArguments json
+stdout '^\[".*/kiln","monitor","daemon"\]$'
+exec sh _given/job WorkingDirectory raw
+cp stdout .tmp/dir
+exec git rev-parse --show-toplevel
+cmp stdout .tmp/dir
+
+# The job says to start it at login,
+exec sh _given/job RunAtLoad raw
+stdout '^true$'
+
+# and to start it again when it exits, while the repository's directory exists.
+exec sh _given/job KeepAlive json
+cp stdout .tmp/keep
+exec sh -c 'printf "{\"PathState\":{\"%s\":true}}\n" "$(git rev-parse --show-toplevel)"'
+cmp stdout .tmp/keep
+
+-- _given/bin/launchctl --
+#!/bin/sh
+exit 0
+-- _given/job --
+# job prints the key $1 of the job kiln monitor install wrote, in the form $2: json, with each slash bare, or raw.
+plutil -extract "$1" "$2" -o - "$HOME"/Library/LaunchAgents/dev.kiln.monitor.*.plist | sed 's|\\/|/|g'
+# plutil ends a raw value with a newline, and JSON with none.
+[ "$2" = raw ] || echo

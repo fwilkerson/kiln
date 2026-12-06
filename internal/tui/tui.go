@@ -88,14 +88,22 @@ type Monitor struct {
 	Result string
 	// Summary is its check's summary, the report's summary, the session's error, or why its check couldn't run.
 	Summary string
-	// Last is when it last ran, or zero if it never ran. Next is when it is due again, and Due is whether it is now.
+	// Last is when it last ran, or zero if it never ran. Due is whether a look now starts it, as kiln status says.
+	// Otherwise, no look before Next starts it. Next is when it falls due, or the next opening of its windows.
 	Last, Next time.Time
 	Due        bool
 	// Skipped is when kiln last skipped it with no connection, since it last ran. It is zero when kiln did not.
 	Skipped time.Time
+	// Off is whether kiln monitor off turned it off, so that no kiln monitor run with no name runs it.
+	Off bool
 	// Readings are its gauge's readings of the whole repository, one per run, oldest first. They are none for a
 	// monitor that names no gauge.
 	Readings []Reading
+}
+
+// off is whether s is a monitor that kiln monitor off turned off.
+func (s Spec) off() bool {
+	return s.Monitor != nil && s.Monitor.Off
 }
 
 // State is where a spec, a build or a monitor stands. The view marks each by a glyph and a color, and shows its

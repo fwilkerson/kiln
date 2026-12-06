@@ -84,8 +84,9 @@ func (h *history) fixSummary(e entry) string {
 	return cmpOr(h.outcomes[e.Build].Summary, e.Summary)
 }
 
-// slack is how much short of its interval a monitor's last run may have started, with the monitor still due. It takes
-// in launchd's hourly tick, which lands a few seconds either side of the hour. It takes in a run a long fix held up.
+// slack is how much short of its interval a monitor's last run may have started, with the monitor still due. It
+// allows for the look of kiln monitor daemon, which starts within a minute after the hour. It also allows for a run
+// that started late, behind a long fix.
 const slack = 30 * time.Minute
 
 // due is whether m is due at the time now. It is due when it never ran, or its last run couldn't run its check. It is

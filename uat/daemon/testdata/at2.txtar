@@ -1,0 +1,37 @@
+# One daemon for a repository.
+
+# Given: a repository in which kiln monitor daemon runs.
+env KILN_NOW=2026-12-05T10:00:00Z
+exec sh _given/daemon .tmp/first.out &first&
+exec await .tmp/first.out '^(fresh: |kiln monitor daemon ended)'
+
+# When: the developer starts kiln monitor daemon there again.
+exec sh _given/daemon .tmp/second.out &second&
+exec await .tmp/second.out '^(kiln monitor daemon already runs in this repository: waiting for it to exit|kiln monitor daemon ended)'
+
+# Then: the second says that a daemon already runs there, and waits.
+grep '^kiln monitor daemon already runs in this repository: waiting for it to exit$' .tmp/second.out
+kill -INT second
+wait second
+
+# The first still runs.
+! grep 'ended by itself' .tmp/first.out
+kill -INT first
+wait first
+
+-- .kiln/kiln.json --
+{"gate": ["true"]}
+-- .kiln/monitors/fresh/check --
+echo ran >>"$WORK/_given/fresh.log"
+echo '{"fix": false, "summary": "all is well"}'
+-- .kiln/monitors/fresh/command --
+true
+-- _given/fresh.log --
+-- _given/daemon --
+# daemon runs kiln monitor daemon, and writes what it prints to $1. A SIGINT stops the daemon, then exits 0.
+kiln monitor daemon >>"$1" 2>&1 &
+pid=$!
+trap 'kill -TERM $pid; wait $pid; exit 0' INT
+wait $pid
+echo "kiln monitor daemon ended by itself, with status $?" >>"$1"
+exit 1

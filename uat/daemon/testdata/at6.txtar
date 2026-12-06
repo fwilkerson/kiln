@@ -1,0 +1,31 @@
+# Every monitor off but one.
+
+# Given: a repository with two due monitors, and kiln monitor off run with no name.
+exec kiln monitor off
+
+# When: the developer runs kiln monitor on for one of them, then kiln monitor run.
+exec kiln monitor on first
+exec kiln monitor run
+
+# Then: that monitor runs.
+grep -count=1 'ran' $WORK/_given/first.log
+
+# The other does not, and kiln status shows it off.
+! grep 'ran' $WORK/_given/second.log
+exec kiln status
+stdout '^second: .*, off$'
+
+-- .kiln/kiln.json --
+{"gate": ["true"]}
+-- .kiln/monitors/first/check --
+echo ran >>"$WORK/_given/first.log"
+echo '{"fix": false, "summary": "all is well"}'
+-- .kiln/monitors/first/command --
+true
+-- .kiln/monitors/second/check --
+echo ran >>"$WORK/_given/second.log"
+echo '{"fix": false, "summary": "all is well"}'
+-- .kiln/monitors/second/command --
+true
+-- _given/first.log --
+-- _given/second.log --

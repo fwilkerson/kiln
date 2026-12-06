@@ -35,13 +35,13 @@ stdout '^note: \.kiln/kiln\.json differs from main''s in \$schema, allowedHosts:
 stdout '^found no problem$'
 ! stderr .
 
-# Once the developer commits it, the note on kiln.json is gone. The note that no launchd job runs the monitors stays,
-# since the project now holds one.
+# Once the developer commits it, the note on kiln.json is gone. The note that no kiln monitor daemon runs the
+# monitors stays, since the project now holds one.
 exec git add -A
 exec git commit --quiet --no-verify -m 'chore: fix the setup'
 exec kiln doctor
 ! stdout 'note: \.kiln/kiln\.json'
-stdout '^note: \.kiln/monitors/ holds monitors, but no launchd job runs them'
+stdout '^note: \.kiln/monitors/ holds monitors, but no kiln monitor daemon runs in this repository: run kiln monitor install, or run kiln monitor daemon$'
 stdout '^found no problem$'
 
 -- .kiln/kiln.json --

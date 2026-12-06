@@ -1,0 +1,21 @@
+# kiln refuses a window it cannot read.
+
+# Given: a monitor whose monitor.json names a window that is no span of hours.
+
+# When: the developer runs kiln monitor run.
+exec sh -c 'kiln monitor run || true'
+
+# Then: kiln refuses that monitor, and says which window it could not read.
+stdout '^bad: refused.*night'
+! grep 'ran' $WORK/_given/bad.log
+
+-- .kiln/kiln.json --
+{"gate": ["true"]}
+-- .kiln/monitors/bad/check --
+echo ran >>"$WORK/_given/bad.log"
+echo '{"fix": false, "summary": "all is well"}'
+-- .kiln/monitors/bad/command --
+true
+-- .kiln/monitors/bad/monitor.json --
+{"windows": ["night"]}
+-- _given/bad.log --

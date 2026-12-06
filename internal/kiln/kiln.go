@@ -94,9 +94,11 @@
 //	  monitors.lock                held by the one kiln at work in the monitors' lane, and names it
 //	  tend-<name>.lock             held by the one kiln tend at work on a spec or monitor, until it exits
 //	  commands.lock                held while kiln runs what judges the work or moves main, as Lanes says
+//	  daemon.lock                  held by the one kiln monitor daemon of the repository, which writes its name there
 //	  worktrees.lock               held while git adds or removes a worktree, which writes the shared config
 //	  ledger.jsonl                 each build, run, gate, outcome, gauge reading, audit finding and monitor run
-//	  monitor.log                  what the launchd job of kiln monitor install printed
+//	  monitor.log                  what kiln monitor daemon printed, as the launchd job of kiln monitor install
+//	                               runs it
 //	  sessions/<id>/               each session's files, as go doc ./internal/claude lists them; a kiln tend
 //	                               session's tend.md, and the note.md it leaves for the build
 //	<user cache dir>/kiln/         ~/Library/Caches/kiln/
@@ -345,7 +347,8 @@
 // # Monitors
 //
 // A monitor is a directory under .kiln/monitors/, named for the monitor. kiln monitor run runs it at main's tip once
-// its interval has passed. kiln reads the files below, each optional, and runs each script by its path:
+// its interval has passed. The monitor must be on, and the clock inside its windows. kiln reads the files below, each
+// optional, and runs each script by its path:
 //
 //	.kiln/monitors/deps/
 //	  check          finds a problem: its last line of stdout is {"fix": true|false, "summary": "..."}
@@ -353,11 +356,12 @@
 //	  command        fixes it with no model, outside the sandbox
 //	  agent.md       fixes it in a session, from an agent's file, as Agents says
 //	  verify.md      writes the fix's tests in a session apart from agent.md's, as Fixes with a verify session says
-//	  monitor.json   {"hours": 1, "recheck": false, "mustAccept": true, "writesTests": true, "workflow": "build",
-//	                  "atLeast": 80}
+//	  monitor.json   {"hours": 1, "windows": ["22-6"], "recheck": false, "mustAccept": true, "writesTests": true,
+//	                  "workflow": "build", "atLeast": 80}
 //
 // A helper a script runs goes in a subdirectory, such as lib/. Its interval is hours, a whole number from 0 to 65535,
-// or 24 when unset. 0 runs it at each kiln monitor run. kiln refuses a file directly under .kiln/monitors/, and a
+// or 24 when unset. 0 runs it at each kiln monitor run. Its windows are the hours of the day in which a run of it may
+// start, as Windows says. kiln refuses a file directly under .kiln/monitors/, and a
 // monitor whose name no spec could have. It refuses a file directly in a monitor's directory that is none of the six
 // above. It refuses a key it does not know, and a value of the wrong type. It refuses a check beside a gauge, a gauge
 // with no line, and a line with no gauge. It refuses a check, gauge or command git holds without the executable bit. It
@@ -366,7 +370,8 @@
 // It refuses verify.md in a monitor whose workflow is build. It refuses a monitor with a verify session that breaks a
 // rule of Fixes with a verify session. It refuses a
 // monitor that may not write the tests while kiln cannot guard them. acceptanceTests then names no path, or one with
-// no part before {spec}. A refusal holds back its one monitor: kiln monitor run runs the rest, and says why. It
+// no part before {spec}. It refuses an empty list of windows, and a window it cannot read, which the refusal quotes.
+// A refusal holds back its one monitor: kiln monitor run runs the rest, and says why. It
 // notifies when it first refuses that monitor's directory, and again each time the directory changes. kiln status and
 // kiln tui show it refused, with why. kiln monitor run with its name refuses, and says why.
 //
@@ -388,7 +393,8 @@
 //	recover    the monitors' lane alone, as Lanes says: drop each fix a kiln cut short, or end it landed when main
 //	           holds its landing; then land each fix's accepted landing that is queued, but no spec's
 //	each monitor main's tip holds, by name, or the one named:
-//	  due?     skipped unless due, or named
+//	  off?     skipped while kiln monitor off turned it off, unless named; read before each check, gauge or fix
+//	  due?     skipped unless due and inside one of its windows, or named
 //	  held?    held while a fix of it builds, waits or lands; held by its last finding, as below, unless named
 //	  online?  skipped with no connection to Claude's API, for a monitor with agent.md that is due, as below
 //	  check    run in <trees>/.monitor-check at main's tip, or its gauge there; no finding: healthy; it holds
@@ -474,6 +480,52 @@
 // its next run. A monitor with no agent.md starts no session, so kiln never asks for it. Named, kiln monitor
 // run never asks before the monitor runs, since the developer who names one is at the keyboard.
 //
+// # The daemon
+//
+// kiln monitor daemon runs in the foreground until SIGINT or SIGTERM. Then it sends SIGINT to the look at work. A
+// look is one kiln monitor run with no name, as a child, by the path the daemon started from. So each look runs the
+// kiln installed there, and the daemon prints what the look prints:
+//
+//	start      take daemon.lock; while another daemon of the repository holds it, say so once, and try each 1 s
+//	look       once at the start; then the clock is read each minute, and a new hour starts a look
+//	before     each look: exit once the checkout's top is gone; after the first, exit once kiln changed at its path
+//
+// A second daemon in any checkout says "kiln monitor daemon already runs in this repository: waiting for it to exit".
+// It looks once it holds the lock. One look ends before the next begins. A look that fails changes nothing: the next
+// hour looks again. The timers count only the time the Mac is awake. A look follows within a minute after a wake
+// once the hour has changed. $KILN_NOW stands for the clock of the daemon too, and its look inherits it. A fixed
+// clock never changes its hour, so the daemon looks only at its start.
+//
+// Once the kiln at its path changed, the daemon prints this line, frees the lock and exits 0:
+//
+//	kiln monitor daemon: kiln changed at <path>, exiting so the job starts it
+//
+// The launchd job then starts the daemon of the kiln installed there. A daemon started by hand exits the same way,
+// and nothing starts it again.
+//
+// kiln monitor install writes a launchd job that runs kiln monitor daemon in the checkout. launchd starts the daemon
+// at once and at login. It starts the daemon again each time the daemon exits, while the checkout's top exists. kiln
+// doctor notes a working tree with monitors while no daemon holds daemon.lock.
+//
+// kiln monitor off <name> turns a monitor off, and kiln monitor on <name> turns it on. With no name, off turns off each
+// monitor main's tip holds, and on turns on each that is off. Each refuses a name main's tip holds no monitor of. The
+// book in state.json holds the name of each monitor that is off, so neither is a commit. A monitor added later is on.
+// kiln monitor run with no name skips a monitor that is off, and writes no ledger line for it. A monitor turned off
+// while a run is at work starts no further check, gauge or fix in that run. A check that ran still writes its monitor
+// line, found held, with what the check found. kiln monitor run with its name runs it. kiln status and kiln tui show it
+// off, in place of when it runs next.
+//
+// # Windows
+//
+// A window in monitor.json is "<from>-<to>", two different whole hours from 0 to 23, in the machine's time zone. It
+// opens at the start of hour <from>, and closes at the start of hour <to>. One whose <to> is below its <from> runs past
+// midnight. With no windows, a monitor may start at any time. A look starts a monitor when it is due, and the clock is
+// inside one of its windows. A due monitor outside them waits, and writes no ledger line. So does one that fell due
+// inside a window that closed before the next look. A fix that started goes on after its window closes. kiln monitor
+// run with a name runs the monitor anyway. kiln status names the time after which a monitor runs next. It is when the
+// monitor falls due, or now for a due one. When that time falls outside every window, the next opening of one replaces
+// it.
+//
 // # Fixes with a verify session
 //
 // A monitor.json that says "workflow": "build-and-verify" or "verify-first" splits the fix between two sessions, in
@@ -536,7 +588,7 @@
 //
 // # Hangs
 //
-// No hang holds a lane, commands.lock or the launchd job forever. kiln.json's timeout, a Go duration read at main's
+// No hang holds a lane, commands.lock or kiln monitor daemon forever. kiln.json's timeout, a Go duration read at main's
 // tip, bounds two waits. It is 1 hour when unset:
 //
 //	a command kiln runs for the project    the gate's, a monitor's check or command, a gauge, one that prints paths
@@ -826,7 +878,10 @@ type Repo struct {
 	trees  string
 	env    []string
 	exe    string
-	claude claude.Claude
+	// exeFile is the file at exe as kiln started, or nil when kiln could not read it. kiln monitor daemon compares the
+	// file at exe to it. So the daemon sees a new kiln written at exe even before the daemon took its lock.
+	exeFile os.FileInfo
+	claude  claude.Claude
 
 	// writable holds the paths each command printed, by the command, once it ran. It is read and written only while
 	// holding writableMu.
@@ -879,17 +934,20 @@ func newRepo(top, common string, g gitPort, env []string) (*Repo, error) {
 		return nil, err
 	}
 
+	// A file kiln cannot read at its own path leaves exeFile nil. Only kiln monitor daemon refuses that.
+	exeFile, _ := os.Stat(exe)
 	kept := keptDir(common)
 	sum := sha256.Sum256([]byte(common))
 	return &Repo{
-		top:    top,
-		common: common,
-		git:    g,
-		store:  store{dir: kept},
-		trees:  filepath.Join(cache, fmt.Sprintf("%s-%x", filepath.Base(top), sum[:4])),
-		env:    env,
-		exe:    exe,
-		claude: claude.New(claude.Config{Program: claudeProgram, Env: env, Sessions: filepath.Join(kept, "sessions")}),
+		top:     top,
+		common:  common,
+		git:     g,
+		store:   store{dir: kept},
+		trees:   filepath.Join(cache, fmt.Sprintf("%s-%x", filepath.Base(top), sum[:4])),
+		env:     env,
+		exe:     exe,
+		exeFile: exeFile,
+		claude:  claude.New(claude.Config{Program: claudeProgram, Env: env, Sessions: filepath.Join(kept, "sessions")}),
 	}, nil
 }
 
@@ -1308,10 +1366,10 @@ func (r *Repo) Reject(ctx context.Context, name Spec, out io.Writer) error {
 
 // Takes answers the names command takes, for the shell to complete. For queue, accept and reject, they are specs, and
 // for accept and reject, waiting fixes too. For tui, they are the specs kiln holds or its ledger holds. For "monitor
-// run" and "monitor show", they are the monitors at main's tip, refused or not. kiln monitor run then says why it
-// refuses one. While kiln refuses kiln.json there, Takes answers the refusal. For tend, they are the specs and
-// monitors that wait on a repair. For "monitor add", they are the monitors
-// kiln ships that fit the preset .kiln/generated/init.json records, as ShippedMonitors says. Each whose directory the
+// run", "monitor show", "monitor off" and "monitor on", they are the monitors at main's tip, refused or not. kiln
+// monitor run then says why it refuses one. While kiln refuses kiln.json there, Takes answers the refusal. For tend,
+// they are the specs and monitors that wait on a repair. For "monitor add", they are the monitors kiln ships that fit
+// the preset .kiln/generated/init.json records, as ShippedMonitors says. Each whose directory the
 // checkout holds already is left out. For doctor, they are the specs the working tree holds, each by a name a spec may
 // have. Other commands take none.
 func (r *Repo) Takes(ctx context.Context, command string) ([]string, error) {
@@ -1326,7 +1384,7 @@ func (r *Repo) Takes(ctx context.Context, command string) ([]string, error) {
 		return r.queueNames(ctx)
 	case tendCommand:
 		return r.tendNames(ctx)
-	case "monitor run", "monitor show":
+	case "monitor run", "monitor show", "monitor off", "monitor on":
 		return r.monitorNames(ctx)
 	case "monitor add":
 		rec, err := r.lastInit()

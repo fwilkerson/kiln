@@ -1,5 +1,5 @@
 // Package proc is how kiln runs a program, and what it reads of the processes it ran. It finds the program, filters
-// the environment, and runs the program by one of three policies. It keeps the end of a standard error.
+// the environment, and runs the program by one of four policies. It keeps the end of a standard error.
 //
 //	path, err := proc.Look(env, "claude")
 //	if err != nil {
@@ -18,8 +18,10 @@
 //	Run          its own   kills its group                kills its group, if it failed or a child holds its output
 //	RunSession   its own   kills its tree                 kills its tree
 //	RunAttached  kiln's    takes no ctx                   kills nothing
+//	RunRelayed   kiln's    sends it SIGINT, and waits     kills nothing
 //
-// A program in a group of its own is out of reach of the terminal's Ctrl-C, which reaches only RunAttached's. A
+// The terminal's Ctrl-C reaches only the programs of RunAttached and RunRelayed, which run in kiln's group. RunRelayed
+// sends SIGINT once ctx ends, so a SIGTERM that reached kiln alone still ends its program gracefully. A
 // process that leaves the group, as setsid does, survives Run. A session's tree is each process the session started,
 // found by parent and by group. It adds each orphan whose working directory is under Command.Dir. Each kill is
 // SIGKILL, at once, since kiln waits on no program to clean up.
@@ -158,6 +160,25 @@ func RunAttached(c Command) error {
 
 	cmd.WaitDelay = outputGrace
 	return exited(cmd.Run())
+}
+
+// RunRelayed runs c in kiln's own process group, and waits for it to end. The terminal's Ctrl-C reaches c's program as
+// it reaches kiln. When ctx ends while the program runs, RunRelayed sends it SIGINT, and keeps waiting. It kills
+// nothing. It answers an *[Exited] for a program that failed, and nil for output held past the output grace.
+func RunRelayed(ctx context.Context, c Command) error {
+	cmd, err := c.command(context.Background())
+	if err != nil {
+		return err
+	}
+
+	cmd.WaitDelay = outputGrace
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+
+	stop := context.AfterFunc(ctx, func() { _ = cmd.Process.Signal(syscall.SIGINT) })
+	defer stop()
+	return exited(cmd.Wait())
 }
 
 // command is the exec.Cmd that runs c, with ctx.

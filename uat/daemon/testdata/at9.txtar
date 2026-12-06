@@ -1,0 +1,48 @@
+# A monitor runs inside a window, and never after it closed.
+
+# Given: two due monitors whose monitor.json each names a window. The machine's time zone is UTC. The second, closed,
+# ran before. Its window runs from 8 to 11, and it ran at 8, so it fell due at 8:30, while its window was open.
+env TZ=UTC
+env KILN_NOW=2026-12-05T08:00:00Z
+exec kiln monitor run closed
+grep -count=1 'ran' $WORK/_given/closed.log
+
+# The clock is inside the first monitor's window, and after the close of the second's.
+env KILN_NOW=2026-12-05T12:00:00Z
+
+# When: kiln monitor daemon runs in the repository.
+exec sh _given/daemon .tmp/daemon.out &daemon&
+exec await .tmp/daemon.out '^(open: |kiln monitor daemon ended)'
+kill -INT daemon
+wait daemon
+
+# Then: the first monitor runs, and the second does not.
+grep -count=1 'ran' $WORK/_given/open.log
+grep -count=1 'ran' $WORK/_given/closed.log
+
+-- .kiln/kiln.json --
+{"gate": ["true"]}
+-- .kiln/monitors/closed/check --
+echo ran >>"$WORK/_given/closed.log"
+echo '{"fix": false, "summary": "all is well"}'
+-- .kiln/monitors/closed/command --
+true
+-- .kiln/monitors/closed/monitor.json --
+{"hours": 1, "windows": ["8-11"]}
+-- .kiln/monitors/open/check --
+echo ran >>"$WORK/_given/open.log"
+echo '{"fix": false, "summary": "all is well"}'
+-- .kiln/monitors/open/command --
+true
+-- .kiln/monitors/open/monitor.json --
+{"windows": ["9-17"]}
+-- _given/closed.log --
+-- _given/open.log --
+-- _given/daemon --
+# daemon runs kiln monitor daemon, and writes what it prints to $1. A SIGINT stops the daemon, then exits 0.
+kiln monitor daemon >>"$1" 2>&1 &
+pid=$!
+trap 'kill -TERM $pid; wait $pid; exit 0' INT
+wait $pid
+echo "kiln monitor daemon ended by itself, with status $?" >>"$1"
+exit 1

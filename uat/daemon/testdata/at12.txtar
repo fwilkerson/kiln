@@ -1,0 +1,39 @@
+# Doctor notes a repository with no daemon.
+
+# Given: a repository with a monitor, and no daemon. The repository has no pre-commit hook, so kiln doctor finds that
+# problem and exits 1.
+env KILN_NOW=2026-12-05T10:00:00Z
+
+# When: the developer runs kiln doctor,
+exec exits 1 kiln doctor
+
+# Then: the first notes that no daemon runs the monitors.
+stdout '^note: \.kiln/monitors/ holds monitors, but no kiln monitor daemon runs in this repository: run kiln monitor install, or run kiln monitor daemon$'
+
+# When: starts kiln monitor daemon, and runs kiln doctor again.
+exec sh _given/daemon .tmp/daemon.out &daemon&
+exec await .tmp/daemon.out '^(fresh: |kiln monitor daemon ended)'
+exec exits 1 kiln doctor
+
+# Then: the second notes nothing of it.
+! stdout 'monitor daemon'
+! stdout 'holds monitors'
+kill -INT daemon
+wait daemon
+
+-- .kiln/kiln.json --
+{"gate": ["true"]}
+-- .kiln/monitors/fresh/check --
+echo ran >>"$WORK/_given/fresh.log"
+echo '{"fix": false, "summary": "all is well"}'
+-- .kiln/monitors/fresh/command --
+true
+-- _given/fresh.log --
+-- _given/daemon --
+# daemon runs kiln monitor daemon, and writes what it prints to $1. A SIGINT stops the daemon, then exits 0.
+kiln monitor daemon >>"$1" 2>&1 &
+pid=$!
+trap 'kill -TERM $pid; wait $pid; exit 0' INT
+wait $pid
+echo "kiln monitor daemon ended by itself, with status $?" >>"$1"
+exit 1

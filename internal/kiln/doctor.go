@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -14,9 +13,9 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/proc"
@@ -348,8 +347,10 @@ func drift(a, b []byte) []string {
 	return differ
 }
 
-// diagnoseTools adds to d each program kiln runs that is missing: claude, and the pre-commit hook. When monitored, so
-// the working tree holds a monitor, it notes a missing launchd job. The developer may run the monitors by hand.
+// diagnoseTools adds to d each program kiln runs that is missing: claude, and the pre-commit hook. monitored says that
+// the working tree holds a monitor. It then notes when no kiln monitor daemon runs. That is a note, not a problem,
+// since the developer may run the monitors by hand. It answers an error when kiln cannot find the hooks or read
+// daemon.lock.
 func (r *Repo) diagnoseTools(ctx context.Context, monitored bool, d *diagnosis) error {
 	if _, err := proc.Look(r.env, claudeProgram); err != nil {
 		d.found = append(d.found, refusal{err.Error(),
@@ -366,13 +367,13 @@ func (r *Repo) diagnoseTools(ctx context.Context, monitored bool, d *diagnosis) 
 		return nil
 	}
 
-	served, err := r.launchdServes(ctx)
-	if err != nil || served {
+	runs, err := r.daemonRuns()
+	if err != nil || runs {
 		return err
 	}
 
-	d.notes = append(d.notes, monitorsDir+"/ holds monitors, but no launchd job runs them in any checkout of this "+
-		"repository: run kiln monitor install, or run kiln monitor run by hand")
+	d.notes = append(d.notes, monitorsDir+"/ holds monitors, but no kiln monitor daemon runs in this repository: run "+
+		"kiln monitor install, or run kiln monitor daemon")
 	return nil
 }
 
@@ -451,51 +452,23 @@ func firstWord(command string) string {
 	return command
 }
 
-// launchdServes is whether a launchd job of kiln monitor install runs in any checkout of r's repository. It reads
-// each job's working directory, and asks git for its common directory.
-func (r *Repo) launchdServes(ctx context.Context) (bool, error) {
-	_, plist, err := r.launchdPlist()
-	if err != nil {
+// daemonRuns is whether a kiln monitor daemon runs in any checkout of r's repository: one holds daemon.lock. It opens
+// the lock file only to read, so it creates neither the file nor kiln's directory. It answers an error when kiln
+// cannot open or lock the file, though the file exists.
+func (r *Repo) daemonRuns() (bool, error) {
+	f, err := os.Open(filepath.Join(r.store.dir, daemonLock))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	case err != nil:
 		return false, err
 	}
 
-	jobs, err := filepath.Glob(filepath.Join(filepath.Dir(plist), launchdPrefix+"*.plist"))
-	if err != nil {
-		return false, err
+	defer f.Close()
+	err = syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return true, nil
 	}
 
-	for _, job := range jobs {
-		dir := jobDir(job)
-		if dir == "" {
-			// git would run where kiln runs, which may be this repository, though the job names no checkout.
-			continue
-		}
-
-		// A job whose checkout is gone, or is no git checkout, names no directory, and so no repository.
-		other, _ := plainGit(ctx, dir, proc.Git.Env(r.env), "rev-parse", "--path-format=absolute", "--git-common-dir")
-		if sameFile(other, r.common) {
-			return true, nil
-		}
-	}
-
-	return false, nil
-}
-
-// jobWorkingDir finds the working directory in the property list that launchdJob writes.
-var jobWorkingDir = regexp.MustCompile(`<key>WorkingDirectory</key>\s*<string>([^<]*)</string>`)
-
-// jobDir is the working directory the launchd job in file plist names, or "" when kiln reads none.
-func jobDir(plist string) string {
-	raw, err := os.ReadFile(plist)
-	m := jobWorkingDir.FindSubmatch(raw)
-	if err != nil || m == nil {
-		return ""
-	}
-
-	var dir string
-	if xml.Unmarshal(append(append([]byte("<s>"), m[1]...), "</s>"...), &dir) != nil {
-		return ""
-	}
-
-	return dir
+	return false, err
 }

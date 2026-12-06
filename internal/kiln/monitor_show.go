@@ -30,6 +30,8 @@ type standing struct {
 	last, next time.Time
 	// skipped is when kiln last skipped it with no connection, since its last run. It is zero when kiln did not.
 	skipped time.Time
+	// off is whether kiln monitor off turned it off.
+	off bool
 }
 
 // standing is where m stands, from its history. rec is the record of its fix, if the book holds one. An accepted
@@ -145,7 +147,8 @@ func (r *Repo) monitorStatus(ctx context.Context, out io.Writer) error {
 		head := s.result
 		if d.refused == nil {
 			s = h.standing(d.monitor, rec)
-			head = s.when(h.due(d.monitor, now))
+			s.off = k.off(d.name)
+			head = s.when(s.scheduled(h, d.monitor, now))
 			if s.result != "" {
 				head = s.result + ", " + head
 			}
@@ -216,9 +219,17 @@ func (s standing) unheld() string {
 	return strings.TrimPrefix(s.result, foundHeld+": ")
 }
 
-// when says when the monitor last ran, when kiln skipped it since, and when it runs next. The monitor is due now
-// when due is true.
-func (s standing) when(due bool) string {
+// scheduled sets when s says the monitor m runs next. starts decides it, from m's history h, at the time now. It
+// answers whether a look at now starts m.
+func (s *standing) scheduled(h *history, m monitor, now time.Time) bool {
+	at, start := h.starts(m, now)
+	s.next = at
+	return start
+}
+
+// when says when the monitor last ran, when kiln skipped it since, and when it runs next. A look now starts the
+// monitor when start is true. A monitor that is off says off, in place of when it runs next.
+func (s standing) when(start bool) string {
 	last := "never ran"
 	if !s.last.IsZero() {
 		last = "last ran " + shownTime(s.last.Local())
@@ -228,7 +239,10 @@ func (s standing) when(due bool) string {
 		last += ", skipped " + shownTime(s.skipped.Local()) + " with no connection"
 	}
 
-	if due {
+	switch {
+	case s.off:
+		return last + ", off"
+	case start:
 		return last + ", runs at the next kiln monitor run"
 	}
 

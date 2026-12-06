@@ -1,6 +1,7 @@
 package kiln
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -70,6 +71,11 @@ func TestMonitorConfig(t *testing.T) {
 		"a verify first that writes tests": {files: "check verify.md agent.md", settings: `{"workflow": "verify-first", "writesTests": true}`, refused: []string{"names the workflow verify-first and writesTests, but its verify session alone writes the tests: drop writesTests"}},
 		"a verify first with no testFiles": {files: "check verify.md agent.md", settings: `{"workflow": "verify-first"}`, testFiles: `[]`, refused: []string{"names the workflow verify-first, but .kiln/kiln.json names no testFiles, so kiln cannot tell the tests from the fix: add testFiles"}},
 		"one session with no testFiles":    {files: "check agent.md", testFiles: `[]`},
+		"windows by night and by day":      {files: "command", settings: `{"windows": ["22-6", "12-13"]}`},
+		"an empty list of windows":         {files: "command", settings: `{"windows": []}`, refused: []string{"names no window in its monitor.json's windows"}},
+		"a window of minutes":              {files: "command", settings: `{"windows": ["22-6", "22:30-6"]}`, refused: []string{`names the window "22:30-6" in its monitor.json, which is no span of hours: write each window as <from>-<to>`}},
+		"a window of no length":            {files: "command", settings: `{"windows": ["5-5"]}`, refused: []string{`names the window "5-5"`}},
+		"a window past the day's hours":    {files: "command", settings: `{"windows": ["22-24"]}`, refused: []string{`names the window "22-24"`}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			acceptance, tests := cmpOr(tc.acceptance, `"acceptance/{spec}/"`), cmpOr(tc.testFiles, `["*_test.go"]`)
@@ -398,6 +404,47 @@ func TestDue(t *testing.T) {
 
 			if due := histories(entries)["deps"].due(daily, ran.Add(tc.later)); due != tc.due {
 				t.Errorf("due %v, want %v", due, tc.due)
+			}
+		})
+	}
+}
+
+// TestStarts holds when a look starts a monitor: when it is due, inside one of its windows. Otherwise, it holds when
+// kiln status says a look starts it next. That is when it falls due, or now for one that is due. A time
+// outside every window moves to the next opening of one.
+func TestStarts(t *testing.T) {
+	day := func(d, hour, minute int) time.Time { return time.Date(2026, 12, d, hour, minute, 0, 0, time.Local) }
+	night, twice := []string{"22-6"}, []string{"22-6", "12-13"}
+	for name, tc := range map[string]struct {
+		hours   uint16
+		windows []string
+		ran     time.Time
+		now, at time.Time
+		start   bool
+	}{
+		"due inside its window":              {hours: 24, windows: night, ran: day(4, 23, 0), now: day(5, 23, 0), start: true},
+		"due past midnight":                  {hours: 24, windows: night, ran: day(4, 3, 0), now: day(5, 3, 0), start: true},
+		"due outside its window":             {hours: 24, windows: night, ran: day(4, 5, 0), now: day(5, 12, 0), at: day(5, 22, 0)},
+		"falls due inside its window":        {hours: 24, windows: night, ran: day(4, 23, 0), now: day(5, 8, 0), at: day(5, 22, 30)},
+		"falls due once its window closed":   {hours: 1, windows: night, ran: day(5, 5, 45), now: day(5, 5, 50), at: day(5, 22, 0)},
+		"fell due in a window that closed":   {hours: 1, windows: night, ran: day(5, 5, 0), now: day(5, 7, 0), at: day(5, 22, 0)},
+		"never ran, outside its window":      {hours: 1, windows: night, now: day(5, 12, 0), at: day(5, 22, 0)},
+		"due, with no window":                {hours: 1, ran: day(5, 5, 0), now: day(5, 7, 0), start: true},
+		"not due, with no window":            {hours: 24, ran: day(5, 5, 0), now: day(5, 7, 0), at: day(6, 4, 30)},
+		"due in the second of two windows":   {hours: 1, windows: twice, ran: day(5, 5, 0), now: day(5, 12, 59), start: true},
+		"due before the second of two opens": {hours: 1, windows: twice, ran: day(5, 5, 0), now: day(5, 9, 0), at: day(5, 12, 0)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := monitor{Name: "deps", Hours: tc.hours, Windows: tc.windows}
+			var entries []entry
+			if !tc.ran.IsZero() {
+				entries = append(entries, entry{Kind: monitorKind, Monitor: "deps", At: tc.ran, Found: foundHealthy})
+			}
+
+			at, start := histories(entries)["deps"].starts(m, tc.now)
+			// A look that starts the monitor starts it now.
+			if want := cmp.Or(tc.at, tc.now); start != tc.start || !at.Equal(want) {
+				t.Errorf("starts answered %v and %v, want %v and %v", at, start, tc.at, tc.start)
 			}
 		})
 	}
@@ -832,5 +879,28 @@ func TestLandingSession(t *testing.T) {
 				t.Errorf("kiln status shows %q; want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestTurnedOffWhileChecking holds that a monitor turned off while its check runs starts no fix. Its monitor line
+// still records what the check found, so kiln status shows the run.
+func TestTurnedOffWhileChecking(t *testing.T) {
+	t.Parallel()
+	r, repo := scratchRepo(t)
+	off, fixed := filepath.Join(r.store.dir, bookFile), filepath.Join(r.store.dir, "fixed")
+	writeAll(t, repo, map[string]string{configFile: `{"gate": ["true"], "acceptanceTests": "a/{spec}/"}`})
+	writeMonitor(t, repo, "mid", map[string]string{commandScript: "touch " + fixed + "\n",
+		checkScript: "printf '{\"specs\": [], \"off\": [\"mid\"]}' >" + off + "\n" +
+			`echo '{"fix": true, "summary": "one to fix"}'` + "\n"})
+	shell(t, repo, "git add -A && git commit --quiet -m start")
+	var out, status strings.Builder
+	err := r.MonitorRun(t.Context(), "", &out)
+	statusErr := r.monitorStatus(t.Context(), &status)
+	_, statErr := os.Stat(fixed)
+	if !claim.Holds(err == nil, statusErr == nil, os.IsNotExist(statErr),
+		strings.Contains(status.String(), "mid: held, last ran "), strings.Contains(status.String(), ", off\n"),
+		strings.Contains(status.String(), "turned the monitor off while its check ran: one to fix")) {
+		t.Errorf("kiln monitor run: %v, said\n%s\nkiln status: %v, %v, said\n%s\nwant no fix, and the run held and off",
+			err, out.String(), statusErr, statErr, status.String())
 	}
 }

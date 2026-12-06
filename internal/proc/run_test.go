@@ -2,6 +2,7 @@ package proc_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -142,4 +143,30 @@ func answered(port int) bool {
 	}
 
 	return true
+}
+
+// TestRunRelayedPassesOnTheEnd holds that RunRelayed sends its program SIGINT once ctx ends, and waits for the
+// program to end. The program writes a file as it ends, so no pause decides the test.
+func TestRunRelayedPassesOnTheEnd(t *testing.T) {
+	dir := t.TempDir()
+	ctx, cancel := context.WithCancel(t.Context())
+	script := `trap "touch interrupted; exit 3" INT; touch ready; while :; do sleep 0.1; done`
+	done := make(chan error, 1)
+	go func() {
+		done <- proc.RunRelayed(ctx, proc.Command{Path: "/bin/sh", Args: []string{"-c", script}, Dir: dir})
+	}()
+
+	for _, err := os.Stat(filepath.Join(dir, "ready")); err != nil; _, err = os.Stat(filepath.Join(dir, "ready")) {
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	cancel()
+	err := <-done
+	if exit, ok := errors.AsType[*proc.Exited](err); !ok || exit.Code != 3 {
+		t.Errorf("RunRelayed answered %v, want the exit of the program's trap, 3", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(dir, "interrupted")); err != nil {
+		t.Errorf("the program got no SIGINT: %v", err)
+	}
 }

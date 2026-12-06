@@ -152,6 +152,23 @@ func TestMonitors(t *testing.T) {
 	}
 }
 
+// TestMonitorOff holds how the view shows a monitor that kiln monitor off turned off. Its row keeps its state's word,
+// is drawn dim, and ends off. Selected, its title ends off in place of when it runs next, however narrow.
+func TestMonitorOff(t *testing.T) {
+	now := time.Now().Truncate(time.Minute)
+	src := source{monitors: []Spec{{Name: "night", State: Healthy, Monitor: &Monitor{Result: "healthy",
+		Last: now.Add(-time.Hour), Next: now.Add(time.Hour), Off: true}}}}
+	m := drive(t, src, "", sized(80, 30))
+	shows(t, m, `│✓ night +healthy off *│`)
+	if got := colorOf(t, m, "✓ night"); !sameColor(got, dark.dim.GetForeground()) {
+		t.Errorf("the row of a monitor that is off is drawn in %v, want dim", got)
+	}
+
+	ran := now.Add(-time.Hour).Local().Format("Jan 02 15:04")
+	shows(t, drive(t, src, "night", sized(140, 30)), `fixes of night · healthy · ran `+ran+` · off`)
+	shows(t, drive(t, src, "night", sized(60, 30)), `fixes of night · off`)
+}
+
 // TestMonitorsPanel holds that the monitors have a panel of their own, below the specs. The specs' side lists and
 // trends spec builds alone. The monitors' side lists and trends fixes alone, with no tests or rounds.
 func TestMonitorsPanel(t *testing.T) {

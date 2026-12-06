@@ -387,6 +387,7 @@ func (c config) monitorRefusals(m monitor, files, keys []string) refusals {
 			"path a part before {spec}, or say \"writesTests\": true in its monitor.json"}},
 	)
 	refused = append(refused, c.workflowRefusals(m)...)
+	refused = append(refused, windowRefusals(m.Windows)...)
 	for _, key := range keys {
 		if !m.fixes() && slices.Contains(fixKeys, key) {
 			refused = append(refused, refusal{fmt.Sprintf("names %s in its monitor.json, a key that steers a fix, "+

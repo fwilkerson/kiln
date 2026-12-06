@@ -127,7 +127,7 @@ must. kiln ships five monitors:
 
 ```sh
 kiln monitor add bugs       # writes .kiln/monitors/bugs/, for you to commit on main
-kiln monitor install        # once: a launchd job then runs each due monitor, every hour
+kiln monitor install        # once: launchd then keeps kiln monitor daemon running, which runs due monitors hourly
 ```
 
 A fix of `go/deps`, `go/docs`, `go/gate-time` or `go/vuln` waits on its branch until you accept it, such as with

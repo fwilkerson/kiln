@@ -184,10 +184,11 @@ func (v view) Monitors(ctx context.Context) ([]tui.Spec, error) {
 		h, s, m := all[d.name], refusedStanding(d), &tui.Monitor{}
 		if d.refused == nil {
 			s = h.standing(d.monitor, k.find(d.name))
-			m = &tui.Monitor{Next: s.next, Due: h.due(d.monitor, now), Readings: repositoryReadings(entries, d.monitor)}
+			due := s.scheduled(h, d.monitor, now)
+			m = &tui.Monitor{Next: s.next, Due: due, Readings: repositoryReadings(entries, d.monitor)}
 		}
 
-		m.Result, m.Summary, m.Last, m.Skipped = s.result, s.summary, s.last, s.skipped
+		m.Result, m.Summary, m.Last, m.Skipped, m.Off = s.result, s.summary, s.last, s.skipped, k.off(d.name)
 		shown[i] = tui.Spec{Name: string(d.name), State: s.state(), Builds: fixes[d.name], Monitor: m}
 	}
 
