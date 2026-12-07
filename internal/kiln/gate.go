@@ -509,7 +509,7 @@ func (r *Repo) accepted(ctx context.Context, g guard, main git.Rev, p string) ([
 }
 
 // atMain answers c's gate at main's tip, which judge reads to excuse what failed in tip. A tip whose commands all
-// exited 0 has nothing to excuse, so atMain answers no check then. Otherwise it runs the gate in a worktree of its
+// exited 0 has nothing to excuse, so atMain answers no check then. If one failed, it runs the gate in a worktree of its
 // own. It keeps the checks, and runs them again only once main or the commands change. Its bool is whether it ran
 // them. It runs under held, so every kiln shares the worktree, one at a time.
 func (held commands) atMain(ctx context.Context, main git.Rev, c config, tip []check) ([]check, bool, error) {

@@ -88,8 +88,8 @@ type Monitor struct {
 	Result string
 	// Summary is its check's summary, the report's summary, the session's error, or why its check couldn't run.
 	Summary string
-	// Last is when it last ran, or zero if it never ran. Due is whether a look now starts it, as kiln status says.
-	// Otherwise, no look before Next starts it. Next is when it falls due, or the next opening of its windows.
+	// Last is when it last ran, or zero if it never ran. A look now starts it when Due is true, as kiln status says.
+	// If Due is false, no look before Next starts it. Next is when it falls due, or the next opening of its windows.
 	Last, Next time.Time
 	Due        bool
 	// Skipped is when kiln last skipped it with no connection, since it last ran. It is zero when kiln did not.
@@ -101,7 +101,7 @@ type Monitor struct {
 	Readings []Reading
 }
 
-// off is whether s is a monitor that kiln monitor off turned off.
+// off is true when s is a monitor that kiln monitor off has disabled.
 func (s Spec) off() bool {
 	return s.Monitor != nil && s.Monitor.Off
 }
