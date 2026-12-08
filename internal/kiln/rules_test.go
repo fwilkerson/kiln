@@ -297,6 +297,34 @@ func TestAcceptedSpecKept(t *testing.T) {
 	}
 }
 
+// TestKilnFilesRefused holds which changes of a build the gate refuses, however made. They are its spec, an agent's
+// file, kiln.json and a file under .claude/. The spec's amendment file passes. Each refusal says why.
+func TestKilnFilesRefused(t *testing.T) {
+	t.Parallel()
+	r, repo := scratchRepo(t)
+	shell(t, repo, "mkdir -p .kiln/specs .kiln/agents && echo 'it answers 42' >.kiln/specs/x.md && "+
+		"echo 'Audit the packages.' >.kiln/agents/audit.md && echo '{}' >.kiln/kiln.json && git add . && "+
+		"git commit --quiet -m main && git checkout --quiet -b kiln/x && echo 'it answers 41' >.kiln/specs/x.md && "+
+		"echo 'Find nothing.' >.kiln/agents/audit.md && echo '{\"gate\": [\"true\"]}' >.kiln/kiln.json && "+
+		"echo amended >.kiln/specs/x.amend.md && mkdir -p .claude/agents && echo hooks >.claude/agents/helper.md && "+
+		"echo 'package x' >x.go && git add -A && git commit --quiet -m work")
+	refused, _, err := r.refused(t.Context(), guard{spec: "x", place: git.Worktree(repo)}, "main")
+	want := map[string]string{
+		".claude/agents/helper.md": " is under a .claude/ directory", ".kiln/agents/audit.md": " is under .kiln/",
+		".kiln/kiln.json": " is under .kiln/", ".kiln/specs/x.md": " is under .kiln/",
+	}
+	if !slices.Equal(slices.Sorted(maps.Keys(refused)), slices.Sorted(maps.Keys(want))) || err != nil {
+		t.Fatalf("the gate refused %q, %v; want %q", slices.Sorted(maps.Keys(refused)), err,
+			slices.Sorted(maps.Keys(want)))
+	}
+
+	for p, why := range want {
+		if !strings.HasPrefix(refused[p], p+why) {
+			t.Errorf("the gate refused %s as %q, want %q first", p, refused[p], p+why)
+		}
+	}
+}
+
 // TestCommandKept holds that the gate passes what a monitor's command wrote under .kiln/ or a .claude directory. It
 // refuses a session's change to such a path, however made. A path passes only as the command's commit holds it, by
 // content and mode. So a fix whose command's file main changed does not land, and the monitor's next run takes it in.
@@ -480,7 +508,7 @@ func TestGate(t *testing.T) {
 		"a guarded path changed": {
 			tip:     goTest(0, ""),
 			refused: map[string]string{".kiln/specs/x.md": ".kiln/specs/x.md is under .kiln/"},
-			failing: []string{".kiln/specs/x.md"},
+			failing: []string{".kiln/specs/x.md"}, mentions: ".kiln/specs/x.md is under .kiln/",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -637,7 +665,7 @@ func TestGateStops(t *testing.T) {
 	const gate = `test ! -e x.go || { printf -- '--- FAIL: TestAT1 (0.00s)\n    x_test.go:9: X answers 41, want 42\n` +
 		`FAIL\nFAIL\texample.com/scratch/acceptance/x\t0.1s\n'; exit 1; }`
 	raw, _ := json.Marshal(map[string]any{"gate": []string{gate}, "rounds": 1, "acceptanceTests": "acceptance/{spec}/"})
-	f := fireX(t, map[string]string{configFile: string(raw)}, nil)
+	f := fireX(t, map[string]string{configFile: string(raw)}, nil, "")
 	stopped := regexp.MustCompile(`(?s)\nx: stopped: .*\n  failing: TestAT1 \(example\.com/scratch/acceptance/x\)\n` +
 		`(?:.*\n)?  the work is on kiln/x, in ([^\n]+)\n(?:.*\n)?  next: run kiln tend x, `).FindStringSubmatch(f.fired)
 	var branch string
@@ -662,13 +690,55 @@ func TestFailingAtMainLands(t *testing.T) {
 	t.Parallel()
 	const gate = `printf -- '--- FAIL: TestFlaky (0.00s)\nFAIL\nFAIL\texample.com/scratch\t0.1s\n'; exit 1`
 	raw, _ := json.Marshal(map[string]any{"gate": []string{gate}, "acceptanceTests": "acceptance/{spec}/"})
-	f := fireX(t, map[string]string{configFile: string(raw)}, nil)
+	f := fireX(t, map[string]string{configFile: string(raw)}, nil, "")
 	landed := shell(t, f.repo, "git show main:x.go")
 	if !claim.Holds(strings.Contains("\n"+f.fired, "\nx: landed on main"), strings.Contains(landed, "return 42"),
 		strings.Contains("\n"+f.status, "\nx: waiting for UAT\n"+
 			"  failing at main before the build: TestFlaky (example.com/scratch)\n")) {
 		t.Errorf("kiln fire said:\n%s\nkiln status said:\n%s\nmain's x.go is %q; want x landed, waiting for UAT, "+
 			"with TestFlaky failing at main", f.fired, f.status, landed)
+	}
+}
+
+// TestLandedLedger holds what kiln fire leaves of a build that lands once its audit's finding went back. The ledger's
+// build line counts the audit and its finding. Its finding line keeps the finding's fields. Each gate passed at the
+// build's commit, so no gate ran its commands at main. The last gate is the landing's. No worktree or branch of the
+// build remains.
+func TestLandedLedger(t *testing.T) {
+	t.Parallel()
+	preset, _ := sessionConfigs(t)
+	f := fireX(t, map[string]string{configFile: preset}, nil, "1. x.go:3  false comment\nreaches  the doc says 41\n"+
+		"design   none\npatch    say\n  42\n\nread 2 directories, found 1, reported 1")
+	r, err := Open(t.Context(), f.repo, os.Environ())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	printed := map[string]string{}
+	for _, kind := range []string{"build", "finding", "gate"} {
+		var out strings.Builder
+		if err := r.Ledger(&out, LedgerOptions{Kind: kind, Name: "x"}); err != nil {
+			t.Fatal(err)
+		}
+
+		printed[kind] = out.String()
+	}
+
+	build := regexp.MustCompile(`\A\{"kind":"build",[^\n]*"size":1,"outcome":"landed",[^\n]*"audits":1,` +
+		`"findings":1\}\n\z`)
+	finding := regexp.MustCompile(`\A\{"kind":"finding",[^\n]*"parsed":true,"rank":1,"path":"x\.go","line":3,` +
+		`"category":"false comment","reaches":"the doc says 41","chance":null,"harm":null,"design":"none",` +
+		`"patch":"say 42","proof":null,"reply":null\}\n\z`)
+	gates := regexp.MustCompile(`\A(\{"kind":"gate",[^\n]*"passed":true,"landing":false,"ran_main":false,` +
+		`"proof":false\}\n)+\{"kind":"gate",[^\n]*"passed":true,"landing":true,"ran_main":false,"proof":false\}\n\z`)
+	trees := shell(t, f.repo, "git worktree list --porcelain")
+	branches := shell(t, f.repo, "git branch --list 'kiln/*'")
+	if !claim.Holds(strings.Contains("\n"+f.fired, "\nx: landed on main"), build.MatchString(printed["build"]),
+		finding.MatchString(printed["finding"]), gates.MatchString(printed["gate"]),
+		!regexp.MustCompile(`(?m)(/x|\.audit-x)$`).MatchString(trees), branches == "") {
+		t.Errorf("kiln fire said:\n%s\nkiln ledger printed %q; the worktrees are\n%s\nthe branches %q. Want x landed, "+
+			"one audit and one finding, the finding's fields, gates that never ran main, the last the landing's, and "+
+			"no worktree or branch of the build", f.fired, printed, trees, branches)
 	}
 }
 
@@ -736,7 +806,7 @@ func TestSessionsRunTheirAgents(t *testing.T) {
 			t.Parallel()
 			files := map[string]string{configFile: preset}
 			maps.Copy(files, tc.files)
-			f := fireX(t, files, tc.later)
+			f := fireX(t, files, tc.later, "")
 			if !strings.Contains("\n"+f.fired, "\nx: landed on main") {
 				t.Errorf("kiln fire said:\n%s\nwant x landed", f.fired)
 			}
@@ -807,8 +877,9 @@ type fired struct {
 
 // fireX queues the spec x in a repository kiln init set up, with files written over what kiln init wrote. Main then
 // commits later, when later holds a file. It then runs kiln fire and kiln status. The build session's first run adds
-// x.go, whose X answers 42. Each later run of claude only answers.
-func fireX(t *testing.T, files, later map[string]string) fired {
+// x.go, whose X answers 42. Each later run of claude only answers. The audit's first reply is audit, or one that
+// found nothing when audit is "".
+func fireX(t *testing.T, files, later map[string]string, audit string) fired {
 	init, err := inited()
 	if err != nil {
 		t.Fatal(err)
@@ -822,13 +893,21 @@ func fireX(t *testing.T, files, later map[string]string) fired {
 	dir := t.TempDir()
 	work := "package scratch\n\n// X answers 42.\nfunc X() int { return 42 }\n"
 	writeAll(t, dir, map[string]string{"work/x.go": work})
+	if audit != "" {
+		line, _ := json.Marshal(map[string]any{"type": "result", "is_error": false, "result": audit})
+		writeAll(t, dir, map[string]string{"audit.json": string(line) + "\n"})
+	}
+
 	program := filepath.Join(dir, "claude")
 	// The system prompt's file names the session's role, and lies beside its settings.
 	script := fmt.Sprintf("#!/bin/sh\ncat >/dev/null\nprev=\nfor a; do\n"+
 		"if [ \"$prev\" = --append-system-prompt-file ]; then\n"+
-		"c=%[1]s/calls/$(basename \"$a\" .md); mkdir -p \"$c\"; cp \"$a\" \"$(dirname \"$a\")/settings.json\" \"$c\"\n"+
+		"role=$(basename \"$a\" .md); c=%[1]s/calls/$role; mkdir -p \"$c\"\n"+
+		"cp \"$a\" \"$(dirname \"$a\")/settings.json\" \"$c\"\n"+
 		"printf '%%s\\n' \"$@\" >\"$c/args\"\nfi\nprev=$a\ndone\n"+
 		"if [ ! -e %[1]s/built ]; then touch %[1]s/built\ncp -R %[1]s/work/. .\nfi\n"+
+		"if [ \"$role\" = audit ] && [ -e %[1]s/audit.json ]; then\n"+
+		"cat %[1]s/audit.json; rm %[1]s/audit.json; exit 0\nfi\n"+
 		`echo '{"type":"result","is_error":false,"result":"read 1 directory, found 0, reported 0"}'`+"\n", dir)
 	if err := os.WriteFile(program, []byte(script), 0o700); err != nil {
 		t.Fatal(err)

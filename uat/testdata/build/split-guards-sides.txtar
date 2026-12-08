@@ -1,5 +1,6 @@
 # Each session writes only its side, under each acceptance path, and the build lands both sides.
 # The two sessions run at once, each on ports of its own.
+# Only the built binary shows: kiln's hook refuses each of two sessions at once off its side, each on its own ports.
 
 # Given: the project chooses the workflow build-and-verify, and kiln.json names the harness and two acceptance paths,
 # uat/{spec}/ and integration/{spec}/.

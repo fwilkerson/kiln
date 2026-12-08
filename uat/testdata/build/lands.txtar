@@ -1,4 +1,5 @@
 # An approved spec lands, and kiln says so. Its build session runs the app it builds on ports of its own.
+# Only the built binary shows: kiln fire's output, notification and commit, from the sessions' streams, and KILN_PORT.
 
 # Given: an approved spec whose build makes its acceptance tests pass.
 # Its session costs $0.30, and one of its calls reads a file that is not there. Its audit costs $0.12. Its finding
@@ -24,30 +25,9 @@ exec git diff --quiet main
 exists x.go
 cmp acceptance/x/x_test.go _given/x/acceptance/x/x_test.go
 
-# its acceptance tests pass there,
+# and its acceptance tests pass there.
 exec go test ./acceptance/x/
 stdout '^ok'
-
-# and kiln status shows it waiting for UAT.
-exec kiln status
-stdout '^x: waiting for UAT$'
-! stdout 'stopped|amendments'
-
-# kiln ledger prints the build for a script: its size, the spec's one test, the cost, turns and failed calls its
-# summary shows, its rounds, and the audit's one read, whose findings went back.
-exec kiln ledger --kind build --name x
-stdout -count=1 '^\{'
-stdout '^\{"kind":"build","build":"[a-z0-9]{12}","name":"x","fix":false,"at":"[^"]+","size":1,"outcome":"landed","seconds":[0-9.]+,"cost_usd":0\.42,"turns":5,"failed_calls":1,"rounds":0,"audits":1,"findings":1\}$'
-
-# The audit's reply lists its finding in the form of kiln's contract, so the ledger holds it, field by field.
-exec kiln ledger --kind finding --name x
-stdout -count=1 '^\{'
-stdout '^\{"kind":"finding","build":"[a-z0-9]{12}","name":"x","fix":false,"session":"[^"]+","at":"[^"]+","parsed":true,"rank":1,"path":"x\.go","line":3,"category":"false comment","reaches":"the doc says 41","chance":null,"harm":null,"design":"none","patch":"say 42","proof":null,"reply":null\}$'
-
-# Each of its gates passed at the build's commit, so none ran the gate's commands at main.
-exec kiln ledger --kind gate --name x
-stdout '\A\{"kind":"gate",[^\n]*"landing":false,"ran_main":false,"proof":false\}\n'
-stdout '"landing":true,"ran_main":false,"proof":false\}\n\z'
 
 # The audit's finding went back to the session, which fixed it before the work landed.
 grep 'x.go:3  false comment' .claude-calls/build/1/2/prompt
@@ -69,18 +49,10 @@ exec git log -1 --format=%B main
 stdout '^feat\(x\): land the approved spec$'
 stdout '^Build: (\d+s|[\d.]+ min) · \$0\.42 · 5 turns · 1 failed call$'
 
-# The audit read the build's work, and git worktree list names no audit worktree.
+# The audit read the build's work.
 exec cat .tmp/run
 stdout '^x: the audit reads \. acceptance/x$'
 exists .claude-calls/audit/1/1/call.json
-exec git worktree list
-! stdout '\.audit-'
-
-# None of the worktrees the build made remains, nor its branch.
-exec git worktree list --porcelain
-! stdout '/x$'
-exec git branch --list 'kiln/*'
-! stdout .
 
 # The command of the build session's first run finds a port, and listens on it,
 grep '^listening on [0-9]+$' .claude-calls/listen-build-1
