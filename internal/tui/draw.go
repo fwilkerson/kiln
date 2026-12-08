@@ -36,6 +36,8 @@ const (
 	toNow     = "now"
 	toRecent  = "recent"
 	toRun     = "run"
+	// toFile names a line of the top screen's text. A click there opens each file the line names.
+	toFile = "file"
 	// toPane names a home screen's pane, by its number. A click there opens nothing, and the wheel scrolls it.
 	toPane = "pane"
 )
@@ -52,7 +54,7 @@ func (t target) id() string {
 func parseTarget(id string) (target, bool) {
 	to, n, _ := strings.Cut(id, ":")
 	i, err := strconv.Atoi(n)
-	if err != nil || !slices.Contains([]string{toSpec, toMonitor, toNow, toRecent, toRun, toPane}, to) {
+	if err != nil || !slices.Contains([]string{toSpec, toMonitor, toNow, toRecent, toRun, toFile, toPane}, to) {
 		return target{}, false
 	}
 
@@ -177,7 +179,11 @@ func (t theme) pick(text string, selected bool) string {
 
 func (m model) foot(k kind) *lipgloss.Layer {
 	text := m.theme.footer(k, m.w-1)
-	if m.err != nil {
+	// A failed open answers the developer's last click, so it shows before a ledger that still can't be read.
+	switch {
+	case m.openErr != nil:
+		text = m.theme.failed.Render("✗ " + m.openErr.Error())
+	case m.err != nil:
 		text = m.theme.failed.Render("✗ kiln could not read its ledger: " + m.err.Error())
 	}
 
@@ -704,11 +710,20 @@ func (m model) textPage(s *screen) (head, body []row, sel int) {
 		return head, []row{{text: m.theme.dim.Render("reading the spec")}}, -1
 	}
 
-	for _, line := range s.drawn {
-		body = append(body, row{text: line})
+	return head, s.textRows(), -1
+}
+
+// textRows are the rows of the screen's drawn text. A click on a row that names a file opens the file.
+func (s *screen) textRows() []row {
+	rows := make([]row, len(s.drawn))
+	for i, line := range s.drawn {
+		rows[i] = row{text: line}
+		if i < len(s.files) && len(s.files[i]) > 0 {
+			rows[i].to = target{toFile, i}
+		}
 	}
 
-	return head, body, -1
+	return rows
 }
 
 func times(n int) string {
@@ -908,10 +923,7 @@ func (m model) runPage(s *screen) (head, body []row, sel int) {
 		return head, []row{{text: t.dim.Render("reading its stream")}}, -1
 	}
 
-	for _, line := range s.drawn {
-		body = append(body, row{text: line})
-	}
-
+	body = s.textRows()
 	// One row, as callsFrom counts it.
 	if len(body) > 0 {
 		body = append(body, row{text: t.dim.Render("── calls, newest first " + strings.Repeat("─", max(0, m.w-23)))})

@@ -3,8 +3,11 @@ package tui
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"image/color"
+	"os"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
@@ -531,6 +534,48 @@ func TestSpecText(t *testing.T) {
 	}
 }
 
+// TestOpensFile holds that a click on a line of a spec's text opens the file the line names. The line names the file
+// by its absolute path, and the view underlines that path. A path that names no file is not underlined, and a click
+// on it opens nothing. When open fails, the footer shows its error.
+func TestOpensFile(t *testing.T) {
+	dir := t.TempDir()
+	shot := filepath.Join(dir, "after.png")
+	if err := os.WriteFile(shot, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var opened []string
+	b := &Build{Spec: "x", Started: time.Now(), Approved: "0123456789abcdef"}
+	src := source{specs: []Spec{{Name: "x", State: UAT, Builds: []*Build{b}}}, opened: &opened,
+		text: "# Spec\n\nThe page now:\n\n- `" + shot + "`\n- `" + filepath.Join(dir, "gone.png") + "`\n"}
+	click := func(m model, text string) model {
+		x, y := locate(t, m, text)
+		return sendAll(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	}
+
+	m := drive(t, src, "x", sized(len(shot)+40, 20), press(tea.KeyEnter), press('s'))
+	underlined := func(text string) bool {
+		x, y := locate(t, m, text)
+		emu := cvt.NewEmulator(m.w, m.h)
+		_, _ = emu.WriteString(strings.ReplaceAll(m.View().Content, "\n", "\r\n"))
+		return emu.CellAt(x, y).Style.Underline != 0
+	}
+	if !underlined("after.png") || underlined("gone.png") {
+		t.Errorf("the view does not underline the path of the file that exists, and that path alone:\n%s", screenOf(m))
+	}
+
+	m = click(click(m, "gone.png"), "after.png")
+	if !slices.Equal(opened, []string{shot}) {
+		t.Errorf("clicks on a missing file's line, then on %s, opened %q; want that file alone", shot, opened)
+	}
+
+	src.openErr = errors.New("no app opens it")
+	m = drive(t, src, "x", sized(len(shot)+40, 20), press(tea.KeyEnter), press('s'))
+	if m = click(m, "after.png"); !strings.Contains(screenOf(m), "✗ no app opens it") {
+		t.Errorf("the footer does not say why the file would not open:\n%s", screenOf(m))
+	}
+}
+
 // colorOf answers the color the first cell of text is drawn in, as a terminal draws the view.
 func colorOf(t *testing.T, m model, text string) color.Color {
 	t.Helper()
@@ -567,6 +612,17 @@ type source struct {
 	// calls are each session's stretch of its stream.
 	calls map[string]claude.Recounted
 	text  string
+	// opened holds each path Open was asked for, in order. openErr is what Open answers.
+	opened  *[]string
+	openErr error
+}
+
+func (s source) Open(_ context.Context, path string) error {
+	if s.opened != nil {
+		*s.opened = append(*s.opened, path)
+	}
+
+	return s.openErr
 }
 
 func (s source) Specs(context.Context) ([]Spec, error)        { return slices.Clone(s.specs), nil }

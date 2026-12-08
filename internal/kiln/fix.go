@@ -466,8 +466,8 @@ func (f *fixing) audited(ctx context.Context, b *build) (bool, error) {
 }
 
 // passed takes a fix on once its gate passed. Work that changes nothing ends unchanged. A fix of a monitor with
-// "mustAccept": true then waits on its branch, until the developer accepts it. Any other lands, as does an accepted
-// fix's landing.
+// "mustAccept": true then waits on its branch, until the developer accepts it. The replies of the fix's agent are then
+// the fix's report. Any other lands, as does an accepted fix's landing.
 func (f *fixing) passed(ctx context.Context, b *build, _ git.Rev) (setback, error) {
 	head, changed, err := b.fixChanged(ctx)
 	switch {
@@ -477,7 +477,7 @@ func (f *fixing) passed(ctx context.Context, b *build, _ git.Rev) (setback, erro
 		f.end(outUnchanged, "", "")
 		return setback{}, nil
 	case f.monitor.MustAccept && !b.now().Accepted:
-		f.end(outWaits, "", "")
+		f.end(outWaits, "", strings.Join(b.now().Replies, "\n\n"))
 		return setback{}, nil
 	}
 

@@ -21,6 +21,8 @@ type model struct {
 	every time.Duration
 	specs []Spec
 	err   error
+	// openErr is why the last click could not open a file, or nil. The next key or click clears it.
+	openErr error
 	// now is when the source was last read. Every time shown is counted to it.
 	now time.Time
 	// live maps each run in progress to a stretch of the run's stream, for the run's now line.
@@ -87,6 +89,8 @@ type screen struct {
 	text   string
 	drawn  []string
 	drawnW int
+	// files are the files each line of drawn names by an absolute path, which a click on the line opens.
+	files [][]string
 }
 
 func newModel(src Source, name string, every time.Duration) model {
@@ -113,6 +117,11 @@ type texted struct {
 	ref  buildRef
 	text string
 	err  error
+}
+
+// opened is the message that the command of openFiles answers. Its err is why a file would not open, or nil.
+type opened struct {
+	err error
 }
 
 // specRef names a spec, or a monitor. A monitor may share a spec's name.
@@ -211,10 +220,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loaded(msg)
 	case texted:
 		m.texted(msg)
+	case opened:
+		m.openErr = msg.err
 	case tea.KeyPressMsg:
+		m.openErr = nil
 		cmd = m.key(msg)
 		m.top().pin()
 	case tea.MouseClickMsg:
+		m.openErr = nil
 		cmd = m.click(msg)
 	case tea.MouseWheelMsg:
 		m.wheel(msg)
@@ -548,9 +561,31 @@ func (m *model) openTarget(t target) tea.Cmd {
 		m.openRecent(t)
 	case toRun:
 		return m.openRunRow(t)
+	case toFile:
+		return m.openFiles(t.i)
 	}
 
 	return nil
+}
+
+// openFiles answers the command that opens each file line i of the top screen's text names. The command stops at a
+// file that would not open, and answers an opened. openFiles answers nil when the text has no line i.
+func (m *model) openFiles(i int) tea.Cmd {
+	s := m.top()
+	if i >= len(s.files) {
+		return nil
+	}
+
+	src, files := m.src, s.files[i]
+	return func() tea.Msg {
+		for _, path := range files {
+			if err := src.Open(context.Background(), path); err != nil {
+				return opened{err}
+			}
+		}
+
+		return opened{}
+	}
 }
 
 // openPicked opens the newest build of the spec or monitor selected on home. On a row for all, it gives the builds
@@ -639,6 +674,7 @@ func (m model) drawText(s *screen) {
 	case s.text == "":
 	case s.drawn == nil, s.drawnW != m.w:
 		s.drawn, s.drawnW = markdown(s.text, m.w, m.theme.markdown), m.w
+		s.files = link(s.drawn)
 	}
 }
 

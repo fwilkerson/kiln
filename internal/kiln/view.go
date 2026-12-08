@@ -1,6 +1,7 @@
 package kiln
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/git"
+	"github.com/fwilkerson/kiln/internal/proc"
 	"github.com/fwilkerson/kiln/internal/tui"
 )
 
@@ -138,7 +140,18 @@ func (v view) Text(ctx context.Context, b *tui.Build) (string, error) {
 	return string(spec) + "\n\n---\n\n" + b.Amendments, nil
 }
 
-// fixText is how the fix b ended, as Markdown.
+// Open opens the file at path with macOS's open, as a double click in Finder does. Its error holds open's stderr.
+func (v view) Open(ctx context.Context, path string) error {
+	var said bytes.Buffer
+	err := proc.Run(ctx, proc.Command{Path: "open", Args: []string{path}, Env: v.r.env, Stderr: &said})
+	if err != nil {
+		return fmt.Errorf("open %s: %w: %s", path, err, strings.TrimSpace(said.String()))
+	}
+
+	return nil
+}
+
+// fixText is how the fix b ended, as Markdown: a heading, the outcome, then b's summary and its report.
 func fixText(b *tui.Build) string {
 	var text strings.Builder
 	fmt.Fprintf(&text, "# The fix of the monitor %s\n\nFrom main at %s: %s.", b.Spec, short(git.Rev(b.Approved)),

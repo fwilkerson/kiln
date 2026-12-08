@@ -441,7 +441,8 @@
 // on main. Only a fix whose agent ran gets the audit. A landing's audit reads each file whose own change since main
 // differs from the accepted commit's. It runs when the work so differs from the commit the audit last read, outside
 // .kiln/. It skips the session's answer to its findings, but for a path kiln.json's reaudit names. A landing whose turn
-// kiln cut short resumes that turn first.
+// kiln cut short resumes that turn first. A fix that waits for kiln accept keeps its agent's replies as its report.
+// kiln monitor show and kiln tui show that report.
 //
 // A monitor's gauge is named for the monitor, and kiln reads it after each landing too, as Gauges says. The
 // monitor's run reads it over the whole repository. It reads in the check's worktree at main's tip, with git's empty

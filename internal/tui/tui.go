@@ -6,7 +6,8 @@
 //
 //	home   side panels: specs, newest first, and below them monitors; / filters both; the one selected narrows
 //	       home's builds and trend to its own
-//	s      on home, a build or a run: the spec, as the build's approval held it, then its amendments
+//	s      on home, a build or a run: the spec, as the build's approval held it, then its amendments; for a
+//	       monitor's fix, how the fix ended, then its report
 //	esc    back one screen; ? lists every key a screen takes; q quits
 //
 //	err := tui.Show(ctx, source, "", tui.Terminal{In: os.Stdin, Out: os.Stdout})  // a name selects its spec
@@ -25,6 +26,10 @@
 // newest first, below its answer. A session idle for over a minute, with no call open, shows its idle time in the
 // developer's yellow. Keys and the mouse both work. A click opens the row it hits, and the wheel scrolls what it is
 // over, 3 lines a notch.
+//
+// A spec, a fix's report or a run's answer may name a file by its absolute path. A fix's agent names a screenshot it
+// took that way. The view underlines the path of a file that exists. A click on the path's line opens each file the
+// line names, as macOS's open does. When open fails, the footer shows its error until the next key or click.
 //
 // Home needs a terminal of at least 40 columns. Each screen needs 5 rows, and the width of its key list's one column.
 // A smaller terminal shows only the size the screen needs.
@@ -60,7 +65,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/claude"
 )
 
-// Source is what the view reads. Each call reads afresh, and none writes.
+// Source is what the view reads, and how it opens a file. Each read reads afresh, and none writes.
 type Source interface {
 	// Specs reads every spec kiln holds or has built, the newest build first.
 	Specs(ctx context.Context) ([]Spec, error)
@@ -71,6 +76,9 @@ type Source interface {
 	Text(ctx context.Context, b *Build) (string, error)
 	// Monitors reads each monitor main's tip holds, as a Spec whose Monitor is set and whose builds are its fixes.
 	Monitors(ctx context.Context) ([]Spec, error)
+	// Open shows the file at path in the app that opens it, such as an image in Preview. Its error says why the file
+	// did not open, and the view shows that error in its footer.
+	Open(ctx context.Context, path string) error
 }
 
 // Spec is one spec, with its builds, oldest first. Or it is a monitor, with its fixes. A monitor's State is short, as

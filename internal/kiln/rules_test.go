@@ -3186,6 +3186,22 @@ func TestLandingHoldsReplies(t *testing.T) {
 	}
 }
 
+// TestWaitingFixKeepsReplies holds that a passing fix waits when its monitor sets "mustAccept": true. Its report is
+// then each reply of its agent, in order.
+func TestWaitingFixKeepsReplies(t *testing.T) {
+	b := gaugedFix(t, "echo fine >a.txt", checkScript)
+	b.fix.monitor.MustAccept = true
+	b.rec.Replies = []string{"The screenshot is /tmp/after.png.", "I answered the audit."}
+	if _, err := b.fix.passed(t.Context(), b, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	const want = "The screenshot is /tmp/after.png.\n\nI answered the audit."
+	if b.fix.outcome != outWaits || b.fix.report != want {
+		t.Errorf("the fix ended %q, with the report %q; want it to wait, with %q", b.fix.outcome, b.fix.report, want)
+	}
+}
+
 // TestFixEndSums holds that a fix's end prints its time, cost, turns and failed calls, as a spec's build does.
 func TestFixEndSums(t *testing.T) {
 	b := gaugedFix(t, "echo fine >a.txt", checkScript)

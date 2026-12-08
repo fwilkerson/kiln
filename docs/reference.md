@@ -389,6 +389,9 @@ with your edits. A monitor you deleted stays deleted.
   reply to the verify session, as `kiln help fixes-with-a-verify-session` says.
 - An agent asks for you with the last line of its reply: `{"ask": true, "summary": "..."}`. kiln then drops what the
   agent changed, and `kiln status` shows the report. In the landing of a fix you accepted, kiln keeps the fix.
+- With `"mustAccept": true`, a fix that passes waits, and its agent's replies are its report. `kiln help monitors`
+  says where kiln shows the report. Have `agent.md` ask for a last reply that says how to judge the fix. Have that
+  reply name each file to look at, such as a screenshot, by its absolute path.
 - An agent titles the commit that lands its fix with the last line of its reply: `{"title": "fix(tui): ..."}`, a
   Conventional Commit of at most 72 characters. Without one, the title is `fix(<monitor>): land the monitor's fix`.
 
@@ -585,6 +588,9 @@ x: stopped: the gate still failed after its last round:
 - kiln signs each commit it makes when your git config sets `commit.gpgSign`. A key that would ask for its passphrase
   stops the landing, and never waits: load the key with `ssh-add`, then queue or accept again.
 - `kiln tui` shows each build's spec as the commit it was queued at held it.
+- For a monitor's fix, `kiln tui` shows how the fix ended in the spec's place, then the fix's report.
+- `kiln tui` underlines each absolute path that names a file. A click on the path's line opens the file, as `open`
+  does.
 - `kiln monitor show <name>` shows how a monitor's last run ended, with its summary and the command to run next. For
   a monitor that waits on a repair, that is `kiln tend <name>`.
 

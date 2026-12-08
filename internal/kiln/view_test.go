@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -495,6 +496,30 @@ func valueOf(v *float64) string {
 	}
 
 	return fmt.Sprint(*v)
+}
+
+// TestViewOpens holds that the view opens a file with the open on kiln's PATH. When open fails, the view's error
+// holds open's stderr.
+func TestViewOpens(t *testing.T) {
+	t.Parallel()
+	r, _ := historyRepo(t, gittest.New(t))
+	bin := t.TempDir()
+	isPath := func(kv string) bool { return strings.HasPrefix(kv, "PATH=") }
+	r.env = append(slices.DeleteFunc(slices.Clone(r.env), isPath), "PATH="+bin)
+	asked := filepath.Join(bin, "asked")
+	script := "#!/bin/sh\necho \"$1\" >>" + asked + "\ncase $1 in *gone*) echo 'no such file' >&2; exit 1 ;; esac\n"
+	if err := os.WriteFile(filepath.Join(bin, "open"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	opened := view{r}.Open(t.Context(), "/tmp/after.png")
+	failed := view{r}.Open(t.Context(), "/tmp/gone.png")
+	got, _ := os.ReadFile(asked)
+	if !claim.Holds(opened == nil, string(got) == "/tmp/after.png\n/tmp/gone.png\n", failed != nil &&
+		strings.Contains(failed.Error(), "no such file")) {
+		t.Errorf("open was asked for %q, and answered %v, then %v; want each path, then what open said", got, opened,
+			failed)
+	}
 }
 
 // TestText holds that the view reads a spec as its build's approval held it. Main edited the spec since, and then
