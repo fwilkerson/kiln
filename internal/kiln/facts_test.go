@@ -28,6 +28,8 @@ func TestFacts(t *testing.T) {
 		"holds a block of 10 ports":            blockSize == 10,
 		"port is 20000 plus a multiple of 10":  portsFrom == 20000 && blockSize == 10,
 		"below 30000":                          portsTo == 30000,
+		"try each 1 s":                         daemonRetry == time.Second,
+		"the clock is read each minute":        daemonTick == time.Minute,
 	})
 }
 

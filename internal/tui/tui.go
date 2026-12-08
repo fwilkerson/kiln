@@ -15,7 +15,8 @@
 // says its last run's result in full, and when it last ran and runs next. Between those two, it says when kiln
 // skipped the monitor with no connection since. A narrow title drops the skip's reason, then the result, then the last
 // run. So it still says when the monitor runs next. Its summary heads the panel. Its builds are its fixes, which open
-// as a spec's builds do.
+// as a spec's builds do. The row of a monitor that is off is dim, and ends in off. For a selected monitor that
+// is off, the builds panel's title says off in place of the next run.
 //
 // The now panel shows the run at work in each lane, a spec's build above a monitor's fix. Each takes two rows. With
 // no spec's build at work, a paused spec takes its place, in one row. Enter, or a click, opens the run.
