@@ -89,7 +89,12 @@
 // Code reads for the developer.
 //
 // Main refuses to run any test, exiting 2, when the first claude on the PATH is not the scripted one. A real claude
-// would call the model.
+// would call the model. Main also starts /bin/zsh -l once, under a seeded HOME. It refuses too when that shell's
+// first claude is not the scripted one.
+//
+// Each script runs with SHELL=/bin/zsh and no ZDOTDIR, so a login shell reads only the .zprofile of the script's
+// HOME. [hometest.Seed] writes that file, which exports the PATH above. A script adds lines to $HOME/.zprofile for a
+// login shell that exports more.
 //
 // A script brings only what its Given names. One that brings anything under .kiln/ gets the rest of a Go project that
 // kiln builds:
@@ -129,6 +134,7 @@ import (
 // repository, as [hometest.DropGitVars] says.
 func Main(m *testing.M, tags ...string) {
 	hometest.DropGitVars()
+	os.Unsetenv("ZDOTDIR")
 	testscript.Main(tests{m, strings.Join(tags, ",")}, map[string]func(){
 		"claude": func() { os.Exit(claudeMain()) },
 		"await":  func() { os.Exit(awaitMain()) },
@@ -166,6 +172,11 @@ func (t tests) Run() int {
 	}
 
 	os.Setenv("PATH", bin+string(filepath.ListSeparator)+os.Getenv("PATH"))
+	if err := loginClaude(first); err != nil {
+		fmt.Fprintln(os.Stderr, "scenariotest:", err)
+		return 2
+	}
+
 	if err := readGoEnv(); err != nil {
 		fmt.Fprintln(os.Stderr, "scenariotest:", err)
 		return 2
@@ -334,6 +345,7 @@ func ready(work string, setenv func(name, value string), vars func() []string) e
 	}
 
 	setenv("HOME", home)
+	setenv("SHELL", "/bin/zsh")
 	for name, value := range goEnv {
 		setenv(name, value)
 	}
@@ -365,6 +377,30 @@ func ready(work string, setenv func(name, value string), vars func() []string) e
 	cmd.Dir, cmd.Env = work, vars()
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("scenariotest: making the scratch repository: %w\n%s", err, out)
+	}
+
+	return nil
+}
+
+// loginClaude answers an error unless /bin/zsh -l finds claude first in first, the harness's own directory. The
+// shell starts under a HOME that [hometest.Seed] filled, as a script's does.
+func loginClaude(first string) error {
+	home, err := os.MkdirTemp("", "scenariotest-home-")
+	if err != nil {
+		return err
+	}
+
+	defer os.RemoveAll(home)
+
+	if err := hometest.Seed(home); err != nil {
+		return err
+	}
+
+	cmd := exec.Command("/bin/zsh", "-l", "-c", "command -v claude")
+	cmd.Env = []string{"HOME=" + home, "SHELL=/bin/zsh", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"}
+	out, err := cmd.Output()
+	if claude := strings.TrimSpace(string(out)); err != nil || filepath.Dir(claude) != first {
+		return fmt.Errorf("the first claude on the PATH of a login shell is %q, not the harness's own: %v", claude, err)
 	}
 
 	return nil

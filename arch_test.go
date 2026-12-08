@@ -85,8 +85,10 @@ var outside = map[string][]string{
 	"internal/git":    {"github.com/fwilkerson/practices/repotest"},
 	// A test build's snapshot clones a directory, as only golang.org/x/sys exports.
 	"internal/crash": {"golang.org/x/sys"},
-	// claim holds the checks tests share, so only a test imports it.
-	"internal/kiln": {"github.com/fwilkerson/practices/claim", "github.com/fwilkerson/practices/repotest"},
+	// claim holds the checks tests share, so only a test imports it. httpproxy holds the rules of Go's own proxy
+	// lookup, which a look applies to the login shell's environment.
+	"internal/kiln": {"github.com/fwilkerson/practices/claim", "github.com/fwilkerson/practices/repotest",
+		"golang.org/x/net/http/httpproxy"},
 	"internal/scenariotest": {"github.com/rogpeppe/go-internal", "github.com/charmbracelet/x/ansi",
 		"charm.land/cvt", "github.com/fwilkerson/practices/repotest"},
 	"internal/tui": {"charm.land/bubbletea/v2", "charm.land/bubbles/v2", "charm.land/lipgloss/v2",

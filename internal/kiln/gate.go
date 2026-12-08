@@ -591,9 +591,9 @@ func refuseCommit(checks []check, out io.Writer) error {
 	return fmt.Errorf("%w: the gate fails on what the commit holds", errRefused)
 }
 
-// plainGit runs the git on kiln's own PATH as the developer would, with no setting pinned. Its environment is env.
+// plainGit runs the git on env's PATH as the developer would, with no setting pinned. Its environment is env.
 func plainGit(ctx context.Context, dir string, env []string, args ...string) (string, error) {
-	gitPath, err := proc.Look(os.Environ(), "git")
+	gitPath, err := proc.Look(env, "git")
 	if err != nil {
 		return "", err
 	}

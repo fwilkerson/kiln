@@ -4,7 +4,10 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
+
+	"golang.org/x/net/http/httpproxy"
 )
 
 // apiURL is the URL kiln asks for a connection to Claude's API, where baseURLVar names none.
@@ -21,9 +24,9 @@ const (
 	onlineFor = 15 * time.Second
 )
 
-// online reports whether Claude's API replies, and the host kiln asked. Any HTTP reply is a connection, whatever its
-// status. kiln asks again each onlineEvery, until a reply comes or onlineFor has passed since the first request.
-// online answers false once ctx ends.
+// online reports whether Claude's API replies, and the host kiln asked. It asks through the proxy that r's environment
+// names, as proxyOf says. Any HTTP reply is a connection, whatever its status. kiln asks again each onlineEvery, until
+// a reply comes or onlineFor has passed since the first request. online answers false once ctx ends.
 func (r *Repo) online(ctx context.Context) (bool, string) {
 	target := cmpOr(envValue(r.env, baseURLVar), apiURL)
 	host := target
@@ -33,7 +36,7 @@ func (r *Repo) online(ctx context.Context) (bool, string) {
 
 	ctx, cancel := context.WithTimeout(ctx, onlineFor)
 	defer cancel()
-	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DisableKeepAlives: true},
+	client := &http.Client{Transport: &http.Transport{Proxy: proxyOf(r.env), DisableKeepAlives: true},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	for {
 		if answers(ctx, client, target) {
@@ -46,6 +49,15 @@ func (r *Repo) online(ctx context.Context) (bool, string) {
 		case <-time.After(onlineEvery):
 		}
 	}
+}
+
+// proxyOf picks the proxy for a request from env, by the rules http.ProxyFromEnvironment applies to kiln's own
+// environment. Those read HTTPS_PROXY, HTTP_PROXY and NO_PROXY, each in either case.
+func proxyOf(env []string) func(*http.Request) (*url.URL, error) {
+	value := func(name string) string { return cmpOr(envValue(env, name), envValue(env, strings.ToLower(name))) }
+	proxy := (&httpproxy.Config{HTTPProxy: value("HTTP_PROXY"), HTTPSProxy: value("HTTPS_PROXY"),
+		NoProxy: value("NO_PROXY")}).ProxyFunc()
+	return func(req *http.Request) (*url.URL, error) { return proxy(req.URL) }
 }
 
 // answers reports whether a GET of target, with no sign-in, gets an HTTP reply from client before ctx ends.

@@ -118,7 +118,9 @@ func TestMonitors(t *testing.T) {
 		{Name: "docs", State: Waits, Monitor: &Monitor{Result: "held: waiting on the developer"}},
 		{Name: "vulns", State: NeverRun, Monitor: &Monitor{Due: true}},
 		{Name: "lint", State: Healthy, Monitor: &Monitor{Result: "healthy", Last: now.Add(-25 * time.Hour),
-			Skipped: now.Add(-time.Hour), Due: true}},
+			Skipped: now.Add(-time.Hour), SkippedWhy: "with no connection", Due: true}},
+		{Name: "code-health", State: Healthy, Monitor: &Monitor{Result: "healthy", Last: now.Add(-25 * time.Hour),
+			Skipped: now.Add(-time.Hour), SkippedWhy: "with no connection", Due: true}},
 	}}
 	// At 80 columns, the specs panel is a third of the width, and each monitor's name still shows.
 	m := drive(t, src, "", sized(80, 30))
@@ -147,6 +149,9 @@ func TestMonitors(t *testing.T) {
 	// A narrower title drops the skip's reason first, and still says when the monitor runs.
 	shows(t, drive(t, src, "lint", sized(100, 30)), `fixes of lint · healthy · ran `+
 		now.Add(-25*time.Hour).Local().Format("Jan 02 15:04")+` · skipped `+last+` · due`)
+
+	// The narrowest title drops the skip too, and still says when the monitor runs.
+	shows(t, drive(t, src, "code-health", sized(72, 30)), `fixes of code-health · due`)
 
 	m = sendAll(m, tea.KeyPressMsg{Code: tea.KeyTab}, tea.KeyPressMsg{Code: tea.KeyTab},
 		tea.KeyPressMsg{Code: tea.KeyEnter})

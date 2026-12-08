@@ -17,7 +17,7 @@ type history struct {
 	running map[string]entry
 	// stuck is its last monitor line whose check or gauge ran past kiln.json's timeout, while each line since is Past.
 	stuck entry
-	// skipped is its last monitor line that kiln skipped with no connection, while no other monitor line follows it.
+	// skipped is its last monitor line that kiln skipped, while no other monitor line follows it.
 	// A skip is no run, so it changes none of the fields above.
 	skipped entry
 }

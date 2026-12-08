@@ -267,8 +267,10 @@ printf '%s' "$KILN_NOTICE" |
   `/usr/bin`.
 - The launchd job of `kiln monitor install` writes the daemon's output to `.git/kiln/monitor.log`, where no terminal
   shows OSC 9. To hear of a fix that job makes, name a `notify` program.
-- That job passes on only your `PATH` and `TMPDIR`, beside launchd's own `HOME`. Keep a secret, such as a webhook's
-  URL, in a file under your home directory, never in the repository.
+- Each hour, the daemon runs `kiln monitor run`, which reads your login shell's environment first, as "When a monitor
+  runs" says. A secret your profile exports then reaches the `notify` program, each gate's command and each session
+  the daemon runs, as it reaches those of `kiln fire`. Keep a secret, such as a webhook's URL, in a file under your
+  home directory, never in the repository or your profile.
 - kiln kills a `notify` program that runs past 30 seconds, and prints the notification as OSC 9 instead.
 - `kiln monitor show <name>` prints its own OSC 9 before the run's result, even with `"notify"` set. So a `notify`
   program can open a terminal tab for a monitor's notice, running `kiln monitor show` with the notice's `name`. The
@@ -406,14 +408,23 @@ with your edits. A monitor you deleted stays deleted.
 - A monitor is held, and starts no fix, by how its last fix ended, until a change releases it. A monitor that only
   watches is held by its last `needs you`.
 - `kiln monitor run` runs beside `kiln fire`, but never beside another `kiln monitor run`.
-- The job gets the `PATH` that `kiln monitor install` ran with, and its `TMPDIR` if it has one. The gate's tests
-  write their temporary files there. Spotlight indexes macOS's own temporary directory, so a heavy suite runs
-  lighter with `TMPDIR` on a volume that holds `.metadata_never_index`. Set it, then install again.
+- The job records none of your variables. Each hourly `kiln monitor run` of the daemon first reads the environment
+  your login shell exports, as `kiln help daemon` says. Each check, gauge, gate and session of that run inherits it.
+  So an edit to your profile reaches the next hour's run, with no `kiln monitor install`.
+- An export in `.zshrc` alone reaches no such run, since only an interactive shell reads that file. `kiln doctor`
+  notes each program the daemon finds at another path than your terminal does: `claude`, and each program
+  `kiln.json` runs by name. It notes each command of `"writablePathCommands"` that prints other paths under the
+  daemon than in your terminal. Export the variable in a file the login shell reads, such as `~/.zprofile`.
+- The gate's tests write their temporary files in `TMPDIR`. Spotlight indexes macOS's own temporary directory, which
+  slows a heavy suite. In your profile, export a `TMPDIR` on a volume that holds `.metadata_never_index`.
+- When kiln cannot read that environment, the run skips each due monitor. `kiln status` shows each skip, and why,
+  and `kiln doctor` names the failure as a problem. `kiln help daemon` lists each way the read fails.
 
 `kiln help daemon` and `kiln help windows` say when the daemon runs a monitor, and what holds one back. `kiln help
 monitors` lists each hold and what releases it, what `kiln monitor add` refuses, and how an accepted fix lands once main
-has moved. It says when kiln skips a due monitor with no connection to Claude's API, and what kiln asks. `kiln help
-lanes` says how a monitor's run and `kiln fire` share the gate.
+has moved. It says when kiln skips a due monitor: with no connection to Claude's API, or when it cannot read your login
+shell's environment. It says how kiln asks Claude's API for a connection. `kiln help lanes` says how a monitor's run and
+`kiln fire` share the gate.
 
 ### Gauges
 

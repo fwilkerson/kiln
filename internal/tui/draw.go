@@ -488,9 +488,10 @@ func (m model) liveFacts(c *claude.Recounted) []string {
 // idleWarned is how long a session may write nothing, with no call open, before the view marks it.
 const idleWarned = time.Minute
 
-// monitorTitle names a monitor's fixes, in at most w cells. It says when the monitor last ran, when kiln skipped it
-// since, and when it runs next. A title too wide drops its least needed words first. Those are the skip's reason,
-// then the result, then when the monitor last ran. So when it runs next shows while the monitor's name fits.
+// monitorTitle names a monitor's fixes, in at most w cells. It says when the monitor last ran, when kiln last skipped
+// it since that run, and when it runs next. A title too wide drops its least needed words first. Those are the skip's
+// reason, then the result, then when the monitor last ran, then the skip. So when it runs next shows while the
+// monitor's name fits.
 func monitorTitle(s Spec, w int) string {
 	mon, ran := s.Monitor, "never ran"
 	if !mon.Last.IsZero() {
@@ -499,7 +500,7 @@ func monitorTitle(s Spec, w int) string {
 
 	skipped, why := "", ""
 	if !mon.Skipped.IsZero() {
-		skipped, why = "skipped "+mon.Skipped.Local().Format("Jan 02 15:04"), " with no connection"
+		skipped, why = "skipped "+mon.Skipped.Local().Format("Jan 02 15:04"), " "+mon.SkippedWhy
 	}
 
 	next := "due"
@@ -512,7 +513,7 @@ func monitorTitle(s Spec, w int) string {
 
 	name := "fixes of " + s.Name
 	titles := []string{titled(name, mon.Result, ran, skipped+why, next), titled(name, mon.Result, ran, skipped, next),
-		titled(name, ran, skipped, next), titled(name, skipped, next)}
+		titled(name, ran, skipped, next), titled(name, skipped, next), titled(name, next)}
 	for _, title := range titles {
 		if ansi.StringWidth(title) <= w {
 			return title

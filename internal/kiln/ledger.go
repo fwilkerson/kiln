@@ -39,8 +39,9 @@ import (
 //	monitor   when kiln monitor run runs a monitor: its name, main's tip, git's ID of its directory, a hash of what
 //	          its check or gauge printed, and what it found: healthy, couldn't run, refused, held, needs
 //	          you where the monitor fixes nothing, or a fix, which names its build. A monitor with a gauge
-//	          adds the gauge's name, its reading of the whole repository, and its line. A skip, with no
-//	          connection to Claude's API, holds its name, main's tip, skipped, and the host kiln asked
+//	          adds the gauge's name, its reading of the whole repository, and its line. A skip holds its
+//	          name, main's tip, skipped, and why: no connection to Claude's API, with the host kiln asked, or
+//	          a look of kiln monitor daemon's that could not read the login shell's environment, with why
 //
 // A fix's build writes a build's lines, under its monitor's name, and its build line names the monitor. It ends
 // landed, stopped, waits on its branch, needs you, session failed, usage limit, or no connection. Or it ends couldn't
@@ -94,8 +95,11 @@ const (
 	foundHeld     = "held"
 	foundFix      = "fix"
 	foundRefused  = "refused"
-	// foundSkipped is a run kiln skipped, with no connection to Claude's API. It is no result of the monitor's.
+	// foundSkipped is a run kiln skipped, with no connection to Claude's API, or with no login shell's environment.
+	// A skip leaves the monitor's last run as it was, so the monitor's due time and hold do not change.
 	foundSkipped = "skipped"
+	// offlineSkip starts the summary of a skip with no connection to Claude's API. The host kiln asked follows.
+	offlineSkip = "no connection to "
 )
 
 // entry is one line of the ledger. Its kind says which of its fields it holds.

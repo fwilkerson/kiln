@@ -189,12 +189,16 @@ func (tc doctorCase) doctor(t *testing.T, repo string) {
 		t.Fatal(err)
 	}
 
-	bin := t.TempDir()
+	// The row's PATH holds git, and claude unless the row has none. Its login shell exports that PATH, so the daemon's
+	// environment finds each program where the row's does.
+	bin, home := t.TempDir(), t.TempDir()
+	shell(t, bin, `printf '#!/bin/sh\nexec %s "$@"\n' "$(command -v git)" >git && chmod +x git`)
 	if !tc.noClaude {
 		shell(t, bin, "printf '#!/bin/sh\\n' >claude && chmod +x claude")
 	}
 
-	r.env = append(r.env, "PATH="+bin)
+	shell(t, home, "echo 'export PATH="+bin+"' >.zprofile")
+	r.env = append(r.env, "PATH="+bin, "HOME="+home)
 	var out bytes.Buffer
 	err = r.Doctor(t.Context(), Spec(tc.spec), &out)
 	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")

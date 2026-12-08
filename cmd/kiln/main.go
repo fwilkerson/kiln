@@ -255,6 +255,7 @@ func run(args []string, stdin io.Reader, stdout, stderr *os.File) int {
 			return exit("kiln", "", usageError("unknown command "+command), stderr)
 		}
 
+		markDaemon(command, args)
 		err = repo(ctx, do, args, stdout)
 	}
 
@@ -310,6 +311,14 @@ func repo(ctx context.Context, do repoCommand, args []string, out *os.File) erro
 	}
 
 	return do(ctx, r, args, out)
+}
+
+// markDaemon sets kiln.DaemonVar in kiln's environment when command and args are kiln monitor daemon. kiln.Open then
+// skips its check of git's version, since launchd's PATH may hold only an old git.
+func markDaemon(command string, args []string) {
+	if command == "monitor" && slices.Equal(args, []string{"daemon"}) {
+		os.Setenv(kiln.DaemonVar, "1")
+	}
 }
 
 // noArgs is a command that takes no arguments.

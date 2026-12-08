@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/fwilkerson/kiln/internal/proc"
@@ -24,9 +25,10 @@ const (
 
 // MonitorDaemon is kiln monitor daemon. It holds daemon.lock, and waits for the lock while another daemon of the
 // repository holds it. Then it looks once, and again each time the hour of the clock changes, as daemon.run says. A
-// look is one kiln monitor run with no name, by the program at the path the daemon started from. The look prints to
-// out. MonitorDaemon answers nil once ctx ends, kiln changed at its path, or the checkout's top is gone. It answers an
-// error when kiln cannot take daemon.lock, write into it, or read the file at its path.
+// look is one kiln monitor run with no name, by the program at the path the daemon started from. The look runs with
+// DaemonVar set, so it reads the login shell's environment, as MonitorRun says. The look prints to out. MonitorDaemon
+// answers nil once ctx ends, kiln changed at its path, or the checkout's top is gone. It answers an error when kiln
+// cannot take daemon.lock, write into it, or read the file at its path.
 func (r *Repo) MonitorDaemon(ctx context.Context, out io.Writer) error {
 	unlock, err := r.store.waitLock(ctx, daemonLock, daemonRetry, func() {
 		fmt.Fprintln(out, "kiln monitor daemon already runs in this repository: waiting for it to exit")
@@ -51,7 +53,7 @@ func (r *Repo) MonitorDaemon(ctx context.Context, out io.Writer) error {
 	d := daemon{exe: r.exe, started: r.exeFile, top: r.top, now: r.now, out: out,
 		look: func(ctx context.Context, exe string) error {
 			return proc.RunRelayed(ctx, proc.Command{Path: exe, Args: []string{"monitor", "run"}, Dir: r.top,
-				Env: r.env, Stdout: out, Stderr: out})
+				Env: append(slices.Clone(r.env), DaemonVar+"=1"), Stdout: out, Stderr: out})
 		}}
 
 	d.run(ctx)

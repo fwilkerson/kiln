@@ -397,6 +397,8 @@
 // One kiln monitor run:
 //
 //	lock       monitors.lock, the monitors' lane, beside any kiln fire; build.lock shared
+//	login      a look of kiln monitor daemon's alone: read the login shell's environment, as The daemon says; a
+//	           read that fails skips each monitor that is due, and ends the look
 //	recover    the monitors' lane alone, as Lanes says: drop each fix a kiln cut short, or end it landed when main
 //	           holds its landing; then land each fix's accepted landing that is queued, but no spec's
 //	each monitor main's tip holds, by name, or the one named:
@@ -485,8 +487,8 @@
 // until a reply comes or 15 s have passed since it first asked. A Mac that just woke may lack Wi-Fi that long. With no
 // connection, kiln skips the monitor. It runs no check, gauge, command or session, drops no stopped fix, and notifies
 // nothing. It writes the monitor's line, found skipped, and says "<name>: skipped: no connection to <host>".
-// A skip is no run, so the monitor stays due, held or stuck, as it was. kiln status says when kiln skipped it, until
-// its next run. A monitor with no agent.md starts no session, so kiln never asks for it. Named, kiln monitor
+// A skip is no run, so the monitor stays due, held or stuck, as it was. kiln status says when kiln skipped it, and
+// why, until its next run. A monitor with no agent.md starts no session, so kiln never asks for it. Named, kiln monitor
 // run never asks before the monitor runs, since the developer who names one is at the keyboard.
 //
 // # The daemon
@@ -505,6 +507,19 @@
 // once the hour has changed. $KILN_NOW stands for the clock of the daemon too, and its look inherits it. A fixed
 // clock never changes its hour, so the daemon looks only at its start.
 //
+// Each look reads the environment of the developer's login shell, once it holds the monitors' lane. Each check, gauge,
+// gate and session of the look inherits that environment, so a profile's edit reaches the next look. The look runs the
+// shell that $SHELL names, when it is zsh or bash. Otherwise it runs /bin/zsh. It runs either with -l -c. zsh then
+// reads .zshenv, .zprofile and .zlogin. bash reads the first it finds of .bash_profile, .bash_login and .profile.
+// Neither reads a file that only an interactive shell reads, such as .zshrc. The shell starts from the look's
+// environment, and each variable it exports replaces the look's. The read fails when the shell cannot start, exits with
+// an error, prints no environment, or runs past 30 s. kiln then kills the shell's group. It fails too when the shell's
+// PATH holds no claude, or no git kiln can use. A look whose read failed skips each monitor that is due, with or
+// without agent.md. It writes each one's line, found skipped, with why, and says "<name>: skipped: the login shell
+// <shell> <why>". It then ends, landing nothing. The look never falls back to the daemon's own environment. The daemon,
+// and each look, run with $KILN_DAEMON set. Until its read, a look takes the git on the daemon's PATH, however old.
+// launchd's PATH may hold no other. kiln doctor makes the same read, and names a read that fails as a problem.
+//
 // Once the kiln at its path changed, the daemon prints this line, frees the lock and exits 0:
 //
 //	kiln monitor daemon: kiln changed at <path>, exiting so the job starts it
@@ -512,9 +527,11 @@
 // The launchd job then starts the daemon of the kiln installed there. A daemon started by hand exits the same way,
 // and nothing starts it again.
 //
-// kiln monitor install writes a launchd job that runs kiln monitor daemon in the checkout. launchd starts the daemon
-// at once and at login. It starts the daemon again each time the daemon exits, while the checkout's top exists. kiln
-// doctor notes a working tree with monitors while no daemon holds daemon.lock.
+// kiln monitor install writes a launchd job that runs kiln monitor daemon in the checkout. launchd starts the daemon at
+// once and at login. It starts the daemon again each time the daemon exits, while the checkout's top exists. The job
+// records no variable of the developer's environment. launchd gives it HOME, USER, LOGNAME, SHELL and the PATH
+// /usr/bin:/bin:/usr/sbin:/sbin. Each look reads the rest from the login shell. kiln doctor notes a working tree with
+// monitors while no daemon holds daemon.lock.
 //
 // kiln monitor off <name> turns a monitor off, and kiln monitor on <name> turns it on. With no name, off turns off each
 // monitor main's tip holds, and on turns on each that is off. Each refuses a name main's tip holds no monitor of. The
@@ -736,11 +753,11 @@
 //	  reply         string|null    the whole reply kiln could not parse
 //	monitor                        a monitor's run
 //	  name          string         the monitor's name
-//	  at            time           when kiln wrote it, once its check or gauge ended; a skip's is when kiln asked
+//	  at            time           when kiln wrote it, once its check or gauge ended; a skip's is when kiln began it
 //	  main          string         main's tip as it started
 //	  found         string         what it found: healthy, couldn't run, held, fix, needs you, refused or skipped
 //	  build         string|null    the ID of the fix it started
-//	  summary       string         its check's summary, or why it couldn't run, or why kiln refused it
+//	  summary       string         its check's summary, or why it couldn't run, or why kiln refused or skipped it
 //	  gauge         string|null    the gauge it read in place of a check
 //	  value         number|null    that gauge's reading
 //	  crossed       bool           whether that reading crossed the gauge's line
@@ -905,8 +922,10 @@ type Repo struct {
 	writable   map[string][]string
 }
 
-// Open opens the repository that holds dir. env is the environment of every process kiln starts, less what each
-// withholds. It refuses a dir that no git repository holds.
+// Open opens the repository that holds dir. env is the environment of every process kiln starts, less what each kind
+// of process withholds, as proc.Child says. A look of kiln monitor daemon replaces env with the login shell's, as
+// MonitorRun says. Open refuses a dir that no git repository holds. It refuses a git older than kiln needs, unless
+// env holds DaemonVar.
 func Open(ctx context.Context, dir string, env []string) (*Repo, error) {
 	top, common, err := found(ctx, dir, proc.Git.Env(env))
 	if _, ran := errors.AsType[*proc.Exited](err); ran {
@@ -924,7 +943,9 @@ func Open(ctx context.Context, dir string, env []string) (*Repo, error) {
 		return nil, err
 	}
 
-	if err := g.Check(ctx); err != nil {
+	// launchd's PATH may hold only an old git. A look reads the login shell's PATH, and finds git there, as
+	// readLogin does.
+	if err := g.Check(ctx); err != nil && envValue(env, DaemonVar) == "" {
 		return nil, err
 	}
 
@@ -963,11 +984,16 @@ func newRepo(top, common string, g gitPort, env []string) (*Repo, error) {
 		env:     env,
 		exe:     exe,
 		exeFile: exeFile,
-		claude:  claude.New(claude.Config{Program: claudeProgram, Env: env, Sessions: filepath.Join(kept, "sessions")}),
+		claude:  newClaude(env, kept),
 	}, nil
 }
 
-// claudeProgram is the claude that runs each session, found on the PATH of the environment Open was given.
+// newClaude is the claude that runs each session with env, keeping its sessions under kept, kiln's directory.
+func newClaude(env []string, kept string) claude.Claude {
+	return claude.New(claude.Config{Program: claudeProgram, Env: env, Sessions: filepath.Join(kept, "sessions")})
+}
+
+// claudeProgram is the claude that runs each session, found on the PATH of the Repo's environment.
 const claudeProgram = "claude"
 
 // found answers the top of the repository that holds dir, and its common git directory, from one git. Where that git

@@ -1,0 +1,23 @@
+# kiln doctor names a difference between the daemon's environment and the terminal's.
+
+# Given: a checkout with a monitor, and a terminal that sets a variable the developer's login shell does not export. A
+# command of writablePathCommands prints a path that depends on the variable.
+env AT2_ROOT=$WORK/.tmp/terminal
+
+# When: the developer runs kiln doctor in that terminal.
+exec sh -c 'kiln doctor || true'
+
+# Then: kiln doctor notes that the daemon's environment differs from the terminal's. The note names the command, and
+# the path it prints in each, the daemon's before the terminal's.
+stdout '^note: .*sh _given/cachedir.*'$HOME/daemon-root/cache'.*'$WORK/.tmp/terminal/cache
+stdout '^note: (.*kiln monitor daemon.*sh _given/cachedir|.*sh _given/cachedir.*kiln monitor daemon)'
+
+-- .kiln/kiln.json --
+{"gate": ["true"], "writablePathCommands": ["sh _given/cachedir"]}
+-- .kiln/monitors/tidy/check --
+echo '{"fix": false, "summary": "all is well"}'
+-- .kiln/monitors/tidy/command --
+true
+-- _given/cachedir --
+# cachedir prints the cache's directory, under AT2_ROOT, or under HOME without it.
+echo "${AT2_ROOT:-$HOME/daemon-root}/cache"

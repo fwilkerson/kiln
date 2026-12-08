@@ -1,0 +1,45 @@
+# A login shell that fails runs no monitor, and kiln says why.
+
+# Given: a developer whose login shell exits with an error as it starts, and a monitor that is due.
+exec sh -c 'printf "%s\n" "echo the profile broke >&2" "exit 3" >>"$HOME/.zprofile"'
+
+# When: kiln monitor daemon looks. The monitor's line marks the end of the look.
+exec sh _given/daemon .tmp/daemon.out &daemon&
+exec await .tmp/daemon.out '^(tidy: |kiln monitor daemon ended)'
+kill -INT daemon
+wait daemon
+
+# Then: the monitor's check has not run.
+! grep 'ran' $WORK/_given/check.log
+
+# When: the developer runs kiln status.
+exec kiln status
+
+# Then: kiln status shows the monitor skipped, and why.
+stdout '^tidy: .*skipped .*login shell'
+
+# When: the developer runs kiln doctor.
+exec exits 1 kiln doctor
+
+# Then: kiln doctor reports as a problem that the daemon cannot read the shell's environment, with what the shell
+# printed.
+stdout 'daemon.*(zsh.*the profile broke|the profile broke.*zsh)'
+! stdout '^note: .*the profile broke'
+stderr '^kiln doctor: found [0-9]+ problems?$'
+
+-- .kiln/kiln.json --
+{"gate": ["true"]}
+-- .kiln/monitors/tidy/check --
+echo ran >>"$WORK/_given/check.log"
+echo '{"fix": false, "summary": "all is well"}'
+-- .kiln/monitors/tidy/command --
+true
+-- _given/check.log --
+-- _given/daemon --
+# daemon runs kiln monitor daemon, and writes what it prints to $1. A SIGINT stops the daemon, then exits 0.
+kiln monitor daemon >>"$1" 2>&1 &
+pid=$!
+trap 'kill -TERM $pid; wait $pid; exit 0' INT
+wait $pid
+echo "kiln monitor daemon ended by itself, with status $?" >>"$1"
+exit 1

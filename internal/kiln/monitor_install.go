@@ -16,8 +16,9 @@ import (
 // MonitorInstall sets up a launchd job that keeps kiln monitor daemon running in the checkout. It writes the job to
 // ~/Library/LaunchAgents/, named for a hash of the checkout's path, and loads it with launchctl bootstrap. launchd
 // starts the daemon at once and at login. launchd starts the daemon again each time the daemon exits, while the
-// checkout's top exists. The job runs with the PATH of the kiln monitor install that set it up. It keeps that command's
-// TMPDIR too, when it has one. The daemon writes what it prints to monitor.log, beside kiln's ledger. Installed again,
+// checkout's top exists. The job records no variable of the developer's environment. launchd gives it HOME, USER,
+// LOGNAME, SHELL and the PATH /usr/bin:/bin:/usr/sbin:/sbin. Each look of the daemon reads the rest from the login
+// shell, as MonitorRun says. The daemon writes what it prints to monitor.log, beside kiln's ledger. Installed again,
 // MonitorInstall replaces the job. It answers an error when kiln cannot write the job, or launchctl bootstrap fails.
 func (r *Repo) MonitorInstall(ctx context.Context, out io.Writer) error {
 	label, plist, err := r.launchdPlist()
@@ -79,14 +80,6 @@ func (r *Repo) launchdJob(label string) []byte {
 
 	b.WriteString("  </array>\n")
 	key("WorkingDirectory", r.top)
-	b.WriteString("  <key>EnvironmentVariables</key>\n  <dict>\n")
-	for _, name := range jobEnv {
-		if value := envValue(r.env, name); value != "" {
-			fmt.Fprintf(&b, "    <key>%s</key>\n    <string>%s</string>\n", name, escaped(value))
-		}
-	}
-
-	b.WriteString("  </dict>\n")
 	b.WriteString("  <key>RunAtLoad</key>\n  <true/>\n")
 	fmt.Fprintf(&b, "  <key>KeepAlive</key>\n  <dict>\n    <key>PathState</key>\n    <dict>\n      <key>%s</key>\n"+
 		"      <true/>\n    </dict>\n  </dict>\n", escaped(r.top))
@@ -95,10 +88,6 @@ func (r *Repo) launchdJob(label string) []byte {
 	b.WriteString("</dict>\n</plist>\n")
 	return []byte(b.String())
 }
-
-// jobEnv names the variables the launchd job keeps from the environment of kiln monitor install. launchd gives a job
-// neither. TMPDIR is where the gate's tests write, which a developer may keep on a volume Spotlight never reads.
-var jobEnv = []string{"PATH", "TMPDIR"}
 
 // escaped is s, escaped for XML's character data.
 func escaped(s string) string {

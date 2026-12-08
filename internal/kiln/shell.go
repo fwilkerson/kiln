@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -36,17 +35,12 @@ func (s projectShell) with(vars ...string) projectShell {
 	return s
 }
 
-// inSession is s, run as a session's shell runs a command. The shell that SHELL names in s.env starts sh, when it is
-// zsh or bash, and /bin/zsh does otherwise. Under zsh, a command that s runs sees the variables that .zshenv
-// exports, such as GOPATH. zsh reads .zshenv from ZDOTDIR, or from HOME when ZDOTDIR is unset. Under bash, a command
-// that s runs sees the variables that the file in BASH_ENV exports.
+// inSession is s, run as a session's shell runs a command. The shell loginShell picks from s.env starts sh. Under zsh,
+// a command that s runs sees the variables that .zshenv exports, such as GOPATH. zsh reads .zshenv from ZDOTDIR, or
+// from HOME when ZDOTDIR is unset. Under bash, a command that s runs sees the variables that the file in BASH_ENV
+// exports.
 func (s projectShell) inSession() projectShell {
-	s.login = "/bin/zsh"
-	// Claude Code runs a session's commands in zsh or bash alone. Another shell, such as tcsh, never binds "$1" as sh.
-	if shell := envValue(s.env, "SHELL"); slices.Contains([]string{"zsh", "bash"}, filepath.Base(shell)) {
-		s.login = shell
-	}
-
+	s.login = loginShell(s.env)
 	return s
 }
 

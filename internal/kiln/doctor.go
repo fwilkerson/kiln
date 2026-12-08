@@ -28,9 +28,16 @@ import (
 // .kiln/monitors/ as kiln monitor run reads it at main's tip. It reads the files git would commit there, and agent.md
 // and verify.md as the fix's sessions read them. Where a command of kiln.json starts with a path, such as the notify
 // command, Doctor reads the script there. It needs the branch main, a claude on the PATH, and a pre-commit hook that
-// runs kiln precommit. With a monitor, it notes when no launchd job runs in a checkout of the repository. With a name,
-// it reads that spec as kiln queue would, but not its Status. It notes each key of kiln.json that differs from main's,
-// which kiln acts on. Doctor writes nothing, and calls no model and no network. It fails when it found a problem.
+// runs kiln precommit. With a monitor, it notes when no launchd job runs in a checkout of the repository. With a
+// monitor, it also reads the login shell's environment as a look of kiln monitor daemon does. It starts the shell from
+// what launchd gives a job: HOME, USER, LOGNAME, SHELL, and the PATH /usr/bin:/bin:/usr/sbin:/sbin. A read that fails
+// is a problem. It notes each program the daemon finds elsewhere than this terminal does. Those are claude, and each
+// program a command of kiln.json runs by name. It runs each command of writablePathCommands with sh -c, once in each
+// environment. It notes where the two print differently. Each such run is bounded by kiln.json's timeout. In the
+// daemon's environment, a command may reach the network, as the daemon's own run would. A go env without
+// GOTOOLCHAIN=local may fetch a toolchain there. With a name, Doctor reads that spec as kiln queue would, but not its
+// Status. It notes each key of kiln.json that differs from main's, which kiln acts on. Doctor writes nothing of kiln's,
+// and calls no model. It fails when it found a problem.
 func (r *Repo) Doctor(ctx context.Context, name Spec, out io.Writer) error {
 	d, err := r.diagnose(ctx, name)
 	if err != nil {
@@ -98,7 +105,7 @@ func (r *Repo) diagnose(ctx context.Context, name Spec) (diagnosis, error) {
 		return d, err
 	}
 
-	return d, r.diagnoseTools(ctx, len(monitors) > 0, &d)
+	return d, r.diagnoseTools(ctx, c, len(monitors) > 0, &d)
 }
 
 // config reads raw, the working tree's kiln.json, and adds its refusals to d. It answers false for a file kiln cannot
@@ -349,9 +356,10 @@ func drift(a, b []byte) []string {
 
 // diagnoseTools adds to d each program kiln runs that is missing: claude, and the pre-commit hook. monitored says that
 // the working tree holds a monitor. It then notes when no kiln monitor daemon runs. That is a note, not a problem,
-// since the developer may run the monitors by hand. It answers an error when kiln cannot find the hooks or read
-// daemon.lock.
-func (r *Repo) diagnoseTools(ctx context.Context, monitored bool, d *diagnosis) error {
+// since the developer may run the monitors by hand. With a monitor, it compares the daemon's environment with r's,
+// as diagnoseDaemon does, for c's commands. It answers an error when kiln cannot find the hooks or read daemon.lock.
+// It answers diagnoseDaemon's error too.
+func (r *Repo) diagnoseTools(ctx context.Context, c config, monitored bool, d *diagnosis) error {
 	if _, err := proc.Look(r.env, claudeProgram); err != nil {
 		d.found = append(d.found, refusal{err.Error(),
 			"install Claude Code, and put the directory that holds " + claudeProgram + " on the PATH"})
@@ -368,13 +376,99 @@ func (r *Repo) diagnoseTools(ctx context.Context, monitored bool, d *diagnosis) 
 	}
 
 	runs, err := r.daemonRuns()
-	if err != nil || runs {
+	if err != nil {
 		return err
 	}
 
-	d.notes = append(d.notes, monitorsDir+"/ holds monitors, but no kiln monitor daemon runs in this repository: run "+
-		"kiln monitor install, or run kiln monitor daemon")
+	if !runs {
+		d.notes = append(d.notes, monitorsDir+"/ holds monitors, but no kiln monitor daemon runs in this repository: "+
+			"run kiln monitor install, or run kiln monitor daemon")
+	}
+
+	return r.diagnoseDaemon(ctx, c, d)
+}
+
+// launchdPath is the PATH launchd gives a job.
+const launchdPath = "/usr/bin:/bin:/usr/sbin:/sbin"
+
+// diagnoseDaemon reads the login shell's environment as a look of kiln monitor daemon would, from what launchd gives
+// a job. A read that fails is a problem. Otherwise it notes each program of c that the daemon finds at another path
+// than r's environment does. It notes each command of writablePathCommands that prints other paths under the daemon.
+// It answers an error only once ctx ends, since readLogin answers each other failure as a *loginFailed.
+func (r *Repo) diagnoseDaemon(ctx context.Context, c config, d *diagnosis) error {
+	given := []string{"PATH=" + launchdPath}
+	for _, name := range []string{"HOME", "USER", "LOGNAME", "SHELL"} {
+		if value := envValue(r.env, name); value != "" {
+			given = append(given, name+"="+value)
+		}
+	}
+
+	read, err := readLogin(ctx, r.top, given)
+	if failed, ok := errors.AsType[*loginFailed](err); ok {
+		d.found = append(d.found, refusal{"kiln monitor daemon cannot read your login shell's environment: " +
+			failed.Error(), "fix the files " + failed.shell + " -l reads, so it prints its environment"})
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	fix := "export the variable in a file the login shell " + loginShell(given) + " reads"
+	for _, program := range c.programs() {
+		daemon, terminal := foundAt(read.env, program), foundAt(r.env, program)
+		if daemon != terminal {
+			d.notes = append(d.notes, fmt.Sprintf("kiln monitor daemon finds %s %s, and this terminal finds it %s: %s",
+				program, daemon, terminal, fix))
+		}
+	}
+
+	for _, command := range c.WritablePathCommands {
+		daemon, terminal := c.prints(ctx, r.top, read.env, command), c.prints(ctx, r.top, r.env, command)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+
+		if daemon != terminal {
+			d.notes = append(d.notes, fmt.Sprintf("kiln monitor daemon runs %q of %s's writablePathCommands, "+
+				"which %s; in this terminal it %s: %s", command, configFile, daemon, terminal, fix))
+		}
+	}
+
 	return nil
+}
+
+// programs are claude, and each program c's commands run by name, not by a path, in order. Each is named once.
+func (c config) programs() []string {
+	programs := []string{claudeProgram}
+	for _, command := range c.commands() {
+		if word := firstWord(command); !strings.Contains(word, "/") {
+			programs = append(programs, word)
+		}
+	}
+
+	slices.Sort(programs)
+	return slices.DeleteFunc(slices.Compact(programs), func(word string) bool { return word == "" })
+}
+
+// foundAt says where env's PATH holds program: "at" its path, or "on no directory of its PATH".
+func foundAt(env []string, program string) string {
+	if at, err := proc.Look(env, program); err == nil {
+		return "at " + at
+	}
+
+	return "on no directory of its PATH"
+}
+
+// prints says what command prints, run by sh -c alone, in top, with env. It answers "prints" with the words, or "fails"
+// with why.
+func (c config) prints(ctx context.Context, top string, env []string, command string) string {
+	out, err := c.shell(env).run(ctx, git.Worktree(top), command)
+	if err != nil {
+		return "fails: " + cmpOr(out.why(), err.Error())
+	}
+
+	return "prints " + strings.Join(strings.Fields(out.stdout), " ")
 }
 
 // hookRefusals say why no pre-commit hook runs kiln precommit. The hook git runs is missing, runs no kiln, or is not

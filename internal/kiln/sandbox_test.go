@@ -23,8 +23,8 @@ import (
 // TestWritableInSessionShell holds that a command of writablePathCommands prints what it prints in a session's shell.
 // kiln starts the shell that SHELL names. It starts /bin/zsh with no SHELL, or for a shell no session runs, such as
 // tcsh. That shell runs the command with sh -c. So the shell reads its startup files, such as ~/.zshenv, and the
-// command keeps sh's syntax. A launchd job gives kiln no variable that ~/.zshenv exports, such as GOPATH. A gate's
-// command and a monitor's script still run with sh alone.
+// command keeps sh's syntax. The test gives kiln no variable that ~/.zshenv exports, such as GOPATH, as a terminal
+// that never sourced it would. A gate's command and a monitor's script still run with sh alone.
 func TestWritableInSessionShell(t *testing.T) {
 	t.Parallel()
 	// The stand-in is named bash: Claude Code runs a session's commands only in zsh or bash.
@@ -70,8 +70,8 @@ func TestWritableInSessionShell(t *testing.T) {
 	})
 }
 
-// sessionShellEnv is the environment a launchd job gives kiln: PATH, TMPDIR, and a home whose .zshenv exports CACHE.
-// It holds SHELL only when shell is not empty, and never CACHE.
+// sessionShellEnv is an environment of kiln's that lacks what ~/.zshenv exports: PATH, TMPDIR, and a home whose
+// .zshenv exports CACHE. It holds SHELL only when shell is not empty, and never CACHE.
 func sessionShellEnv(t *testing.T, shell string) []string {
 	home := t.TempDir()
 	zshenv := []byte("export CACHE=/tmp/from-zshenv\n")

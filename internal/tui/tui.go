@@ -12,12 +12,12 @@
 //
 //	err := tui.Show(ctx, source, "", tui.Terminal{In: os.Stdin, Out: os.Stdout})  // a name selects its spec
 //
-// A monitor's row shows where it stands in a word, marked as a spec's state is. Selected, the builds panel's title
-// says its last run's result in full, and when it last ran and runs next. Between those two, it says when kiln
-// skipped the monitor with no connection since. A narrow title drops the skip's reason, then the result, then the last
-// run. So it still says when the monitor runs next. Its summary heads the panel. Its builds are its fixes, which open
-// as a spec's builds do. The row of a monitor that is off is dim, and ends in off. For a selected monitor that
-// is off, the builds panel's title says off in place of the next run.
+// A monitor's row shows where it stands in a word, marked as a spec's state is. Selected, the builds panel's title says
+// its last run's result in full, and when it last ran and runs next. Between those two, it says when kiln last skipped
+// the monitor, since its last run, and why. A narrow title drops the skip's reason, then the result, then the last run,
+// then the skip. So it still says when the monitor runs next. Its summary heads the panel. Its builds are its fixes,
+// which open as a spec's builds do. The row of a monitor that is off is dim, and ends in off. For a selected monitor
+// that is off, the builds panel's title says off in place of the next run.
 //
 // The now panel shows the run at work in each lane, a spec's build above a monitor's fix. Each takes two rows. With
 // no spec's build at work, a paused spec takes its place, in one row. Enter, or a click, opens the run.
@@ -101,8 +101,10 @@ type Monitor struct {
 	// If Due is false, no look before Next starts it. Next is when it falls due, or the next opening of its windows.
 	Last, Next time.Time
 	Due        bool
-	// Skipped is when kiln last skipped it with no connection, since it last ran. It is zero when kiln did not.
-	Skipped time.Time
+	// Skipped is when kiln last skipped it, since it last ran. It is zero when kiln did not. SkippedWhy says why, as
+	// kiln status words it, such as "with no connection".
+	Skipped    time.Time
+	SkippedWhy string
 	// Off is whether kiln monitor off turned it off, so that no kiln monitor run with no name runs it.
 	Off bool
 	// Readings are its gauge's readings of the whole repository, one per run, oldest first. They are none for a

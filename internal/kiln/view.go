@@ -202,6 +202,10 @@ func (v view) Monitors(ctx context.Context) ([]tui.Spec, error) {
 		}
 
 		m.Result, m.Summary, m.Last, m.Skipped, m.Off = s.result, s.summary, s.last, s.skipped, k.off(d.name)
+		if !s.skipped.IsZero() {
+			m.SkippedWhy = skipReason(s.skip)
+		}
+
 		shown[i] = tui.Spec{Name: string(d.name), State: s.state(), Builds: fixes[d.name], Monitor: m}
 	}
 

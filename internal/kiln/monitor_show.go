@@ -28,8 +28,10 @@ type standing struct {
 	summary, report string
 	// last is when its last run started, and next when it is due again. Each is zero for a monitor that never ran.
 	last, next time.Time
-	// skipped is when kiln last skipped it with no connection, since its last run. It is zero when kiln did not.
+	// skipped is when kiln last skipped it, since its last run, and skip the summary of that skip. skipped is zero
+	// when kiln did not.
 	skipped time.Time
+	skip    string
 	// off is whether kiln monitor off turned it off.
 	off bool
 }
@@ -41,10 +43,10 @@ func (h *history) standing(m monitor, rec *record) standing {
 	case h == nil:
 		return standing{}
 	case h.last.Kind == "":
-		return standing{skipped: h.skipped.At}
+		return standing{skipped: h.skipped.At, skip: h.skipped.Summary}
 	}
 
-	s := standing{last: h.last.At, next: h.next(m), skipped: h.skipped.At}
+	s := standing{last: h.last.At, next: h.next(m), skipped: h.skipped.At, skip: h.skipped.Summary}
 	e := h.last
 	switch {
 	case e.Past:
@@ -173,9 +175,14 @@ func refusedStanding(d monitorRead) standing {
 }
 
 // lines are what kiln status shows below the monitor name's line. They are its summary, why its fix stopped, and the
-// command to run next. rec is the record of its fix, if it has one.
+// command to run next. A skip for the login shell comes first, with the skip's summary, which says how the read failed.
+// rec is the record of its fix, if it has one.
 func (s standing) lines(name Spec, rec *record) []string {
 	var lines []string
+	if !s.skipped.IsZero() && !strings.HasPrefix(s.skip, offlineSkip) {
+		lines = append(lines, s.skip)
+	}
+
 	if s.summary != "" {
 		lines = append(lines, s.summary)
 	}
@@ -227,6 +234,16 @@ func (s *standing) scheduled(h *history, m monitor, now time.Time) bool {
 	return start
 }
 
+// skipReason is why kiln skipped a monitor, as kiln status shows it, from the summary of its skip line. It is "with no
+// connection", or "as kiln could not read the login shell's environment".
+func skipReason(summary string) string {
+	if strings.HasPrefix(summary, offlineSkip) {
+		return "with no connection"
+	}
+
+	return "as kiln could not read the login shell's environment"
+}
+
 // when says when the monitor last ran, when kiln skipped it since, and when it runs next. A look now starts the
 // monitor when start is true. For a disabled monitor, the answer ends with "off" and gives no time for the next run.
 func (s standing) when(start bool) string {
@@ -236,7 +253,7 @@ func (s standing) when(start bool) string {
 	}
 
 	if !s.skipped.IsZero() {
-		last += ", skipped " + shownTime(s.skipped.Local()) + " with no connection"
+		last += ", skipped " + shownTime(s.skipped.Local()) + " " + skipReason(s.skip)
 	}
 
 	switch {

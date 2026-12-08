@@ -16,7 +16,10 @@ import (
 // It works in the monitors' lane, beside a kiln fire. It refuses while another kiln monitor run, or a kiln accept that
 // lands a fix, holds that lane. It refuses while kiln is being reinstalled. First it drops each fix a kiln cut short,
 // and lands each fix's accepted landing that is queued. It skips a monitor while a kiln tend is at work on it. A run
-// that finds nothing to fix drops the monitor's stopped fix, unless the developer accepted it.
+// that finds nothing to fix drops the monitor's stopped fix, unless the developer accepted it. A run whose environment
+// holds DaemonVar is a look of kiln monitor daemon's. It reads the login shell's environment, once it holds the
+// monitors' lane. Each process the look starts inherits that environment. A read that fails skips each monitor that is
+// due, and ends the look.
 func (r *Repo) MonitorRun(ctx context.Context, name Spec, out io.Writer) error {
 	unlock, err := r.lockLane(monitorsLane, monitorHolder)
 	if err != nil {
@@ -24,7 +27,40 @@ func (r *Repo) MonitorRun(ctx context.Context, name Spec, out io.Writer) error {
 	}
 
 	defer unlock()
+	err = r.daemonLook(ctx)
+	if failed, ok := errors.AsType[*loginFailed](err); ok {
+		return r.monitorSkip(ctx, name, out, failed)
+	}
+
+	if err != nil {
+		return err
+	}
+
 	return r.monitorRunHeld(ctx, name, out, "")
+}
+
+// monitorSkip is a look of kiln monitor daemon's whose read of the login shell's environment failed, as failed says.
+// It passes over each monitor kiln refuses, and writes no line for one. It holds a stuck monitor, as heldStuck does.
+// It skips each other monitor that is due, with failed as why. It runs no check, gauge, gate or session, lands nothing,
+// and notifies nothing.
+func (r *Repo) monitorSkip(ctx context.Context, name Spec, out io.Writer, failed *loginFailed) error {
+	run, reads, err := r.monitorRun(ctx, name, out)
+	if err != nil {
+		return err
+	}
+
+	run.login = failed
+	for _, d := range reads {
+		if d.refused != nil {
+			continue
+		}
+
+		if err := run.read(ctx, d); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // monitorRunHeld is kiln monitor run, for every monitor or the one named name, once its caller holds the monitors'
@@ -186,6 +222,8 @@ type monitorRunning struct {
 	named bool
 	// tending is the monitor the kiln tend that started the run is at work on, or "".
 	tending Spec
+	// login is why the look could not read the login shell's environment, or nil.
+	login *loginFailed
 }
 
 // monitor runs m, if it is due or named. It runs again, due or not, after each fix that landed for a check that asked
@@ -289,21 +327,27 @@ func (run *monitorRunning) heldStuck(ctx context.Context, m monitor, h *history,
 	return true, run.write(line)
 }
 
-// skipped skips m while kiln has no connection to Claude's API, and writes m's monitor line then. kiln asks only for
-// a monitor with an agent, in a run that is due. A run due or not, as one by name, never asks. It answers whether it
-// skipped m.
+// skipped skips m when the run could not read the login shell's environment. It skips m too while kiln has no
+// connection to Claude's API. It writes m's monitor line then. kiln asks for a connection only for a monitor with an
+// agent, and only when dueOrNot is false. dueOrNot is true in a run by name. It answers whether it skipped m.
 func (run *monitorRunning) skipped(ctx context.Context, m monitor, dueOrNot bool) (bool, error) {
-	if dueOrNot || !m.agent {
-		return false, nil
-	}
-
 	at := run.r.now()
-	online, host := run.r.online(ctx)
+	why := ""
 	switch {
-	case ctx.Err() != nil:
-		return false, ctx.Err()
-	case online:
+	case run.login != nil:
+		why = run.login.Error()
+	case dueOrNot || !m.agent:
 		return false, nil
+	default:
+		online, host := run.r.online(ctx)
+		switch {
+		case ctx.Err() != nil:
+			return false, ctx.Err()
+		case online:
+			return false, nil
+		}
+
+		why = offlineSkip + host
 	}
 
 	main, err := run.r.mainTip(ctx)
@@ -312,7 +356,7 @@ func (run *monitorRunning) skipped(ctx context.Context, m monitor, dueOrNot bool
 	}
 
 	return true, run.write(entry{Kind: monitorKind, Monitor: m.Name, At: at, Main: main, Found: foundSkipped,
-		Summary: "no connection to " + host})
+		Summary: why})
 }
 
 // check runs m's check, or reads its gauge, at main's tip, and writes its monitor line. A finding starts a fix,

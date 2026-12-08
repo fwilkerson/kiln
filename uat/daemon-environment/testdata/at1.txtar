@@ -1,0 +1,35 @@
+# A monitor the daemon runs reads a variable the developer's login shell exports.
+
+# Given: a developer whose login shell exports a variable, and a monitor whose check prints that variable in its
+# summary.
+exec sh -c 'echo "export AT1_TOOLCHAIN=from-the-profile" >>"$HOME/.zprofile"'
+
+# When: kiln monitor daemon starts in an environment without the variable, as launchd starts it, and runs the monitor.
+# A script's environment holds no AT1_TOOLCHAIN. The monitor's line marks the end of the look.
+exec sh _given/daemon .tmp/daemon.out &daemon&
+exec await .tmp/daemon.out '^(tool: |kiln monitor daemon ended)'
+grep -count=1 'ran' $WORK/_given/check.log
+kill -INT daemon
+wait daemon
+
+# Then: kiln status shows the shell's value of the variable in the monitor's summary.
+exec kiln status
+stdout '^tool: .*healthy'
+stdout 'the toolchain is from-the-profile'
+
+-- .kiln/kiln.json --
+{"gate": ["true"]}
+-- .kiln/monitors/tool/check --
+echo ran >>"$WORK/_given/check.log"
+printf '{"fix": false, "summary": "the toolchain is %s"}\n' "$AT1_TOOLCHAIN"
+-- .kiln/monitors/tool/command --
+true
+-- _given/check.log --
+-- _given/daemon --
+# daemon runs kiln monitor daemon, and writes what it prints to $1. A SIGINT stops the daemon, then exits 0.
+kiln monitor daemon >>"$1" 2>&1 &
+pid=$!
+trap 'kill -TERM $pid; wait $pid; exit 0' INT
+wait $pid
+echo "kiln monitor daemon ended by itself, with status $?" >>"$1"
+exit 1

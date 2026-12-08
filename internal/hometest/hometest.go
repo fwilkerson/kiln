@@ -27,7 +27,9 @@ import (
 )
 
 // Main runs m's tests without the variables [DropGitVars] drops, in a HOME that Seed filled. XDG_CONFIG_HOME lies
-// under it, and GIT_CONFIG_NOSYSTEM is set. It removes the HOME once the tests end, and exits with their code.
+// under it, and GIT_CONFIG_NOSYSTEM is set. SHELL is /bin/zsh, and ZDOTDIR is unset, so a login shell reads the
+// seeded .zprofile, never the developer's startup files. It removes the HOME once the tests end, and exits with their
+// code.
 func Main(m *testing.M) {
 	DropGitVars()
 	home, err := os.MkdirTemp("", "hometest-")
@@ -43,6 +45,8 @@ func Main(m *testing.M) {
 	os.Setenv("HOME", home)
 	os.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	os.Setenv("SHELL", "/bin/zsh")
+	os.Unsetenv("ZDOTDIR")
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)
@@ -61,9 +65,16 @@ func DropGitVars() {
 	}
 }
 
-// Seed writes the git config of a test's HOME into home, a directory that exists.
+// Seed writes the git config of a test's HOME into home, a directory that exists. It also writes home's .zprofile,
+// whose one line exports the PATH of the test process. A login shell's PATH then ends as the test's began. Without
+// it, macOS's /etc/zprofile would move the system's directories, and any real claude there, to the front.
 func Seed(home string) error {
-	return os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(gitConfig), 0o644)
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(gitConfig), 0o644); err != nil {
+		return err
+	}
+
+	path := "export PATH='" + strings.ReplaceAll(os.Getenv("PATH"), "'", `'\''`) + "'\n"
+	return os.WriteFile(filepath.Join(home, ".zprofile"), []byte(path), 0o644)
 }
 
 // gitConfig turns off automatic maintenance, which a commit would start in the background.
