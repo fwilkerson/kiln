@@ -1,0 +1,25 @@
+#!/bin/sh
+# run runs a command on Linux, in a Docker container:
+#
+#   sh tools/linux/run go test ./internal/proc
+#
+# With no command, it runs each command of the gate in .kiln/kiln.json. The image is tools/linux/Dockerfile, with the
+# Go that go.mod names. The container holds a copy of the checkout, with each uncommitted change. A command there
+# writes only that copy, so a run changes no file of the checkout. Two Docker volumes keep the module cache and the
+# build cache of Go between runs. In a worktree, the .git file of the copy names the git directory of the repository.
+# So the container mounts that directory too, read-only.
+set -eu
+cd "$(dirname "$0")/../.."
+[ $# -gt 0 ] || set -- sh -c "$(jq -r '.gate | join(" && ")' .kiln/kiln.json)"
+
+# buildx writes a record of each build under BUILDX_CONFIG. A session's sandbox refuses a write to the default,
+# ~/.docker/buildx.
+export BUILDX_CONFIG="${TMPDIR:-/tmp}/kiln-linux-buildx"
+docker build --quiet --build-arg GO_VERSION="$(sed -n 's/^go //p' go.mod)" --tag kiln-linux tools/linux >/dev/null
+common=$(git rev-parse --path-format=absolute --git-common-dir)
+exec docker run --rm --init \
+  --volume "$PWD":/src:ro \
+  --volume "$common":"$common":ro \
+  --volume kiln-linux-mod:/home/dev/go \
+  --volume kiln-linux-cache:/home/dev/.cache \
+  kiln-linux sh -c 'cp -R /src/. . && exec "$@"' sh "$@"

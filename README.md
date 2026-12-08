@@ -149,6 +149,7 @@ watch a **gauge**: a number, such as the tests' time, that kiln reads after ever
 
 ```sh
 go test -p 2 -timeout 30m ./...  # the gate. The terminal UI's scenarios need a real terminal, and skip in a sandbox.
+task linux                       # the gate in a Linux container, by Docker. kiln does not compile for Linux yet.
 go run ./tools/install           # reinstall kiln and its zsh completion from main's tip
 ```
 

@@ -1,0 +1,13 @@
+# This file holds the tasks for work on kiln. Run task alone to list them.
+version: '3'
+
+tasks:
+  default:
+    silent: true
+    cmds:
+      - '{{.TASK_EXE}} --list'
+
+  linux:
+    desc: Run the gate on Linux, in a Docker container. A command after -- runs in the gate's place.
+    cmds:
+      - sh tools/linux/run {{.CLI_ARGS}}
