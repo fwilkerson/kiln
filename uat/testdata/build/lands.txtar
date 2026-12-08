@@ -1,9 +1,10 @@
-# An approved spec lands, and kiln says so.
-# Only the built binary shows: kiln fire's output, notification, commits and cleanup, and kiln ledger's lines.
+# An approved spec lands, and kiln says so. Its build session runs the app it builds on ports of its own.
 
 # Given: an approved spec whose build makes its acceptance tests pass.
 # Its session costs $0.30, and one of its calls reads a file that is not there. Its audit costs $0.12. Its finding
 # goes back to the session, which fixes it.
+# In its first run, a command of the session listens on the port KILN_PORT holds, connects to it, and prints the port.
+# Its later run records the port KILN_PORT holds.
 exec kiln queue x
 
 # When: the developer runs kiln fire.
@@ -36,7 +37,7 @@ stdout '^x: waiting for UAT$'
 # summary shows, its rounds, and the audit's one read, whose findings went back.
 exec kiln ledger --kind build --name x
 stdout -count=1 '^\{'
-stdout '^\{"kind":"build","build":"[a-z0-9]{12}","name":"x","fix":false,"at":"[^"]+","size":1,"outcome":"landed","seconds":[0-9.]+,"cost_usd":0\.42,"turns":3,"failed_calls":1,"rounds":0,"audits":1,"findings":1\}$'
+stdout '^\{"kind":"build","build":"[a-z0-9]{12}","name":"x","fix":false,"at":"[^"]+","size":1,"outcome":"landed","seconds":[0-9.]+,"cost_usd":0\.42,"turns":5,"failed_calls":1,"rounds":0,"audits":1,"findings":1\}$'
 
 # The audit's reply lists its finding in the form of kiln's contract, so the ledger holds it, field by field.
 exec kiln ledger --kind finding --name x
@@ -56,7 +57,7 @@ stdout '^// X answers 42.$'
 # After the line that says the build landed, the output shows the build's time, cost, turns and failed calls, its
 # rounds, the files it changed, and the command that accepts the spec.
 exec cat .tmp/run
-stdout '(?s)^x: landed on main at [0-9a-f]{12}, and waits for UAT$\n\x1b\]9;[^\x07]*\x07  [^·\n]+ · \$0\.42 · 3 turns · 1 failed call$'
+stdout '(?s)^x: landed on main at [0-9a-f]{12}, and waits for UAT$\n\x1b\]9;[^\x07]*\x07  [^·\n]+ · \$0\.42 · 5 turns · 1 failed call$'
 stdout '(?s)^x: landed on main at .*^  0 of 1 round · the audit sent findings back$'
 stdout '(?s)^x: landed on main at .*^  2 files changed, 18 insertions, 0 deletions$'
 stdout '(?s)^x: landed on main at .*^  next: .*kiln accept x\b'
@@ -66,7 +67,7 @@ stdout '^ 2 files changed, 18 insertions\(\+\)$'
 # The landing commit's message holds the build's time, cost, turns and failed calls.
 exec git log -1 --format=%B main
 stdout '^feat\(x\): land the approved spec$'
-stdout '^Build: (\d+s|[\d.]+ min) · \$0\.42 · 3 turns · 1 failed call$'
+stdout '^Build: (\d+s|[\d.]+ min) · \$0\.42 · 5 turns · 1 failed call$'
 
 # The audit read the build's work, and git worktree list names no audit worktree.
 exec cat .tmp/run
@@ -81,6 +82,17 @@ exec git worktree list --porcelain
 exec git branch --list 'kiln/*'
 ! stdout .
 
+# The command of the build session's first run finds a port, and listens on it,
+grep '^listening on [0-9]+$' .claude-calls/listen-build-1
+
+# and the session's later run is given the same port.
+exists .claude-calls/build/1/2/call.json
+exec grep -o '[0-9]*$' .claude-calls/listen-build-1
+cp stdout .claude-calls/port-build-1
+grep '^[0-9]+$' .claude-calls/port-build-1
+grep '^[0-9]+$' .claude-calls/port-build-2
+cmp .claude-calls/port-build-1 .claude-calls/port-build-2
+
 -- .kiln/specs/x.md --
 ### 1. X answers
 
@@ -91,11 +103,13 @@ exec git branch --list 'kiln/*'
 {
   "build": {"1": {
     "1": [
+      {"tool": {"name": "Bash", "input": {"command": "(cd \"$WORK/_given/listen\" && go run .) >\"$WORK/.claude-calls/listen-build-1\" 2>&1"}}},
       {"tool": {"name": "Read", "input": {"file_path": "missing.go"}}},
       {"tool": {"name": "Bash", "input": {"command": "cp -R \"$WORK/_given/x/.\" ."}}},
       {"result": {"result": "Built x.", "cost_usd": 0.30}}
     ],
     "2": [
+      {"tool": {"name": "Bash", "input": {"command": "echo \"$KILN_PORT\" >\"$WORK/.claude-calls/port-build-2\""}}},
       {"tool": {"name": "Edit", "input": {"file_path": "x.go", "old_string": "answers 41", "new_string": "answers 42"}}},
       {"result": {"result": "The finding is fixed."}}
     ]
@@ -105,6 +119,47 @@ exec git branch --list 'kiln/*'
       {"result": {"audit": {"read": 2, "found": 2, "findings": [{"path": "x.go", "line": 3, "kind": "false comment", "reaches": "the doc says 41", "design": "none", "patch": "say\n42"}]}, "cost_usd": 0.12}}
     ]}
   }
+}
+-- _given/listen/go.mod --
+module listen
+
+go 1.22
+-- _given/listen/main.go --
+// Command listen listens on the port KILN_PORT holds, connects to it, and prints "listening on <port>".
+package main
+
+import (
+	"fmt"
+	"net"
+	"os"
+	"regexp"
+)
+
+func main() {
+	port := os.Getenv("KILN_PORT")
+	if !regexp.MustCompile(`^[0-9]+$`).MatchString(port) {
+		fmt.Printf("KILN_PORT holds %q, no decimal port\n", port)
+		os.Exit(1)
+	}
+	addr := net.JoinHostPort("127.0.0.1", port)
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		fmt.Println(err)
+		os.Exit(1)
+	}
+	defer ln.Close()
+	go func() {
+		if c, err := ln.Accept(); err == nil {
+			c.Close()
+		}
+	}()
+	c, err := net.Dial("tcp", addr)
+	if err != nil {
+		fmt.Println(err)
+		os.Exit(1)
+	}
+	c.Close()
+	fmt.Println("listening on", port)
 }
 -- _given/x/x.go --
 // Package scratch is where kiln's builds land.

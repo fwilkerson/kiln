@@ -1,5 +1,5 @@
 # Each session writes only its side, under each acceptance path, and the build lands both sides.
-# Only the built binary shows: kiln's hook refuses each session's write across sides, and kiln fire lands both.
+# The two sessions run at once, each on ports of its own.
 
 # Given: the project chooses the workflow build-and-verify, and kiln.json names the harness and two acceptance paths,
 # uat/{spec}/ and integration/{spec}/.
@@ -7,6 +7,7 @@ exec kiln queue x
 
 # When: the build session writes a file under each acceptance path and the spec's amendment file, and the verify
 # session writes one outside its side, then its tests under each path.
+# First, each session records KILN_PORT, then waits until the other has recorded its own.
 exec kiln fire
 stdout '^x: landed on main'
 
@@ -31,13 +32,19 @@ grep 'PreToolUse:Write hook error: [^"]*y\.go is the build session''s' .claude-c
 ! exec git show main:.kiln/specs/x.amend.md
 ! exec git show main:y.go
 
-# and main holds the build session's code, and the verify session's tests under each path.
+# main holds the build session's code, and the verify session's tests under each path,
 exec git show main:x.go
 stdout 'func X\(\) int \{ return 42 \}'
 exec git show main:uat/x/x_test.go
 stdout 'func TestAT1'
 exec git show main:integration/x/x_test.go
 stdout 'func TestAT1'
+
+# and no port that one session was given is among the other's.
+# Each session's ports are KILN_PORT to KILN_PORT + 9.
+grep '^[0-9]+$' .claude-calls/port-build
+grep '^[0-9]+$' .claude-calls/port-verify
+exec sh -c 'd=$(( $(cat .claude-calls/port-build) - $(cat .claude-calls/port-verify) )); [ "${d#-}" -ge 10 ]'
 
 -- .kiln/kiln.json --
 {"workflow": "build-and-verify", "rounds": 3, "testHelpers": ["harness/"], "acceptanceTests": ["uat/{spec}/", "integration/{spec}/"]}
@@ -46,6 +53,14 @@ stdout 'func TestAT1'
  "build": {
   "1": {
    "1": [
+    {
+     "tool": {
+      "name": "Bash",
+      "input": {
+       "command": "echo \"$KILN_PORT\" >\"$WORK/.claude-calls/port-build.tmp\" && mv \"$WORK/.claude-calls/port-build.tmp\" \"$WORK/.claude-calls/port-build\" && await \"$WORK/.claude-calls/port-verify\""
+      }
+     }
+    },
     {
      "tool": {
       "name": "Write",
@@ -92,6 +107,14 @@ stdout 'func TestAT1'
  "verify": {
   "1": {
    "1": [
+    {
+     "tool": {
+      "name": "Bash",
+      "input": {
+       "command": "echo \"$KILN_PORT\" >\"$WORK/.claude-calls/port-verify.tmp\" && mv \"$WORK/.claude-calls/port-verify.tmp\" \"$WORK/.claude-calls/port-verify\" && await \"$WORK/.claude-calls/port-build\""
+      }
+     }
+    },
     {
      "tool": {
       "name": "Write",
