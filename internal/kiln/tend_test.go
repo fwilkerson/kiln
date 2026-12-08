@@ -572,3 +572,38 @@ func TestMonitorRunLeftFix(t *testing.T) {
 		})
 	}
 }
+
+// TestTendLandsAcceptedFix holds kiln tend of a monitor's accepted fix, whose landing stopped on a gate that fails at
+// main. Once the session makes the gate pass on main, kiln lands the fix again, as kiln accept would.
+func TestTendLandsAcceptedFix(t *testing.T) {
+	t.Parallel()
+	r, repo, dir := tendRepo(t, `{"gate": ["test ! -f broken"], "rounds": 1, "acceptanceTests": "acceptance/{spec}/"}`)
+	writeMonitor(t, repo, "docs", map[string]string{commandScript: "echo 'the docs, brought up to date' >docs.txt\n",
+		"monitor.json": `{"hours": 168, "mustAccept": true}`})
+	shell(t, repo, "git add . && git commit --quiet -m docs")
+	var out, waits, stopped, landed strings.Builder
+	if err := r.MonitorRun(t.Context(), "docs", &out); err != nil {
+		t.Fatalf("kiln monitor run answered %v, and said\n%s", err, &out)
+	}
+
+	waitsErr := r.Status(t.Context(), &waits)
+	shell(t, repo, "touch broken && git add broken && git commit --quiet -m 'break the gate'")
+	acceptErr := r.Accept(t.Context(), "docs", &out)
+	stoppedErr := r.Status(t.Context(), &stopped)
+	early := shell(t, repo, "git log --format=%H main -- docs.txt")
+	if !claim.Holds(waitsErr == nil, strings.Contains(waits.String(), "docs: waiting on the developer"),
+		acceptErr != nil, stoppedErr == nil, strings.Contains("\n"+stopped.String(), "\ndocs: stopped"), early == "") {
+		t.Fatalf("kiln status said\n%s\nkiln accept answered %v, then kiln status said\n%s\nmain's docs.txt came "+
+			"from %q; want the fix waiting, then stopped, with no docs.txt on main", &waits, acceptErr, &stopped, early)
+	}
+
+	writeAll(t, dir, map[string]string{"repair": "git rm --quiet broken && git commit --quiet -m 'fix: mend the gate'"})
+	err := r.Tend(t.Context(), "docs", Terminal{Out: &out, Err: io.Discard})
+	statusErr := r.Status(t.Context(), &landed)
+	docs := shell(t, repo, "git show main:docs.txt 2>&1 || true")
+	if !claim.Holds(err == nil, docs == "the docs, brought up to date", statusErr == nil,
+		!strings.Contains(landed.String(), "docs: stopped"), !strings.Contains(landed.String(), "docs: waiting")) {
+		t.Errorf("kiln tend answered %v, and said\n%s\nmain's docs.txt holds %q, and kiln status said\n%s\nwant the "+
+			"fix landed, neither stopped nor waiting", err, &out, docs, &landed)
+	}
+}

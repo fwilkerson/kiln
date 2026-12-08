@@ -1,24 +1,32 @@
-# A monitor runs inside a window, and never after it closed.
+# A monitor runs only inside one of its windows, and never after its window closed.
 
-# Given: two due monitors whose monitor.json each names a window. The machine's time zone is UTC. The second, closed,
-# ran before. Its window runs from 8 to 11, and it ran at 8, so it fell due at 8:30, while its window was open.
+# Given: three due monitors whose monitor.json each names a window. The machine's time zone is UTC. closed's window
+# runs from 8 to 11. It ran at 8, so it fell due at 8:30, while its window was open. nightly's window runs from 22 to
+# 6, and open's from 9 to 17.
 env TZ=UTC
 env KILN_NOW=2026-12-05T08:00:00Z
 exec kiln monitor run closed
 grep -count=1 'ran' $WORK/_given/closed.log
 
-# The clock is inside the first monitor's window, and after the close of the second's.
+# The clock is then 12:00: inside open's window, after the close of closed's, and before the opening of nightly's.
 env KILN_NOW=2026-12-05T12:00:00Z
 
-# When: kiln monitor daemon runs in the repository.
+# When: kiln monitor daemon runs in the repository. A look runs one monitor at a time, by name, so open's line marks
+# the look's end.
 exec sh _given/daemon .tmp/daemon.out &daemon&
 exec await .tmp/daemon.out '^(open: |kiln monitor daemon ended)'
 kill -INT daemon
 wait daemon
 
-# Then: the first monitor runs, and the second does not.
+# Then: the monitor inside its window runs. The one whose window closed does not run again, and neither does the one
+# whose window has yet to open.
 grep -count=1 'ran' $WORK/_given/open.log
 grep -count=1 'ran' $WORK/_given/closed.log
+! grep 'ran' $WORK/_given/nightly.log
+
+# kiln status says the monitor whose window has yet to open runs next when it opens.
+exec kiln status
+stdout '^nightly: .*, runs next after 2026-12-05 22:00$'
 
 -- .kiln/kiln.json --
 {"gate": ["true"]}
@@ -29,6 +37,13 @@ echo '{"fix": false, "summary": "all is well"}'
 true
 -- .kiln/monitors/closed/monitor.json --
 {"hours": 1, "windows": ["8-11"]}
+-- .kiln/monitors/nightly/check --
+echo ran >>"$WORK/_given/nightly.log"
+echo '{"fix": false, "summary": "all is well"}'
+-- .kiln/monitors/nightly/command --
+true
+-- .kiln/monitors/nightly/monitor.json --
+{"windows": ["22-6"]}
 -- .kiln/monitors/open/check --
 echo ran >>"$WORK/_given/open.log"
 echo '{"fix": false, "summary": "all is well"}'
@@ -37,6 +52,7 @@ true
 -- .kiln/monitors/open/monitor.json --
 {"windows": ["9-17"]}
 -- _given/closed.log --
+-- _given/nightly.log --
 -- _given/open.log --
 -- _given/daemon --
 # daemon runs kiln monitor daemon, and writes what it prints to $1. A SIGINT stops the daemon, then exits 0.

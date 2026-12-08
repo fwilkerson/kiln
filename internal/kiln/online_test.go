@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -277,5 +278,72 @@ func TestLostConnection(t *testing.T) {
 					tc.want)
 			}
 		})
+	}
+}
+
+// TestOfflineFixRunsNext holds a fix whose session fails once kiln has lost its connection. It notifies nothing, and
+// names no kiln tend. kiln status says the monitor runs at the next kiln monitor run. That run, with a connection
+// again, runs the check and a new fix.
+func TestOfflineFixRunsNext(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	off := filepath.Join(dir, "off")
+	// The API replies until the fix's session writes off, then closes each request, as with no connection.
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if exists(off) {
+			conn, _, _ := http.NewResponseController(w).Hijack()
+			_ = conn.Close()
+			return
+		}
+
+		w.WriteHeader(http.StatusNotFound)
+	}))
+
+	t.Cleanup(api.Close)
+	repo := t.TempDir()
+	shell(t, repo, "git init --quiet -b main && git config user.name t && git config user.email t@t")
+	writeAll(t, repo, map[string]string{agentFile(auditRole): "Read it.\n", configFile: `{"gate": ["true"], ` +
+		`"acceptanceTests": "a/{spec}/", "notify": "printf '%s\\n' \"$KILN_NOTICE\" >>.git/notices"}`})
+	writeMonitor(t, repo, "daily", map[string]string{monitorAgent: "Compare the docs with the code.\n",
+		"monitor.json": `{"hours": 24, "recheck": false}`,
+		checkScript:    "echo ran >>" + dir + "/checks\necho '{\"fix\": true, \"summary\": \"the docs drifted\"}'\n"})
+	shell(t, repo, "git add -A && git commit --quiet -m start")
+	r, err := Open(t.Context(), repo, append(os.Environ(), baseURLVar+"="+api.URL, nowVar+"=2026-11-14T10:00:00Z"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = removeTree(r.trees) })
+	// The first fix's session takes the connection away, then fails. Each later session replies.
+	script := "#!/bin/sh\ncat >/dev/null\necho call >>" + dir + "/calls\n" +
+		"if [ \"$(grep -c call " + dir + "/calls)\" = 1 ]; then touch " + off + "\n" +
+		`echo '{"type":"result","is_error":true,"result":"API Error: Connection error (ENOTFOUND)"}'; exit 1; fi` +
+		"\n" + `echo '{"type":"result","is_error":false,"result":"The docs are true again."}'` + "\n"
+	writeAll(t, dir, map[string]string{"claude": script})
+	shell(t, dir, "chmod +x claude")
+	r.claude = claude.New(claude.Config{Program: filepath.Join(dir, "claude"), Env: os.Environ(),
+		Sessions: filepath.Join(dir, "sessions")})
+	var ran, status strings.Builder
+	_ = r.MonitorRun(t.Context(), "", &ran)
+	statusErr := r.Status(t.Context(), &status)
+	shown := status.String()
+	if !claim.Holds(statusErr == nil, !exists(filepath.Join(repo, ".git", "notices")),
+		regexp.MustCompile(`(?m)^daily: no connection, last ran .*, runs at the next kiln monitor run$`).
+			MatchString(shown), !strings.Contains(shown, "kiln tend")) {
+		t.Errorf("kiln monitor run said\n%s\nkiln status answered %v, and said\n%s\nwant no notice, and daily with "+
+			"no connection, run at the next kiln monitor run, with no kiln tend", &ran, statusErr, shown)
+	}
+
+	// An hour later, kiln has a connection again.
+	if err := os.Remove(off); err != nil {
+		t.Fatal(err)
+	}
+
+	r.env = append(r.env, nowVar+"=2026-11-14T11:00:00Z")
+	_ = r.MonitorRun(t.Context(), "", &ran)
+	checks, calls := shell(t, dir, "grep -c ran checks"), shell(t, dir, "grep -c call calls")
+	if checks != "2" || calls != "2" {
+		t.Errorf("the check ran %s times, and claude %s times; want the check and a new fix run again, so 2 each. "+
+			"kiln monitor run said\n%s", checks, calls, &ran)
 	}
 }

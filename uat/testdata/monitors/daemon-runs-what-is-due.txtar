@@ -1,0 +1,96 @@
+# The daemon runs each monitor that is due and on, and one daemon alone runs in a repository.
+
+# Given: a repository with three monitors, and no daemon. daily ran, and is not yet due. fresh is due, and was turned
+# off, then on. dormant is due, and off. The repository has no pre-commit hook, so kiln doctor finds that problem and
+# exits 1.
+env KILN_NOW=2026-12-05T10:00:00Z
+exec kiln monitor run daily
+grep -count=1 'ran' $WORK/_given/daily.log
+! grep 'ran' $WORK/_given/fresh.log
+exec kiln monitor off dormant
+exec kiln monitor off fresh
+exec kiln monitor on fresh
+
+# When: the developer runs kiln doctor,
+exec exits 1 kiln doctor
+
+# Then: it notes that no daemon runs the monitors.
+stdout '^note: \.kiln/monitors/ holds monitors, but no kiln monitor daemon runs in this repository: run kiln monitor install, or run kiln monitor daemon$'
+
+# When: kiln monitor daemon runs in the repository, an hour later. A look runs one monitor at a time, by name, so
+# fresh's line marks the look's end.
+env KILN_NOW=2026-12-05T11:00:00Z
+exec sh _given/daemon .tmp/first.out &first&
+exec await .tmp/first.out '^(fresh: |kiln monitor daemon ended)'
+
+# Then: the due monitor that is on runs, though no one ran kiln monitor run. The monitor not yet due does not run,
+# and neither does the one that is off.
+grep -count=1 'ran' $WORK/_given/fresh.log
+grep -count=1 'ran' $WORK/_given/daily.log
+! grep 'ran' $WORK/_given/dormant.log
+
+# kiln status shows the monitor that is off, and no longer shows the one turned on again off.
+exec kiln status
+stdout '^dormant: .*, off$'
+stdout '^fresh: '
+! stdout '^fresh: .*, off$'
+
+# When: the developer starts kiln monitor daemon there again.
+exec sh _given/daemon .tmp/second.out &second&
+exec await .tmp/second.out '^(kiln monitor daemon already runs in this repository: waiting for it to exit|kiln monitor daemon ended)'
+
+# Then: the second says that a daemon already runs there, and waits.
+grep '^kiln monitor daemon already runs in this repository: waiting for it to exit$' .tmp/second.out
+kill -INT second
+wait second
+
+# When: the developer runs kiln doctor again, while the first daemon runs,
+exec exits 1 kiln doctor
+
+# Then: it notes nothing of the daemon.
+! stdout 'monitor daemon'
+! stdout 'holds monitors'
+
+# The first daemon still runs.
+! grep 'ended by itself' .tmp/first.out
+kill -INT first
+wait first
+
+# When: the developer runs kiln monitor run with the name of the monitor that is off.
+exec kiln monitor run dormant
+
+# Then: the monitor runs, and kiln status still shows it off.
+grep -count=1 'ran' $WORK/_given/dormant.log
+exec kiln status
+stdout '^dormant: .*, off$'
+
+-- .kiln/kiln.json --
+{"gate": ["true"]}
+-- .kiln/monitors/daily/check --
+echo ran >>"$WORK/_given/daily.log"
+echo '{"fix": false, "summary": "all is well"}'
+-- .kiln/monitors/daily/command --
+true
+-- .kiln/monitors/daily/monitor.json --
+{"hours": 24}
+-- .kiln/monitors/dormant/check --
+echo ran >>"$WORK/_given/dormant.log"
+echo '{"fix": false, "summary": "all is well"}'
+-- .kiln/monitors/dormant/command --
+true
+-- .kiln/monitors/fresh/check --
+echo ran >>"$WORK/_given/fresh.log"
+echo '{"fix": false, "summary": "all is well"}'
+-- .kiln/monitors/fresh/command --
+true
+-- _given/daily.log --
+-- _given/dormant.log --
+-- _given/fresh.log --
+-- _given/daemon --
+# daemon runs kiln monitor daemon, and writes what it prints to $1. A SIGINT stops the daemon, then exits 0.
+kiln monitor daemon >>"$1" 2>&1 &
+pid=$!
+trap 'kill -TERM $pid; wait $pid; exit 0' INT
+wait $pid
+echo "kiln monitor daemon ended by itself, with status $?" >>"$1"
+exit 1

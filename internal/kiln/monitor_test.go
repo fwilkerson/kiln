@@ -326,8 +326,8 @@ func TestAsksOnce(t *testing.T) {
 }
 
 // TestCommandThenAgent holds that a monitor's agent fixes what its command left failing. The agent's first message
-// holds the check's finding, and what the gate printed after the command. Main then holds
-// the command's work and the agent's.
+// holds the check's finding, and what the gate printed after the command. Main then holds the command's work and the
+// agent's. The commit that lands them has the agent's title, and its body names the monitor.
 func TestCommandThenAgent(t *testing.T) {
 	t.Parallel()
 	r, repo := scratchRepo(t)
@@ -341,12 +341,13 @@ func TestCommandThenAgent(t *testing.T) {
 		checkScript: "if [ -e deps.txt ]; then echo '{\"fix\": false, \"summary\": \"there\"}'; else " +
 			"echo 'finding: deps.txt is missing'; echo '{\"fix\": true, \"summary\": \"missing\"}'; fi\n"})
 	shell(t, repo, "git add -A && git commit --quiet -m start")
-	// The agent keeps its first message, and writes fix.txt. An audit finds nothing.
+	// The agent keeps its first message, writes fix.txt, and titles the commit. An audit finds nothing.
 	dir := t.TempDir()
 	fixing := "#!/bin/sh\ncase \"$*\" in *audit.md*) cat >/dev/null\n" +
 		`echo '{"type":"result","is_error":false,"result":"read 1 directory, found 0, reported 0"}'; exit;; esac` +
 		"\ncat >>" + dir + "/prompt\necho fixed >fix.txt\n" +
-		`echo '{"type":"result","is_error":false,"result":"Wrote fix.txt."}'` + "\n"
+		`printf '%s\n' '{"type":"result","is_error":false,"result":"Wrote fix.txt.\n` +
+		`{\"title\": \"fix(deps): add fix.txt\"}"}'` + "\n"
 	writeAll(t, dir, map[string]string{"claude": fixing})
 	shell(t, dir, "chmod +x claude")
 	r.claude = claude.New(claude.Config{Program: filepath.Join(dir, "claude"), Env: os.Environ(),
@@ -362,6 +363,11 @@ func TestCommandThenAgent(t *testing.T) {
 
 	if got := shell(t, repo, "git show main:deps.txt main:fix.txt"); got != "bumped\nfixed" {
 		t.Errorf("main holds %q, want the command's deps.txt and the agent's fix.txt", got)
+	}
+
+	if got := shell(t, repo, "git log -1 --format=%B main"); !claim.Holds(
+		strings.HasPrefix(got, "fix(deps): add fix.txt\n\n"), strings.Contains(got, "for the monitor deps")) {
+		t.Errorf("main's last commit says\n%s\nwant the agent's title, and a body that names the monitor deps", got)
 	}
 }
 
