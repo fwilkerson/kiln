@@ -21,3 +21,4 @@ Each spec the developer accepted, and the command that shows it in the commit th
 - Spec 17: One isolated workflow, side by side or in turn, for specs and monitors alike: `git show 839db823d9f9:.kiln/specs/workflows.md`
 - Spec 18: A monitor waits for a connection: `git show 9383b9241b33:.kiln/specs/offline.md`
 - Spec 20: kiln schedules its own monitors: `git show abef7c3ab529:.kiln/specs/daemon.md`
+- Spec 19: A session runs the app it builds: `git show 3e45a91e2450:.kiln/specs/app-server.md`
