@@ -333,7 +333,7 @@ func (s *scratch) amended(refs map[string]string) []string {
 func (s *scratch) checkouts(refs map[string]string) []string {
 	var there []string
 	of := func(what, name string) {
-		for _, role := range []string{"", ".audit-", ".gate-", ".verify-"} {
+		for _, role := range []string{"", ".audit-", ".verify-"} {
 			if name == role+string(s.subject) {
 				there = append(there, what+" "+role+"<name>")
 			}

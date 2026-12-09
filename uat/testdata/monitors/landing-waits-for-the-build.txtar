@@ -2,10 +2,10 @@
 # Only the built binary shows: kiln monitor run and kiln fire, each its own process, take turns at the landing gate.
 
 # Given: a monitor's fix ready to land: its work passed its gate, and its audit, the first, touches .tmp/auditing,
-# then waits for .tmp/fix-go. The gate, gate.sh, logs the checkout of each run in a .gate-* checkout.
+# then waits for .tmp/fix-go. The gate, gate.sh, logs whose work each run in the gate's checkout gates.
 exec sh -c 'exec kiln monitor run >.tmp/mon.out 2>&1' &mon&
 exec await .tmp/auditing
-grep -count=1 '^\.gate-notes$' .tmp/gates.log
+grep -count=1 '^notes$' .tmp/gates.log
 
 # A spec's build whose landing gate runs: x's second gate touches .tmp/landing, then waits for .tmp/land-go.
 exec kiln queue x
@@ -35,8 +35,8 @@ stdout '^x$'
 ! exec git cat-file -e main^:note.txt
 
 # Each ran its landing gate once: its gate of the work, then its landing gate.
-grep -count=2 '^\.gate-x$' .tmp/gates.log
-grep -count=2 '^\.gate-notes$' .tmp/gates.log
+grep -count=2 '^x$' .tmp/gates.log
+grep -count=2 '^notes$' .tmp/gates.log
 
 -- .kiln/kiln.json --
 {"gate": ["sh gate.sh"]}
@@ -51,11 +51,12 @@ Write the missing note.
 
 Write the note.
 -- gate.sh --
-d=$(basename "$PWD")
-case "$d" in .gate-*) ;; *) exit 0 ;; esac
+[ "$(basename "$PWD")" = .gate ] || exit 0
+# The fix's commit holds note.txt, and the build's holds x.txt without it.
+if [ -e note.txt ]; then d=notes; else d=x; fi
 log="$WORK/.tmp/gates.log"
 echo "$d" >>"$log"
-if [ "$d" = .gate-x ] && [ "$(grep -cxF .gate-x "$log")" -eq 2 ]; then
+if [ "$d" = x ] && [ "$(grep -cxF x "$log")" -eq 2 ]; then
   touch "$WORK/.tmp/landing"
   await "$WORK/.tmp/land-go"
 fi

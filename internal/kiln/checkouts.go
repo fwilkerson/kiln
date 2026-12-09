@@ -21,10 +21,10 @@ func (r *Repo) clone(name Spec, role string) git.Worktree {
 // sideBranch is the branch role's session of a build of the spec works on, in its clone.
 func (s Spec) sideBranch(role string) git.Branch { return git.Branch("kiln/" + string(s) + "." + role) }
 
-// dropCheckouts removes every checkout and branch a build of name made. They are the build's, the audit's and the
-// gate's worktrees, and the verify session's clone. The .main worktree stays, since every gate shares it.
+// dropCheckouts removes every checkout and branch a build of name made. They are the build's and the audit's
+// worktrees, and the verify session's clone. The .gate and .main worktrees stay, since every gate shares them.
 func (r *Repo) dropCheckouts(ctx context.Context, name Spec) error {
-	trees := []git.Worktree{r.tree(name), r.auditTree(name), r.gateTree(name), r.clone(name, verifyRole)}
+	trees := []git.Worktree{r.tree(name), r.auditTree(name), r.clone(name, verifyRole)}
 	return r.git.Remove(ctx, trees, name.branch(), name.sideBranch(verifyRole))
 }
 
@@ -134,8 +134,8 @@ func (r *Repo) blinds(name Spec, own, rival git.Worktree) (denyRead, allowRead, 
 		ofRepository = []string{r.top, r.common}
 	}
 
-	others := append([]string{string(rival), string(r.tree(name)), string(r.auditTree(name)), string(r.gateTree(name)),
-		filepath.Join(r.trees, mainTree)}, ofRepository...)
+	others := append([]string{string(rival), string(r.tree(name)), string(r.auditTree(name)),
+		filepath.Join(r.trees, gateTree), filepath.Join(r.trees, mainTree)}, ofRepository...)
 	denyRead = append([]string{r.trees}, ofRepository...)
 
 	if config := r.claudeConfig(); config != "" {

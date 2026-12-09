@@ -109,15 +109,15 @@ kiln keeps its own files out of the working tree. Main is the branch named main:
 	  <repo>-<8 hex>/              <trees>, the repository's checkouts, named for its directory and git common dir
 	    <name>/                    a build's or a fix's worktree on kiln/<name>, where its code session works
 	    .audit-<name>/             the audit's worktree, at the build's commit
-	    .gate-<name>/              where the gate runs, at the build's commit
+	    .gate/                     where the gate runs, at a build's commit
 	    .verify-<name>/            the verify session's clone, in build-and-verify or verify-first
 	    .main/                     where the gate runs at main
 	    .gauges/                   where gauges are read after a landing
 	    .monitor-check/            where a monitor's check runs, or its gauge
 
 kiln removes every checkout a build made once it lands, is accepted, rejected or queued anew. A build that stopped,
-or waits on its branch, keeps them. Only a kiln that holds commands.lock uses .main or .gauges. Only the kiln that
-holds the monitors' lane uses .monitor-check.
+or waits on its branch, keeps them. Only a kiln that holds commands.lock uses .gate, .main or .gauges. Only the kiln
+that holds the monitors' lane uses .monitor-check.
 
 A script is a command kiln runs from the project's files. That is each command of gate and writablePathCommands, each
 script of a monitor, and the notify program. $KILN holds the path of the kiln that runs each. A script runs
@@ -332,6 +332,10 @@ failure that names no test is never excused. With JUnit XML, a run cut short fai
 run at the build's commit. kiln keeps the last 16 KiB of each command's output. It runs them at main again only once
 main or the commands change. The gate holds commands.lock, with the check or gauge it reads, so no gate runs beside
 another. Its line in the ledger starts once it holds the lock, so a build's time counts no wait.
+
+Every build's gate runs in one worktree, .gate, and main's in .main. kiln sets each file's time there from git's ID
+of the file's content. Go test keeps each package's result by the times of the files the test read. So a gate reads
+the result of each package whose files stand as when a gate last tested them there.
 
 The gate also fails on a change to a guarded path, however the path was written. A session's hook refuses an Edit
 or a Write there before it happens. Each name is folded as APFS folds it:

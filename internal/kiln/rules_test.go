@@ -2186,22 +2186,31 @@ func namedIn(t *testing.T, next string, rec *record) []string {
 }
 
 // TestGateSeesTheCommit holds that the gate judges what lands. A file git ignores, which the session left in its
-// worktree, is not there when the gate runs. A file the commit holds is, and the session's file stays.
+// worktree, is not there when the gate runs. A file the commit holds is, and the session's file stays. Every gate runs
+// in one worktree, where a later gate finds no file an earlier gate left.
 func TestGateSeesTheCommit(t *testing.T) {
 	t.Parallel()
 	b, _, _ := landingBuild(t)
 	head := git.Rev(shell(t, string(b.tree), `echo '*.golden' >.gitignore && echo 42 >want.golden && `+
 		`echo kept >kept.txt && git add -A && git commit --quiet -m work && git rev-parse HEAD`))
-	c := config{Gate: []string{"test -e kept.txt", "test -e want.golden"}}
-	checks, err := b.r.atCommit(t.Context(), "x", head, c)
-	if err != nil || len(checks) != 2 {
-		t.Fatalf("the gate answered %v, and checked %+v; want its two commands checked", err, checks)
+	held := heldBy(t, b.r)
+	c := config{Gate: []string{"test -e kept.txt", "test -e want.golden", "echo 1 >left.golden"}}
+	checks, err := held.atCommit(t.Context(), head, c)
+	if err != nil || len(checks) != 3 {
+		t.Fatalf("the gate answered %v, and checked %+v; want its three commands checked", err, checks)
+	}
+
+	later, err := held.atCommit(t.Context(), head, config{Gate: []string{"pwd", "test -e left.golden"}})
+	if err != nil || len(later) != 2 {
+		t.Fatalf("a later gate answered %v, and checked %+v; want its two commands checked", err, later)
 	}
 
 	_, stays := os.Stat(filepath.Join(string(b.tree), "want.golden"))
-	if !claim.Holds(checks[0].Exit == 0, checks[1].Exit != 0, stays == nil) {
-		t.Errorf("the gate checked %+v; the session's want.golden is %v; want kept.txt seen, "+
-			"want.golden unseen, and the session's want.golden kept", checks, stays)
+	shared := strings.HasSuffix(strings.TrimSpace(later[0].Output), string(filepath.Separator)+gateTree)
+	if !claim.Holds(checks[0].Exit == 0, checks[1].Exit != 0, stays == nil, shared, later[1].Exit != 0) {
+		t.Errorf("the gate checked %+v, and a later gate %+v; the session's want.golden is %v; want kept.txt seen, "+
+			"want.golden unseen, the session's want.golden kept, and the later gate in %s without left.golden",
+			checks, later, stays, gateTree)
 	}
 }
 

@@ -687,7 +687,7 @@ func (s *scratch) problems(f flow) []string {
 
 	// The worktrees that no one build owns stay.
 	for _, tree := range s.worktrees() {
-		if !slices.Contains([]string{".main", ".gauges", ".monitor-check"}, tree) {
+		if !slices.Contains([]string{".gate", ".main", ".gauges", ".monitor-check"}, tree) {
 			found = append(found, "a worktree is left behind: "+tree)
 		}
 	}

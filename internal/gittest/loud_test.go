@@ -78,6 +78,7 @@ var loud = map[string]func(ctx context.Context, h *History, main git.Rev) error{
 	"Remove":    func(ctx context.Context, h *History, main git.Rev) error { return h.Remove(ctx, nil, "b") },
 	"Reset":     func(ctx context.Context, h *History, main git.Rev) error { return h.Reset(ctx, "w", main) },
 	"Restore":   func(ctx context.Context, h *History, main git.Rev) error { return h.Restore(ctx, "w", main, "f") },
+	"Stamp":     func(ctx context.Context, h *History, main git.Rev) error { return h.Stamp(ctx, "w") },
 	"Commit":    func(ctx context.Context, h *History, main git.Rev) error { return second(h.Commit(ctx, "w", "m")) },
 	"Diff":      func(ctx context.Context, h *History, main git.Rev) error { return second(h.Diff(ctx, main, main)) },
 	"EmptyTree": func(ctx context.Context, h *History, main git.Rev) error { return second(h.EmptyTree(ctx)) },

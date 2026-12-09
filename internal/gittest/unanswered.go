@@ -99,6 +99,11 @@ func (h *History) Shortstat(context.Context, git.Rev, git.Rev) (git.Shortstat, e
 	return git.Shortstat{}, h.lacks("Shortstat")
 }
 
+// Stamp fails the test, since the stand-in holds no worktree.
+func (h *History) Stamp(context.Context, git.Worktree) error {
+	return h.lacks("Stamp")
+}
+
 // Status fails the test, since the stand-in holds no worktree.
 func (h *History) Status(context.Context, git.Worktree) (git.Rev, []string, error) {
 	return "", nil, h.lacks("Status")

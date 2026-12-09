@@ -54,6 +54,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/fwilkerson/kiln/internal/crash"
 	"github.com/fwilkerson/kiln/internal/proc"
@@ -466,6 +467,57 @@ func (g *Git) Detached(ctx context.Context, path Worktree, commit Rev) error {
 	}
 
 	return nil
+}
+
+// Stamp sets the time of each file and directory checked out at path from git's ID of its content. A time then moves
+// only when the content does, however often the worktree is made. Go test keeps a result by the time of each file the
+// test read. So a result stands while the content does.
+func (g *Git) Stamp(ctx context.Context, path Worktree) error {
+	path = g.at(path)
+	root, err := g.line(ctx, path, "rev-parse", "HEAD^{tree}")
+	if err != nil {
+		return err
+	}
+
+	listed, err := g.in(ctx, path, "ls-tree", "-r", "-t", "-z", "HEAD")
+	if err != nil {
+		return err
+	}
+
+	if err := stamp(string(path), root); err != nil {
+		return err
+	}
+
+	for entry := range strings.SplitSeq(listed, "\x00") {
+		// An entry is its mode, its type and its ID, then a tab and its path. A symbolic link's time is its target's.
+		meta, name, ok := strings.Cut(entry, "\t")
+		if !ok || strings.HasPrefix(meta, linkMode) {
+			continue
+		}
+
+		if err := stamp(filepath.Join(string(path), name), meta[strings.LastIndexByte(meta, ' ')+1:]); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// linkMode is the mode git lists a symbolic link with.
+const linkMode = "120000"
+
+// stampEpoch is the time a stamp counts from, the start of the year 2000, in Unix seconds.
+const stampEpoch = 946684800
+
+// stamp sets file's time from id. Its first 28 bits count seconds from stampEpoch, eight years at most.
+func stamp(file, id string) error {
+	seconds, err := strconv.ParseInt(id[:min(7, len(id))], 16, 64)
+	if err != nil {
+		return fmt.Errorf("git's ID %q of %s: %w", id, file, err)
+	}
+
+	at := time.Unix(stampEpoch+seconds, 0)
+	return os.Chtimes(file, at, at)
 }
 
 // addWorktree runs git worktree add with args. It checks the worktree out with each symbolic link as a plain file

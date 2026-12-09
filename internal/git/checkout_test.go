@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -175,6 +176,65 @@ func TestDetached(t *testing.T) {
 	if err := g.Detached(t.Context(), git.Worktree(tree), "main"); err != nil {
 		t.Errorf("kiln could not make again a worktree deleted by hand: %v", err)
 	}
+}
+
+// TestStamp holds that a stamped worktree's times follow its content. A file's time stands when the worktree is made
+// again, and when a later commit leaves the file alone. It moves with the file's content, and so does its directory's.
+func TestStamp(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	sh(t, repo, "git init --quiet -b main && git config user.name t && git config user.email t@t")
+	sh(t, repo, "mkdir d && echo one >d/a.txt && echo two >b.txt && git add . && git commit --quiet -m first")
+	g, err := git.New(repo, os.Environ())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tree := filepath.Join(t.TempDir(), "tree")
+	first := stampedTimes(t, g, tree, "main")
+	if err := os.RemoveAll(tree); err != nil {
+		t.Fatal(err)
+	}
+
+	again := stampedTimes(t, g, tree, "main")
+	sh(t, repo, "echo three >d/a.txt && git commit --quiet -am second")
+	second, back := stampedTimes(t, g, tree, "main"), stampedTimes(t, g, tree, "main~1")
+	var moved []int
+	for i := range first {
+		if second[i] != first[i] {
+			moved = append(moved, i)
+		}
+	}
+
+	stands := again == first && back == first
+	if !stands || !slices.Equal(moved, []int{0, 2, 3}) {
+		t.Errorf("the times of d/a.txt, b.txt, d and the worktree are\n%v at first\n%v made again\n%v once a commit "+
+			"changed d/a.txt\n%v back at the first commit\nwant the first, second and fourth lines alike, and each "+
+			"time of the third moved but b.txt's", first, again, second, back)
+	}
+}
+
+// stampedTimes are the times of d/a.txt, b.txt, d and tree, once tree holds commit and g stamped it.
+func stampedTimes(t *testing.T, g *git.Git, tree string, commit git.Rev) (at [4]time.Time) {
+	t.Helper()
+	if err := g.Detached(t.Context(), git.Worktree(tree), commit); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := g.Stamp(t.Context(), git.Worktree(tree)); err != nil {
+		t.Fatal(err)
+	}
+
+	for i, name := range []string{"d/a.txt", "b.txt", "d", "."} {
+		info, err := os.Stat(filepath.Join(tree, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		at[i] = info.ModTime()
+	}
+
+	return at
 }
 
 // TestCheckoutWaits holds that a checkout waits while another kiln adds or removes a worktree. Each such call writes

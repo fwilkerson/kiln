@@ -33,6 +33,7 @@ type gitPort interface {
 	Shortstat(ctx context.Context, from, to git.Rev) (git.Shortstat, error)
 	Show(ctx context.Context, at git.Rev, path string) ([]byte, bool, error)
 	ShowTip(ctx context.Context, branch git.Branch, paths ...string) (git.Rev, map[string][]byte, error)
+	Stamp(ctx context.Context, path git.Worktree) error
 	Status(ctx context.Context, checkout git.Worktree) (git.Rev, []string, error)
 	Tip(ctx context.Context, branch git.Branch) (git.Rev, error)
 	Tree(ctx context.Context, at git.Rev, dir string) ([]git.Entry, error)

@@ -373,7 +373,7 @@ func (held commands) gate(ctx context.Context, guards ...guard) (verdict, error)
 	}
 
 	// No session runs while the gate does, so the first guard's checkout still holds the commit refused read.
-	tip, err := r.atCommit(ctx, guards[0].spec, heads[0], c)
+	tip, err := held.atCommit(ctx, heads[0], c)
 	if err != nil {
 		return verdict{}, err
 	}
@@ -394,16 +394,27 @@ func (held commands) gate(ctx context.Context, guards ...guard) (verdict, error)
 	return v, nil
 }
 
-// atCommit runs c's gate on head, the commit checked out at spec's checkout, in the gate's own worktree. The gate
-// then judges what lands. It never sees a file the session left that the commit lacks. The session's worktree stays
-// as it was.
-func (r *Repo) atCommit(ctx context.Context, spec Spec, head git.Rev, c config) ([]check, error) {
-	tree := r.gateTree(spec)
-	if err := r.git.Detached(ctx, tree, head); err != nil {
+// atCommit runs c's gate on head, a build's commit, in the worktree every build's gate shares. The gate then judges
+// what lands. It never sees a file that the commit lacks, a session's or an earlier gate's. The session's worktree
+// stays as it was.
+func (held commands) atCommit(ctx context.Context, head git.Rev, c config) ([]check, error) {
+	tree, err := held.stampedTree(ctx, gateTree, head)
+	if err != nil {
 		return nil, err
 	}
 
-	return runChecks(ctx, tree, c.Gate, c.shell(r.env))
+	return runChecks(ctx, tree, c.Gate, c.shell(held.r.env))
+}
+
+// stampedTree is scratchTree, with each file's time set from the file's content, as git.Stamp says. The gate's
+// commands run in one. So go test reads from its cache each package whose files stand as a gate last tested them.
+func (held commands) stampedTree(ctx context.Context, name string, at git.Rev) (git.Worktree, error) {
+	tree, err := held.scratchTree(ctx, name, at)
+	if err != nil {
+		return tree, err
+	}
+
+	return tree, held.r.git.Stamp(ctx, tree)
 }
 
 // refused says, by path, why the build may not change each path judgedPaths lists. Those are the paths its work
@@ -576,8 +587,8 @@ func (held commands) atMain(ctx context.Context, main git.Rev, c config, tip []c
 		return checks, false, nil
 	}
 
-	tree := git.Worktree(filepath.Join(r.trees, mainTree))
-	if err := r.git.Detached(ctx, tree, main); err != nil {
+	tree, err := held.stampedTree(ctx, mainTree, main)
+	if err != nil {
 		return nil, false, err
 	}
 
