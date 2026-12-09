@@ -1,4 +1,7 @@
 {
+  "env": {
+    "GOFLAGS": "-timeout=30m"
+  },
   "hooks": {
     "PostToolUse": [
       {
