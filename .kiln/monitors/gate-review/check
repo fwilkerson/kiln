@@ -1,0 +1,83 @@
+#!/bin/sh
+# The check of the gate-review monitor. It asks once for a review of the gate's time, a week after kiln's gate began
+# to run every build in one checkout. It prints the gate's seconds before and since, from kiln's ledger, for the
+# monitor's agent. Its last line is the JSON object kiln reads.
+#
+#   sh .kiln/monitors/gate-review/check [days] [builds]     7 days and 10 builds by default
+#
+# One release of kiln began to run the gate in one checkout, and to keep each package's seconds on a gate's line. So
+# the first gate line that holds a package's seconds marks the start. The check asks once the start is days old, and
+# builds builds have gated since. It asks no more once the ledger holds its review. kiln runs this script by its path,
+# .kiln/monitors/<name>/check, so its directory names the monitor.
+set -eu
+export LC_ALL=C
+
+monitor=$(basename "$(dirname "$0")")
+days=${1:-7}
+builds=${2:-10}
+# kiln is the kiln that runs this check, or the one on the PATH where the developer runs it by hand.
+kiln=${KILN:-kiln}
+
+# A failed kiln ledger fails the check, rather than reading as no gate.
+lines=$("$kiln" ledger --kind gate)
+start=$(printf '%s\n' "$lines" | jq -rs 'map(select(.packages != null)) | .[0].at // empty')
+if [ -z "$start" ]; then
+  echo "{\"fix\": false, \"summary\": \"no gate's line holds a package's seconds yet\"}"
+  exit 0
+fi
+
+# since holds the line of each gate from the start on. before holds the gates of as many builds, the last before it.
+since=$(printf '%s\n' "$lines" | jq -c --arg start "$start" 'select(.at >= $start)')
+count=$(printf '%s\n' "$since" | jq -rs 'group_by(.build) | length')
+before=$(printf '%s\n' "$lines" | jq -cs --arg start "$start" --argjson count "$count" 'map(select(.at < $start))
+  | group_by(.build) | sort_by(map(.at) | min) | .[-$count:] | add // [] | .[]')
+
+# mean prints the mean, over the builds the gates read gated, of a build's seconds in gates.
+mean() { jq -rs 'group_by(.build) | map(map(.seconds) | add) | if length == 0 then 0 else add / length | round end'; }
+was=$(printf '%s\n' "$before" | mean)
+now=$(printf '%s\n' "$since" | mean)
+change=$(awk -v a="$was" -v b="$now" 'BEGIN {
+  if (a > 0) printf "%+.0f%%", (b - a) * 100 / a
+  else printf "with no build before"
+}')
+age=$(jq -n --arg start "$start" 'now - ($start | fromdate) | . / 86400 | floor')
+numbers="the gates of a build took ${was}s over the $count builds before, and ${now}s over the $count since, $change"
+
+reviewed=$("$kiln" ledger --kind monitor --name "$monitor")
+reviewed=$(printf '%s\n' "$reviewed" | jq -r 'select(.found == "fix") | .at[0:10]' | tail -n 1)
+if [ -n "$reviewed" ]; then
+  echo "{\"fix\": false, \"summary\": \"reviewed on $reviewed; $numbers\"}"
+  exit 0
+fi
+
+if [ "$age" -lt "$days" ] || [ "$count" -lt "$builds" ]; then
+  echo "{\"fix\": false, \"summary\": \"$numbers; the review waits for $days days and $builds builds\"}"
+  exit 0
+fi
+
+# kinds prints, for the gates read, each kind of gate: how many ran, their median seconds, and their minutes in all.
+kinds() {
+  jq -rs 'group_by(.build) | map(sort_by(.at) | to_entries | map(.value + {first: (.key == 0)})) | add // []
+    | map(. + {kind: (if .first then "a build'"'"'s first gate" elif .landing then "a landing'"'"'s gate"
+        else "a later gate of the work" end)})
+    | group_by(.kind)[] | [length, (map(.seconds) | sort | .[length / 2 | floor] | round),
+        (map(.seconds) | add / 60 | round), .[0].kind] | @tsv' |
+    awk -F'\t' '{ printf "  %4d gates  median %4ds  %5d min  %s\n", $1, $2, $3, $4 }'
+}
+
+echo "The start is $start, $age days ago: the first gate whose line holds a package's seconds."
+echo "In gates, $numbers."
+echo
+echo "The $count builds before, by kind of gate:"
+printf '%s\n' "$before" | kinds
+echo "The $count builds since:"
+printf '%s\n' "$since" | kinds
+echo
+echo "The packages whose tests ran in the gates since, by their minutes in all. A package read from Go's test cache"
+echo "did not run:"
+printf '%s\n' "$since" | jq -rs 'length as $gates | map(.packages // {} | to_entries[]) | group_by(.key)
+  | map([(map(.value) | add / 60), length, $gates, (map(.value) | sort | .[length / 2 | floor]), .[0].key])
+  | sort_by(-.[0]) | .[:10][] | @tsv' |
+  awk -F'\t' '{ printf "  %6.1f min  ran in %3d of %3d gates  median %6.1fs  %s\n", $1, $2, $3, $4, $5 }'
+echo
+echo "{\"fix\": true, \"summary\": \"$age days of one gate checkout: $numbers\"}"

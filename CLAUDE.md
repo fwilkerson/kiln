@@ -15,7 +15,8 @@ for macOS. Its code builds, and its tests pass, on Linux too: `sh tools/linux/ru
   of changed packages against their code. `code-health` refactors the files `go tool health` scores lowest, as its
   `gauge` lists them. `inspect` clears the findings of GoLand's inspections in the files its `gauge` lists. `gate-time`
   makes the tests faster once the gate's times in kiln's ledger rise. `suite` runs the gate's commands at main each
-  day with Go's test cache off, and finds why a test fails there. `deps` requires each module's newest release at
+  day with Go's test cache off, and finds why a test fails there. `gate-review` asks once for a review of the gate's
+  time, a week after the gate began to run in one checkout. `deps` requires each module's newest release at
   least 7 days old, and writes `docs/guide.md` again when the practices module moves. `vuln` requires the fixed version
   of each module whose vulnerable function the code calls, as `go tool govulncheck` reports. `init` runs `kiln init`, as
   the checkout's code builds it, while kiln's own `.kiln/` is behind the defaults. Its fix lands what `kiln init`
