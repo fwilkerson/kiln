@@ -540,7 +540,7 @@ var systems = []string{
 }
 
 // systemCondition matches testscript's condition on the system, such as [linux] or [!darwin].
-var systemCondition = regexp.MustCompile(`\[!?(linux|darwin)\]`)
+var systemCondition = regexp.MustCompile(`\[!?(linux|darwin)]`)
 
 // systemConstraint matches a build constraint that names a system.
 var systemConstraint = regexp.MustCompile(`(?m)^//go:build .*\b(linux|darwin)\b`)

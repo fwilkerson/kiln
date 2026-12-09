@@ -392,7 +392,7 @@ func (r *Repo) diagnoseTools(ctx context.Context, c config, monitored bool, d *d
 const launchdPath = "/usr/bin:/bin:/usr/sbin:/sbin"
 
 // diagnoseDaemon reads the login shell's environment as a look of kiln monitor daemon would, from what launchd gives
-// a job. A read that fails is a problem. Otherwise it notes each program of c that the daemon finds at another path
+// a job. A read that fails is a problem. Otherwise, it notes each program of c that the daemon finds at another path
 // than r's environment does. It notes each command of writablePathCommands that prints other paths under the daemon.
 // It answers an error only once ctx ends, since readLogin answers each other failure as a *loginFailed.
 func (r *Repo) diagnoseDaemon(ctx context.Context, c config, d *diagnosis) error {

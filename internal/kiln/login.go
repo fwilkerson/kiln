@@ -131,7 +131,7 @@ func (r *Repo) inLogin(l login) {
 }
 
 // daemonLook reads the login shell's environment, as readLogin does, when r's environment holds DaemonVar. It makes
-// the read r's environment, as inLogin does. It answers nil then, and nil with no DaemonVar. Otherwise it answers
+// the read r's environment, as inLogin does. It answers nil then, and nil with no DaemonVar. Otherwise, it answers
 // readLogin's error.
 func (r *Repo) daemonLook(ctx context.Context) error {
 	if envValue(r.env, DaemonVar) == "" {
