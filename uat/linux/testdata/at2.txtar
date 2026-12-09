@@ -1,0 +1,61 @@
+# A session's orphan is killed on Linux.
+[!linux] skip
+
+# Given: on Linux, a build whose session starts a process in the build's checkout. The process outlives the shell
+# that started it, and leaves that shell's process group.
+# setsid puts the process in a session and group of its own. The session's second step waits for its pid file.
+exec kiln queue x
+
+# When: the session ends.
+# subreaper adopts an orphan that no keeper adopted, as the user's manager does under systemd, so it lives on.
+exec subreaper kiln fire
+
+# Then: the process no longer runs.
+exec sh _given/gone
+-- .kiln/specs/x.md --
+### 1. X answers
+
+- **Given**: nothing.
+- **When**: X is called.
+- **Then**: it answers 42.
+-- claude.json --
+{
+  "build": {"1": {"1": [
+    {"tool": {"name": "Bash", "input": {"command": "setsid sh -c 'echo $$ >\"$WORK/orphan.pid\"; exec sleep 600' >/dev/null 2>&1 &"}}},
+    {"tool": {"name": "Bash", "input": {"command": "await \"$WORK/orphan.pid\""}}},
+    {"tool": {"name": "Bash", "input": {"command": "cp -R \"$WORK/_given/x/.\" ."}}},
+    {"result": {"result": "Built x."}}
+  ]}},
+  "audit": {"1": {"1": [{"result": {"audit": {"read": 1}}}]}}
+}
+-- _given/gone --
+# gone passes when /proc holds no process of the pid in $WORK/orphan.pid, or holds it as a zombie, state Z.
+# It kills a process that still runs, so a failed run leaves none behind.
+pid=$(cat "$WORK/orphan.pid")
+case $pid in ''|*[!0-9]*) echo "orphan.pid holds no pid: $pid"; exit 1 ;; esac
+# The state is the first field after the last ")", since the program's name may hold one.
+state=$(sed 's/.*) //' "/proc/$pid/stat" 2>/dev/null | cut -d' ' -f1)
+case $state in ''|Z) exit 0 ;; esac
+echo "process $pid still runs, in state $state"
+kill -KILL "$pid"
+exit 1
+-- _given/x/x.go --
+// Package scratch is where kiln's builds land.
+package scratch
+
+// X answers 42.
+func X() int { return 42 }
+-- _given/x/acceptance/x/x_test.go --
+package x_test
+
+import (
+	"testing"
+
+	"example.com/scratch"
+)
+
+func TestAT1(t *testing.T) {
+	if got := scratch.X(); got != 42 {
+		t.Fatalf("X answers %d, want 42", got)
+	}
+}

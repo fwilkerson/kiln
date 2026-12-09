@@ -19,7 +19,7 @@ func TestDoctor(t *testing.T) {
 	for name, tc := range map[string]doctorCase{
 		"kiln init's files": {want: []string{"found no problem"}},
 		"each refusal of kiln.json at once": {
-			change: `sed -i '' 's|"rounds": 3|"rounds": -1|; s|"proxy.golang.org"|"https://x.org/"|' .kiln/kiln.json`,
+			change: edit(`'s|"rounds": 3|"rounds": -1|; s|"proxy.golang.org"|"https://x.org/"|'`, ".kiln/kiln.json"),
 			want: []string{`names -1 rounds: name 0 or more`, `names the host "https://x.org/": name a bare host`,
 				"note: .kiln/kiln.json differs from main's in allowedHosts, rounds: kiln acts on main's"},
 		},
@@ -32,7 +32,7 @@ func TestDoctor(t *testing.T) {
 		"a key spelled in other letters": {change: withKeys(`"Workflow": "split",`),
 			want: []string{`"Workflow"`}},
 		"scripts the shell expands or ends early": {
-			change: `sed -i '' 's|"go vet ./..."|"~/bin/vet ./...", "./x.sh;go vet ./..."|' .kiln/kiln.json && ` +
+			change: edit(`'s|"go vet ./..."|"~/bin/vet ./...", "./x.sh;go vet ./..."|'`, ".kiln/kiln.json") + ` && ` +
 				`printf '#!/bin/sh\n' >x.sh && chmod +x x.sh`,
 			want: []string{"note: .kiln/kiln.json differs from main's in gate", "found no problem"}},
 		"an agent the working tree lacks": {change: "rm .kiln/agents/audit.md",
@@ -123,11 +123,11 @@ func TestDoctorMainAndTools(t *testing.T) {
 		"an object's keys reordered, and nothing else": {
 			change: withKeys(`"mcpServers": {"docs": {"command": "a", "args": []}},`) +
 				` && git commit --quiet --no-verify -am mcp && ` +
-				`sed -i '' 's|{"command": "a", "args": \\[\\]}|{"args": [], "command": "a"}|' .kiln/kiln.json`,
+				edit(`'s|{"command": "a", "args": \\[\\]}|{"args": [], "command": "a"}|'`, ".kiln/kiln.json"),
 			want: []string{"found no problem"}},
 		"kiln.json main lacks": {change: "git rm --quiet --cached .kiln/kiln.json && git commit --quiet --no-verify -m x",
 			want: []string{"main holds no .kiln/kiln.json, which kiln reads there: commit it to main"}},
-		"a key kiln.json changed, and no problem": {change: `sed -i '' 's/"rounds": 3/"rounds": 2/' .kiln/kiln.json`,
+		"a key kiln.json changed, and no problem": {change: edit(`'s/"rounds": 3/"rounds": 2/'`, ".kiln/kiln.json"),
 			want: []string{"note: .kiln/kiln.json differs from main's in rounds", "found no problem"}},
 		"no branch main": {change: "git branch -m master", want: []string{"kiln builds on the branch main"}},
 		"no claude":      {noClaude: true, want: []string{"claude is not on the PATH"}},
@@ -221,7 +221,7 @@ func (tc doctorCase) doctor(t *testing.T, repo string) {
 
 // withKeys is a shell command that adds keys, JSON members each followed by a comma, to the top of kiln.json.
 func withKeys(keys string) string {
-	return `sed -i '' '1s|{|{ ` + keys + `|' .kiln/kiln.json`
+	return edit(`'1s|{|{ `+keys+`|'`, ".kiln/kiln.json")
 }
 
 // TestDoctorWritesNothing holds that kiln doctor leaves the working tree, and git's directory, as they were.

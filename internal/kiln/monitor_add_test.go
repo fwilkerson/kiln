@@ -204,7 +204,7 @@ func TestCompleteSkipsAdded(t *testing.T) {
 func TestMonitorUpdates(t *testing.T) {
 	t.Parallel()
 	const check = ".kiln/monitors/deps/check"
-	allFine := "sed -i '' 's/\"fine\"/\"all fine\"/' check"
+	allFine := edit(`'s/"fine"/"all fine"/'`, "check")
 	tests := []struct {
 		name, ship, edit string
 		said             string   // a line kiln init prints
@@ -216,10 +216,10 @@ func TestMonitorUpdates(t *testing.T) {
 		{name: "an unchanged file takes the new source", ship: allFine, said: "updated " + check, behind: true,
 			holds: []string{"all fine"}},
 		{name: "an edited file keeps the edit, and takes the new source", ship: allFine,
-			edit: "sed -i '' 's/^# The check of the deps monitor./# Our check./' " + check, said: "merged " + check + "\n",
+			edit: edit("'s/^# The check of the deps monitor./# Our check./'", check), said: "merged " + check + "\n",
 			behind: true, holds: []string{"# Our check.", "all fine"}, lacks: []string{"<<<<<<<"}},
 		{name: "an edit the source's change touches is a conflict", ship: allFine,
-			edit: "sed -i '' 's/\"fine\"/\"ok\"/' " + check, behind: true,
+			edit: edit(`'s/"fine"/"ok"/'`, check), behind: true,
 			said:  "merged " + check + ", with conflicts: resolve them before you commit it",
 			holds: []string{"<<<<<<< " + check + "\n", "\"ok\"", "all fine"}},
 		{name: "a file the source gains is written, as kiln monitor add would",

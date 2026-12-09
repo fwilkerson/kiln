@@ -1,4 +1,6 @@
 # The job keeps the daemon running.
+# launchd and plutil exist on macOS alone.
+[!darwin] skip
 
 # Given: a repository, on a Mac. A stand-in launchctl, first on the PATH, loads nothing.
 chmod 755 _given/bin/launchctl

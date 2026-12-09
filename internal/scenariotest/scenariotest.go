@@ -47,8 +47,10 @@
 //	$WORK-home/                  HOME, so kiln's worktrees and caches are the script's own; its git config is
 //	                             hometest's, with no automatic maintenance
 //
-//	PATH              kiln, built from cmd/kiln, then claude, the scripted one, await and exits
+//	PATH              kiln, built from cmd/kiln, then claude, the scripted one, await, exits and subreaper
 //	KILN_REPO         the checkout of kiln the test runs in, for a script that works on kiln's own repository
+//	KILN_CACHE        kiln's directory under the user's cache directory of HOME: Library/Caches/kiln on macOS,
+//	                  .cache/kiln on Linux
 //	GOCACHE           the developer's, with GOMODCACHE and GOPATH; Go runs offline, as GOPROXY=off,
 //	                  GOTOOLCHAIN=local and GOFLAGS=-buildvcs=false say
 //	GOFLAGS           -trimpath too, so a gate reuses what another script's gate compiled and vetted, from
@@ -71,8 +73,15 @@
 //
 // await is on the PATH of kiln, of its sessions and of its gates too. A scripted step or a gate waits the same way.
 // await looks at its file every 20 ms. A scripted claude has no limit of its own. Every await and scripted claude
-// ends once the test process ends, so none outlives the run. Where kqueue cannot watch the test process, an await
-// or a scripted claude asks once a second whether it runs.
+// ends once the test process ends, so none outlives the run. On Linux, or where kqueue cannot watch the test
+// process, each await and scripted claude polls it once a second.
+//
+// On Linux, a script runs a command under subreaper, which makes itself a subreaper and exits as the command did. An
+// orphan that kiln did not adopt then lives on as the child of subreaper, as under systemd. So the script fails for
+// a kiln that leaves an orphan:
+//
+//	[!linux] skip
+//	exec subreaper kiln fire
 //
 // A script expects kiln to fail through exits, which passes when its program ends with the status named:
 //
@@ -118,6 +127,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -139,6 +149,8 @@ func Main(m *testing.M, tags ...string) {
 		"claude": func() { os.Exit(claudeMain()) },
 		"await":  func() { os.Exit(awaitMain()) },
 		"exits":  func() { os.Exit(exitsMain()) },
+		// subreaper runs on Linux alone.
+		"subreaper": func() { os.Exit(subreaperMain()) },
 	})
 }
 
@@ -354,6 +366,7 @@ func ready(work string, setenv func(name, value string), vars func() []string) e
 	setenv("GOPROXY", "off")
 	setenv("GOFLAGS", "-buildvcs=false -trimpath")
 	setenv("KILN_REPO", kilnRepo)
+	setenv("KILN_CACHE", filepath.Join(userCache(home), "kiln"))
 	setenv(testPIDEnv, strconv.Itoa(os.Getpid()))
 	api, err := apiURL(work)
 	if err != nil {
@@ -380,6 +393,15 @@ func ready(work string, setenv func(name, value string), vars func() []string) e
 	}
 
 	return nil
+}
+
+// userCache answers the directory that [os.UserCacheDir] answers for home, where XDG_CACHE_HOME is unset.
+func userCache(home string) string {
+	if runtime.GOOS == "darwin" {
+		return filepath.Join(home, "Library", "Caches")
+	}
+
+	return filepath.Join(home, ".cache")
 }
 
 // loginClaude answers an error unless /bin/zsh -l finds claude first in first, the harness's own directory. The

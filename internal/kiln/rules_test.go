@@ -220,8 +220,9 @@ func TestTestFiles(t *testing.T) {
 	r, repo := scratchRepo(t)
 	shell(t, repo, "mkdir testdata && echo in >testdata/in.txt && echo 'package x' >x.go && "+
 		"printf 'a\\nb\\nc\\nd\\ne\\n' >x_test.go && git add . && git commit --quiet -m main && "+
-		"git checkout --quiet -b kiln/m && sed -i '' s/b/proved/ x_test.go && echo 'new' >y_test.go && git add . && "+
-		"git commit --quiet -m test && git checkout --quiet -b moved main && sed -i '' s/e/moved/ x_test.go && "+
+		"git checkout --quiet -b kiln/m && "+edit("s/b/proved/", "x_test.go")+" && "+
+		"echo 'new' >y_test.go && git add . && git commit --quiet -m test && "+
+		"git checkout --quiet -b moved main && "+edit("s/e/moved/", "x_test.go")+" && "+
 		"git commit --quiet -am moved")
 	tested := git.Rev(shell(t, repo, "git rev-parse kiln/m"))
 	g := guard{spec: "m", place: git.Worktree(repo), tested: tested,
@@ -240,7 +241,7 @@ func TestTestFiles(t *testing.T) {
 		"the fix lands after main changed another line of a test": {onto: "moved",
 			change: "echo 'package x // fixed' >x.go"},
 		"the fix lands after main moved, and changes a proved line": {onto: "moved",
-			change: "sed -i '' s/proved/weaker/ x_test.go", refused: []string{"x_test.go"}},
+			change: edit("s/proved/weaker/", "x_test.go"), refused: []string{"x_test.go"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			from, main := string(tested), "main"
@@ -270,9 +271,9 @@ func TestAcceptedSpecKept(t *testing.T) {
 		"echo start >x.txt && git add . && git commit --quiet -m main && "+
 		"git checkout --quiet -b kiln/x && echo work >x.txt && "+
 		"echo amended >.kiln/specs/x.amend.md && git add . && git commit --quiet -m work && "+
-		"sed -i '' 's/42/42, or more/' .kiln/specs/x.md && git rm --quiet .kiln/specs/x.amend.md && "+
+		edit("'s/42/42, or more/'", ".kiln/specs/x.md")+" && git rm --quiet .kiln/specs/x.amend.md && "+
 		"git commit --quiet -am folded && git checkout --quiet main && "+
-		"sed -i '' 's/nothing/a caller/' .kiln/specs/x.md && git commit --quiet -am moved")
+		edit("'s/nothing/a caller/'", ".kiln/specs/x.md")+" && git commit --quiet -am moved")
 	accepted := git.Rev(shell(t, repo, "git rev-parse kiln/x"))
 	g := guard{spec: "x", place: git.Worktree(repo), accepted: accepted}
 	for name, tc := range map[string]struct {
@@ -280,7 +281,7 @@ func TestAcceptedSpecKept(t *testing.T) {
 		refused []string
 	}{
 		"the work merges main's change to the spec": {change: "true"},
-		"the work rewords the spec": {change: "sed -i '' 's/42, or more/41, or more/' .kiln/specs/x.md",
+		"the work rewords the spec": {change: edit("'s/42, or more/41, or more/'", ".kiln/specs/x.md"),
 			refused: []string{".kiln/specs/x.md"}},
 		"the work writes the amendment file again": {change: "echo amended >.kiln/specs/x.amend.md",
 			refused: []string{".kiln/specs/x.amend.md"}},
@@ -333,11 +334,11 @@ func TestCommandKept(t *testing.T) {
 	r, repo := scratchRepo(t)
 	shell(t, repo, "mkdir -p .kiln/agents .claude/agents && printf 'a\\nb\\nc\\nd\\ne\\n' >.kiln/agents/build.md && "+
 		"echo old >.kiln/record.json && echo start >x.txt && git add . && git commit --quiet -m main && "+
-		"git checkout --quiet -b kiln/m && sed -i '' s/b/merged/ .kiln/agents/build.md && "+
+		"git checkout --quiet -b kiln/m && "+edit("s/b/merged/", ".kiln/agents/build.md")+" && "+
 		"echo new >.kiln/record.json && echo linked >.claude/agents/new.md && git add . && "+
 		"git commit --quiet -m command && git checkout --quiet -b aside main && echo moved >x.txt && "+
 		"git commit --quiet -am aside && git checkout --quiet -b moved main && "+
-		"sed -i '' s/e/moved/ .kiln/agents/build.md && git commit --quiet -am moved")
+		edit("s/e/moved/", ".kiln/agents/build.md")+" && git commit --quiet -am moved")
 	commanded := git.Rev(shell(t, repo, "git rev-parse kiln/m"))
 	wrote := []string{".claude/agents/new.md", ".kiln/agents/build.md", ".kiln/record.json"}
 	for name, tc := range map[string]struct {
@@ -350,7 +351,7 @@ func TestCommandKept(t *testing.T) {
 	}{
 		"the command wrote under .kiln/ and .claude/": {change: "true"},
 		"a session then changes code":                 {change: "echo fixed >y.txt"},
-		"a session changes what the command wrote": {change: "sed -i '' s/merged/weaker/ .kiln/agents/build.md",
+		"a session changes what the command wrote": {change: edit("s/merged/weaker/", ".kiln/agents/build.md"),
 			refused: []string{".kiln/agents/build.md"}},
 		"a session puts back what the command wrote": {change: "git checkout main -- .kiln/record.json",
 			refused: []string{".kiln/record.json"}},
@@ -2846,6 +2847,12 @@ func shell(t *testing.T, dir, script string) string {
 	}
 
 	return strings.TrimSpace(string(out))
+}
+
+// edit is a shell command that edits file in place with script, a sed script quoted for sh. BSD's sed and GNU's
+// both take -i.orig, a suffix with no space, and the command removes the copy named file.orig.
+func edit(script, file string) string {
+	return "sed -i.orig " + script + " " + file + " && rm " + file + ".orig"
 }
 
 // TestGaugeRules holds what a gauge's output reads as, and when a reading crossed its line.

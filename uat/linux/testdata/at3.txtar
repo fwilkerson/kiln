@@ -1,0 +1,12 @@
+# kiln monitor install sets up nothing on Linux.
+[!linux] skip
+
+# Given: a repository, on Linux.
+
+# When: the developer runs kiln monitor install.
+# Then: it fails, and says to run kiln monitor daemon.
+exec exits 1 kiln monitor install
+stderr 'kiln monitor daemon'
+
+# It writes no job.
+! exists $HOME/Library/LaunchAgents

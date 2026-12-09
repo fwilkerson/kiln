@@ -1,0 +1,15 @@
+# kiln builds for Linux, on each architecture a Linux that tests kiln runs: the Mac's container and GitHub's runner.
+
+# Given: kiln's repository.
+cd $KILN_REPO
+
+# When: kiln is built for Linux.
+# Then: the build makes a kiln.
+env GOOS=linux GOARCH=amd64
+exec go build -o $WORK/kiln ./cmd/kiln
+exists $WORK/kiln
+rm $WORK/kiln
+
+env GOOS=linux GOARCH=arm64
+exec go build -o $WORK/kiln ./cmd/kiln
+exists $WORK/kiln

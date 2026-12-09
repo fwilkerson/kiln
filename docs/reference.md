@@ -400,7 +400,8 @@ with your edits. A monitor you deleted stays deleted.
 **When a monitor runs.**
 
 - `kiln monitor install` sets up a launchd job that keeps `kiln monitor daemon` running. The daemon runs
-  `kiln monitor run` as it starts, then within a minute after each hour begins.
+  `kiln monitor run` as it starts, then within a minute after each hour begins. On Linux, which has no launchd, the
+  command fails, as `kiln help daemon` says.
 - A monitor is due half an hour before its interval has passed, so the hourly run never misses it by a few seconds.
 - `"windows"` limits the hours of the day in which a monitor starts. `kiln monitor off` stops it from running until
   `kiln monitor on`, but for `kiln monitor run <name>`.

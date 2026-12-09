@@ -13,7 +13,7 @@ exec kiln fire
 stdout '^x: landed on main'
 
 # None of the clones and worktrees the build made remains, nor its branches, but the .main worktree every gate shares.
-exec sh -c 'ls -A "$HOME"/Library/Caches/kiln/*/'
+exec sh -c 'ls -A "$KILN_CACHE"/*/'
 stdout '^\.main$'
 ! stdout '^\.verify-x$'
 ! stdout '^\.audit-x$'

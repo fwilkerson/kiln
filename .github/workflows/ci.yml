@@ -10,12 +10,9 @@ permissions:
 
 jobs:
   test:
-    # kiln runs on macOS alone: it reads the process table with sysctl(3), and schedules monitors with launchd.
-    runs-on: macos-latest
+    # tools/linux/run runs the gate in one container image, here and on the developer's Mac, where task linux
+    # calls it. The developer runs macOS's tests on their Mac, at each commit to main.
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - run: go vet ./...
-      - run: go test ./...
+      - run: sh tools/linux/run

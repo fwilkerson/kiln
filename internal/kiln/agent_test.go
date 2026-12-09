@@ -424,7 +424,7 @@ const approveX = "mkdir -p .kiln/specs && " +
 
 // acceptance is a shell command that sets kiln.json's acceptanceTests to raw, a JSON value.
 func acceptance(raw string) string {
-	return `sed -i '' 's|"acceptanceTests": .*|"acceptanceTests": ` + raw + `|' .kiln/kiln.json`
+	return edit(`'s|"acceptanceTests": .*|"acceptanceTests": `+raw+`|'`, ".kiln/kiln.json")
 }
 
 // acceptanceOf changes kiln.json, as acceptance does, without a shell.
@@ -719,7 +719,7 @@ func promptOf(t *testing.T, workflow, acceptanceTests, role string) string {
 	}
 
 	// kiln init's pre-commit hook runs the gate, which this commit does not need.
-	shell(t, repo, `sed -i '' 's/^{/{"workflow": "`+workflow+`",/' .kiln/kiln.json && git add -A && `+
+	shell(t, repo, edit(`'s/^{/{"workflow": "`+workflow+`",/'`, ".kiln/kiln.json")+` && git add -A && `+
 		`git commit --quiet --no-verify -m start`)
 	approved := git.Rev(shell(t, repo, "git rev-parse HEAD"))
 	b := &build{r: r, rec: record{Name: "x", Approved: approved}, tree: r.tree("x"), out: io.Discard}

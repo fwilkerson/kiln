@@ -101,7 +101,8 @@
 //	                               runs it
 //	  sessions/<id>/               each session's files, as go doc ./internal/claude lists them; a kiln tend
 //	                               session's tend.md, and the note.md it leaves for the build
-//	<user cache dir>/kiln/         ~/Library/Caches/kiln/
+//	<user cache dir>/kiln/         ~/Library/Caches/kiln/ on macOS, $XDG_CACHE_HOME/kiln/ or
+//	                               ~/.cache/kiln/ on Linux
 //	  build.lock                   shared by each kiln that drives a build session; HoldBuilds takes it alone
 //	  ports/<port>                 held by the run of a session whose block of ports starts at <port>, as
 //	                               Agents says
@@ -527,8 +528,9 @@
 // The launchd job then starts the daemon of the kiln installed there. A daemon started by hand exits the same way,
 // and nothing starts it again.
 //
-// kiln monitor install writes a launchd job that runs kiln monitor daemon in the checkout. launchd starts the daemon at
-// once and at login. It starts the daemon again each time the daemon exits, while the checkout's top exists. The job
+// kiln monitor install writes a launchd job that runs kiln monitor daemon in the checkout. launchd runs on macOS alone,
+// so on Linux the command writes nothing, fails, and says to run kiln monitor daemon. launchd starts the daemon at once
+// and at login. launchd starts the daemon again each time the daemon exits, while the checkout's top exists. The job
 // records no variable of the developer's environment. launchd gives it HOME, USER, LOGNAME, SHELL and the PATH
 // /usr/bin:/bin:/usr/sbin:/sbin. Each look reads the rest from the login shell. kiln doctor notes a working tree with
 // monitors while no daemon holds daemon.lock.

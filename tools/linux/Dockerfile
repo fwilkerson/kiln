@@ -1,5 +1,5 @@
-# This image is the Linux that tools/linux/run runs a command on. It holds Go, git, jq, nc and zsh, which kiln's
-# tests run. It holds no claude, since each test scripts a stand-in for claude.
+# This image is the Linux that tools/linux/run runs a command on. It holds Go, and each program that kiln's tests
+# run. It holds no claude, since each test scripts a stand-in for claude.
 ARG GO_VERSION
 FROM golang:${GO_VERSION} AS go
 
@@ -9,7 +9,7 @@ RUN apt-get update \
  && apt-get install --yes --no-install-recommends ca-certificates gpg-agent software-properties-common \
  && add-apt-repository --yes ppa:git-core/ppa \
  && apt-get update \
- && apt-get install --yes --no-install-recommends git jq netcat-openbsd zsh \
+ && apt-get install --yes --no-install-recommends git jq netcat-openbsd openssh-client zip zsh \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=go /usr/local/go /usr/local/go
 # The tests run as dev, not root, since root bypasses the permission checks that some tests rely on.

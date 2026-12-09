@@ -83,14 +83,15 @@ var outside = map[string][]string{
 	"internal/proc":   {"golang.org/x/sys", "github.com/fwilkerson/practices/repotest"},
 	"internal/claude": {"golang.org/x/sys", "github.com/fwilkerson/practices/repotest"},
 	"internal/git":    {"github.com/fwilkerson/practices/repotest"},
-	// A test build's snapshot clones a directory, as only golang.org/x/sys exports.
+	// cloneTree, in a test, calls Clonefile on macOS, which only golang.org/x/sys exports.
 	"internal/crash": {"golang.org/x/sys"},
 	// claim holds the checks tests share, so only a test imports it. httpproxy holds the rules of Go's own proxy
 	// lookup, which a look applies to the login shell's environment.
 	"internal/kiln": {"github.com/fwilkerson/practices/claim", "github.com/fwilkerson/practices/repotest",
 		"golang.org/x/net/http/httpproxy"},
+	// golang.org/x/sys exports prctl, which subreaper calls on Linux.
 	"internal/scenariotest": {"github.com/rogpeppe/go-internal", "github.com/charmbracelet/x/ansi",
-		"charm.land/cvt", "github.com/fwilkerson/practices/repotest"},
+		"charm.land/cvt", "github.com/fwilkerson/practices/repotest", "golang.org/x/sys"},
 	"internal/tui": {"charm.land/bubbletea/v2", "charm.land/bubbles/v2", "charm.land/lipgloss/v2",
 		"github.com/alecthomas/chroma/v2", "github.com/charmbracelet/x/ansi", "github.com/charmbracelet/x/term",
 		"charm.land/cvt", "github.com/fwilkerson/practices/repotest"},
@@ -480,4 +481,85 @@ func listedNames(n ast.Node) []string {
 	}
 
 	return names
+}
+
+// TestSystems holds that systems lists each test that runs on one system alone. A scenario runs on one system
+// alone when its script holds testscript's condition on the system. So does a Go test file that one system alone
+// compiles. A build that
+// moves a check to one system then changes this list, where the audit reads it.
+func TestSystems(t *testing.T) {
+	var found []string
+	err := filepath.WalkDir(".", func(path string, d os.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case d.IsDir() && unscanned[path]:
+			return filepath.SkipDir
+		case d.IsDir():
+			return nil
+		}
+
+		one, err := oneSystem(path)
+		if one {
+			found = append(found, path)
+		}
+
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range found {
+		if !slices.Contains(systems, path) {
+			t.Errorf("%s runs on one system alone: list it in systems", path)
+		}
+	}
+
+	for _, path := range systems {
+		if !slices.Contains(found, path) {
+			t.Errorf("systems lists %s, which runs on each system: take it out", path)
+		}
+	}
+}
+
+// unscanned holds the directories TestSystems skips: git's own, and kiln's, which no build changes.
+var unscanned = map[string]bool{".git": true, ".kiln": true}
+
+// systems lists each test that runs on one system alone, by its path.
+var systems = []string{
+	"internal/crash/clone_darwin_test.go",
+	"internal/crash/clone_linux_test.go",
+	"internal/proc/facts_darwin_test.go",
+	"internal/proc/keeper_linux_test.go",
+	"internal/proc/table_linux_test.go",
+	"uat/linux/testdata/at2.txtar",
+	"uat/linux/testdata/at3.txtar",
+	"uat/testdata/build/verify-never-reads-the-build.txtar",
+	"uat/testdata/monitors/install-keeps-the-daemon.txtar",
+}
+
+// systemCondition matches testscript's condition on the system, such as [linux] or [!darwin].
+var systemCondition = regexp.MustCompile(`\[!?(linux|darwin)\]`)
+
+// systemConstraint matches a build constraint that names a system.
+var systemConstraint = regexp.MustCompile(`(?m)^//go:build .*\b(linux|darwin)\b`)
+
+// oneSystem reports whether the file at path is a test that runs on one system alone. Its error is that of reading
+// the file.
+func oneSystem(path string) (bool, error) {
+	var pattern *regexp.Regexp
+	switch {
+	case strings.HasSuffix(path, "_linux_test.go"), strings.HasSuffix(path, "_darwin_test.go"):
+		return true, nil
+	case strings.HasSuffix(path, "_test.go"):
+		pattern = systemConstraint
+	case strings.HasSuffix(path, ".txtar"):
+		pattern = systemCondition
+	default:
+		return false, nil
+	}
+
+	text, err := os.ReadFile(path)
+	return pattern.Match(text), err
 }

@@ -1,7 +1,7 @@
 # kiln
 
 kiln takes a spec the developer approved to code on main, with headless Claude Code sessions. It is one Go binary,
-for macOS.
+for macOS. Its code builds, and its tests pass, on Linux too: `sh tools/linux/run` runs them there, in a container.
 
 > You are the owner and long-term maintainer of this codebase, and its design is up to you.
 

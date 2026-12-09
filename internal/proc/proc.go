@@ -23,8 +23,8 @@
 // The terminal's Ctrl-C reaches only the programs of RunAttached and RunRelayed, which run in kiln's group. RunRelayed
 // sends SIGINT once ctx ends, so a SIGTERM that reached kiln alone still ends its program gracefully. A
 // process that leaves the group, as setsid does, survives Run. A session's tree is each process the session started,
-// found by parent and by group. It adds each orphan whose working directory is under Command.Dir. Each kill is
-// SIGKILL, at once, since kiln waits on no program to clean up.
+// found by parent and by group. RunSession finds an orphan, a process whose parent exited, by a rule of each system,
+// as below. Each kill is SIGKILL, at once, since kiln waits on no program to clean up.
 //
 // kiln ends a program by ending its ctx, with a cause such as context.WithTimeoutCause gives. Run and RunSession then
 // answer that cause. Once a program exits, its children have 10 s to close its output, the output grace. A run then
@@ -42,8 +42,21 @@
 // CLAUDE_CONFIG_DIR, CLAUDE_CODE_USE_BEDROCK and CLAUDE_CODE_USE_VERTEX. Every child still keeps the four GIT_*
 // variables that name who commits: GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME and GIT_COMMITTER_EMAIL.
 //
-// kiln runs on macOS alone. The process table is read with sysctl(3), not /bin/ps, which is setuid and which a
-// session's sandbox refuses to exec. An orphan's working directory comes from lsof, which proc gives 5 s.
+// proc never runs /bin/ps, which is setuid on macOS, and which a session's sandbox refuses to exec:
+//
+//	system  process table  a session's orphan
+//	macOS   sysctl(3)      a process launchd adopted, whose working directory is under Command.Dir
+//	Linux   /proc          a child of the keeper, which RunSession starts the program under
+//
+// On macOS, an orphan's working directory comes from lsof, with a timeout of 5 s. kqueue reports each fork, and the
+// tree reads the table again at once. On Linux, the tree polls the table every 50 ms.
+//
+// On Linux, the keeper is the running binary, started again as the program's parent. The keeper makes itself a
+// subreaper, with prctl(PR_SET_CHILD_SUBREAPER). Each orphan of the session then becomes the keeper's child, under
+// systemd, in a container or in a terminal alike. The keeper reaps every child, so an orphan that exits leaves no
+// zombie. Once the program exits, the keeper kills each child that remains. On a pipe, the keeper reports how the
+// program ended, or why it never started. The run answers that report, and never the exit of the keeper. kiln itself
+// is never a subreaper, since kiln would then adopt and reap the children that os/exec waits on.
 package proc
 
 import (
@@ -135,7 +148,7 @@ type Command struct {
 // too when a child held the output past the output grace. Run answers an *[Exited] for a program that failed, and nil
 // for output held past the grace. Any other error is one that kept the program from starting.
 func Run(ctx context.Context, c Command) error {
-	return run(ctx, c, &group{})
+	return run(ctx, c, &group{}, nil)
 }
 
 // RunSession runs c as [Run] does, but each kill reaches c's whole tree, and its group. Once c's program exits,
@@ -143,7 +156,7 @@ func Run(ctx context.Context, c Command) error {
 func RunSession(ctx context.Context, c Command) error {
 	crash.Step("session start")
 	defer crash.Step("session end")
-	return run(ctx, c, &session{place: c.Dir})
+	return run(ctx, c, &session{place: c.Dir}, newKeeper())
 }
 
 // RunAttached runs c in kiln's own process group, and waits for it to end. The terminal's Ctrl-C reaches c's program
@@ -209,9 +222,14 @@ type ender interface {
 	exited(failed bool)
 }
 
-func run(ctx context.Context, c Command, e ender) error {
+// run runs c with e, and with k, a keeper, when k is not nil.
+func run(ctx context.Context, c Command, e ender, k *keeper) error {
 	cmd, err := c.command(ctx)
 	if err != nil {
+		return err
+	}
+
+	if err := k.prepare(cmd); err != nil {
 		return err
 	}
 
@@ -227,8 +245,10 @@ func run(ctx context.Context, c Command, e ender) error {
 		return nil
 	}
 
-	if err := cmd.Start(); err != nil {
-		return err
+	err = cmd.Start()
+	k.started()
+	if err != nil {
+		return k.answer(err)
 	}
 
 	e.begin(cmd.Process.Pid)
@@ -238,6 +258,7 @@ func run(ctx context.Context, c Command, e ender) error {
 	// Go answers an ExitError, not ErrWaitDelay, when the output stayed open and the program failed.
 	_, failed := errors.AsType[*exec.ExitError](err)
 	e.exited(held || failed)
+	err = k.answer(err)
 	if killed.Load() {
 		return context.Cause(ctx)
 	}

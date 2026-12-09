@@ -1,12 +1,14 @@
 name: release
 
-# A pushed tag such as v0.1.0 tests kiln, builds it for both Macs, and publishes a GitHub release:
+# A pushed tag such as v0.1.0 tests kiln on Linux, builds it for both Macs, and publishes a GitHub release:
 #
 #   kiln_darwin_arm64.tar.gz    kiln, its zsh completion _kiln, LICENSE and README.md
 #   kiln_darwin_amd64.tar.gz
 #   checksums.txt               shasum -a 256 -c checksums.txt
 #
-# No name holds the version, so releases/latest/download/<name> always answers the newest.
+# No name holds the version, so releases/latest/download/<name> always serves the newest. The tests run in the
+# container of tools/linux/run, as those of ci.yml do. Go builds the macOS binaries on Linux. No archive holds a Linux
+# binary.
 
 on:
   push:
@@ -17,17 +19,16 @@ permissions:
 
 jobs:
   release:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       # The whole history, so go build stamps the binary with the tag it was built at.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - run: sh tools/linux/run
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - run: go vet ./...
-      - run: go test ./...
       - name: Build
         run: |
           for arch in arm64 amd64; do
@@ -37,7 +38,7 @@ jobs:
             cp LICENSE README.md cmd/kiln/_kiln "dist/$dir/"
             tar -C dist -czf "dist/$dir.tar.gz" "$dir"
           done
-          cd dist && shasum -a 256 *.tar.gz > checksums.txt
+          cd dist && sha256sum *.tar.gz > checksums.txt
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

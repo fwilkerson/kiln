@@ -17,7 +17,7 @@ stderr '^kiln doctor: found 5 problems$'
 ! stdout 'found no problem'
 
 # When: the developer fixes each in the working tree, as its line says, and runs kiln doctor on x again,
-exec sh -c 'sed -i "" "s|https://proxy.golang.org/|proxy.golang.org|" .kiln/kiln.json'
+exec sh -c 'sed -i.orig "s|https://proxy.golang.org/|proxy.golang.org|" .kiln/kiln.json && rm .kiln/kiln.json.orig'
 cp _given/size .kiln/monitors/size/gauge
 chmod 755 .kiln/monitors/size/gauge
 cp _given/notify .kiln/notify

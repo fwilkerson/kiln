@@ -16,7 +16,6 @@ import (
 	"testing"
 
 	"github.com/fwilkerson/kiln/internal/scenariotest"
-	"golang.org/x/sys/unix"
 )
 
 func TestMain(m *testing.M) { scenariotest.Main(m, "crash") }
@@ -448,7 +447,7 @@ type snapshot struct {
 func (s *scratch) snapshot(st step, l leftover) *snapshot {
 	s.cloned++
 	k := &snapshot{st, l, filepath.Join(s.taken, strconv.Itoa(s.cloned))}
-	if err := unix.Clonefile(filepath.Dir(s.work), k.dir, unix.CLONE_NOFOLLOW); err != nil {
+	if err := cloneTree(filepath.Dir(s.work), k.dir); err != nil {
 		s.t.Errorf("snapshot %s: %v", k.dir, err)
 	}
 

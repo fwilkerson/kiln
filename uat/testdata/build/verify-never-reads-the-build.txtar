@@ -19,9 +19,10 @@ exec sh -c 'grep -Fxf .claude-calls/x-build-commits .claude-calls/x-verify-commi
 ! stdout .
 
 # and the verify session's settings deny it reads of the build's worktree and of the build session's transcripts.
-grep '"Read\(/[^"]*/Library/Caches/kiln/[^"/]*/x/\*\*\)"' .claude-calls/verify/1/2/settings.json
-grep '"Read\(/[^"]*/\.claude/projects/[^"/]*-Library-Caches-kiln-[^"/]*-[0-9a-f]{8}-x/\*\*\)"' .claude-calls/verify/1/2/settings.json
-grep '"denyRead": \[\s*"[^"]*/Library/Caches/kiln/[^"/]*"' .claude-calls/verify/1/2/settings.json
+grep '"Read\([^"]*'$KILN_CACHE'/[^"/]*/x/\*\*\)"' .claude-calls/verify/1/2/settings.json
+[darwin] grep '"Read\(/[^"]*/\.claude/projects/[^"/]*-Library-Caches-kiln-[^"/]*-[0-9a-f]{8}-x/\*\*\)"' .claude-calls/verify/1/2/settings.json
+[linux] grep '"Read\(/[^"]*/\.claude/projects/[^"/]*--cache-kiln-[^"/]*-[0-9a-f]{8}-x/\*\*\)"' .claude-calls/verify/1/2/settings.json
+grep '"denyRead": \[\s*"[^"]*'$KILN_CACHE'/[^"/]*"' .claude-calls/verify/1/2/settings.json
 grep '"allowRead": \[\s*"[^"]*/\.verify-x"\s*\]' .claude-calls/verify/1/2/settings.json
 
 -- .kiln/kiln.json --

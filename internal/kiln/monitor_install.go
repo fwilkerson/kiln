@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/fwilkerson/kiln/internal/proc"
@@ -20,7 +21,14 @@ import (
 // LOGNAME, SHELL and the PATH /usr/bin:/bin:/usr/sbin:/sbin. Each look of the daemon reads the rest from the login
 // shell, as MonitorRun says. The daemon writes what it prints to monitor.log, beside kiln's ledger. Installed again,
 // MonitorInstall replaces the job. It answers an error when kiln cannot write the job, or launchctl bootstrap fails.
+// launchd runs on macOS alone. On any other system, MonitorInstall writes nothing and runs nothing. Its refusal says
+// to run kiln monitor daemon in the checkout, under a supervisor such as a systemd user unit.
 func (r *Repo) MonitorInstall(ctx context.Context, out io.Writer) error {
+	if runtime.GOOS != "darwin" {
+		return fmt.Errorf("%w: kiln monitor install needs launchd, which only macOS has; run kiln monitor daemon "+
+			"in %s under a supervisor, such as a systemd user unit", errRefused, r.top)
+	}
+
 	label, plist, err := r.launchdPlist()
 	if err != nil {
 		return err
