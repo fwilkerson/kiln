@@ -780,7 +780,7 @@ func (b *build) gated(ctx context.Context, held commands, how gating, guards ...
 	e := entry{Kind: gateKind, At: time.Now(), Landing: b.now().Before != "", Proof: how.proof}
 	v, err := held.gate(ctx, guards...)
 	if err == nil {
-		e.RanMain = new(v.ranMain)
+		e.RanMain, e.Packages = new(v.ranMain), v.packages
 	}
 
 	if err == nil && !how.proof {

@@ -130,12 +130,14 @@ type entry struct {
 	Findings []finding      `json:"findings,omitempty"`
 	// A gate line's. At is when it started. Landing is the gate on the work rebased onto main. RanMain is whether it
 	// ran the commands at main too. A line from before kiln wrote it holds none. Proof is the gate on the verify
-	// session's tests alone, which must fail on tests alone.
-	End     time.Time `json:"end,omitzero"`
-	Passed  bool      `json:"passed,omitempty"`
-	Landing bool      `json:"landing,omitempty"`
-	RanMain *bool     `json:"ran_main,omitempty"`
-	Proof   bool      `json:"proof,omitempty"`
+	// session's tests alone, which must fail on tests alone. Packages holds the seconds each Go package's tests took at
+	// the gate's commit, as verdict.packages sums them.
+	End      time.Time          `json:"end,omitzero"`
+	Passed   bool               `json:"passed,omitempty"`
+	Landing  bool               `json:"landing,omitempty"`
+	RanMain  *bool              `json:"ran_main,omitempty"`
+	Proof    bool               `json:"proof,omitempty"`
+	Packages map[string]float64 `json:"packages,omitempty"`
 	// An outcome line's. Amendments is the text of a waiting build's amendments.
 	Outcome    string `json:"outcome,omitempty"`
 	Amendments string `json:"amendments,omitempty"`

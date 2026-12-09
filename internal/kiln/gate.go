@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/fwilkerson/kiln/internal/git"
@@ -34,6 +36,9 @@ type check struct {
 	// CutShort names each Go package whose test binary ended before it reported, as os.Exit, a panic or a timeout does.
 	// A gate counts such a check as broken. A proof counts each test the package named as failed.
 	CutShort []string `json:"cut_short,omitempty"`
+	// Packages holds the seconds each Go package's tests took, as the output of go test says. A package that go test
+	// read from its cache has none.
+	Packages map[string]float64 `json:"packages,omitempty"`
 }
 
 // tests names tests, each as a check names it, such as "TestAT1 (example.com/acceptance/x)".
@@ -84,7 +89,42 @@ func runCheck(ctx context.Context, dir git.Worktree, command string, s projectSh
 	failed, ran, broken := readJUnit(junit)
 	c.Failed = slices.Compact(slices.Sorted(slices.Values(append(goFailed, failed...))))
 	c.Ran, c.CutShort, c.Broken = ran, cutShort, goBroken || broken
+	c.Packages = packageSeconds(string(out))
 	return c, nil
+}
+
+// packageEnded holds how go test starts the line it prints once a package's tests end.
+var packageEnded = []string{"ok  ", "FAIL"}
+
+// packageSeconds reads the output of go test for the seconds each package's tests took. It reads the line go test
+// prints once a package's tests end, passed or failed. A package read from the cache prints no time.
+func packageSeconds(output string) map[string]float64 {
+	var took map[string]float64
+	for line := range strings.Lines(output) {
+		status, rest, _ := strings.Cut(line, "\t")
+		// words holds the package, then its time or "(cached)", then a note such as "[no tests to run]".
+		words := strings.Fields(rest)
+		if len(words) < 2 || !slices.Contains(packageEnded, status) {
+			continue
+		}
+
+		printed, timed := strings.CutSuffix(words[1], "s")
+		if spent, err := strconv.ParseFloat(printed, 64); timed && err == nil {
+			took = added(took, words[0], spent)
+		}
+	}
+
+	return took
+}
+
+// added is took with spent more seconds for pkg, to the millisecond.
+func added(took map[string]float64, pkg string, spent float64) map[string]float64 {
+	if took == nil {
+		took = map[string]float64{}
+	}
+
+	took[pkg] = math.Round((took[pkg]+spent)*1000) / 1000
+	return took
 }
 
 // failedTests reads the output of go test for the top-level tests that failed, each named with its package. cutShort
@@ -161,6 +201,8 @@ type verdict struct {
 	ranMain bool
 	// head is the commit the gate ran on, at its first guard's place.
 	head git.Rev
+	// packages sums the seconds each Go package's tests took at head, as check.Packages holds them.
+	packages map[string]float64
 }
 
 // judge passes a gate when each check at the tip exited 0, or failed on tests failing at main. A check that is broken
@@ -343,6 +385,12 @@ func (held commands) gate(ctx context.Context, guards ...guard) (verdict, error)
 
 	v := judge(tip, atMain, refused)
 	v.rounds, v.ranMain, v.head = c.Rounds, ran, heads[0]
+	for _, c := range tip {
+		for pkg, spent := range c.Packages {
+			v.packages = added(v.packages, pkg, spent)
+		}
+	}
+
 	return v, nil
 }
 

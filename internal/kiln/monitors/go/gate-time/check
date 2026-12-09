@@ -1,6 +1,7 @@
 #!/bin/sh
 # The check of the gate-time monitor. It asks for a fix when the gate has slowed. Then it prints the trend, and the
-# slowest packages and tests at main's tip, for the monitor's agent. Its last line is the JSON object kiln reads.
+# slowest packages' times in those gates, for the monitor's agent. Its last line is the JSON object kiln reads. It
+# runs no test: kiln's ledger holds the seconds go test printed for each package, in each gate.
 #
 #   sh .kiln/monitors/gate-time/check [rise] [window]     rise in percent, 50 by default; window in gates, 20 by default
 #
@@ -24,10 +25,11 @@ window=${2:-20}
 # kiln is the kiln that runs this check, or the one on the PATH where the developer runs it by hand.
 kiln=${KILN:-kiln}
 
-# gates holds a line for each gate the series counts, oldest first: when it started, and its seconds. A failed kiln
-# ledger fails the check, rather than reading as no gate.
-gates=$("$kiln" ledger --kind gate)
-gates=$(printf '%s\n' "$gates" | jq -r 'select(.passed and (.landing | not)) | "\(.at | fromdate)\t\(.seconds)"')
+# lines holds kiln ledger's line for each gate the series counts, oldest first. gates holds when each started, and its
+# seconds. A failed kiln ledger fails the check, rather than reading as no gate.
+lines=$("$kiln" ledger --kind gate)
+lines=$(printf '%s\n' "$lines" | jq -c 'select(.passed and (.landing | not))')
+gates=$(printf '%s\n' "$lines" | jq -r '"\(.at | fromdate)\t\(.seconds)"')
 count=$(printf '%s\n' "$gates" | grep -c . || true)
 if [ "$count" -lt $((2 * window)) ]; then
   echo "{\"fix\": false, \"summary\": \"the ledger holds $count gates to compare, of the $((2 * window)) needed\"}"
@@ -62,22 +64,22 @@ echo "The last $window gates' times, oldest first, in seconds:" \
   "$(printf '%s\n' "$recent" | awk '{ printf "%s%.0f", (NR > 1 ? " " : ""), $2 }')"
 echo
 
-# A bare mktemp ignores TMPDIR on macOS, and a session's sandbox lets it write nowhere else.
-run=$(mktemp "${TMPDIR:-/tmp}/gate-time.XXXXXX")
-trap 'rm -f "$run"' EXIT
-start=$(date +%s)
-go test -count=1 -json ./... >"$run" 2>/dev/null || true
-took=$(($(date +%s) - start))
-
-# A test's time includes its subtests', so only a test with none is listed. A package's time is its test binary's.
-echo "go test -count=1 ./... at main's tip, $(git rev-parse --short=12 HEAD), took ${took}s. Its slowest packages:"
-jq -r 'select(.Test == null and (.Action == "pass" or .Action == "fail") and .Elapsed != null)
-  | "\(.Elapsed)\t\(.Package)"' "$run" | sort -rn | head -n 5 | awk -F'\t' '{ printf "  %6.1fs  %s\n", $1, $2 }'
-echo "Its slowest tests:"
-jq -rn '[inputs | select(.Test != null and (.Action == "pass" or .Action == "fail"))] as $ran
-  | ($ran | map(.Package + " " + .Test)) as $names
-  | $ran[] | select((.Package + " " + .Test + "/") as $p | any($names[]; startswith($p)) | not)
-  | "\(.Elapsed)\t\(.Test) (\(.Package))"' "$run" | sort -rn | head -n 10 |
-  awk -F'\t' '{ printf "  %6.1fs  %s\n", $1, $2 }'
+# medians reads gates' lines. For each package they ran, it prints the word given, the package's median seconds in
+# them, and its name. A package that go test read from its cache, in each of them, is left out.
+medians() {
+  jq -rs --arg at "$1" 'map(.packages // {} | to_entries[]) | group_by(.key)[]
+    | [$at, (map(.value) | sort | .[length / 2 | floor]), .[0].key] | @tsv'
+}
+slowest=$({
+  printf '%s\n' "$lines" | tail -n $((2 * window)) | head -n "$window" | medians was
+  printf '%s\n' "$lines" | tail -n "$window" | medians now
+} | awk -F'\t' '$1 == "was" { was[$3] = $2 } $1 == "now" { now[$3] = $2 }
+  END { for (p in now) printf "%s\t%s\t%s\n", now[p], (p in was ? was[p] "s" : "not run"), p }' | sort -rn | head -n 8)
+if [ -n "$slowest" ]; then
+  echo "The slowest packages in those gates, by each one's median seconds there, and in the $window gates before:"
+  printf '%s\n' "$slowest" | awk -F'\t' '{ printf "  %7.1fs  was %8s  %s\n", $1, $2, $3 }'
+else
+  echo "kiln's ledger holds no package's time in those gates."
+fi
 echo
 echo "{\"fix\": true, \"summary\": \"the gate slowed $change%: ${was}s to ${now}s\"}"

@@ -701,6 +701,29 @@ func TestFailingAtMainLands(t *testing.T) {
 	}
 }
 
+// TestGateTimesPackages holds that a gate's line keeps the seconds go test printed for each package. A package that
+// go test read from its cache has none, and a note after the time is left out.
+func TestGateTimesPackages(t *testing.T) {
+	t.Parallel()
+	const gate = `printf 'ok  \texample.com/a\t1.5s\nok  \texample.com/b\t(cached)\n'; ` +
+		`printf 'ok  \texample.com/c\t0.25s [no tests to run]\n'`
+	raw, _ := json.Marshal(map[string]any{"gate": []string{gate}, "acceptanceTests": "acceptance/{spec}/"})
+	f := fireX(t, map[string]string{configFile: string(raw)}, nil, "")
+	r, err := Open(t.Context(), f.repo, os.Environ())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var out strings.Builder
+	if err := r.Ledger(&out, LedgerOptions{Kind: "gate", Name: "x", Last: 1}); err != nil {
+		t.Fatal(err)
+	}
+
+	if want := `"packages":{"example.com/a":1.5,"example.com/c":0.25}}` + "\n"; !strings.HasSuffix(out.String(), want) {
+		t.Errorf("the gate's line is %s, want it to end %s", out.String(), want)
+	}
+}
+
 // TestLandedLedger holds what kiln fire leaves of a build that lands once its audit's finding went back. The ledger's
 // build line counts the audit and its finding. Its finding line keeps the finding's fields. Each gate passed at the
 // build's commit, so no gate ran its commands at main. The last gate is the landing's. No worktree or branch of the
@@ -731,7 +754,8 @@ func TestLandedLedger(t *testing.T) {
 		`"category":"false comment","reaches":"the doc says 41","chance":null,"harm":null,"design":"none",` +
 		`"patch":"say 42","proof":null,"reply":null\}\n\z`)
 	gates := regexp.MustCompile(`\A(\{"kind":"gate",[^\n]*"passed":true,"landing":false,"ran_main":false,` +
-		`"proof":false\}\n)+\{"kind":"gate",[^\n]*"passed":true,"landing":true,"ran_main":false,"proof":false\}\n\z`)
+		`"proof":false,[^\n]*\}\n)+\{"kind":"gate",[^\n]*"passed":true,"landing":true,"ran_main":false,"proof":false,` +
+		`[^\n]*\}\n\z`)
 	trees := shell(t, f.repo, "git worktree list --porcelain")
 	branches := shell(t, f.repo, "git branch --list 'kiln/*'")
 	if !claim.Holds(strings.Contains("\n"+f.fired, "\nx: landed on main"), build.MatchString(printed["build"]),
@@ -3325,7 +3349,8 @@ func TestGateLineAfterError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !strings.HasSuffix(out.String(), `"passed":false,"landing":false,"ran_main":false,"proof":false}`+"\n") {
+	want := `"passed":false,"landing":false,"ran_main":false,"proof":false,"packages":null}` + "\n"
+	if !strings.HasSuffix(out.String(), want) {
 		t.Errorf("the gate's line is %s, want it failed, with no run at main", out.String())
 	}
 }

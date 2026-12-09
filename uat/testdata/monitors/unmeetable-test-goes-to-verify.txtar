@@ -14,7 +14,7 @@ grep 'TestNote wants notes' .claude-calls/verify/1/2/prompt
 
 # kiln proves the verify session's first test, and then its answer,
 exec kiln ledger --kind gate
-stdout -count=2 '"proof":true\}'
+stdout -count=2 '"proof":true,'
 
 # the fix session's next run gets the verify session's reply, and finds its answer joined, beside the note it wrote,
 grep 'TestNote wants noted now' .claude-calls/fix/1/2/prompt

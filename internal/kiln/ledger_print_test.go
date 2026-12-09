@@ -34,7 +34,8 @@ func ledgerRepo(t *testing.T) *Repo {
 		{Kind: startKind, Build: "b1", At: at(4), Role: buildRole, Session: "s1",
 			Why: whyGate, Round: 1, Rounds: 3},
 		{Kind: endKind, Build: "b1", At: at(5), Session: "s1", Ended: endedResult, Totals: totals(1, 0.25, 0)},
-		{Kind: gateKind, Build: "b1", At: at(5), End: at(6), Passed: true, RanMain: new(false)},
+		{Kind: gateKind, Build: "b1", At: at(5), End: at(6), Passed: true, RanMain: new(false),
+			Packages: map[string]float64{"example.com/x": 1.5}},
 		{Kind: startKind, Build: "b1", At: at(6), Role: auditRole, Session: "s2", Why: whyAudit, Try: 1},
 		{Kind: endKind, Build: "b1", At: at(7), Session: "s2", Ended: endedResult, Totals: totals(1, 0.125, 0),
 			Tally: &tally{Found: 2, Reported: 1}, Findings: []finding{{Parsed: true, Rank: 1, Path: "x.go", Line: 3,
@@ -79,14 +80,17 @@ const (
 		`"at":"2026-11-18T05:21:00Z",` +
 		`"end":null,"seconds":null,"ended":null,"cost_usd":null,"turns":null,"failed_calls":null,"found":null,` +
 		`"reported":null}`
+	timedX = `{"kind":"gate","build":"b1","name":"x","at":"2026-11-18T05:05:00Z","end":"2026-11-18T05:06:00Z",` +
+		`"seconds":60,"passed":true,"landing":false,"ran_main":false,"proof":false,"packages":{"example.com/x":1.5}}`
 	landingX = `{"kind":"gate","build":"b1","name":"x","at":"2026-11-18T05:08:00Z","end":"2026-11-18T05:09:00Z",` +
-		`"seconds":60,"passed":true,"landing":true,"ran_main":false,"proof":false}`
+		`"seconds":60,"passed":true,"landing":true,"ran_main":false,"proof":false,"packages":null}`
 	fixFinding = `{"kind":"finding","build":"b3","name":"gate-time","fix":true,"session":"s5",` +
 		`"at":"2026-11-18T05:20:45Z","parsed":false,"rank":null,"path":null,"line":null,"category":null,` +
 		`"reaches":null,"chance":null,"harm":null,"design":null,"patch":null,"proof":null,` +
 		`"reply":"It reads fine."}`
 	fixGate = `{"kind":"gate","build":"b3","name":"gate-time","at":"2026-11-18T05:22:00Z",` +
-		`"end":"2026-11-18T05:23:00Z","seconds":60,"passed":true,"landing":false,"ran_main":null,"proof":false}`
+		`"end":"2026-11-18T05:23:00Z","seconds":60,"passed":true,"landing":false,"ran_main":null,"proof":false,` +
+		`"packages":null}`
 )
 
 // TestLedger holds what kiln ledger prints of a ledger. A build sums its runs and gates, and a sum is null while a
@@ -130,11 +134,10 @@ func TestLedger(t *testing.T) {
 				`"reaches":"X answers 41","chance":null,"harm":null,"design":null,"patch":null,"proof":null,` +
 				`"reply":null}` + "\n" + fixFinding},
 		{"a run that has not ended", LedgerOptions{Kind: "run", Name: "y"}, runY},
-		{"each gate says whether it ran the commands at main", LedgerOptions{Kind: "gate", Name: "x"},
+		{"a gate says whether it ran main's commands, and its packages' seconds", LedgerOptions{Kind: "gate", Name: "x"},
 			`{"kind":"gate","build":"b1","name":"x","at":"2026-11-18T05:03:00Z","end":"2026-11-18T05:04:00Z",` +
-				`"seconds":60,"passed":false,"landing":false,"ran_main":true,"proof":false}` + "\n" +
-				`{"kind":"gate","build":"b1","name":"x","at":"2026-11-18T05:05:00Z","end":"2026-11-18T05:06:00Z",` +
-				`"seconds":60,"passed":true,"landing":false,"ran_main":false,"proof":false}` + "\n" + landingX},
+				`"seconds":60,"passed":false,"landing":false,"ran_main":true,"proof":false,"packages":null}` + "\n" +
+				timedX + "\n" + landingX},
 		{"the last gates leave out one of no build, and say null where the ledger does not say",
 			LedgerOptions{Kind: "gate", Last: 2}, landingX + "\n" + fixGate},
 		{"a gauge's reading of a landing", LedgerOptions{Kind: "reading"},
@@ -253,6 +256,9 @@ func jsonType(typ reflect.Type) string {
 		return "bool"
 	case typ.Kind() == reflect.Int, typ.Kind() == reflect.Float64:
 		return "number"
+	case typ.Kind() == reflect.Map:
+		// A map that holds nothing prints as null.
+		return "object|null"
 	}
 
 	return typ.String()
