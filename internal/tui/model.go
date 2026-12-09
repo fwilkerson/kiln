@@ -514,17 +514,18 @@ func (m model) selectRun(s *screen, i int) {
 }
 
 // wheel scrolls what is under the pointer. On home, that is the pane it is over, which takes the keys too. While the
-// key list shows, the wheel does nothing.
+// key list shows, the wheel does nothing, and no screen scrolls by a sideways notch.
 func (m *model) wheel(msg tea.MouseWheelMsg) {
-	if m.keysShown {
+	d := notch[msg.Button]
+	if m.keysShown || d == 0 {
 		return
 	}
 
 	s := m.top()
 	switch {
 	case s.kind == homeScreen:
-		m.wheelPane(msg)
-	case msg.Button == tea.MouseWheelDown:
+		m.wheelPane(msg, d)
+	case d > 0:
 		s.body.ScrollDown(wheelLines)
 	default:
 		s.body.ScrollUp(wheelLines)
@@ -536,15 +537,19 @@ func (m *model) wheel(msg tea.MouseWheelMsg) {
 // wheelLines is how far one turn of the wheel scrolls.
 const wheelLines = 3
 
-// wheelPane moves the selection of the home screen's pane under the pointer, and gives that pane the keys.
-func (m *model) wheelPane(msg tea.MouseWheelMsg) {
+// notch is the way a wheel's notch moves a view: 1 down, -1 up. A sideways notch is missing, so it reads as 0. A
+// trackpad's swipe drifts, so the swipe sends sideways notches among its notches up or down.
+var notch = map[tea.MouseButton]int{tea.MouseWheelDown: 1, tea.MouseWheelUp: -1}
+
+// wheelPane moves the selection of home's pane under the pointer by d rows, and gives that pane the keys.
+func (m *model) wheelPane(msg tea.MouseWheelMsg, d int) {
 	p, ok := m.paneAt(msg.Mouse())
 	if !ok {
 		return
 	}
 
 	m.focusOn(p)
-	m.move(map[bool]int{true: 1, false: -1}[msg.Button == tea.MouseWheelDown])
+	m.move(d)
 }
 
 // openTarget opens what a row names, as a click or Enter on it does.

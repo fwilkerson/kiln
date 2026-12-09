@@ -316,7 +316,8 @@ func TestRunningUnknown(t *testing.T) {
 	}
 }
 
-// TestHomeWheel holds that the wheel on home scrolls the pane under the pointer, which then takes the keys.
+// TestHomeWheel holds that the wheel on home scrolls the pane under the pointer, which then takes the keys. A
+// sideways notch, which a trackpad's swipe sends too, moves no selection.
 func TestHomeWheel(t *testing.T) {
 	now := time.Now().Truncate(time.Hour)
 	var builds []*Build
@@ -339,13 +340,20 @@ func TestHomeWheel(t *testing.T) {
 		t.Errorf("the wheel did not scroll the recent builds:\n%s", screenOf(m))
 	}
 
+	sel := m.sel[recentPane]
+	m = sendAll(m, tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelLeft},
+		tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelRight})
+	if m.sel[recentPane] != sel {
+		t.Errorf("a sideways notch moved the recent builds' selection from %d to %d", sel, m.sel[recentPane])
+	}
+
 	if m.focus != recentPane || m.sel[specsPane] != 0 {
 		t.Errorf("the wheel moved pane %d, and the specs' selection to %d", m.focus, m.sel[specsPane])
 	}
 }
 
 // TestBuildMouse holds that a click on a row of the builds panel opens that build. On its screen, the wheel scrolls
-// the view down to the failed calls by cause, and back up.
+// the view down to the failed calls by cause, and back up. A sideways notch leaves the view where it is.
 func TestBuildMouse(t *testing.T) {
 	now := time.Now()
 	var steps []Step
@@ -372,6 +380,11 @@ func TestBuildMouse(t *testing.T) {
 	switch shown := screenOf(m); {
 	case !strings.Contains(shown, "x · build 1 · "), first.MatchString(shown), !strings.Contains(shown, "by cause"):
 		t.Errorf("the wheel did not scroll the build down to its causes:\n%s", shown)
+	}
+
+	down := screenOf(m)
+	if m = sendAll(m, wheel(tea.MouseWheelLeft), wheel(tea.MouseWheelRight)); screenOf(m) != down {
+		t.Errorf("a sideways notch moved the build's view:\n%s", screenOf(m))
 	}
 
 	m = sendAll(m, wheel(tea.MouseWheelUp), wheel(tea.MouseWheelUp), wheel(tea.MouseWheelUp), wheel(tea.MouseWheelUp))
