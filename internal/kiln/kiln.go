@@ -537,7 +537,8 @@
 // and at login. launchd starts the daemon again each time the daemon exits, while the checkout's top exists. The job
 // records no variable of the developer's environment. launchd gives it HOME, USER, LOGNAME, SHELL and the PATH
 // /usr/bin:/bin:/usr/sbin:/sbin. Each look reads the rest from the login shell. kiln doctor notes a working tree with
-// monitors while no daemon holds daemon.lock.
+// monitors while no daemon holds daemon.lock. Run again, kiln monitor install replaces the job. While launchd still
+// removes the old job, kiln tries to load the new one each 200 ms, for 10 s.
 //
 // kiln monitor off <name> turns a monitor off, and kiln monitor on <name> turns it on. With no name, off turns off each
 // monitor main's tip holds, and on turns on each that is off. Each refuses a name main's tip holds no monitor of. The

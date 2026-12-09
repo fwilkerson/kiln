@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/fwilkerson/kiln/internal/proc"
 )
@@ -20,7 +21,8 @@ import (
 // checkout's top exists. The job records no variable of the developer's environment. launchd gives it HOME, USER,
 // LOGNAME, SHELL and the PATH /usr/bin:/bin:/usr/sbin:/sbin. Each look of the daemon reads the rest from the login
 // shell, as MonitorRun says. The daemon writes what it prints to monitor.log, beside kiln's ledger. Installed again,
-// MonitorInstall replaces the job. It answers an error when kiln cannot write the job, or launchctl bootstrap fails.
+// MonitorInstall replaces the job: it boots the old job out, and loads the new one as bootstrap says. It answers an
+// error when kiln cannot write the job, or launchctl bootstrap still fails after bootstrapWait.
 // launchd runs on macOS alone. On any other system, MonitorInstall writes nothing and runs nothing. Its refusal says
 // to run kiln monitor daemon in the checkout, under a supervisor such as a systemd user unit.
 func (r *Repo) MonitorInstall(ctx context.Context, out io.Writer) error {
@@ -46,15 +48,44 @@ func (r *Repo) MonitorInstall(ctx context.Context, out io.Writer) error {
 	domain := fmt.Sprintf("gui/%d", os.Getuid())
 	// A job installed before is booted out first. One that isn't loaded makes bootout fail, which changes nothing.
 	_ = proc.Run(ctx, proc.Command{Path: "launchctl", Args: []string{"bootout", domain + "/" + label}})
-	var said bytes.Buffer
-	bootstrap := proc.Command{Path: "launchctl", Args: []string{"bootstrap", domain, plist}, Stdout: &said,
-		Stderr: &said}
-	if err := proc.Run(ctx, bootstrap); err != nil {
-		return fmt.Errorf("launchctl bootstrap %s %s: %w: %s", domain, plist, err, strings.TrimSpace(said.String()))
+	if err := bootstrap(ctx, domain, plist); err != nil {
+		return err
 	}
 
 	fmt.Fprintf(out, "installed %s, which keeps kiln monitor daemon running in %s\n", plist, r.top)
 	return nil
+}
+
+// bootstrapRetry is how long bootstrap waits between two tries, and bootstrapWait how long it keeps trying.
+const (
+	bootstrapRetry = 200 * time.Millisecond
+	bootstrapWait  = 10 * time.Second
+)
+
+// bootstrap loads the job at plist into domain, with launchctl bootstrap. launchd refuses the job while it still
+// removes one of the same label, which bootout named. So bootstrap tries again each bootstrapRetry, until
+// bootstrapWait has passed or ctx ends. It then answers the last refusal.
+func bootstrap(ctx context.Context, domain, plist string) error {
+	deadline := time.Now().Add(bootstrapWait)
+	for {
+		var said bytes.Buffer
+		err := proc.Run(ctx, proc.Command{Path: "launchctl", Args: []string{"bootstrap", domain, plist},
+			Stdout: &said, Stderr: &said})
+		if err == nil {
+			return nil
+		}
+
+		refusal := fmt.Errorf("launchctl bootstrap %s %s: %w: %s", domain, plist, err, strings.TrimSpace(said.String()))
+		if time.Now().After(deadline) {
+			return refusal
+		}
+
+		select {
+		case <-ctx.Done():
+			return refusal
+		case <-time.After(bootstrapRetry):
+		}
+	}
 }
 
 // launchdPrefix starts the label of each launchd job kiln monitor install sets up.
