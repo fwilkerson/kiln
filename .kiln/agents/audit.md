@@ -56,6 +56,13 @@ file under `bugs/`, read it with `git show main:bugs/<name>.md`. What it says sh
 - The test fails there, for the reason the bug gives. One that passes there is a weak test: it proves nothing.
 - A change the bug does not need is a finding when it changes what kiln does.
 
+## Tests of code for Linux alone
+
+`go test` on macOS skips each test of code that Linux alone compiles or runs, such as a scenario under
+`[!linux] skip`. When a package you read holds one, run it with `sh tools/linux/run go test <package>`. That runs
+the package in a Linux container, on a copy of the checkout, and changes no file. A test that fails there is a
+finding. Where Docker does not answer, say so in your report.
+
 ## What to report
 
 A finding is code that breaks a promise, test code that asserts less than its Then, or a comment that states something

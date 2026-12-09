@@ -37,6 +37,10 @@ decided and why.
 - `go test .` holds the score of each Go file from `go tool health .`, and `TestHealth` fails when one moves. A file
   you add scores 10. When a file you change scores lower, fix the code. When a file listed in `held`, in
   `style_test.go`, reaches 10, delete its line. Never add a line to `held`, and never lower one.
+- `go test` on macOS skips each test of code that Linux alone compiles or runs, such as a scenario under
+  `[!linux] skip`. Before you end your turn, run each package you changed that holds one with
+  `sh tools/linux/run go test <package>`, which runs it in a Linux container. Where Docker does not answer, say so
+  in your last reply.
 - Format each Go file with `gofmt`.
 
 ## Prose
