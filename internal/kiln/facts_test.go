@@ -30,6 +30,7 @@ func TestFacts(t *testing.T) {
 		"below 30000":                          portsTo == 30000,
 		"try each 1 s":                         daemonRetry == time.Second,
 		"the clock is read each minute":        daemonTick == time.Minute,
+		"or runs past 30 s":                    loginWait == 30*time.Second,
 	})
 }
 
