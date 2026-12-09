@@ -131,9 +131,10 @@ func TestInitAgain(t *testing.T) {
 // ownRecord is -own, which runs TestOwnInitRecord.
 var ownRecord = flag.Bool("own", false, "check kiln's own .kiln/ against the defaults kiln init writes")
 
-// TestOwnInitRecord holds that kiln's own .kiln/generated/init.json records the defaults kiln init writes now. It runs
-// under -own alone, for the check of kiln's init monitor, whose command renews the record. The gate skips it. A build
-// that changes a default writes nothing under .kiln/, so the test would stop that build.
+// TestOwnInitRecord holds that kiln's own .kiln/generated/init.json records the defaults kiln init writes now. It
+// holds the same of each monitor kiln monitor add wrote there, against the monitor's source. It runs under -own
+// alone, for the check of kiln's init monitor, whose command renews the record. The gate skips it. A build that
+// changes a default writes nothing under .kiln/, so the test would stop that build.
 func TestOwnInitRecord(t *testing.T) {
 	if !*ownRecord {
 		t.Skip("the check of kiln's init monitor runs this test, with -own")
@@ -149,10 +150,20 @@ func TestOwnInitRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	monitors, err := os.ReadDir(filepath.Join(top, monitorsDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var present []string
+	for _, m := range monitors {
+		present = append(present, m.Name())
+	}
+
 	rec, err := parseInit(own)
 	var stale []string
 	if err == nil {
-		stale, err = (&Repo{top: top}).behind(rec, nil)
+		stale, err = (&Repo{top: top}).behind(rec, present)
 	}
 
 	if err != nil || len(stale) > 0 {
