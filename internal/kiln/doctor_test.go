@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -52,6 +53,8 @@ func TestDoctor(t *testing.T) {
 			want: []string{".kiln/monitors/deps is a file, where a monitor is a directory: move it into"}},
 		"monitors' untracked files beside their tracked ones": {change: untrackedBesideTracked,
 			want: []string{daemon, "found no problem"}},
+		"monitors, while a daemon runs": {change: untrackedBesideTracked, daemon: true,
+			want: []string{"found no problem"}},
 		"a monitor's script that is not executable, beside a file git ignores": {
 			change: monitor + "touch command .DS_Store && echo .DS_Store >../../../.gitignore",
 			want: []string{"the working tree holds .kiln/monitors/deps/command without the executable bit, so kiln " +
@@ -150,7 +153,9 @@ func TestDoctorMainAndTools(t *testing.T) {
 type doctorCase struct {
 	change, spec string
 	noClaude     bool
-	want         []string
+	// daemon holds daemon.lock while kiln doctor runs, as a running kiln monitor daemon does.
+	daemon bool
+	want   []string
 }
 
 // doctorProject is a project kiln init set up on main, which each row of a test reads. Its working tree holds a
@@ -199,6 +204,15 @@ func (tc doctorCase) doctor(t *testing.T, repo string) {
 
 	shell(t, home, "echo 'export PATH="+bin+"' >.zprofile")
 	r.env = append(r.env, "PATH="+bin, "HOME="+home)
+	if tc.daemon {
+		unlock, err := r.store.lock(daemonLock, syscall.LOCK_EX)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		defer unlock()
+	}
+
 	var out bytes.Buffer
 	err = r.Doctor(t.Context(), Spec(tc.spec), &out)
 	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")

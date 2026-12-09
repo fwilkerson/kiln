@@ -13,6 +13,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/fwilkerson/practices/claim"
 )
 
 // TestDaemonLooks holds when kiln monitor daemon looks. It looks as it starts, and not again within the hour. It
@@ -128,18 +130,7 @@ func testDaemon(t *testing.T) (d daemon, looked func() []string, slept *atomic.I
 // TestDaemonKnowsItsOwnFile holds that a daemon compares the file at its path to the file kiln started as. A kiln
 // installed while the daemon waited for the lock makes it look once, then exit.
 func TestDaemonKnowsItsOwnFile(t *testing.T) {
-	r, _ := scratchRepo(t)
-	r.exe = filepath.Join(t.TempDir(), "kiln")
-	if err := os.WriteFile(r.exe, []byte("#!/bin/sh\necho looked\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	var err error
-	if r.exeFile, err = os.Stat(r.exe); err != nil {
-		t.Fatal(err)
-	}
-
-	r.env = slices.DeleteFunc(slices.Clone(r.env), func(kv string) bool { return strings.HasPrefix(kv, nowVar+"=") })
+	r := daemonRepo(t)
 	synctest.Test(t, func(t *testing.T) {
 		unlock, err := r.store.lock(daemonLock, syscall.LOCK_EX)
 		if err != nil {
@@ -167,4 +158,69 @@ func TestDaemonKnowsItsOwnFile(t *testing.T) {
 			t.Errorf("the daemon looked %d times, want once:\n%s", looks, out.String())
 		}
 	})
+}
+
+// daemonRepo is a repository whose kiln is a program of its own, which prints "looked". Its clock is the test's.
+func daemonRepo(t *testing.T) *Repo {
+	r, _ := scratchRepo(t)
+	r.exe = filepath.Join(t.TempDir(), "kiln")
+	if err := os.WriteFile(r.exe, []byte("#!/bin/sh\necho looked\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	var err error
+	if r.exeFile, err = os.Stat(r.exe); err != nil {
+		t.Fatal(err)
+	}
+
+	r.env = slices.DeleteFunc(slices.Clone(r.env), func(kv string) bool { return strings.HasPrefix(kv, nowVar+"=") })
+	return r
+}
+
+// TestOneDaemon holds that one kiln monitor daemon runs in a repository. A second says once that a daemon already
+// runs, and waits for the lock. It looks not at all, and the first runs on, until each one's context ends.
+func TestOneDaemon(t *testing.T) {
+	r := daemonRepo(t)
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		var first, second bytes.Buffer
+		firstDone, secondDone := make(chan struct{}), make(chan struct{})
+		go func() {
+			_ = r.MonitorDaemon(ctx, &first)
+			close(firstDone)
+		}()
+
+		synctest.Wait()
+		go func() {
+			_ = r.MonitorDaemon(ctx, &second)
+			close(secondDone)
+		}()
+
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+		const waits = "kiln monitor daemon already runs in this repository: waiting for it to exit\n"
+		if !claim.Holds(first.String() == "looked\n", second.String() == waits, !closed(firstDone),
+			!closed(secondDone)) {
+			t.Errorf("the first daemon said %q, and ended %v; the second said %q, and ended %v; want the first to "+
+				"look once and run on, and the second to wait, saying %q", first.String(), closed(firstDone),
+				second.String(), closed(secondDone), waits)
+		}
+
+		cancel()
+		synctest.Wait()
+		if !claim.Holds(closed(firstDone), closed(secondDone)) {
+			t.Errorf("once their context ended, the first daemon ended %v, the second %v; want both ended",
+				closed(firstDone), closed(secondDone))
+		}
+	})
+}
+
+// closed is whether done is closed.
+func closed(done chan struct{}) bool {
+	select {
+	case <-done:
+		return true
+	default:
+		return false
+	}
 }

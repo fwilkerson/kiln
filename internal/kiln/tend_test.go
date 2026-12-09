@@ -122,9 +122,9 @@ func TestTendMessage(t *testing.T) {
 		name    Spec
 		recs    []*record
 		entries []entry
-		// tree makes the worktree of name's work. config, if set, is a kiln.json main gains after the start.
+		// tree makes the worktree of name's work. later holds the files main gains after the start.
 		tree       bool
-		config     string
+		later      map[string]string
 		want, lack []string
 	}{
 		"a monitor whose session failed": {name: "m",
@@ -145,10 +145,11 @@ func TestTendMessage(t *testing.T) {
 			entries: []entry{{Kind: monitorKind, Monitor: "m", Found: foundFix, Build: "b3", Summary: "it logged"}, {Kind: outcomeKind, Build: "b3", Outcome: outNeedsYou, Summary: "look",
 				Report: "the report"}, {Kind: monitorKind, Monitor: "m", Found: foundHeld}},
 			want: []string{"The monitor m: needs you\nit logged\nlook\nthe report\nIts directory: .kiln/monitors/m/\n"}},
-		"a monitor that needs you, under a kiln.json kiln refuses": {name: "m", config: `{"gate": [`,
+		"a monitor that needs you, under a kiln.json kiln refuses": {name: "m", later: map[string]string{configFile: `{"gate": [`},
 			entries: []entry{{Kind: monitorKind, Monitor: "m", Found: outNeedsYou, Summary: "m: 70"}},
-			want: []string{"The monitor m: refused\nkiln could not read the monitors at main's tip: ",
-				"kiln.json"}},
+			want:    []string{"The monitor m: refused\nkiln could not read the monitors at main's tip: ", "kiln.json"}},
+		"a monitor kiln refuses at main's tip": {name: "m", later: map[string]string{monitorsDir + "/m/README.md": "m"},
+			want: []string{"The monitor m: refused\n", "holds README.md, a file kiln does not read"}},
 		"a watching monitor that needs you": {name: "w",
 			entries: []entry{{Kind: monitorKind, Monitor: "w", Found: outNeedsYou, Summary: "w: 70, line ≥ 80, crossed"}},
 			want:    []string{"The monitor w: needs you\nw: 70, line ≥ 80, crossed\nIts directory: .kiln/monitors/w/"}},
@@ -173,9 +174,9 @@ func TestTendMessage(t *testing.T) {
 			t.Parallel()
 			r, repo, dir := tendRepo(t, tendConfig)
 			given(t, r, tc.recs, tc.entries)
-			if tc.config != "" {
-				writeAll(t, repo, map[string]string{configFile: tc.config})
-				shell(t, repo, "git commit --quiet -am config")
+			if len(tc.later) > 0 {
+				writeAll(t, repo, tc.later)
+				shell(t, repo, "git add -A && git commit --quiet -m later")
 			}
 
 			if tc.tree {

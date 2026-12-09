@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -1031,5 +1032,64 @@ func TestTurnedOffWhileChecking(t *testing.T) {
 		strings.Contains(status.String(), "turned the monitor off while its check ran: one to fix")) {
 		t.Errorf("kiln monitor run: %v, said\n%s\nkiln status: %v, %v, said\n%s\nwant no fix, and the run held and off",
 			err, out.String(), statusErr, statErr, status.String())
+	}
+}
+
+// TestMonitorOff holds what a daemon's look, kiln monitor run with no name, runs. It skips each monitor that kiln
+// monitor off stopped. It runs a due monitor that kiln monitor on restored, and skips one not yet due. A run by name
+// starts a stopped monitor, which stays stopped. kiln status ends a stopped monitor's line with ", off".
+func TestMonitorOff(t *testing.T) {
+	t.Parallel()
+	r, repo := scratchRepo(t)
+	ran := t.TempDir()
+	writeAll(t, repo, map[string]string{configFile: `{"gate": ["true"], "acceptanceTests": "a/{spec}/"}`})
+	for name, files := range map[string]map[string]string{"daily": {settingsFile: `{"hours": 24}`}, "dormant": {},
+		"fresh": {}} {
+		files[checkScript] = "echo ran >>" + filepath.Join(ran, name) + "\n" + checkHealthy + "\n"
+		files[commandScript] = "true\n"
+		writeMonitor(t, repo, name, files)
+	}
+
+	shell(t, repo, "git add -A && git commit --quiet -m start")
+	env := r.env
+	runs := func() string {
+		return shell(t, ran, "for m in daily dormant fresh; do echo $m $(cat $m 2>/dev/null); done")
+	}
+
+	status := func() string {
+		var out strings.Builder
+		if err := r.monitorStatus(t.Context(), &out); err != nil {
+			t.Fatal(err)
+		}
+
+		return "\n" + out.String()
+	}
+
+	r.env = append(env, nowVar+"=2026-12-05T10:00:00Z")
+	for _, step := range []error{r.MonitorRun(t.Context(), "daily", io.Discard),
+		r.MonitorOff(t.Context(), "dormant", io.Discard), r.MonitorOff(t.Context(), "fresh", io.Discard),
+		r.MonitorOn(t.Context(), "fresh", io.Discard)} {
+		if step != nil {
+			t.Fatal(step)
+		}
+	}
+
+	r.env = append(env, nowVar+"=2026-12-05T11:00:00Z")
+	err := r.MonitorRun(t.Context(), "", io.Discard)
+	looked, afterLook := runs(), status()
+	if !claim.Holds(err == nil, looked == "daily ran\ndormant\nfresh ran",
+		regexp.MustCompile(`\ndormant: [^\n]*, off\n`).MatchString(afterLook),
+		regexp.MustCompile(`\nfresh: [^\n]*\n`).MatchString(afterLook),
+		!regexp.MustCompile(`\nfresh: [^\n]*, off\n`).MatchString(afterLook)) {
+		t.Errorf("kiln monitor run: %v; the monitors ran\n%s\nkiln status said:%s\nwant fresh alone run, by the look, "+
+			"and dormant alone off", err, looked, afterLook)
+	}
+
+	err = r.MonitorRun(t.Context(), "dormant", io.Discard)
+	named, afterNamed := runs(), status()
+	if !claim.Holds(err == nil, named == "daily ran\ndormant ran\nfresh ran",
+		regexp.MustCompile(`\ndormant: [^\n]*, off\n`).MatchString(afterNamed)) {
+		t.Errorf("kiln monitor run dormant: %v; the monitors ran\n%s\nkiln status said:%s\nwant dormant run, and "+
+			"still off", err, named, afterNamed)
 	}
 }

@@ -1,4 +1,5 @@
 # A pytest test that fails only on the build's commit fails the gate, and one that fails on main too is excused.
+# Only the built binary shows: kiln fire names failing tests from the JUnit XML a gate command writes to $KILN_JUNIT.
 
 # Given: a project whose kiln.json allows no round after a failing gate, and whose gate command reports test_a and
 # test_b failed on the build's commit, and only test_a on main.
@@ -12,8 +13,6 @@ exec kiln fire
 stdout '^t: stopped'
 stdout '^  failing: tests\.test_x::test_b$'
 ! stdout 'failing: .*test_a'
-exec kiln status
-stdout '^t: stopped$'
 
 -- .kiln/kiln.json --
 {"gate": ["if [ \"$(git rev-parse HEAD)\" = \"$(git rev-parse main)\" ]; then cp _junit/main.xml \"$KILN_JUNIT\"; else cp _junit/build.xml \"$KILN_JUNIT\"; fi; exit 1"], "rounds": 0}
