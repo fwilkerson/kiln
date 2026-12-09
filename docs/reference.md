@@ -338,7 +338,7 @@ kiln monitor run ─▶ due? ─▶ online? ─▶ no connection, for a monitor 
 
 **Adding one.** `kiln monitor add bugs` writes the `bugs` monitor kiln ships into `.kiln/monitors/bugs/`.
 `kiln monitor add ../monitors/deps` writes the one in that directory, by a path that starts with `.` or `/`. Commit
-what it writes on main. The copy is yours from then on. kiln ships five:
+what it writes on main. The copy is yours from then on. kiln ships these:
 
 | Monitor        | Its check asks for a fix while                       | Its fix                                       | Runs      | Lands           |
 |----------------|------------------------------------------------------|-----------------------------------------------|-----------|-----------------|
@@ -346,6 +346,7 @@ what it writes on main. The copy is yours from then on. kiln ships five:
 | `go/deps`      | a Go module has a newer release at least 7 days old  | updates each, and adapts the code             | each week | once you accept |
 | `go/docs`      | a Go package's code changed since its docs were read | corrects each doc the code contradicts        | each day  | once you accept |
 | `go/gate-time` | the gate takes 50% longer than it did                | makes the slowest Go tests faster             | each day  | once you accept |
+| `go/suite`     | the gate fails at main with Go's test cache off      | finds why, and fixes the test or the code     | each day  | once it passes  |
 | `go/vuln`      | the Go code calls a known vulnerable function        | requires each fixed version, however new      | each day  | once you accept |
 
 The `go/deps` check's summary also names each deprecated module that `go.mod` requires directly. A deprecation starts

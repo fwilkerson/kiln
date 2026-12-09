@@ -115,7 +115,7 @@ instructions in `.kiln/agents/`. The next build starts from that change, so you 
 
 A **monitor** fixes problems on a schedule, with no spec. A monitor's check looks for a problem, such as a filed bug.
 When the check finds one, the monitor fixes it, with a script or a session. The fix must pass the gate, as any build
-must. kiln ships five monitors:
+must. kiln ships these monitors:
 
 | Monitor        | What it fixes                                                                       |
 |----------------|-------------------------------------------------------------------------------------|
@@ -123,6 +123,7 @@ must. kiln ships five monitors:
 | `go/deps`      | each Go module behind its newest release that is at least 7 days old                |
 | `go/docs`      | each Go package doc that a change made false                                        |
 | `go/gate-time` | a gate that slowed, by making the Go tests faster                                   |
+| `go/suite`     | each Go test that fails at main with Go's test cache off, such as a flaky test      |
 | `go/vuln`      | each call to a vulnerable function, by requiring the module version that fixes it   |
 
 ```sh

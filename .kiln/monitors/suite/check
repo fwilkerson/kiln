@@ -1,0 +1,46 @@
+#!/bin/sh
+# The check of the suite monitor, for a Go project. It runs the gate's commands at main's tip with Go's test cache off,
+# and asks for a fix when one fails. It prints each test that failed, and the end of what the command printed, for the
+# monitor's agent. Its last line is the JSON object kiln reads.
+#
+# kiln's gate reads a package's result from Go's test cache while the files and the environment its tests read stand.
+# So a test that fails one run in many can pass every gate. So can a test that depends on what the cache does not
+# track, such as a file only a child process reads. This run reads no result from the cache.
+set -eu
+export LC_ALL=C
+
+# GOFLAGS gives -count=1 to each go test a command runs. A go command that takes no such flag ignores it.
+export GOFLAGS="${GOFLAGS:+$GOFLAGS }-count=1"
+# A bare mktemp ignores TMPDIR on macOS, and a session's sandbox lets it write nowhere else.
+out=$(mktemp "${TMPDIR:-/tmp}/suite.XXXXXX")
+trap 'rm -f "$out"' EXIT
+
+count=$(jq '.gate | length' .kiln/kiln.json)
+i=0
+while [ "$i" -lt "$count" ]; do
+  command=$(jq -r ".gate[$i]" .kiln/kiln.json)
+  i=$((i + 1))
+  if sh -c "$command" >"$out" 2>&1; then
+    continue
+  fi
+
+  tests=$(grep -c '^--- FAIL: ' "$out" || true)
+  echo "\`$command\` fails at main's tip, $(git rev-parse --short=12 HEAD), with Go's test cache off."
+  if [ "$tests" -gt 0 ]; then
+    echo "The tests that failed:"
+    grep '^--- FAIL: ' "$out" | sed 's/^--- FAIL: /  /'
+  fi
+  echo "The end of what it printed:"
+  tail -n 60 "$out" | sed 's/^/  /'
+  echo
+  if [ "$tests" -eq 1 ]; then
+    echo "{\"fix\": true, \"summary\": \"1 test fails at main with Go's test cache off\"}"
+  elif [ "$tests" -gt 1 ]; then
+    echo "{\"fix\": true, \"summary\": \"$tests tests fail at main with Go's test cache off\"}"
+  else
+    echo "{\"fix\": true, \"summary\": \"a gate command fails at main with Go's test cache off\"}"
+  fi
+  exit 0
+done
+
+echo "{\"fix\": false, \"summary\": \"the gate's commands pass at main with Go's test cache off\"}"
