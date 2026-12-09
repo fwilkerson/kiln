@@ -1093,3 +1093,78 @@ func TestMonitorOff(t *testing.T) {
 			"still off", err, named, afterNamed)
 	}
 }
+
+// TestWatchNeedsYou holds a run of a monitor that holds a gauge alone, once the gauge reads past its line. The monitor
+// needs the developer, and no fix starts. kiln notifies once with the reading, and kiln status names kiln tend next. A
+// run that reads the same holds the monitor, and notifies nothing. Another reading past the line notifies again.
+func TestWatchNeedsYou(t *testing.T) {
+	t.Parallel()
+	r, repo := scratchRepo(t)
+	writeAll(t, repo, map[string]string{"score.txt": "70\n", configFile: `{"gate": ["true"], "acceptanceTests": ` +
+		`"a/{spec}/", "notify": "printf '%s\\n' \"$KILN_NOTICE\" >>.git/notices"}`})
+	writeMonitor(t, repo, "score", map[string]string{gaugeScript: "cat score.txt\n",
+		settingsFile: `{"hours": 1, "atLeast": 80}`})
+	shell(t, repo, "git add -A && git commit --quiet -m start")
+	env := r.env
+	run := func(at string) string {
+		r.env = append(env, nowVar+"="+at)
+		var out strings.Builder
+		if err := r.MonitorRun(t.Context(), "", &out); err != nil {
+			t.Fatal(err)
+		}
+
+		return out.String()
+	}
+
+	status := func() string {
+		var out strings.Builder
+		if err := r.Status(t.Context(), &out); err != nil {
+			t.Fatal(err)
+		}
+
+		return "\n" + out.String()
+	}
+
+	notices := func() string {
+		raw, _ := os.ReadFile(filepath.Join(repo, ".git", "notices"))
+		return string(raw)
+	}
+
+	// fixed is whether a fix started: kiln made its branch, or main moved.
+	main := shell(t, repo, "git rev-parse main")
+	fixed := func() bool { return shell(t, repo, "git branch --list kiln/score; git rev-parse main") != main }
+
+	const reading = "score: 70, line ≥ 80, crossed"
+	said, shown := run("2026-11-14T10:00:00Z"), status()
+	var ledger strings.Builder
+	err := r.Ledger(&ledger, LedgerOptions{Kind: string(monitorKind)})
+	if !claim.Holds(err == nil, said == "score: needs you: "+reading+"\n", !fixed(),
+		strings.Contains(shown, "\nscore: needs you, last ran "), strings.Contains(shown, "\n  "+reading+"\n"),
+		strings.Contains(shown, "\n  next: run kiln tend score, to repair it in a session of your own\n"),
+		strings.Count(notices(), `"kind":"monitor"`) == 1, !strings.Contains(notices(), `"commit"`),
+		strings.HasPrefix(notices(), `{"kind":"monitor","name":"score","state":"needs you","summary":"`+reading+
+			`","next":"run kiln tend score, to repair it in a session of your own",`),
+		strings.Contains(ledger.String(), `"found":"needs you","build":null,"summary":"`+reading+
+			`","gauge":"score","value":70,"crossed":true`)) {
+		t.Errorf("kiln monitor run said %q, and started a fix: %v. kiln status said:%s\nThe notices are:\n%s\nThe "+
+			"ledger (%v) holds:\n%s\nwant score to need you, with no fix, one notice, and kiln tend next", said,
+			fixed(), shown, notices(), err, ledger.String())
+	}
+
+	said, shown = run("2026-11-14T11:00:00Z"), status()
+	if !claim.Holds(strings.HasPrefix(said, "score: held"),
+		strings.Contains(shown, "\nscore: held: needs you, last ran "),
+		strings.Count(notices(), `"kind":"monitor"`) == 1) {
+		t.Errorf("an hour later, kiln monitor run said %q, and kiln status:%s\nThe notices are:\n%s\nwant score "+
+			"held, and no second notice", said, shown, notices())
+	}
+
+	shell(t, repo, "echo 60 >score.txt && git commit --quiet -am 'score falls'")
+	main = shell(t, repo, "git rev-parse main")
+	said = run("2026-11-14T12:00:00Z")
+	if !claim.Holds(strings.Count(notices(), `"kind":"monitor"`) == 2, !fixed(),
+		strings.Contains(notices(), `"summary":"score: 60, line ≥ 80, crossed"`)) {
+		t.Errorf("once the score fell, kiln monitor run said %q, and started a fix: %v. The notices are:\n%s\nwant a "+
+			"second notice, of 60, and no fix", said, fixed(), notices())
+	}
+}
