@@ -174,13 +174,14 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 	})
 
 	_, wrong := r.Config(ctx)
+	var old error
 	if wrong == nil {
-		wrong = r.outdated(ctx)
+		old = r.outdated(ctx)
 	}
 
 	all, err := r.Monitors(ctx)
 	lacking, unseen := r.lacking(ctx)
-	now.Lacking, now.Wrong = lacking, errors.Join(wrong, err, unseen)
+	now.Lacking, now.Wrong = lacking, errors.Join(wrong, err, unseen, old)
 	for _, m := range all {
 		last := *b.watch(m.Name)
 		now.Monitors = append(now.Monitors, MonitorNow{Monitor: m, Last: last, Off: b.Off[m.Name],

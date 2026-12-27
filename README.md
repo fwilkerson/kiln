@@ -57,10 +57,10 @@ kiln init
 ```
 
 Open `.kiln/kiln.json` and check your gate: the commands that must pass before any work lands. `kiln init` guesses them
-from your files. Once they are right, commit what it wrote:
+from your files. Once they are right, commit what it wrote. `--force` adds it also where git ignores `.claude/`:
 
 ```sh
-git add --force .kiln/kiln.json .kiln/monitors .claude/skills/kiln   # also where git ignores .claude/
+git add --force .kiln/kiln.json .kiln/monitors .claude/skills/kiln
 git commit -m "chore: set up kiln"
 ```
 

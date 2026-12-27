@@ -122,10 +122,10 @@ func (r *Repo) firstConfig() string {
 }
 
 // outdated says so where main holds another plugin than this kiln writes, as after an upgrade. A project's
-// formatter may have changed the spaces and line breaks.
+// formatter may have changed its spaces, quotes and other signs.
 func (r *Repo) outdated(ctx context.Context) error {
-	other := fmt.Errorf("main holds the plugin of another kiln than this one. After an upgrade, run kiln init, "+
-		"and commit it on main: %s", r.ToCommit(pluginDir))
+	other := fmt.Errorf("run kiln init after an upgrade: main holds another kiln's plugin. Then commit it on main: %s",
+		r.ToCommit(pluginDir))
 	return fs.WalkDir(plugin.Files, ".", func(file string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -154,7 +154,7 @@ func (r *Repo) outdated(ctx context.Context) error {
 			return err
 		}
 
-		if squeezed(held) != squeezed(string(ours)) {
+		if worded(held) != worded(string(ours)) {
 			return other
 		}
 
@@ -192,3 +192,6 @@ func Shipped() []string {
 
 	return names
 }
+
+// worded is text without all but its ASCII letters and digits, which a formatter leaves alone.
+func worded(text string) string { return unsafe.ReplaceAllString(strings.ToLower(text), "") }

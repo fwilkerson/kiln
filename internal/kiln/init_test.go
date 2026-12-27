@@ -61,9 +61,9 @@ func TestMainLacksThePlugin(t *testing.T) {
 
 	const fixer = pluginDir + "/agents/fixer.md"
 	run(t, r.Top, "add", pluginDir)
-	commit(t, r.Top, map[string]string{fixer: strings.ReplaceAll(string(text), " ", "\n"), pluginDir + "/a": ""})
+	commit(t, r.Top, map[string]string{fixer: strings.ReplaceAll(string(text), " ", "\n*"), pluginDir + "/a": ""})
 	if err := r.outdated(t.Context()); err != nil {
-		t.Errorf("a plugin with other line breaks gives %v", err)
+		t.Errorf("a plugin that a formatter changed gives %v", err)
 	}
 
 	commit(t, r.Top, map[string]string{fixer: "old\n"})

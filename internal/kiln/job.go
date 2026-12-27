@@ -1117,8 +1117,9 @@ func howItLands(j Job) string {
 
 // named says what is wrong with the name of a monitor or a spec.
 func named(name string) error {
-	if !nameable.MatchString(name) {
-		return errors.New("its name may hold only letters, digits, -, _ and single dots between them")
+	if !nameable.MatchString(name) || strings.HasSuffix(name, ".lock") {
+		return errors.New("its name may hold only letters, digits, -, _ and single dots between them, " +
+			"and not end in .lock")
 	}
 
 	return nil

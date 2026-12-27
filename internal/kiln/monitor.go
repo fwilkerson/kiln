@@ -257,14 +257,11 @@ func parseMonitor(name, text string) (Monitor, error) {
 
 		lines = lines[end+1:]
 	} else {
-		// Settings without the first --- would pass for a prompt, and start a session at each look.
+		// Settings that do not start the file would pass for a prompt, and start a session at each look.
 		for _, line := range lines {
-			if line = strings.TrimSpace(line); line == "" || rule(line) {
-				break
-			}
-
-			if key, _, ok := strings.Cut(line, ":"); ok && slices.Contains(keys, key) {
-				return m, fmt.Errorf("the setting %s must stand between two lines of ---", key)
+			if key, _, ok := strings.Cut(strings.TrimSpace(line), ":"); ok && slices.Contains(keys, key) {
+				return m, fmt.Errorf("it holds %s: and does not start with ---. Start it with its settings between "+
+					"two lines of ---, or with those two lines alone", key)
 			}
 		}
 	}

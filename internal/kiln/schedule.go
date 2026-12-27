@@ -34,6 +34,10 @@ const agentFile = `<?xml version="1.0" encoding="UTF-8"?>
 
 // Off keeps a monitor from looking until On. With no name, launchd no longer runs kiln tick, so none looks.
 func (r *Repo) Off(ctx context.Context, monitor string) error {
+	if err := os.MkdirAll(r.dir, 0o755); err != nil { // which Find leaves to be made
+		return err
+	}
+
 	if monitor != "" {
 		return r.Switch(ctx, monitor, false)
 	}
