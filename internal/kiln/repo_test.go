@@ -5,7 +5,9 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 // TestGitCutOffLeavesNoLock checks that git still works in a repository where kiln cut off another git.
@@ -31,6 +33,28 @@ func TestGitCutOffLeavesNoLock(t *testing.T) {
 
 	if _, err := git(t.Context(), r.Top, "add", "--all"); err != nil {
 		t.Errorf("the next git fails: %v", err)
+	}
+}
+
+// TestGitWaitsForALock checks that git goes on once another git lets go of a lock, and names a lock that stays.
+func TestGitWaitsForALock(t *testing.T) {
+	t.Parallel()
+	r, _ := repoWithJob(t)
+	put(t, r.Top, "page.go", "package shop\n")
+	put(t, r.Top, ".git/index.lock", "")
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	if _, err := git(ctx, r.Top, "add", "page.go"); err == nil || !strings.Contains(err.Error(), "index.lock") {
+		t.Errorf("with a lock that stays, git gives %v, want the lock's name", err)
+	}
+
+	if ctx.Err() == nil {
+		t.Error("git gave up on the lock at once")
+	}
+
+	time.AfterFunc(200*time.Millisecond, func() { _ = os.Remove(filepath.Join(r.Top, ".git", "index.lock")) })
+	if _, err := git(t.Context(), r.Top, "add", "page.go"); err != nil {
+		t.Errorf("with the lock gone, git gives %v", err)
 	}
 }
 

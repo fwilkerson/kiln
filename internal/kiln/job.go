@@ -388,23 +388,27 @@ func (r *Repo) approve(ctx context.Context, spec, file string) (changed bool, er
 		return false, nil // main may hold it, while another branch is checked out
 	}
 
-	left, err := git(ctx, r.Top, "status", "--porcelain", "--untracked-files=all", "--", file)
-	if err != nil || left == "" {
-		return false, err
-	}
+	err = patiently(ctx, func() error {
+		left, err := gitNow(ctx, r.Top, "status", "--porcelain", "--untracked-files=all", "--", file)
+		if err != nil || left == "" {
+			return err
+		}
 
-	if on, err := git(ctx, r.Top, "symbolic-ref", "--quiet", "HEAD"); err != nil || on != trunkRef {
-		return false, fmt.Errorf("%s is not committed, and %s is not on main: commit the spec on main first", file,
-			r.Top)
-	}
+		if on, err := gitNow(ctx, r.Top, "symbolic-ref", "--quiet", "HEAD"); err != nil || on != trunkRef {
+			return fmt.Errorf("%s is not committed, and %s is not on main: commit the spec on main first", file, r.Top)
+		}
 
-	if _, err := git(ctx, r.Top, "add", "--", file); err != nil {
-		return false, err
-	}
+		if _, err := gitNow(ctx, r.Top, "add", "--", file); err != nil {
+			return err
+		}
 
-	// The path leaves out what else the developer has staged.
-	_, err = git(ctx, r.Top, "commit", "--quiet", "-m", "docs("+spec+"): approve the spec", "--", file)
-	return err == nil, err
+		// The path leaves out what else the developer has staged.
+		_, err = gitNow(ctx, r.Top, "commit", "--quiet", "-m", "docs("+spec+"): approve the spec", "--", file)
+		changed = err == nil
+		return err
+	})
+
+	return changed, err
 }
 
 // checkout makes the worktree of a job on its branch, from main's tip, unless it is there.

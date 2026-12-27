@@ -134,6 +134,27 @@ func (r *Repo) finish(ctx context.Context, id, said string, accepted bool) (tell
 	return tell, err
 }
 
+// forward moves main to the commit head once, in the checkout dir that holds main, or else in none. git refuses where
+// main holds a commit that head lacks.
+func (r *Repo) forward(ctx context.Context, head string) (dir string, err error) {
+	list, err := gitNow(ctx, r.Top, "worktree", "list", "--porcelain")
+	if err != nil {
+		return r.Top, err
+	}
+
+	args, dir := []string{"fetch", "--quiet", ".", head + ":" + trunkRef}, r.Top
+	for tree := range strings.SplitSeq(list, "\n\n") {
+		if lines := strings.Split(tree, "\n"); slices.Contains(lines, "branch "+trunkRef) {
+			dir = strings.TrimPrefix(lines[0], "worktree ")
+			// By default, git writes over a file that it ignores.
+			args = []string{"merge", "--quiet", "--ff-only", "--no-autostash", "--no-overwrite-ignore", head}
+		}
+	}
+
+	_, err = gitNow(ctx, dir, args...)
+	return dir, err
+}
+
 // gate runs the project's commands on a job's worktree. It returns what the first one to fail printed, or "".
 func (r *Repo) gate(ctx context.Context, c Config, j *Job) (failure string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, gateTime)
@@ -263,30 +284,21 @@ func (r *Repo) judge(ctx context.Context, j *Job, said string, accepted bool) (v
 // land moves main to a job's commit head. It does not where main holds a commit that head lacks. refused says why main
 // cannot move, such as for a change in its checkout that is not committed.
 func (r *Repo) land(ctx context.Context, head string) (landed bool, refused string, err error) {
-	ctx = context.WithoutCancel(ctx) // a merge that is cut off leaves half of its files behind
+	var dir string
+	failed := patiently(ctx, func() (err error) {
+		// A merge that is cut off leaves half of its files behind.
+		dir, err = r.forward(context.WithoutCancel(ctx), head)
+		return err
+	})
+	if failed == nil {
+		return true, "", nil
+	}
+
 	if behind, err := git(ctx, r.Top, "rev-list", "-1", head+".."+trunkRef); err != nil || behind != "" {
 		return false, "", err
 	}
 
-	list, err := git(ctx, r.Top, "worktree", "list", "--porcelain")
-	if err != nil {
-		return false, "", err
-	}
-
-	args, dir := []string{"fetch", "--quiet", ".", head + ":" + trunkRef}, r.Top
-	for tree := range strings.SplitSeq(list, "\n\n") {
-		if lines := strings.Split(tree, "\n"); slices.Contains(lines, "branch "+trunkRef) {
-			dir = strings.TrimPrefix(lines[0], "worktree ")
-			// By default, git writes over a file that it ignores.
-			args = []string{"merge", "--quiet", "--ff-only", "--no-autostash", "--no-overwrite-ignore", head}
-		}
-	}
-
-	if _, err := git(ctx, dir, args...); err != nil {
-		return false, quoted("Its work passed, and cannot land in "+span(dir), err), nil
-	}
-
-	return true, "", nil
+	return false, quoted("Its work passed, and cannot land in "+span(dir), failed), nil
 }
 
 // left lists what a job's worktree holds that is not committed. The developer's git may be set to hide new files.
@@ -297,12 +309,23 @@ func (r *Repo) left(ctx context.Context, id string) (string, error) {
 // pass rebases a job's work on main, and runs the gate and the monitor's check on it. head is the commit that passed.
 func (r *Repo) pass(ctx context.Context, c Config, j *Job, m Monitor) (head string, v verdict, err error) {
 	tree := r.Tree(j.ID)
-	if _, err := git(ctx, tree, "rebase", "--quiet", trunkRef); err != nil {
-		files, _ := git(ctx, tree, "diff", "--name-only", "--diff-filter=U")
-		if _, abort := git(ctx, tree, "rebase", "--abort"); abort != nil {
-			return "", v, errors.Join(err, abort)
+	var files string
+	err = patiently(ctx, func() error {
+		_, err := gitNow(ctx, tree, "rebase", "--quiet", trunkRef)
+		if err == nil {
+			return nil
 		}
 
+		// A lock may stop a rebase halfway too, and the next try has to find none under way.
+		files, _ = git(ctx, tree, "diff", "--name-only", "--diff-filter=U")
+		if _, abort := git(ctx, tree, "rebase", "--abort"); abort != nil {
+			files = "" // the session cannot start a rebase of its own
+			return errors.Join(err, abort)
+		}
+
+		return err
+	})
+	if err != nil {
 		if files == "" {
 			return "", v, err // such as a commit that could not be signed
 		}

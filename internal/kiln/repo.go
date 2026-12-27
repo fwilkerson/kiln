@@ -33,6 +33,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -51,7 +52,12 @@ const (
 	agents = ".claude/agents"
 	// settings holds the [Config].
 	settings = ".kiln/kiln.json"
+	// lockTime is how long kiln waits for another git. A commit may hold the lock while the project's hooks run.
+	lockTime = time.Minute
 )
+
+// locked finds what git says where another git holds the lock of the index, of a branch or of the settings.
+var locked = regexp.MustCompile(`(\.lock'|could not lock config file .+): File exists`)
 
 // defaultSession starts Claude Code, or goes on with a session of its own.
 const defaultSession = `exec claude --permission-mode auto --name "$KILN_TITLE" ` +
@@ -267,9 +273,31 @@ func Open(ctx context.Context, dir string) (*Repo, error) {
 	return r, os.MkdirAll(r.dir, 0o755)
 }
 
-// git runs git in dir, and returns what it prints without the last line break. Once ctx ends, it asks git to end. A git
-// that is killed leaves its lock files behind, and no other git then works there.
-func git(ctx context.Context, dir string, args ...string) (string, error) {
+// git runs git in dir, and returns what it prints without the last line break. It waits while another git holds a lock.
+func git(ctx context.Context, dir string, args ...string) (out string, err error) {
+	err = patiently(ctx, func() error {
+		out, err = gitNow(ctx, dir, args...)
+		return err
+	})
+
+	return out, err
+}
+
+// gitDir is the .git directory of the repository that holds dir. All worktrees of a repository share it.
+func gitDir(ctx context.Context, dir string) (string, error) {
+	return git(ctx, dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+}
+
+// gitEnv is the environment for git. A git hook that runs kiln sets GIT_DIR, which would win over the directory that
+// git starts in. The board looks all the time, and must not hold the index while the developer commits.
+func gitEnv() []string {
+	env := slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
+	return append(env, "GIT_OPTIONAL_LOCKS=0", "LANGUAGE=en") // [locked] reads what git says
+}
+
+// gitNow is git without the wait. Once ctx ends, it asks git to end. A git that is killed leaves its lock files behind,
+// and no other git then works there.
+func gitNow(ctx context.Context, dir string, args ...string) (string, error) {
 	var out, failed bytes.Buffer
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, &out, &failed
@@ -282,18 +310,6 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	}
 
 	return strings.TrimSuffix(out.String(), "\n"), nil
-}
-
-// gitDir is the .git directory of the repository that holds dir. All worktrees of a repository share it.
-func gitDir(ctx context.Context, dir string) (string, error) {
-	return git(ctx, dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
-}
-
-// gitEnv is the environment for git. A git hook that runs kiln sets GIT_DIR, which would win over the directory that
-// git starts in. The board looks all the time, and must not hold the index while the developer commits.
-func gitEnv() []string {
-	env := slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
-	return append(env, "GIT_OPTIONAL_LOCKS=0")
 }
 
 // lock takes the lock file at path, and waits for it until ctx ends. The lock goes when the process does.
@@ -313,6 +329,24 @@ func lock(ctx context.Context, path string) (unlock func(), err error) {
 			f.Close()
 			return nil, fmt.Errorf("another kiln holds %s: %w", path, ctx.Err())
 		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+// patiently does what needs git, and does all of it again while another git holds a lock, such as a commit of the
+// developer's. That git may move a branch or check out another, so what do relies on has to be read within it. A lock
+// that is still there after lockTime is the error.
+func patiently(ctx context.Context, do func() error) error {
+	for start := time.Now(); ; {
+		err := do()
+		if err == nil || !locked.MatchString(err.Error()) || time.Since(start) > lockTime {
+			return err
+		}
+
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(100 * time.Millisecond):
 		}
 	}
 }

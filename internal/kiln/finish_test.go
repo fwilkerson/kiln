@@ -203,6 +203,28 @@ func TestFinishLandsOnlyWhatPassed(t *testing.T) {
 	}
 }
 
+// TestFinishRebasesAgain checks that work lands where another git's lock stopped its rebase halfway.
+func TestFinishRebasesAgain(t *testing.T) {
+	t.Parallel()
+	r, job := shop(t, Config{Gate: []string{"true"}}, "")
+	commit(t, r.Tree(job), fixed)
+	// The rebase runs this hook once it has checked out main, and before it picks the work.
+	hook := filepath.Join(r.Top, ".git", "hooks", "post-checkout")
+	put(t, r.Top, ".git/hooks/post-checkout", "#!/bin/sh\nrm \"$0\"\nlock=$(git rev-parse --git-path index.lock)\n"+
+		"touch \"$lock\"\n(sleep 0.3; rm \"$lock\") >/dev/null 2>&1 &\n")
+	if err := os.Chmod(hook, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if tell, j := finish(t, r, job, false); tell != "" || j.State != Landed {
+		t.Errorf("the job is %s (%s), and its session is told %q", j.State, j.Note, tell)
+	}
+
+	if _, err := os.Stat(hook); err == nil {
+		t.Error("the rebase met no lock")
+	}
+}
+
 // TestFinishSendsBack checks that main keeps out work that is not ready for it, and that the session is told why.
 func TestFinishSendsBack(t *testing.T) {
 	t.Parallel()
@@ -318,6 +340,33 @@ func TestFinishTogether(t *testing.T) {
 
 	if n := lines(t, ran); n != 2 {
 		t.Errorf("the gate ran %d times for two jobs", n)
+	}
+}
+
+// TestFinishWaitsForAnotherGit checks that work lands by itself where the developer commits to main in the same moment.
+// Their git holds the lock of the checkout, and main has moved once it lets go.
+func TestFinishWaitsForAnotherGit(t *testing.T) {
+	t.Parallel()
+	held := filepath.Join(t.TempDir(), "held")
+	r, job := shop(t, Config{}, "")
+	config(t, r, Config{Gate: []string{"cd '" + r.Top + "'; [ ! -e pay.go ] || exit 0; echo 'package shop' > pay.go; " +
+		"git add pay.go; git commit -qm 'feat: pay' -- pay.go >/dev/null 2>&1 & " +
+		"until [ -e '" + held + "' ]; do sleep 0.01; done"}})
+	commit(t, r.Tree(job), fixed)
+	// git runs this hook while it holds the lock, since the commit names a file.
+	put(t, r.Top, ".git/hooks/pre-commit", "#!/bin/sh\ntouch '"+held+"'\nsleep 0.5\n")
+	if err := os.Chmod(filepath.Join(r.Top, ".git/hooks/pre-commit"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if tell, j := finish(t, r, job, false); tell != "" || j.State != Landed {
+		t.Fatalf("the job is %s (%s), and its session is told %q", j.State, j.Note, tell)
+	}
+
+	for _, file := range []string{"page.go", "pay.go"} {
+		if _, err := r.show(t.Context(), file); err != nil {
+			t.Errorf("main lacks %s", file)
+		}
 	}
 }
 

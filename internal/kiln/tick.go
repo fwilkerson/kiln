@@ -169,10 +169,11 @@ func (r *Repo) clean(ctx context.Context) (dir string, err error) {
 	const id = ".main"
 	dir = r.Tree(id)
 	if r.has(id) {
-		_, err := git(ctx, dir, "checkout", "--quiet", "--force", "--detach", trunkRef)
+		// Only checks run there, so a lock is one that a killed git left.
+		_, err := gitNow(ctx, dir, "checkout", "--quiet", "--force", "--detach", trunkRef)
 		if err == nil {
 			// Files that git ignores stay, such as installed packages.
-			_, err = git(ctx, dir, "clean", "-ffdq")
+			_, err = gitNow(ctx, dir, "clean", "-ffdq")
 		}
 
 		if err == nil || ctx.Err() != nil {
