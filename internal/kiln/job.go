@@ -1,6 +1,7 @@
 package kiln
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -193,7 +194,7 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 		}
 
 		b.leave(j)
-		b.to(j, Done, why)
+		b.to(j, Done, "", why)
 		return nil
 	})
 }
@@ -375,7 +376,7 @@ func (r *Repo) acceptWork(ctx context.Context, j *Job) error {
 	}
 
 	if now := b.Jobs[j.ID]; now != nil && now.State != Landed && now.Commit == j.Commit {
-		return errors.New(now.Note)
+		return errors.New(cmp.Or(now.Note, fmt.Sprintf("%s did not land, and is %s now", j.ID, now.State)))
 	}
 
 	return nil
@@ -517,7 +518,7 @@ func (r *Repo) endLocked(ctx context.Context, id, what string) error {
 	err = r.update(ctx, func(b *book) error {
 		delete(b.Jobs, id)
 		if what != "" {
-			b.log(Event{What: what, Job: id, From: j.From, Note: j.Note, Commit: j.Commit})
+			b.log(Event{What: what, Job: id, From: j.From, Note: j.Report(), Commit: j.Commit})
 		}
 
 		if what == Dropped {
@@ -790,7 +791,7 @@ func (r *Repo) revive(ctx context.Context) error {
 					note += ". It said last:\n\n" + kept.Note
 				}
 
-				b.to(kept, Stuck, note)
+				b.to(kept, Stuck, note, "")
 			}
 
 			return nil
@@ -829,7 +830,7 @@ func (r *Repo) settle(ctx context.Context, id string) error {
 			return r.update(ctx, func(b *book) error {
 				if j, err := b.job(id); err == nil && j.Over() {
 					b.to(j, Stuck, "it is over, and its worktree still holds work that main lacks. Tell its session "+
-						"to finish that, or drop the job")
+						"to finish that, or drop the job", "")
 				}
 
 				return nil

@@ -403,8 +403,8 @@ func (m model) row(r row, w int) string {
 // last, once it stopped.
 func (m model) screen(r row, w, h int) []string {
 	var note []string
-	if j := r.job; j != nil && j.State != kiln.Working && strings.TrimSpace(j.Note) != "" {
-		note = m.page(strings.TrimSpace(j.Note), w-2)
+	if j := r.job; j != nil && j.State != kiln.Working && j.Report() != "" {
+		note = m.page(j.Report(), w-2)
 		note = append(slices.Clone(note[:min(len(note), h/3)]), "")
 	}
 

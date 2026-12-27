@@ -112,7 +112,7 @@ func TestAllOfAMessageShows(t *testing.T) {
 			}
 
 			update(looked{now: kiln.Now{Jobs: []kiln.JobNow{{Open: true, Job: kiln.Job{ID: "alpha", Block: "alpha",
-				State: kiln.Asks, Note: "Which one is first?"}}, {Open: true, Job: kiln.Job{ID: "beta", Block: "beta",
+				State: kiln.Asks, Said: "Which one is first?"}}, {Open: true, Job: kiln.Job{ID: "beta", Block: "beta",
 				State: kiln.Asks}}}}})
 			d.shown = detailed{key: d.key, text: "a line\nanother"}
 			update(tea.WindowSizeMsg{Width: 120, Height: 40})

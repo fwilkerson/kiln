@@ -71,7 +71,7 @@ type TabNow struct {
 // Says is one line on what the job does, or what it waits for. It is Markdown, unless live is true. Then the program in
 // the tab says it, and it is shown as it is.
 func (j JobNow) Says() (words string, live bool) {
-	first, _, _ := strings.Cut(strings.TrimSpace(j.Note), "\n")
+	first, _, _ := strings.Cut(j.Report(), "\n")
 	switch {
 	case j.State == Working && !j.Open && j.Alone:
 		return "its tab is closed. ⏎ goes on with it", false

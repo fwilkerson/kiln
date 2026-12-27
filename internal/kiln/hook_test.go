@@ -42,6 +42,48 @@ func TestHook(t *testing.T) {
 	}
 }
 
+// TestHookLeavesTheReportToTheSession checks that kiln says why work waits, and not what the session just said in the
+// same tab. The board still shows both.
+func TestHookLeavesTheReportToTheSession(t *testing.T) {
+	t.Parallel()
+	r, id := shop(t, Config{Gate: []string{"true"}}, "")
+	if err := r.update(t.Context(), func(b *book) error { b.Jobs[id].Spec = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+
+	commit(t, r.Tree(id), fixed)
+	commit(t, r.Tree(id), map[string]string{".claude/settings.json": "{}\n"})
+	var out bytes.Buffer
+	event := `{"hook_event_name":"Stop","last_assistant_message":"` + said + `"}`
+	if err := r.Hook(t.Context(), id, strings.NewReader(event), &out); err != nil {
+		t.Fatal(err)
+	}
+
+	got := out.String()
+	if !strings.Contains(got, "kiln accept "+id) || !strings.Contains(got, ".claude/settings.json") {
+		t.Errorf("kiln answers %q, want why the work waits and how it lands", got)
+	}
+
+	if strings.Contains(got, said) {
+		t.Errorf("kiln answers %q, which repeats the session", got)
+	}
+
+	j, err := r.Job(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if text := j.Report(); !strings.Contains(text, ".claude/settings.json") || !strings.Contains(text, said) {
+		t.Errorf("the job reports %q, want why it waits and what its session said", text)
+	}
+
+	put(t, r.Top, "page.go", "package mine\n")
+	err = r.Accept(t.Context(), j)
+	if err == nil || !strings.Contains(err.Error(), "page.go") || strings.Contains(err.Error(), said) {
+		t.Errorf("the accept fails with %v, want only that page.go is in the way", err)
+	}
+}
+
 // TestHookNamesTheTab checks that the commands of a session know its tab. Without that, rex acts on a tab of the
 // developer's.
 func TestHookNamesTheTab(t *testing.T) {

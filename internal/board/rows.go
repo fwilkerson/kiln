@@ -70,7 +70,7 @@ func (r row) detail(ctx context.Context, repo Repo) (string, error) {
 	case r.job != nil && r.job.Open:
 		return repo.Screen(ctx, r.job.Block)
 	case r.job != nil:
-		return r.job.Note, nil
+		return r.job.Report(), nil
 	case r.spec != "":
 		return repo.Spec(ctx, r.spec)
 	case r.event != nil && r.event.Commit != "":

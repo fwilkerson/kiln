@@ -54,16 +54,15 @@ type Job struct {
 	Spec bool   `json:"spec,omitempty"`
 
 	State State `json:"state"`
-	// Note says why the job stands there: what the session said last, or what refused its work. It is
-	// Markdown, so it quotes what a program printed.
+	// Note is what kiln says of why the job stands there, such as what refused its work, and Said what its session says
+	// of it. Either may be "", and [Job.Report] is both. They are Markdown, so Note quotes what a program printed.
 	Note    string    `json:"note,omitempty"`
+	Said    string    `json:"said,omitempty"`
 	Started time.Time `json:"started"`
 	Changed time.Time `json:"changed"`
 
-	// Said is what the session said as it last ended its turn. Prompts counts what it was told, so that kiln can tell
-	// that it was told more while its work was judged.
-	Said    string `json:"said,omitempty"`
-	Prompts int    `json:"prompts,omitempty"`
+	// Prompts counts what the session was told, so that kiln can tell that it was told more while its work was judged.
+	Prompts int `json:"prompts,omitempty"`
 
 	// Block is the job's tab in Rex, and Session its session in Claude Code.
 	Block   string `json:"block,omitempty"`
@@ -130,6 +129,10 @@ type book struct {
 
 // Over is whether nothing more happens to the job.
 func (j *Job) Over() bool { return j.State == Done || j.State == Landed && !j.Spec }
+
+// Report is why the job stands where it does, for the board and the log. What kiln writes in the session's own tab is
+// only Note, since the tab shows what the session said.
+func (j *Job) Report() string { return strings.TrimSpace(j.Note + "\n\n" + j.Said) }
 
 // Log returns what happened, the oldest first.
 func (r *Repo) Log() ([]Event, error) {
@@ -264,10 +267,10 @@ func (b *book) log(e Event) {
 	b.events = append(b.events, e)
 }
 
-// to moves a job to a state, and logs it.
-func (b *book) to(j *Job, s State, note string) {
-	j.State, j.Note, j.Changed = s, note, time.Now()
-	b.log(Event{What: string(s), Job: j.ID, From: j.From, Note: note, Commit: j.Commit})
+// to moves a job to a state, and logs it. note is kiln's word on why, and said the session's.
+func (b *book) to(j *Job, s State, note, said string) {
+	j.State, j.Note, j.Said, j.Changed = s, note, said, time.Now()
+	b.log(Event{What: string(s), Job: j.ID, From: j.From, Note: j.Report(), Commit: j.Commit})
 }
 
 func (b *book) watch(monitor string) *Watch {

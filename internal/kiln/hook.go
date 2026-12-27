@@ -130,7 +130,7 @@ func (r *Repo) died(ctx context.Context, id, block string) error {
 		case err != nil:
 			return err
 		case j.Starts:
-			b.to(j, Stuck, r.unborn(said))
+			b.to(j, Stuck, r.unborn(said), "")
 		case j.State == Working:
 			j.Note = "Claude Code broke off. Its tab showed:\n\n" + Fence("text", tail(said, 20))
 		}
@@ -255,7 +255,7 @@ func (b *book) heard(j *Job, e hookEvent, c Config) {
 		}
 
 		if j.State != Working {
-			b.to(j, Working, "")
+			b.to(j, Working, "", "")
 		}
 	case "PostToolUse":
 		if skill, _ := c.reviewer(); e.Tool == "Skill" && strings.TrimPrefix(e.Input.Skill, "/") == skill {
@@ -266,7 +266,7 @@ func (b *book) heard(j *Job, e hookEvent, c Config) {
 	case "SessionEnd":
 		// Any other reason may be a closed tab or a restart, after which kiln goes on with the session.
 		if e.Reason == "prompt_input_exit" && j.State == Working {
-			b.to(j, Stuck, "its session was closed")
+			b.to(j, Stuck, "its session was closed", "")
 		}
 	}
 }

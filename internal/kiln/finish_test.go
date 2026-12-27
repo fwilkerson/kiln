@@ -125,8 +125,8 @@ func TestFinishKeepsTheDevelopersChanges(t *testing.T) {
 func TestFinishLands(t *testing.T) {
 	t.Parallel()
 	r, job := shop(t, Config{Gate: []string{"test -e page.go"}, Review: "/code-review"}, "")
-	if tell, j := finish(t, r, job, false); tell != "" || j.State != Asks || j.Note != said {
-		t.Errorf("with no work, the job is %s with the note %q, and its session is told %q", j.State, j.Note, tell)
+	if tell, j := finish(t, r, job, false); tell != "" || j.State != Asks || j.Report() != said {
+		t.Errorf("with no work, the job is %s and reports %q, and its session is told %q", j.State, j.Report(), tell)
 	}
 
 	commit(t, r.Tree(job), fixed)
@@ -328,8 +328,8 @@ func TestFinishWaitsForTheDeveloper(t *testing.T) {
 	ran := filepath.Join(t.TempDir(), "ran")
 	r, job := shop(t, Config{Gate: []string{"echo >> '" + ran + "'"}}, "ask: true\n")
 	commit(t, r.Tree(job), fixed)
-	if tell, j := finish(t, r, job, false); tell != "" || j.State != Ready || !strings.Contains(j.Note, said) {
-		t.Fatalf("the job is %s with the note %q, and its session is told %q", j.State, j.Note, tell)
+	if tell, j := finish(t, r, job, false); tell != "" || j.State != Ready || j.Said != said {
+		t.Fatalf("the job is %s and says %q, and its session is told %q", j.State, j.Said, tell)
 	}
 
 	if _, err := r.show(t.Context(), "page.go"); err == nil {

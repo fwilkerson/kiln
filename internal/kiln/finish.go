@@ -15,7 +15,8 @@ import (
 // verdict is what kiln decides as a session ends its turn.
 type verdict struct {
 	state State
-	note  string
+	note  string // kiln's word on why
+	said  string // the session's, where that tells why
 	// tell is what the session has to do before its work can land. "" lets its turn end.
 	tell   string
 	commit string
@@ -46,17 +47,17 @@ func (r *Repo) astray(ctx context.Context, id string) (tell string, err error) {
 // empty is the verdict on a job whose branch holds nothing that main lacks.
 func (r *Repo) empty(ctx context.Context, j *Job, said string) verdict {
 	if j.Commit != "" {
-		return verdict{state: Landed, note: said, commit: j.Commit}
+		return verdict{state: Landed, said: said, commit: j.Commit}
 	}
 
 	// A kiln that was killed right after it moved main could not say so. The developer may have merged the work too.
 	if j.Passed != "" {
 		if _, err := git(ctx, r.Top, "merge-base", "--is-ancestor", j.Passed, trunkRef); err == nil {
-			return verdict{state: Landed, note: said, commit: j.Passed}
+			return verdict{state: Landed, said: said, commit: j.Passed}
 		}
 	}
 
-	return verdict{state: Asks, note: said}
+	return verdict{state: Asks, said: said}
 }
 
 // finish decides what becomes of a job whose session ended its turn with the words said. It returns what the session
@@ -116,16 +117,15 @@ func (r *Repo) finish(ctx context.Context, id, said string, accepted bool) (tell
 			j.Commit, j.Reviewed = v.commit, false
 		}
 
-		j.Said = said
 		switch {
 		case j.Prompts != prompts && landed:
 			// The developer gave the session more to do while its work landed. The job goes on.
-			b.log(Event{What: string(Landed), Job: id, From: j.From, Note: v.note, Commit: v.commit})
+			b.log(Event{What: string(Landed), Job: id, From: j.From, Note: v.said, Commit: v.commit})
 		case j.Prompts != prompts:
 		case v.state == Landed && !landed:
-			j.State, j.Note, j.Changed = Landed, v.note, time.Now() // it landed before, and is no news
+			j.State, j.Note, j.Said, j.Changed = Landed, v.note, v.said, time.Now() // it landed before, and is no news
 		default:
-			b.to(j, v.state, v.note)
+			b.to(j, v.state, v.note, v.said)
 		}
 
 		return nil
@@ -245,16 +245,16 @@ func (r *Repo) judge(ctx context.Context, j *Job, said string, accepted bool) (v
 		}
 
 		if hold, err := r.hold(ctx, j, m, head); err != nil || hold != "" && !accepted {
-			return verdict{state: Ready, note: hold + "\n\n" + said}, err
+			return verdict{state: Ready, note: hold, said: said}, err
 		}
 
 		landed, refused, err := r.land(ctx, head)
 		if err != nil || refused != "" {
-			return verdict{state: Ready, note: refused + "\n\n" + said}, err
+			return verdict{state: Ready, note: refused, said: said}, err
 		}
 
 		if landed {
-			return verdict{state: Landed, note: said, commit: head}, nil
+			return verdict{state: Landed, said: said, commit: head}, nil
 		}
 		// The developer committed to main since the work was rebased, so it has to pass once more.
 	}
