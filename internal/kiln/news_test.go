@@ -193,6 +193,7 @@ func TestWaitGoesByWhatItWaitedFor(t *testing.T) {
 	rextest.Fake(t, "exit 1")
 	err := r.update(t.Context(), func(b *book) error {
 		b.events = append(b.events, Event{At: time.Now().Add(-time.Hour), What: string(Landed), Job: id})
+		b.Jobs[id].Block = "block:1"
 		b.to(b.Jobs[id], Working, "", "")
 		return nil
 	})

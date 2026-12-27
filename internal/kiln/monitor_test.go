@@ -10,12 +10,12 @@ import (
 // TestDue checks when a monitor that looks at night does so on a laptop that sleeps then.
 func TestDue(t *testing.T) {
 	night := Monitor{Name: "bugs", Every: 20 * time.Hour, From: 1, To: 6, Lines: true, Sessions: 1}
-	busy := map[string]*Job{"bugs-one": {From: "bugs", State: Working}}
+	busy := []JobNow{{Job: Job{From: "bugs", State: Working}}}
 	at := func(day, hour int) time.Time { return time.Date(2026, 3, day, hour, 0, 0, 0, time.Local) }
 	for _, c := range []struct {
 		name string
 		last Watch
-		jobs map[string]*Job
+		jobs []JobNow
 		now  time.Time
 		want bool
 	}{

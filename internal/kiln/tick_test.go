@@ -9,24 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/rex"
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
 )
-
-// TestAskingHoldsUpNoOther checks that a monitor goes on with other work while a session of it asks the developer
-// something, which may take all night.
-func TestAskingHoldsUpNoOther(t *testing.T) {
-	m := Monitor{Name: "bugs", Sessions: 1, Lines: true}
-	for state, want := range map[string]int{rex.Blocked: 1, rex.Working: 0} {
-		rextest.Fake(t, `echo '[{"block":"block:1","records":[{"app":"`+claude.App+`","state":"`+state+`"}]}]'`)
-		jobs := map[string]*Job{"bugs-a": {From: "bugs", Item: "a.md", State: Working, Block: "block:1"}}
-		(&Repo{rex: rex.NewServer()}).asking(t.Context(), m, jobs)
-		if next, _ := m.pick([]string{"a.md", "b.md"}, nil, jobs); len(next) != want {
-			t.Errorf("beside a session that is %s, the monitor starts on %q, want %d", state, next, want)
-		}
-	}
-}
 
 // TestDoneDuringLook checks that a monitor leaves alone what a session found nothing to do for while its check ran.
 func TestDoneDuringLook(t *testing.T) {
@@ -242,7 +227,7 @@ func TestNoCheckLooksAgain(t *testing.T) {
 
 		// The job is over, and gone from the book by the next look.
 		left := b.watch(m.Name).Dropped
-		if next, _ := m.pick(items, left, map[string]*Job{}); len(next) != 1 {
+		if next, _ := m.pick(items, left, nil); len(next) != 1 {
 			t.Errorf("with lines %t, the next look starts %d sessions, want 1. The monitor leaves %q alone", m.Lines,
 				len(next), left)
 		}
@@ -355,7 +340,7 @@ func TestSinceWaitsForASession(t *testing.T) {
 			}
 
 			err = r.update(t.Context(), func(b *book) error {
-				b.Jobs[job].Item = c.item
+				b.Jobs[job].Item, b.Jobs[job].Changed = c.item, time.Now()
 				if !c.busy {
 					delete(b.Jobs, job)
 				}
@@ -388,6 +373,33 @@ func TestSinceWaitsForASession(t *testing.T) {
 				t.Errorf("the next look finds %q (%v), want %q", items, err, c.want)
 			}
 		})
+	}
+}
+
+// TestWaitingHoldsUpNoOther checks that a monitor goes on with other work while a session of it waits for the
+// developer, which may take all night. Where Rex does not answer, the session may be at work.
+func TestWaitingHoldsUpNoOther(t *testing.T) {
+	m := Monitor{Name: "bugs", Sessions: 1, Lines: true}
+	says := func(state string, ago time.Duration) string {
+		return "echo '" + tabThat(`"state":"`+state+`",`+stamped(ago)) + "'"
+	}
+
+	for _, c := range []struct {
+		name, rex string
+		want      int
+	}{
+		{"asks", says(rex.Blocked, time.Hour), 1},
+		{"stopped", says(rex.Idle, time.Hour), 1},
+		{"is at work", says(rex.Working, time.Hour), 0},
+		{"is between two turns", says(rex.Idle, 0), 0},
+		{"Rex says nothing of", "exit 1", 0},
+	} {
+		rextest.Fake(t, c.rex)
+		b := &book{Jobs: map[string]*Job{"bugs-a": {From: "bugs", Item: "a.md", State: Working, Block: "block:1"}}}
+		jobs := (&Repo{rex: rex.NewServer()}).jobs(t.Context(), b)
+		if next, _ := m.pick([]string{"a.md", "b.md"}, nil, jobs); len(next) != c.want {
+			t.Errorf("beside a session that %s, the monitor starts on %q, want %d", c.name, next, c.want)
+		}
 	}
 }
 

@@ -12,8 +12,6 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
-
-	"github.com/fwilkerson/kiln/internal/rex"
 )
 
 // job is the job that works on an item, and enters its ID in jobs.
@@ -29,7 +27,7 @@ func (m Monitor) job(item string, jobs map[string]*Job) Job {
 }
 
 // pick chooses the items to start on now, and passes over those in skip. more is true where it leaves some for later.
-func (m Monitor) pick(items, skip []string, jobs map[string]*Job) (next []string, more bool) {
+func (m Monitor) pick(items, skip []string, jobs []JobNow) (next []string, more bool) {
 	free := m.free(jobs)
 	for _, item := range items {
 		taken := slices.Contains(skip, item)
@@ -136,7 +134,7 @@ func (r *Repo) Tick(ctx context.Context) error {
 			}
 		}
 
-		if r.asking(ctx, m, b.Jobs); !m.due(time.Now(), *last, b.Jobs) {
+		if !m.due(time.Now(), *last, r.jobs(ctx, b)) {
 			continue
 		}
 
@@ -150,30 +148,6 @@ func (r *Repo) Tick(ctx context.Context) error {
 	}
 
 	return errors.Join(failed...)
-}
-
-// asking marks the jobs of a monitor whose sessions ask the developer something, since those hold up no other. A Rex
-// that does not answer is no reason not to look.
-func (r *Repo) asking(ctx context.Context, m Monitor, jobs map[string]*Job) {
-	var at []*Job
-	for _, j := range jobs {
-		if j.From == m.Name && j.State == Working && j.Block != "" {
-			at = append(at, j)
-		}
-	}
-
-	if len(at) == 0 {
-		return
-	}
-
-	programs, _ := r.rex.All(ctx)
-	for _, j := range at {
-		for _, p := range programs {
-			if p.Block == j.Block && p.State == rex.Blocked {
-				j.State = Asks
-			}
-		}
-	}
 }
 
 // clean returns a checkout of kiln's own that holds what a commit does. id names it as the ID of a job does a worktree.
@@ -273,8 +247,7 @@ func (r *Repo) look(ctx context.Context, m Monitor) (Watch, error) {
 
 	// A job that was there before the check keeps its item, even if it ended since. The check saw main without its
 	// work.
-	jobs := b.Jobs
-	r.asking(ctx, m, jobs)
+	jobs := r.jobs(ctx, b)
 	var next []string
 	var left, more bool
 	err = r.update(ctx, func(b *book) error {
@@ -296,7 +269,7 @@ func (r *Repo) look(ctx context.Context, m Monitor) (Watch, error) {
 
 	var told []string
 	for _, item := range next {
-		if _, err := r.start(ctx, m.job(item, jobs), m.Review); err != nil {
+		if _, err := r.start(ctx, m.job(item, b.Jobs), m.Review); err != nil {
 			on := cmp.Or(summary([]string{item}), m.Name)
 			failed = errors.Join(failed, fmt.Errorf("no session could start on %s: %w", on, err))
 			now.What, now.Note = Broken, failed.Error()
@@ -352,7 +325,7 @@ func (r *Repo) next(ctx context.Context, monitor string) error {
 		return err
 	}
 
-	if r.asking(ctx, m, b.Jobs); !m.due(time.Now(), *last, b.Jobs) {
+	if !m.due(time.Now(), *last, r.jobs(ctx, b)) {
 		return nil
 	}
 

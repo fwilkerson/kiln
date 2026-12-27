@@ -67,7 +67,7 @@ type Monitor struct {
 }
 
 // due is whether m may look at a time, after its last look. More work has it look early, once a session is free for it.
-func (m Monitor) due(now time.Time, last Watch, jobs map[string]*Job) bool {
+func (m Monitor) due(now time.Time, last Watch, jobs []JobNow) bool {
 	since := last.At.Add(m.Every)
 	if last.At.IsZero() {
 		since = last.Met
@@ -106,7 +106,7 @@ func (m Monitor) found(out string) []string {
 }
 
 // free is how many more sessions may start beside those in jobs.
-func (m Monitor) free(jobs map[string]*Job) int {
+func (m Monitor) free(jobs []JobNow) int {
 	free := m.Sessions
 	for _, j := range jobs {
 		if j.From != m.Name || j.Spec {
@@ -118,7 +118,7 @@ func (m Monitor) free(jobs map[string]*Job) int {
 		}
 
 		// A job that waits for the developer keeps its item, and holds up no other.
-		if j.State == Working {
+		if j.State == Working && !j.Waits() {
 			free--
 		}
 	}
