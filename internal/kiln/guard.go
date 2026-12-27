@@ -36,7 +36,7 @@ func (r *Repo) Diff(ctx context.Context, j Job) (string, error) {
 		return "", err
 	}
 
-	diff := []string{"-c", "core.quotePath=false", "diff-tree", "-r", "-p", "-M", j.Base, j.Work, "--"}
+	diff := []string{"diff-tree", "-r", "-p", "-M", j.Base, j.Work, "--"}
 	if len(g.named) == 0 {
 		all, err := git(ctx, r.Top, diff...)
 		return printable(all), err
@@ -78,14 +78,14 @@ func (r *Repo) covered(ctx context.Context, c Config, m Monitor, j *Job) (bool, 
 
 // guard finds what waits for the developer in the work of a job that last passed. A build may change its own spec.
 func (r *Repo) guard(ctx context.Context, c Config, m Monitor, j *Job) (g guarded, err error) {
-	files, err := git(ctx, r.Top, "diff-tree", "-r", "-z", "--name-only", "--no-renames", j.Base, j.Work)
-	if err != nil || files == "" {
+	files, err := gitList(ctx, r.Top, []string{"diff-tree", "-r", "--name-only", "--no-renames", j.Base, j.Work})
+	if err != nil || len(files) == 0 {
 		return g, err
 	}
 
-	for file := range strings.SplitSeq(files, "\x00") {
+	for _, file := range files {
 		in := func(name string) bool { return under(file, name) }
-		if file != "" && !(j.Spec && file == j.Source()) && slices.ContainsFunc(slices.Concat(rulesDirs, c.Ask), in) {
+		if !(j.Spec && file == j.Source()) && slices.ContainsFunc(slices.Concat(rulesDirs, c.Ask), in) {
 			g.named = append(g.named, file)
 		}
 	}

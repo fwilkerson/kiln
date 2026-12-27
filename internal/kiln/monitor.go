@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path"
 	"slices"
 	"strconv"
@@ -132,7 +133,8 @@ func (m Monitor) look(ctx context.Context, dir, since string) ([]string, error) 
 	ctx, cancel := context.WithTimeout(ctx, checkTime)
 	defer cancel()
 	var out, failed bytes.Buffer
-	if err := script(ctx, dir, m.Check, &out, &failed, "KILN_SINCE="+since); err != nil {
+	env := append(unquoted(os.Environ()), "KILN_SINCE="+since) // a line may be a path, as git ls-files prints it
+	if err := script(ctx, dir, m.Check, &out, &failed, env...); err != nil {
 		return nil, fmt.Errorf("the check failed: %w\n%s", err, tail(out.String()+failed.String(), 20))
 	}
 

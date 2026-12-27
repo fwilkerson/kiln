@@ -211,15 +211,15 @@ func (r *Repo) Spec(ctx context.Context, name string) (string, error) {
 // changed names the files of kiln's that the main checkout changed, whether main took the change or not. left are those
 // that are not committed, and ahead those that its branch committed since it left main.
 func (r *Repo) changed(ctx context.Context) (left, ahead []string, err error) {
-	out, err := git(ctx, r.Top, append([]string{"status", "--porcelain", "-z", "--no-renames", "--untracked-files=all",
-		"--ignored", "--"}, kilns...)...)
+	entries, err := gitList(ctx, r.Top, []string{"status", "--porcelain", "--no-renames", "--untracked-files=all",
+		"--ignored"}, kilns...)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	for entry := range strings.SplitSeq(out, "\x00") {
-		if entry != "" && reads(entry[len("?? "):]) {
-			left = append(left, entry[len("?? "):])
+	for _, entry := range entries {
+		if file := entry[len("?? "):]; reads(file) {
+			left = append(left, file)
 		}
 	}
 
@@ -228,9 +228,9 @@ func (r *Repo) changed(ctx context.Context) (left, ahead []string, err error) {
 		return left, nil, nil // the branch shares nothing with main, or has no commit yet
 	}
 
-	out, err = git(ctx, r.Top, append([]string{"diff-tree", "-r", "--name-only", "-z", "--no-renames", base, "HEAD",
-		"--"}, kilns...)...)
-	for file := range strings.SplitSeq(out, "\x00") {
+	files, err := gitList(ctx, r.Top, []string{"diff-tree", "-r", "--name-only", "--no-renames", base, "HEAD"},
+		kilns...)
+	for _, file := range files {
 		if reads(file) && !slices.Contains(left, file) {
 			ahead = append(ahead, file)
 		}
@@ -286,9 +286,9 @@ func (r *Repo) compare(ctx context.Context) ([]string, error) {
 
 // held maps each file of kiln's to git's ID of what a commit holds of it.
 func (r *Repo) held(ctx context.Context, commit string) (map[string]string, error) {
-	out, err := git(ctx, r.Top, append([]string{"ls-tree", "-r", "-z", commit, "--"}, kilns...)...)
+	entries, err := gitList(ctx, r.Top, []string{"ls-tree", "-r", commit}, kilns...)
 	ids := map[string]string{}
-	for entry := range strings.SplitSeq(out, "\x00") {
+	for _, entry := range entries {
 		about, file, _ := strings.Cut(entry, "\t")
 		if fields := strings.Fields(about); len(fields) == 3 {
 			ids[file] = fields[2]

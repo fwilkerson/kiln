@@ -657,6 +657,49 @@ func TestWordsSendReadyWorkBack(t *testing.T) {
 	}
 }
 
+// TestWorkOnAnyNameLands checks that a spec or a report whose name git would quote goes from main with its work.
+func TestWorkOnAnyNameLands(t *testing.T) {
+	t.Parallel()
+	for source, start := range map[string]func(*shop) error{
+		".kiln/specs/größe.md": func(s *shop) error {
+			s.job = "größe"
+			_, err := s.repo.Build(s.Context(), s.job)
+			return err
+		},
+		"bugs/größe.md": func(s *shop) error {
+			s.job = "bugs-gr-e"
+			_, err := s.repo.Run(s.Context(), "bugs")
+			return err
+		},
+	} {
+		t.Run(source, func(t *testing.T) {
+			t.Parallel()
+			s := newShop(t)
+			s.git("rm", "--quiet", theBug)
+			s.change("docs: ask for sizes", map[string]string{source: "# Sizes\n"})
+			if err := start(s); err != nil {
+				t.Fatal(err)
+			}
+
+			j, err := s.repo.Job(s.job)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if j.Source() != source {
+				t.Errorf("the job is for %q, want %q", j.Source(), source)
+			}
+
+			s.commit("feat: list sizes\n\nFixes: "+source, map[string]string{"size.go": "package size\n"})
+			s.turn()
+			if !s.holds("main", "size.go", "") || s.holds("main", source, "") {
+				j, _ := s.repo.Job(s.job)
+				t.Errorf("main lacks the work, or still holds %s. The job is %s: %s", source, j.State, j.Note)
+			}
+		})
+	}
+}
+
 // TestWorkThatMainHasAlreadyIsOver checks that a job is over too where the developer brought its work to main, and is
 // news once. Its spec or report goes, unless they deleted that themselves.
 func TestWorkThatMainHasAlreadyIsOver(t *testing.T) {

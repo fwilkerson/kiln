@@ -38,6 +38,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -281,10 +282,9 @@ func (r *Repo) version(ctx context.Context, commit, file string) (string, error)
 
 // versions names what a commit holds of each file at or below some paths.
 func (r *Repo) versions(ctx context.Context, commit string, paths ...string) (map[string]string, error) {
-	args := append([]string{"--literal-pathspecs", "ls-tree", "-r", "-z", commit, "--"}, paths...)
-	out, err := git(ctx, r.Top, args...)
+	entries, err := gitList(ctx, r.Top, []string{"ls-tree", "-r", commit}, paths...)
 	is := map[string]string{}
-	for entry := range strings.SplitSeq(out, "\x00") {
+	for _, entry := range entries {
 		if version, file, ok := strings.Cut(entry, "\t"); ok {
 			is[file] = version
 		}
@@ -355,7 +355,20 @@ func gitDir(ctx context.Context, dir string) (string, error) {
 // git starts in. The board looks all the time, and must not hold the index while the developer commits.
 func gitEnv() []string {
 	env := slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
-	return append(env, "GIT_OPTIONAL_LOCKS=0", "LANGUAGE=en") // [locked] reads what git says
+	env = append(env, "GIT_OPTIONAL_LOCKS=0", "LANGUAGE=en") // [locked] reads what git says
+	return append(env, unquoted(env)...)
+}
+
+// gitList runs a git command that lists files, and returns its entries. It is the one way to read paths from git, which
+// otherwise quotes some of them. of are the files and folders to look at, or none for all.
+func gitList(ctx context.Context, dir string, command []string, of ...string) ([]string, error) {
+	args := slices.Concat([]string{"--literal-pathspecs", command[0], "-z"}, command[1:], []string{"--"}, of)
+	out, err := git(ctx, dir, args...)
+	if err != nil || out == "" {
+		return nil, err
+	}
+
+	return strings.Split(strings.TrimSuffix(out, "\x00"), "\x00"), nil
 }
 
 // gitNow is git without the wait. Once ctx ends, it asks git to end. A git that is killed leaves its lock files behind,
@@ -461,4 +474,18 @@ func tryLock(ctx context.Context, path string) (unlock func(), err error) {
 	}
 
 	return unlock, err
+}
+
+// unquoted is what to add to env so that git prints letters such as ü in a path as they are. env may hold settings for
+// git already, and those stay.
+func unquoted(env []string) []string {
+	n := 0
+	for _, v := range env {
+		if count, ok := strings.CutPrefix(v, "GIT_CONFIG_COUNT="); ok {
+			n, _ = strconv.Atoi(count)
+		}
+	}
+
+	return []string{fmt.Sprintf("GIT_CONFIG_COUNT=%d", n+1), fmt.Sprintf("GIT_CONFIG_KEY_%d=core.quotePath", n),
+		fmt.Sprintf("GIT_CONFIG_VALUE_%d=false", n)}
 }

@@ -383,7 +383,7 @@ func (r *Repo) pass(ctx context.Context, c Config, m Monitor, j *Job) (tell stri
 // change main has already, since that one's message still says what the work settles.
 func (r *Repo) rebase(ctx context.Context, id, on string) (conflicts string, err error) {
 	tree := r.Tree(id)
-	var files string
+	var files []string
 	err = patiently(ctx, func() error {
 		_, err := gitNow(ctx, tree, "rebase", "--quiet", "--no-autostash", "--reapply-cherry-picks", "--empty=keep", on)
 		if err == nil {
@@ -391,7 +391,7 @@ func (r *Repo) rebase(ctx context.Context, id, on string) (conflicts string, err
 		}
 
 		// A lock may stop a rebase halfway too, and the next try has to find the worktree as this one did.
-		files, _ = git(ctx, tree, "diff", "--name-only", "--diff-filter=U")
+		files, _ = gitList(ctx, tree, []string{"diff", "--name-only", "--diff-filter=U"})
 		_, back := git(ctx, tree, "rebase", "--abort")
 		if back == nil {
 			// Where the branch is locked, the abort does well and leaves the worktree off it. A rebase starts only
@@ -400,17 +400,17 @@ func (r *Repo) rebase(ctx context.Context, id, on string) (conflicts string, err
 		}
 
 		if back != nil {
-			files = "" // the session cannot start a rebase of its own
+			files = nil // the session cannot start a rebase of its own
 		}
 
 		return errors.Join(err, back)
 	})
-	if err != nil && files == "" {
+	if err != nil && len(files) == 0 {
 		return "", err // such as a commit that could not be signed
 	}
 
 	if err != nil {
-		return strings.ReplaceAll(files, "\n", ", "), nil
+		return strings.Join(files, ", "), nil
 	}
 
 	return "", nil
@@ -482,12 +482,12 @@ func (r *Repo) strike(ctx context.Context, j *Job, work string, files []string) 
 		why = "docs(" + j.From + "): delete the spec, whose work is done"
 	}
 
-	there, err := git(ctx, tree, append([]string{"--literal-pathspecs", "ls-files", "--"}, files...)...)
-	if err != nil || there == "" {
+	there, err := gitList(ctx, tree, []string{"ls-files"}, files...)
+	if err != nil || len(there) == 0 {
 		return work, err
 	}
 
-	if err := r.without(ctx, tree, strings.Split(there, "\n"), why); err != nil {
+	if err := r.without(ctx, tree, there, why); err != nil {
 		return "", err
 	}
 
