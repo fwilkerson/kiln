@@ -70,7 +70,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Agent|Skill|Workflow",
+        "matcher": "Agent|SendMessage|Skill|Workflow",
         "hooks": [
           {
             "type": "command",

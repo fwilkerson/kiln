@@ -39,6 +39,7 @@ type hookEvent struct {
 		Status     string `json:"status"`
 		Background bool   `json:"background"`
 		Agent      string `json:"agentId"`
+		Resumed    string `json:"resumedAgentId"` // the agent that had ended, and goes on by a message
 		Workflow   string `json:"taskId"`
 	} `json:"tool_response"`
 	Said  string `json:"last_assistant_message"`
@@ -336,7 +337,12 @@ func (b *book) heard(j *Job, e hookEvent, review bool) {
 			b.to(j, Working, "", "")
 		}
 	case "PostToolUse":
-		if !e.Result.Background && e.Result.Status != "async_launched" {
+		id := e.Result.Resumed
+		if e.Result.Background || e.Result.Status == "async_launched" {
+			id = cmp.Or(e.Result.Workflow, e.Result.Agent)
+		}
+
+		if id == "" {
 			j.Reviewed = j.Reviewed || review
 			return
 		}
@@ -345,7 +351,7 @@ func (b *book) heard(j *Job, e hookEvent, review bool) {
 			j.Unheard = map[string]bool{}
 		}
 
-		j.Unheard[cmp.Or(e.Result.Workflow, e.Result.Agent)] = review
+		j.Unheard[id] = j.Unheard[id] || review
 	case "StopFailure":
 		j.Note = "Claude Code: " + span(e.Error)
 	case "SessionEnd":

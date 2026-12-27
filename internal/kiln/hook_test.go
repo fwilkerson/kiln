@@ -160,6 +160,7 @@ func TestHookWaitsUntilTheSessionHears(t *testing.T) {
 		skill  = `"PostToolUse","tool_name":"Skill","tool_input":{"skill":"code-review"}`
 		review = skill + `,"tool_response":{"status":"forked","background":true,"agentId":"a1"}`
 		agent  = `"PostToolUse","tool_name":"Agent","tool_response":{"status":"async_launched","agentId":"a2"}`
+		more   = `"PostToolUse","tool_name":"SendMessage","tool_response":{"success":true,"resumedAgentId":"a2"}`
 		flow   = `"PostToolUse","tool_name":"Workflow","tool_response":{"status":"async_launched","taskId":"w3"}`
 	)
 	ended := func(id, status string) string {
@@ -185,6 +186,7 @@ func TestHookWaitsUntilTheSessionHears(t *testing.T) {
 		{"an agent", []string{skill, agent, stop}, false, false},
 		{"an agent of an agent", []string{skill, agent + `,"agent_id":"a4"`, stop}, true, false},
 		{"an agent that is done", []string{skill, agent, ended("a2", "completed"), stop}, true, false},
+		{"an agent that goes on once more", []string{skill, agent, ended("a2", "completed"), more, stop}, false, false},
 		{"a workflow beside an agent that is done", []string{skill, agent, flow, ended("a2", "completed"), stop}, false,
 			false},
 	} {
