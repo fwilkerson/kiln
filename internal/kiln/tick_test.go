@@ -49,6 +49,23 @@ func TestDoneDuringLook(t *testing.T) {
 	}
 }
 
+// TestJobNames checks that a job's name tells what it works on, also from what jobs that are long over worked on.
+func TestJobNames(t *testing.T) {
+	for _, c := range []struct{ monitor, item, want string }{
+		{"bugs", "bugs/a-refund-is-lost.md", "bugs-a-refund-is-lost"},
+		{"deps-go", "charm.land/bubbletea/v2", "deps-go-charm-land-bubbletea-v2"},
+		{"deps-go", "gopkg.in/yaml.v3", "deps-go-gopkg-in-yaml-v3"},
+		{"lint", "internal/board/keys.go", "lint-internal-board-keys-go"},
+		{"todos", "shop/cart.go: // TODO: round the discount down, as the shop's terms say, and test it with a refund",
+			"todos-shop-cart-go-todo-round-the-d-say-and-test-it-with-a-refund"},
+	} {
+		m := Monitor{Name: c.monitor, Lines: true}
+		if got := m.job(c.item, map[string]*Job{}).ID; got != c.want {
+			t.Errorf("the job of %s on %q is named %s, want %s", c.monitor, c.item, got, c.want)
+		}
+	}
+}
+
 // TestNext checks that the end of a job has its monitor look again only where work is left. The developer may have the
 // monitors off.
 func TestNext(t *testing.T) {

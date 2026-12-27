@@ -81,6 +81,25 @@ func TestHelpReadsToItsEnd(t *testing.T) {
 	}
 }
 
+// TestLongNamesDiffer checks that a person can tell two jobs apart whose long names differ only at their end.
+func TestLongNamesDiffer(t *testing.T) {
+	m := newModel(t.Context(), nil, "")
+	m.w, m.h = 100, 40
+	var jobs []kiln.JobNow
+	for _, end := range []string{"ansi", "term"} {
+		id := "deps-go-github-com-charmbracelet-x-" + end
+		jobs = append(jobs, kiln.JobNow{Job: kiln.Job{ID: id, State: kiln.Ready}})
+	}
+
+	next, _ := m.took(looked{now: kiln.Now{Jobs: jobs}})
+	text := ansi.Strip(next.(model).draw())
+	for _, want := range []string{"deps-go-githu…racelet-x-ansi ", "deps-go-githu…racelet-x-term "} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the board does not show %q:\n%s", want, text)
+		}
+	}
+}
+
 // TestLongTextScrolls checks that a person can reach the end of a report that is longer than its part of the screen.
 func TestLongTextScrolls(t *testing.T) {
 	m := newModel(t.Context(), nil, "")

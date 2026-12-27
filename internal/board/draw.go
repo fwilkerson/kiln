@@ -84,7 +84,7 @@ func (m model) bodyRows() int {
 
 func (m model) columns(w int, mark, name, says, when string) string {
 	nameW := min(28, w/3)
-	return mark + " " + fit(name, nameW) + " " + fit(says, w-nameW-3-6) + fmt.Sprintf("%6s", when)
+	return mark + " " + fit(ends(name, nameW), nameW) + " " + fit(says, w-nameW-3-6) + fmt.Sprintf("%6s", when)
 }
 
 func (m model) detailSize() (w, h int) {
@@ -434,6 +434,18 @@ func chart(numbers []float64) string {
 	}
 
 	return text.String()
+}
+
+// ends cuts a name to w columns in its middle, since names may differ only at their end.
+func ends(name string, w int) string {
+	name = flat.Replace(name)
+	over := ansi.StringWidth(name) - w
+	if over <= 0 {
+		return name
+	}
+
+	start := w / 2
+	return ansi.Truncate(name, start, "…") + ansi.TruncateLeft(name, start+over, "")
 }
 
 // fit cuts text to w columns, or fills it up with spaces.

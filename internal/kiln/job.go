@@ -1075,16 +1075,18 @@ func remove(dir string) error {
 	return os.RemoveAll(dir)
 }
 
-// slug makes a job's ID of a monitor's name and what it found. taken are the IDs in use.
+// slug makes a job's ID of a monitor's name and what it found. It keeps all of that, since only the check knows which
+// part tells one item from the next. A long one loses its middle. taken are the IDs in use.
 func slug(monitor, item string, taken func(id string) bool) string {
-	words := strings.Fields(item)
-	name := strings.Join(words[:min(4, len(words))], "-")
-	if len(words) == 1 {
-		name = strings.TrimSuffix(path.Base(item), path.Ext(item))
+	const most, end = 60, 30
+	name := unsafe.ReplaceAllString(strings.ToLower(strings.TrimSuffix(item, ".md")), "-")
+	// The monitor bugs finds bugs/a-report.md, and one bugs in the name is enough.
+	name = strings.TrimPrefix(strings.Trim(name, "-"), monitor+"-")
+	if len(name) > most {
+		name = strings.Trim(name[:most-end-1], "-") + "-" + strings.Trim(name[len(name)-end:], "-")
 	}
 
-	name = strings.Trim(unsafe.ReplaceAllString(strings.ToLower(name), "-"), "-")
-	id := strings.Trim(monitor+"-"+name[:min(40, len(name))], "-")
+	id := strings.Trim(monitor+"-"+name, "-")
 	if !taken(id) {
 		return id
 	}
