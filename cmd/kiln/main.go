@@ -54,7 +54,7 @@ var helps = []string{"help", "-h", "--help"}
 
 var commands = map[string]command{
 	"": {0, 0, func(ctx context.Context, r *kiln.Repo, _ []string) error {
-		return board.Show(ctx, r, os.Getenv("REX_BLOCK"))
+		return board.Show(ctx, r)
 	}},
 	"status": {0, 0, func(ctx context.Context, r *kiln.Repo, _ []string) error {
 		now, err := r.Now(ctx)

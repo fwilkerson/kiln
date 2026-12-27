@@ -10,6 +10,8 @@ a schedule. Each piece of work is a Claude Code session, and lands on main once 
 where you can watch it, answer it and take it over. You also need [Claude Code](https://code.claude.com/docs), logged
 in, and a git repository whose main branch is named `main`. Sessions count against your Claude plan, like any others.
 
+Turn on Remote Control in Rex's Settings, under General. Without it, the board cannot take you to a session's tab.
+
 ![The board of a project named shop. A job asks how much a refund may return, and shows its question and answers. Another job is at work, a spec has landed and waits to be tried, and three monitors show their last looks.](docs/board.svg)
 
 This is the board, which `kiln` shows. The top lists what waits on you, what is at work, how your monitors do and what

@@ -91,7 +91,7 @@ func sample(t *testing.T) model {
 		kiln.Event{At: ago(5 * time.Hour), What: string(kiln.Landed), Job: "bugs-tax-is-rounded-twice",
 			Note: "Tax is rounded once, on the order's total."})
 
-	m := newModel(t.Context(), nil, "")
+	m := newModel(t.Context(), nil)
 	m.w, m.h = 100, 40
 	next, _ := m.took(looked{now: now})
 	m = next.(model)

@@ -7,9 +7,9 @@ import (
 	"testing"
 )
 
-// TestFocusInAnotherSession checks that the Rex app is told which tab to show, and that the developer reads where the
-// tab is when the app refuses. A script stands in for rex.
-func TestFocusInAnotherSession(t *testing.T) {
+// TestFocus checks that the Rex app is told which tab to show, whichever Rex session it shows. When the app refuses,
+// the developer reads where the tab is. A script stands in for rex.
+func TestFocus(t *testing.T) {
 	const off = "Error: Rex.app is not accepting actions. Turn on Remote Control in its Settings under General."
 	for _, c := range []struct{ name, fails, want string }{
 		{"allowed", "", ""},
@@ -23,7 +23,6 @@ func TestFocusInAnotherSession(t *testing.T) {
 echo "$*" >> "$LOG"
 case "$*" in
 "block inspect"*block:there*) echo '{"session_id":"session:2","block":{"window_id":"window:7"}}' ;;
-"session inspect block:here"*) echo '{"session_id":"session:1","label":"home"}' ;;
 "session inspect"*) echo '{"session_id":"session:2","label":"kiln-shop"}' ;;
 "do "*) [ -z "$FAILS" ] || { echo "$FAILS" >&2; exit 1; } ;;
 esac
@@ -36,7 +35,7 @@ esac
 			t.Setenv("LOG", log)
 			t.Setenv("FAILS", c.fails)
 			got := ""
-			if err := Focus(t.Context(), "block:there", "block:here"); err != nil {
+			if err := Focus(t.Context(), "block:there"); err != nil {
 				got = err.Error()
 			}
 

@@ -27,7 +27,7 @@ type heard struct {
 // TestAChangeStartsNoSecondRoundOfLooks checks that the look after a change has no other follow it. Each change would
 // otherwise make the board look more often for as long as it is open.
 func TestAChangeStartsNoSecondRoundOfLooks(t *testing.T) {
-	m := newModel(t.Context(), heard{}, "")
+	m := newModel(t.Context(), heard{})
 	next, look := m.Update(did{what: "answered 1"})
 	if _, again := next.Update(look()); again != nil {
 		t.Error("the look after a change has another one follow")
@@ -69,7 +69,7 @@ func TestKeysReachASession(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var calls []string
-			m := newModel(t.Context(), heard{calls: &calls}, "")
+			m := newModel(t.Context(), heard{calls: &calls})
 			m.w, m.h = 100, 40
 			next, _ := m.took(looked{now: c.now})
 			m = next.(model)
@@ -99,7 +99,7 @@ func TestKeysReachASession(t *testing.T) {
 // TestSessionsStandWithTheJobs checks that the sessions that wait stand together, be they jobs or not, above those at
 // work.
 func TestSessionsStandWithTheJobs(t *testing.T) {
-	m := newModel(t.Context(), nil, "")
+	m := newModel(t.Context(), nil)
 	m.w, m.h = 100, 40
 	next, _ := m.took(looked{now: kiln.Now{
 		Jobs: []kiln.JobNow{{Job: kiln.Job{ID: "job-asks", State: kiln.Asks}}, {Job: kiln.Job{ID: "job-works",
@@ -129,7 +129,7 @@ func TestSessionsStandWithTheJobs(t *testing.T) {
 func TestTheSubmitStepTakesNoWords(t *testing.T) {
 	var calls []string
 	const step = "  ❯ 1. Submit answers\n    2. Cancel\n\n  enter to select · esc to cancel\n"
-	m := newModel(t.Context(), heard{calls: &calls, screen: step}, "")
+	m := newModel(t.Context(), heard{calls: &calls, screen: step})
 	m.w, m.h = 80, 40
 	next, _ := m.took(looked{now: kiln.Now{Tabs: []kiln.TabNow{{Block: "block:1",
 		Live: rex.Status{State: rex.Blocked, Kind: rex.Question}}}}})
@@ -173,7 +173,7 @@ func TestTheSubmitStepTakesNoWords(t *testing.T) {
 // failed.
 func TestWordsBehindAFailedKey(t *testing.T) {
 	var calls []string
-	m := newModel(t.Context(), heard{calls: &calls, fails: errors.New("no longer asked")}, "")
+	m := newModel(t.Context(), heard{calls: &calls, fails: errors.New("no longer asked")})
 	next, _ := m.took(looked{now: kiln.Now{Tabs: []kiln.TabNow{{Block: "block:1",
 		Live: rex.Status{State: rex.Blocked, Kind: rex.Question}}}}})
 	next, _ = next.Update(detailed{key: next.(model).key, asked: rex.Status{State: rex.Blocked, Kind: rex.Question}})
@@ -241,7 +241,7 @@ func TestWordsFollowTheKeyBeforeThem(t *testing.T) {
 	}
 }
 
-func (h heard) Focus(_ context.Context, session, _ string) error {
+func (h heard) Focus(_ context.Context, session string) error {
 	*h.calls = append(*h.calls, "focus "+session)
 	return nil
 }

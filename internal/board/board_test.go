@@ -12,7 +12,7 @@ import (
 )
 
 func TestHelpOpensAndCloses(t *testing.T) {
-	m := newModel(t.Context(), nil, "")
+	m := newModel(t.Context(), nil)
 	m.w, m.h = 100, 40
 	press := func(key tea.Key) {
 		next, _ := m.Update(tea.KeyPressMsg(key))
@@ -33,7 +33,7 @@ func TestHelpOpensAndCloses(t *testing.T) {
 // TestHelpReadsToItsEnd checks that a person can read all of the help on a small terminal, from its top each time. Once
 // they close it, the text behind it is where they left it.
 func TestHelpReadsToItsEnd(t *testing.T) {
-	m := newModel(t.Context(), nil, "")
+	m := newModel(t.Context(), nil)
 	m.w, m.h = 80, 24
 	press := func(key tea.Key) string {
 		next, _ := m.Update(tea.KeyPressMsg(key))
@@ -102,7 +102,7 @@ func TestLongNamesDiffer(t *testing.T) {
 
 // TestLongTextScrolls checks that a person can reach the end of a report that is longer than its part of the screen.
 func TestLongTextScrolls(t *testing.T) {
-	m := newModel(t.Context(), nil, "")
+	m := newModel(t.Context(), nil)
 	m.w, m.h = 80, 24
 	next, _ := m.took(looked{now: kiln.Now{Specs: []string{"long"}}})
 	m = next.(model)
@@ -137,7 +137,7 @@ func TestQuestionFits(t *testing.T) {
 
 // TestQuestionStaysUntilAnswered checks that the board shows what y would delete for as long as y deletes it.
 func TestQuestionStaysUntilAnswered(t *testing.T) {
-	m := newModel(t.Context(), nil, "")
+	m := newModel(t.Context(), nil)
 	m.w, m.h = 100, 40
 	next, _ := m.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{{Job: kiln.Job{ID: "one", State: kiln.Ready}},
 		{Job: kiln.Job{ID: "two", State: kiln.Ready}}}}})
@@ -174,7 +174,7 @@ func TestSelectionStays(t *testing.T) {
 		return kiln.Event{What: what, Job: "old", At: start.Add(after)}
 	}
 
-	m := newModel(t.Context(), nil, "")
+	m := newModel(t.Context(), nil)
 	look := func(now kiln.Now) {
 		next, _ := m.took(looked{now: now})
 		m = next.(model)

@@ -176,7 +176,7 @@ func asks(name, what string) kiln.TabNow {
 
 func newDesk(t *testing.T, tabs ...kiln.TabNow) *desk {
 	var calls []string
-	d := &desk{model: newModel(t.Context(), heard{calls: &calls}, ""), calls: &calls}
+	d := &desk{model: newModel(t.Context(), heard{calls: &calls}), calls: &calls}
 	d.w, d.h = 100, 40
 	d.look(tabs...)
 	return d

@@ -233,9 +233,9 @@ func Close(ctx context.Context, block string) error {
 	return err
 }
 
-// Focus shows the tab to the developer. The tab may be in another Rex session. Then the Rex app must switch to that
-// session, which it does only with its Remote Control setting on.
-func Focus(ctx context.Context, block, from string) error {
+// Focus shows the tab to the developer. "rex focus" picks the pane of a split tab, but only on the server, and the Rex
+// app does not follow. The app has to be told as well, which takes its Remote Control setting.
+func Focus(ctx context.Context, block string) error {
 	if _, err := run(ctx, "focus", "-s", block, block); err != nil {
 		return err
 	}
@@ -243,10 +243,6 @@ func Focus(ctx context.Context, block, from string) error {
 	there, err := session(ctx, block)
 	if err != nil {
 		return err
-	}
-
-	if here, err := session(ctx, from); err == nil && here.ID == there.ID {
-		return nil
 	}
 
 	window, err := window(ctx, block)

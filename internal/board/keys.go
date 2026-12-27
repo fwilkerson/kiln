@@ -45,7 +45,7 @@ func (m model) enter() (tea.Model, tea.Cmd) {
 	id, name := r.session()
 	switch {
 	case id != "":
-		return m.act("went to "+name, func() error { return m.repo.Focus(m.ctx, id, m.block) })
+		return m.act("went to "+name, func() error { return m.repo.Focus(m.ctx, id) })
 	case r.monitor != nil:
 		m.line, m.bad = r.monitor.Name+" has no session at work. r has it look for work now", true
 	case r.event != nil:

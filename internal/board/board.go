@@ -2,7 +2,7 @@
 // work, how the monitors do and what landed. The rest shows what is selected, such as a session's tab in Rex as it is
 // now.
 //
-//	err := board.Show(ctx, repo, os.Getenv("REX_BLOCK"))
+//	err := board.Show(ctx, repo)
 //
 // The board only reads and calls a [Repo]. So it can be closed at any time, and several can be open.
 package board
@@ -41,7 +41,7 @@ type Repo interface {
 	Accept(ctx context.Context, seen kiln.Job) error
 	Build(ctx context.Context, spec string) (*kiln.Job, error)
 	Drop(ctx context.Context, seen kiln.Job) error
-	Focus(ctx context.Context, session, from string) error
+	Focus(ctx context.Context, session string) error
 	Press(ctx context.Context, block, key string, asked rex.Status, saw string) error
 	Run(ctx context.Context, monitor string) (kiln.Watch, error)
 	Say(ctx context.Context, session, words string) error
@@ -83,9 +83,8 @@ type (
 )
 
 type model struct {
-	ctx   context.Context
-	repo  Repo
-	block string // the board's own tab
+	ctx  context.Context
+	repo Repo
 
 	now  kiln.Now
 	rows []row
@@ -490,9 +489,9 @@ func (m model) wheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 	return m.scroll(by), nil
 }
 
-// Show draws the board until the person quits it. block is the tab it runs in, or "" outside Rex.
-func Show(ctx context.Context, repo *kiln.Repo, block string) error {
-	_, err := tea.NewProgram(newModel(ctx, repo, block), tea.WithContext(ctx)).Run()
+// Show draws the board until the person quits it.
+func Show(ctx context.Context, repo *kiln.Repo) error {
+	_, err := tea.NewProgram(newModel(ctx, repo), tea.WithContext(ctx)).Run()
 	if errors.Is(err, tea.ErrProgramKilled) && ctx.Err() != nil {
 		return nil
 	}
@@ -500,11 +499,11 @@ func Show(ctx context.Context, repo *kiln.Repo, block string) error {
 	return err
 }
 
-func newModel(ctx context.Context, repo Repo, block string) model {
+func newModel(ctx context.Context, repo Repo) model {
 	input := textarea.New()
 	input.Prompt, input.ShowLineNumbers, input.DynamicHeight = " ", false, true
 	input.SetStyles(textarea.Styles{Cursor: input.Styles().Cursor,
 		Focused: textarea.StyleState{Selection: lipgloss.NewStyle().Reverse(true)}})
-	return model{ctx: ctx, repo: repo, block: block, input: input, theme: newTheme(true),
+	return model{ctx: ctx, repo: repo, input: input, theme: newTheme(true),
 		drafts: map[string]draft{}, sent: map[string]int{}}
 }

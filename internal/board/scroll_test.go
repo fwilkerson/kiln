@@ -150,7 +150,7 @@ func withText(t *testing.T, w, lines int) model {
 			At: time.Unix(int64(i), 0), Note: fmt.Sprint("note ", history-i)})
 	}
 
-	m := newModel(t.Context(), nil, "")
+	m := newModel(t.Context(), nil)
 	m.w, m.h = w, 50
 	next, _ := m.took(looked{now: now})
 	m = next.(model)

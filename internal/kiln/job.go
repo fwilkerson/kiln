@@ -208,11 +208,10 @@ func (r *Repo) Drop(ctx context.Context, seen Job) error {
 	return r.end(ctx, seen.ID, Dropped)
 }
 
-// Focus shows the tab of a job, and opens it again if it was closed. id may be a session's tab too. from is the
-// caller's own tab.
-func (r *Repo) Focus(ctx context.Context, id, from string) error {
+// Focus shows the tab of a job, and opens it again if it was closed. id may be a session's tab too.
+func (r *Repo) Focus(ctx context.Context, id string) error {
 	if rex.IsBlock(id) {
-		return rex.Focus(ctx, id, from)
+		return rex.Focus(ctx, id)
 	}
 
 	b, err := r.read()
@@ -241,7 +240,7 @@ func (r *Repo) Focus(ctx context.Context, id, from string) error {
 		}
 	}
 
-	return rex.Focus(ctx, j.Block, from)
+	return rex.Focus(ctx, j.Block)
 }
 
 // Job returns a job as it is now.

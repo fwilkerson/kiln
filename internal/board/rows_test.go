@@ -50,7 +50,7 @@ func TestDetailsKeepWhatWasPrinted(t *testing.T) {
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			m := newModel(t.Context(), shelf{commit: "abc fix: it\n\n```\ncode\n```\n\n__init__.py | 2 +-"}, "")
+			m := newModel(t.Context(), shelf{commit: "abc fix: it\n\n```\ncode\n```\n\n__init__.py | 2 +-"})
 			m.w, m.h = 100, 60
 			next, _ := m.took(looked{now: c.now})
 			m = next.(model)
@@ -85,7 +85,7 @@ func TestDetailsKeepWhatWasPrinted(t *testing.T) {
 // TestQuestionIsShownAsAsked checks that the list changes nothing in what a session asks, which is not Markdown.
 func TestQuestionIsShownAsAsked(t *testing.T) {
 	const ask = "Run `rm` src/**/a/**/*.tmp?"
-	m := newModel(t.Context(), nil, "")
+	m := newModel(t.Context(), nil)
 	j := kiln.JobNow{Job: kiln.Job{ID: "a", State: kiln.Working}, Open: true,
 		Live: rex.Status{State: rex.Blocked, Says: "answer: " + ask + "\nor\tnot"}}
 	if got := ansi.Strip(m.row(row{job: &j}, 100)); !strings.Contains(got, ask+" or not") {
@@ -133,7 +133,7 @@ func TestReturnGoesToATab(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var went string
-			m := newModel(t.Context(), shelf{went: &went}, "")
+			m := newModel(t.Context(), shelf{went: &went})
 			m.w, m.h = 100, 40
 			next, _ := m.took(looked{now: c.now})
 			m = next.(model)
@@ -164,7 +164,7 @@ func TestReturnGoesToATab(t *testing.T) {
 
 func (s shelf) Commit(context.Context, string) (string, error) { return s.commit, nil }
 
-func (s shelf) Focus(_ context.Context, session, _ string) error {
+func (s shelf) Focus(_ context.Context, session string) error {
 	*s.went = session
 	return nil
 }
