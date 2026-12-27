@@ -1,0 +1,76 @@
+---
+paths:
+  - "plugin/**/*.{md,js}"
+  - "internal/kiln/monitors/*.md"
+  - ".kiln/monitors/*.md"
+  - "/CLAUDE.md"
+---
+
+# What we know about writing for agents
+
+For whoever changes what an agent reads. Claude Code loads this only in a session that opens one of the files above.
+
+Each entry says what to do, and what that rests on:
+
+- **Tried**: we compared builds or fixes. Our trials are small, mostly one run for each version, on Claude Opus 5.6.
+- **Published**: someone else measured it, or Anthropic advises it.
+- **Judgment**: nobody measured it.
+
+## What to do
+
+**Say what is wanted and why, and leave the how open.** An agent builds the how as written, faults included.
+*Tried:* two bug reports that named a remedy got just that remedy, and one of them brought a new bug. Builds from specs
+without a design section met every acceptance test, at 41% of the cost of builds with one, though those had other steps
+too.
+
+**Give the decisions that no agent can guess.** Goals and acceptance tests are such decisions.
+*Tried:* on four features, builds from a short intent missed 9 approved behaviors, and builds from a spec missed none.
+
+**Cut what the agent does or knows unasked.** Length is not the measure: we have not shown that shorter is better.
+*Tried:* general Go guidance made no difference that we could measure. *Published:* Anthropic asks of each paragraph
+whether it [justifies its tokens][skills].
+
+**Name an action when you need one done or left out.**
+*Tried:* with "Run no test", audits that ran tests went from 3 of 3 to 0 of 3.
+
+**Give the reason with the rule.** *Published:* Claude [generalizes from the explanation][general].
+
+**Put what must hold in code.** *Published:* a prompt [isn't a guarantee][opus]. *Tried:* three builds raised a
+project's limit to get past its gate.
+
+**Ask for proof in the real program, and for few lasting tests.**
+*Tried:* 255 runs of lasting acceptance tests caught no accident, while the median gate went from 12 to 403 seconds.
+*Published:* in one app that agents built, people who ran it found [44 of 95 defects][defects], and its tests found 6.
+
+**Give a builder or a judge under trial a session of its own.** A subagent gets its caller's effort and the developer's
+messages. *Tried:* one of our judges had read what the developer hoped for.
+
+## What we do not know
+
+- Whether the probe prevents bugs, or only makes specs longer. A trial is running.
+- Which kinds of constraint help in a spec.
+- Which effort suits a build. All of ours ran at medium.
+
+## Models
+
+Read the page of the model that the sessions run on, and change a text only for a behavior you saw. Claude Code has its
+own prompts for the rest.
+
+- Claude Opus 5.6: [Anthropic's page][opus]. We have seen nothing yet that needs a text of ours.
+
+When the sessions move to another model, change its line here, and try the entries marked *Tried* again before you rely
+on them.
+
+## Keep this short
+
+- An entry changes what someone writes. If it does not, leave it out.
+- The numbers behind an entry go in the message of the commit that brings it, so `git log -p` on this file is the
+  archive.
+- Delete an entry when a trial contradicts it, or once code holds it.
+- Link to Anthropic's pages, and copy nothing from them.
+- Past 700 words, something leaves before anything comes in.
+
+[defects]: https://arxiv.org/pdf/2612.04234
+[general]: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices
+[opus]: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6
+[skills]: https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices
