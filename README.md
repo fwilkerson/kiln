@@ -125,8 +125,9 @@ Name the folders and files that you want to see before they change, in `.kiln/ki
 Work that touches one of them waits. The board shows why, and what the session reports. There, `d` shows the diff, with
 the sensitive files first, `s` the spec or the bug, and `a` accepts. If something is wrong, `m` tells the session. One
 accept lands the work, also where its session first has to repair it because `main` moved. You are asked again only if
-the change to those files became another by that, if `main` refused the work, or if you told the session something
-since. You can close the board right after an accept: the work lands all the same.
+the change to those files became another by that, if `main` refused the work, if the job had to wait for you before the
+repair was done, or if you told the session something since. You can close the board right after an accept: the work
+lands all the same.
 
 These wait under WAITS ON YOU. The board and `kiln status` show each job's name, which stands for `<job>` here:
 

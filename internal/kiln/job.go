@@ -69,7 +69,7 @@ func (j *Job) first(words string) string {
 func (j *Job) spoken() { j.Rounds, j.Told, j.Reopened, j.Accepted = 0, "", 0, "" }
 
 // Accept lands the work of a job that is [Ready], and ends the job. It covers the change as it was when the job began
-// to wait, also where the session first has to repair the work. It ends once kiln stops for any other reason, or a
+// to wait, also where the session first has to repair the work. It ends once the job comes to another state, or a
 // person says more to the session. seen is the job as the developer saw it.
 //
 // A process of its own lands the work, so it lands also where Accept is cut off. Accept only waits for it, and says why
@@ -99,8 +99,8 @@ func (r *Repo) Accept(ctx context.Context, seen Job) error {
 		}
 
 		kept.spoken()
-		kept.Accepted, kept.Lands = kept.Held, kept.Work
 		b.to(kept, Working, "", kept.Said)
+		kept.Accepted, kept.Lands = kept.Held, kept.Work
 		was = *kept
 		return nil
 	})

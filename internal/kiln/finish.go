@@ -150,7 +150,7 @@ func (r *Repo) decide(ctx context.Context, id string, v verdict, at string, prom
 			return nil
 		}
 
-		j.Held, j.Accepted = v.held, "" // an accept lasts only while the session repairs the work
+		j.Held, j.Accepted = v.held, "" // the accept was for this landing, also where the job goes on below
 		if v.landed != "" || v.state == Asks {
 			j.Reviewed = false // what the session does after this is new work, and needs a review of its own
 		}

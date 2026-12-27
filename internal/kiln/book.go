@@ -353,9 +353,10 @@ func (b *book) log(e Event) {
 	b.events = append(b.events, e)
 }
 
-// to moves a job to a state, and logs it. note is kiln's word on why, and said the session's.
+// to moves a job to a state, and logs it. note is kiln's word on why, and said the session's. An accept is part of the
+// state that [Repo.Accept] moves the job to, so each move ends it.
 func (b *book) to(j *Job, s State, note, said string) {
-	j.State, j.Note, j.Said, j.Changed = s, note, said, time.Now()
+	j.State, j.Note, j.Said, j.Changed, j.Accepted = s, note, said, time.Now(), ""
 	e := j.event(string(s), j.Report())
 	e.Commits = j.Commits
 	b.log(e)

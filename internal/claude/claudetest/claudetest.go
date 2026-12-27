@@ -79,6 +79,9 @@ func Choose(question string, n int) string {
 	return strings.NewReplacer("❯ 1.", "  1.", fmt.Sprintf("  %d.", n), fmt.Sprintf("❯ %d.", n)).Replace(question)
 }
 
+// Closes is the event of a session that a person ends.
+func Closes() Event { return Event{"hook_event_name": "SessionEnd", "reason": "prompt_input_exit"} }
+
 // GoesOn is whether the answer to an event has the session go on.
 func GoesOn(answer string) bool { return strings.Contains(answer, `"decision":"block"`) }
 

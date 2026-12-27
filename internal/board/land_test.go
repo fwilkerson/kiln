@@ -296,10 +296,8 @@ func TestASpecThatChangedIsReadBeforeItGoes(t *testing.T) {
 			s.in(s.tree(), "rebase", "--quiet", "main")
 			s.commit("feat: wrap gifts", map[string]string{"gift.go": "package cart\n"})
 			s.turn()
-			if name != "an accept could not" { // that one still counts
-				if err := s.accept(); err != nil {
-					t.Fatal(err)
-				}
+			if err := s.accept(); err != nil {
+				t.Fatal(err)
 			}
 
 			if !s.holds("main", "gift.go", "") || s.holds("main", theSpec, "") {
@@ -542,7 +540,7 @@ func TestMain(m *testing.M) {
 }
 
 // TestNoAcceptOutlivesItsLanding checks that sensitive work waits for another accept where the first did not land it.
-// Either main refused the work, or the developer said more to the session.
+// Either main refused the work, or the job got stuck, or the developer said more to the session.
 func TestNoAcceptOutlivesItsLanding(t *testing.T) {
 	t.Parallel()
 	wait := func(s *shop) {
@@ -558,18 +556,31 @@ func TestNoAcceptOutlivesItsLanding(t *testing.T) {
 		s.git("checkout", "--", "billing/tax.go")
 	}
 
+	conflicts := func(s *shop) {
+		s.change("feat: list carts", map[string]string{"cart.go": "package carts\n"})
+		if err := s.accept(); err == nil {
+			s.Fatal("the work landed in spite of a conflict")
+		}
+	}
+
+	repair := func(s *shop) {
+		s.in(s.tree(), "reset", "--quiet", "--hard", "main")
+		s.commit("feat: tax", map[string]string{"billing/tax.go": tax("7")})
+	}
+
 	for name, accept := range map[string]func(*shop){
+		"its session was closed while it was repaired": func(s *shop) {
+			conflicts(s)
+			s.prompt()
+			s.hook(claudetest.Closes())
+			repair(s)
+		},
 		"main refused it":                     refused,
 		"main refused it, and they said more": func(s *shop) { refused(s); wait(s) },
 		"they said more while it was repaired": func(s *shop) {
-			s.change("feat: list carts", map[string]string{"cart.go": "package carts\n"})
-			if err := s.accept(); err == nil {
-				s.Fatal("the work landed in spite of a conflict")
-			}
-
+			conflicts(s)
 			s.prompt()
-			s.in(s.tree(), "reset", "--quiet", "--hard", "main")
-			s.commit("feat: tax", map[string]string{"billing/tax.go": tax("7")})
+			repair(s)
 			wait(s)
 		},
 		"they said more while the gate ran": func(s *shop) {
