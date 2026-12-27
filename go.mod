@@ -8,7 +8,7 @@ require (
 	charm.land/glamour/v2 v2.1.0
 	charm.land/lipgloss/v2 v2.1.1
 	github.com/charmbracelet/x/ansi v0.12.1
-	github.com/yuin/goldmark v1.8.5
+	github.com/yuin/goldmark v1.8.8
 	golang.org/x/sys v0.51.0
 	mvdan.cc/sh/v3 v3.15.0
 )
