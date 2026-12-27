@@ -372,12 +372,7 @@ func (r *Repo) Press(ctx context.Context, block, key string, asked rex.Status, s
 		return err
 	}
 
-	// The key has arrived, so a look that fails is no error. The next key looks again.
-	for start := time.Now(); err == nil && Question(screen) == shown && time.Since(start) < drawn; {
-		time.Sleep(50 * time.Millisecond)
-		screen, err = r.rex.Screen(ctx, block)
-	}
-
+	r.moves(ctx, block, shown)
 	return nil
 }
 
@@ -406,6 +401,15 @@ func (r *Repo) Say(ctx context.Context, id, words string) error {
 	err = r.tell(ctx, j.Block, words)
 	if errors.Is(err, rex.ErrGone) {
 		return r.open(ctx, j, words)
+	}
+
+	// The session's hook puts the job back to work. Until then, whoever looks would find that it still waits. No error
+	// comes of that, since the words have arrived.
+	for start := time.Now(); err == nil && j.State != Working && time.Since(start) < 5*drawn; {
+		time.Sleep(50 * time.Millisecond)
+		if now, err := r.Job(id); err != nil || now.Prompts != j.Prompts {
+			break
+		}
 	}
 
 	return err
@@ -444,6 +448,21 @@ func (r *Repo) Settle(ctx context.Context) error {
 
 // Tree is the job's worktree.
 func (r *Repo) Tree(id string) string { return filepath.Join(r.Top, work, id) }
+
+// answer presses return on a question, and returns once the tab shows what that did, or soon after.
+func (r *Repo) answer(ctx context.Context, block string) error {
+	screen, err := r.rex.Screen(ctx, block)
+	if err != nil {
+		return err
+	}
+
+	if err := rex.Key(ctx, block, "enter"); err != nil {
+		return err
+	}
+
+	r.moves(ctx, block, Question(screen))
+	return nil
+}
 
 // approve commits a spec as the main checkout holds it, unless main holds that.
 func (r *Repo) approve(ctx context.Context, spec, file string) error {
@@ -717,6 +736,17 @@ func (r *Repo) landWithout(ctx context.Context, tree, file, why string) (landed 
 	}
 
 	return landed, err
+}
+
+// moves returns once a tab no longer shows a question, or soon after. The key that leads on from it has arrived by
+// then, so a look that fails is no error.
+func (r *Repo) moves(ctx context.Context, block, shown string) {
+	for start := time.Now(); time.Since(start) < drawn; {
+		time.Sleep(50 * time.Millisecond)
+		if screen, err := r.rex.Screen(ctx, block); err != nil || Question(screen) != shown {
+			return
+		}
+	}
 }
 
 // open opens a tab for a job, and starts its session there or goes on with it. Another kiln may have opened it since
@@ -1053,7 +1083,11 @@ func (r *Repo) tell(ctx context.Context, block, words string) error {
 		}
 
 		if ok && now.input == was.input && (left == "" || now.took(words, was)) {
-			return rex.Key(ctx, block, "enter")
+			if was.input {
+				return rex.Key(ctx, block, "enter")
+			}
+
+			return r.answer(ctx, block)
 		}
 	}
 

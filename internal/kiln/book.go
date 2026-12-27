@@ -30,6 +30,13 @@ const (
 	Dropped = "dropped"
 )
 
+// The words for what a job needs the developer for, beside the states [Asks], [Stuck] and [Ready]. The log holds
+// neither, since only the job's tab tells.
+const (
+	Permission = "permission" // its session asks what only the developer can answer, such as whether a command may run
+	Stopped    = "stopped"    // its session does nothing, or its tab is closed
+)
+
 // Event is one thing that happened, and a line of log.jsonl.
 type Event struct {
 	At time.Time `json:"at"`
@@ -353,6 +360,31 @@ func (b *book) watch(monitor string) *Watch {
 	}
 
 	return b.Monitors[monitor]
+}
+
+// Ends returns how each job ended, the newest first: its last landing, or else that it was dropped or done. A later job
+// may have the same ID, and has an end of its own.
+func Ends(log []Event) []Event {
+	var ends []Event
+	// known holds where the end of each job stands whose start is still to come.
+	known := map[string]int{}
+	for _, e := range slices.Backward(log) {
+		switch e.What {
+		case Started:
+			delete(known, e.Job)
+		case string(Landed), string(Done), Dropped:
+			at, ok := known[e.Job]
+			switch {
+			case !ok:
+				known[e.Job] = len(ends)
+				ends = append(ends, e)
+			case ends[at].What != string(Landed) && e.What == string(Landed):
+				ends[at] = e
+			}
+		}
+	}
+
+	return ends
 }
 
 // save writes a file, and has the disk hold it before it returns. A rename could otherwise outlive what the file holds,

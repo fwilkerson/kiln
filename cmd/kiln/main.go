@@ -7,13 +7,16 @@
 //	kiln build checkout    # a session builds .kiln/specs/checkout.md
 //	kiln on                # monitors look for work on their schedule
 //
-// kiln exits with 2 for a command line it cannot read, and with 1 for a command that fails.
+// kiln exits with 2 for a command line it cannot read, and with 1 for a command that fails. kiln wait has two more,
+// which the usage names.
 package main
 
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -21,6 +24,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/fwilkerson/kiln/internal/board"
 	"github.com/fwilkerson/kiln/internal/kiln"
@@ -34,11 +38,22 @@ const usage = `kiln builds specs and maintains a codebase, with Claude Code sess
   kiln run <monitor>      have a monitor look for work now, and start sessions on what it finds
   kiln accept <job>       land work that waits for you, and close its tab
   kiln drop <job>         close a job's tab, and delete its work
+  kiln wait <job>         wait until a job is over or needs the developer, and say which
+  kiln events             say what becomes of each job, a line for each thing that happens, until it is stopped
   kiln say <job> <words>  tell a job's session something, or the session of a tab that kiln status lists
   kiln on [<monitor>]     have each monitor look by itself whenever it is due, or only the one you name
   kiln off [<monitor>]    stop that, for each monitor or for one
   kiln add [<monitor>]    copy a monitor that kiln ships into .kiln/monitors/; or list them
   kiln init               write .kiln/, and kiln's plugin into .claude/skills/kiln/; again after an upgrade
+
+kiln wait ends with 0 once the work landed, with 3 where the job needs the developer, and with 4 where the job was
+dropped or had nothing to land.
+
+kiln events begins with each job there is, and with those that ended in the last 10 minutes. It takes these:
+
+  --since 2h              begin with what ended in that time
+  --all                   tell of each step, such as a gate that passed, and not only of what is over or needs someone
+  --json                  write each event as a line of JSON, with the whole report or question
 
 A session and launchd run these:
 
@@ -68,7 +83,8 @@ var commands = map[string]command{
 	"build": {1, 1, func(ctx context.Context, r *kiln.Repo, args []string) error {
 		j, err := r.Build(ctx, args[0])
 		if err == nil {
-			fmt.Printf("%s: a session builds it, in the tab %s\n", args[0], j.ID)
+			fmt.Printf("%s: a session builds it, in the tab %s. The board shows the developer how it goes. An agent "+
+				"that has to know runs kiln wait %s\n", args[0], j.ID, j.ID)
 		}
 
 		return err
@@ -86,10 +102,12 @@ var commands = map[string]command{
 	"say": {2, -1, func(ctx context.Context, r *kiln.Repo, args []string) error {
 		return r.Say(ctx, args[0], strings.Join(args[1:], " "))
 	}},
-	"on":   {0, 1, turn((*kiln.Repo).On, "is on, and looks by itself whenever it is due")},
-	"off":  {0, 1, turn((*kiln.Repo).Off, "is off, and looks only with kiln run")},
-	"add":  {0, 1, add},
-	"init": {0, 0, start},
+	"wait":   {1, 1, wait},
+	"events": {0, 4, events},
+	"on":     {0, 1, turn((*kiln.Repo).On, "is on, and looks by itself whenever it is due")},
+	"off":    {0, 1, turn((*kiln.Repo).Off, "is off, and looks only with kiln run")},
+	"add":    {0, 1, add},
+	"init":   {0, 0, start},
 	"done": {1, -1, func(ctx context.Context, r *kiln.Repo, args []string) error {
 		return r.Done(ctx, os.Getenv("KILN_JOB"), strings.Join(args, " "))
 	}},
@@ -114,11 +132,23 @@ type command struct {
 	run         func(ctx context.Context, r *kiln.Repo, args []string) error
 }
 
+// ended is the status that kiln ends with where a command has said all there is to say.
+type ended int
+
+// These are what kiln wait ends with where the work did not land.
+const (
+	needsDeveloper ended = 3
+	landedNothing  ended = 4
+)
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	err := run(ctx, os.Args[1:], os.Stdout)
+	var end ended
 	switch {
+	case errors.As(err, &end):
+		os.Exit(int(end))
 	case errors.Is(err, errUsage):
 		fmt.Fprintln(os.Stderr, "kiln:", err)
 		os.Exit(2)
@@ -127,6 +157,8 @@ func main() {
 		os.Exit(1)
 	}
 }
+
+func (e ended) Error() string { return fmt.Sprintf("it ended with %d", int(e)) }
 
 func add(_ context.Context, r *kiln.Repo, args []string) error {
 	if len(args) == 0 {
@@ -141,6 +173,34 @@ func add(_ context.Context, r *kiln.Repo, args []string) error {
 	}
 
 	return err
+}
+
+// events prints what happens until it is stopped.
+func events(ctx context.Context, r *kiln.Repo, args []string) error {
+	flags := flag.NewFlagSet("events", flag.ContinueOnError)
+	flags.SetOutput(io.Discard) // the error says what is wrong
+	since := flags.Duration("since", 10*time.Minute, "")
+	all := flags.Bool("all", false, "")
+	asJSON := flags.Bool("json", false, "")
+	err := flags.Parse(args)
+	if err == nil && flags.NArg() > 0 {
+		err = fmt.Errorf("it takes no %q", flags.Arg(0))
+	}
+
+	if err != nil {
+		return fmt.Errorf("kiln events: %w: %w", err, errUsage)
+	}
+
+	lines := json.NewEncoder(os.Stdout)
+	lines.SetEscapeHTML(false)
+	return r.Events(ctx, time.Now().Add(-*since), *all, func(e kiln.Event) error {
+		if *asJSON {
+			return lines.Encode(e)
+		}
+
+		_, err := fmt.Println(board.Line(e))
+		return err
+	})
 }
 
 func first(args []string) string {
@@ -248,4 +308,22 @@ func turn(
 
 		return err
 	}
+}
+
+// wait prints what a job came to, or what it needs the developer for.
+func wait(ctx context.Context, r *kiln.Repo, args []string) error {
+	e, err := r.Wait(ctx, args[0])
+	if err != nil {
+		return err
+	}
+
+	fmt.Println(board.Line(e))
+	switch e.What {
+	case string(kiln.Landed):
+		return nil
+	case string(kiln.Done), kiln.Dropped:
+		return landedNothing
+	}
+
+	return needsDeveloper
 }

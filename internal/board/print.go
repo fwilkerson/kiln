@@ -1,11 +1,53 @@
 package board
 
 import (
+	"cmp"
 	"fmt"
 	"io"
+	"regexp"
+	"strings"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/fwilkerson/kiln/internal/kiln"
 )
+
+// most is how many letters a line gives to what is only good to know. All of it is in the event.
+const most = 200
+
+// sentence matches the first sentence of a text on one line.
+var sentence = regexp.MustCompile(`^.*?[.!?](?: |$)`)
+
+// Line is what happened on one line, for an agent that watches jobs to read. What a session asks stands there in full,
+// since whoever answers has to know it.
+func Line(e kiln.Event) string {
+	job, note := e.Job, strings.Join(strings.Fields(flat(e.Note)), " ")
+	switch kiln.State(e.What) {
+	case kiln.Working:
+		return job + " is at work"
+	case kiln.Landed:
+		return job + " landed: " + first(e.Note)
+	case kiln.Done:
+		return job + " ended with nothing to land: " + first(e.Note)
+	case kiln.Dropped:
+		return job + " was dropped"
+	case kiln.Ready:
+		why, _, _ := strings.Cut(e.Note, "\n") // the session's own report follows
+		return job + " waits for the developer to look at its work: " + flat(why)
+	case kiln.Asks:
+		return job + " asks: " + note
+	case kiln.Permission:
+		return job + " asks what only the developer can answer, in its tab: " + note
+	case kiln.Stuck:
+		return job + " cannot go on without the developer: " + note
+	case kiln.Stopped:
+		return job + " stopped, and waits for the developer: " + note
+	case kiln.Broken:
+		return "the monitor " + e.From + " is broken: " + ansi.Truncate(note, most, "…")
+	}
+
+	return strings.TrimSuffix(cmp.Or(job, "the monitor "+e.From)+": "+e.What+" "+ansi.Truncate(note, most, "…"), " ")
+}
 
 // Print writes the board as plain text, for an agent or a pipe to read. Each thing on it takes one line, whatever a
 // check or a session wrote, and nothing is left out.
@@ -20,8 +62,14 @@ func Print(out io.Writer, now kiln.Now) {
 			who = "over"
 		}
 
-		says, _ := j.Says()
-		line("job %s: %s, %s: %s", j.ID, j.State, who, says)
+		state, says := string(j.State), ""
+		if end, ok := kiln.End(now.Log, j.ID, j.Started); ok && j.Over() {
+			state, says = end.What, end.Note
+		} else {
+			says, _ = j.Says()
+		}
+
+		line("job %s: %s, %s: %s", j.ID, state, who, says)
 	}
 
 	for _, t := range now.Tabs {
@@ -57,4 +105,11 @@ func Print(out io.Writer, now kiln.Now) {
 	if now.Wrong != nil {
 		line("wrong: %v", now.Wrong)
 	}
+}
+
+// first is the first sentence of a report.
+func first(report string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(report), "\n")
+	line = flat(line)
+	return ansi.Truncate(strings.TrimSpace(cmp.Or(sentence.FindString(line), line)), most, "…")
 }

@@ -1,0 +1,173 @@
+package kiln
+
+import (
+	"errors"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/fwilkerson/kiln/internal/rex"
+)
+
+// TestEventsTellWhatIsNew checks that a watch begins with what holds and what ended lately, and then tells of each
+// thing once. A question that comes back after its answer is news again, and one where only the choice moved is none.
+func TestEventsTellWhatIsNew(t *testing.T) {
+	now := time.Now()
+	ago := func(d time.Duration, what State, job, note string) Event {
+		return Event{At: now.Add(-d), What: string(what), Job: job, From: "lint", Note: note}
+	}
+
+	job := func(id string, s State, note string) JobNow { return JobNow{Job: Job{ID: id, State: s, Note: note}} }
+	log := []Event{ago(3*time.Hour, Started, "old", ""), ago(2*time.Hour, Landed, "old", ""),
+		ago(time.Hour, Broken, "", "no go"), ago(time.Hour, Started, "a", ""), ago(time.Hour, Started, "b", ""),
+		ago(4*time.Minute, Started, "new", ""), ago(3*time.Minute, Landed, "new", ""),
+		ago(2*time.Minute, Dropped, "new", "")}
+	part2 := strings.Replace(part, "How many", "How large", 1)
+	for _, all := range []bool{false, true} {
+		n := news{all: all, since: now.Add(-10 * time.Minute), broken: map[string]Event{}, told: map[string]string{}}
+		log := slices.Clone(log)
+		for _, look := range []struct {
+			adds       []Event
+			jobs       []JobNow
+			want, more string // more is what comes only with all
+		}{
+			{nil, []JobNow{job("a", Working, ""), job("b", Working, "")}, "landed new, working a, working b", ""},
+			{[]Event{ago(0, Landed, "a", ""), ago(0, Refused, "b", "")}, []JobNow{job("a", Landed, ""), job("b", Asks, part)},
+				"landed a, asks b", "refused b"},
+			{nil, []JobNow{job("b", Asks, strings.NewReplacer("❯ 1", "  1", "  3. Type something else", "❯ 3. five").Replace(part))}, "", ""},
+			{nil, []JobNow{job("b", Asks, part2)}, "asks b", ""},
+			{nil, []JobNow{job("b", Working, "")}, "", ""},
+			{nil, []JobNow{job("b", Asks, part2)}, "asks b", ""},
+			{[]Event{ago(0, Broken, "", "no go")}, nil, "", ""}, // as it was before the watch began
+			{[]Event{ago(0, Broken, "", "no tool, at 10:41")}, nil, "broken lint", ""},
+			{[]Event{ago(0, Broken, "", "no tool, at 10:42")}, nil, "", ""},
+			{[]Event{ago(0, Healthy, "", "")}, nil, "", "healthy lint"},
+			{[]Event{ago(0, Broken, "", "no tool, at 10:44")}, nil, "broken lint", ""},
+		} {
+			log = append(log, look.adds...)
+			var got []string
+			for _, e := range n.take(look.jobs, log, func(j JobNow) (Event, bool) {
+				return Event{What: j.Needs(), Job: j.ID, Note: j.Note}, j.Waits()
+			}) {
+				about := e.Job
+				if about == "" {
+					about = e.From
+				}
+
+				got = append(got, e.What+" "+about)
+			}
+
+			slices.Sort(got)
+			var want []string
+			for _, some := range []string{look.want, look.more} {
+				if some != "" && (all || some == look.want) {
+					want = append(want, strings.Split(some, ", ")...)
+				}
+			}
+
+			slices.Sort(want)
+			if !slices.Equal(got, want) {
+				t.Errorf("with all: %t, after %v the watch tells %q, want %q", all, look.adds, got, want)
+			}
+		}
+	}
+}
+
+// TestNeedsAreCertain checks what a waiting agent hears of a session. That is the part of the question that its tab
+// shows, and nothing while the session only seems to have stopped.
+func TestNeedsAreCertain(t *testing.T) {
+	const asks = `"state":"blocked","kind":"question","msg":"answer: First?"`
+	for _, c := range []struct {
+		name, rex string
+		since     time.Duration // for how long the job looked like that already
+		want      string
+	}{
+		{"a part of a question", "all) echo '" + tabThat(asks) + "' ;; screen) cat <<'EOF'\n" + part +
+			"────────── bugs-gone ─\nEOF\n;;", 0, "asks Ask Count Toppings Submit How many? ❯ 1. One A single " +
+			"one. 2. Two Two of them. 3. Type something else"},
+		{"one that the tab does not show yet", "all) echo '" + tabThat(asks) + "' ;;", 0, ""},
+		{"a permission", "all) echo '" + tabThat(`"state":"blocked","kind":"permission","msg":"approve Bash: ls"`) + "' ;;",
+			0, "permission approve Bash: ls"},
+		{"a session that starts", "all) echo '" + tabThat(`"state":"idle"`) + "' ;;", 0, ""},
+		{"one that stopped", "all) echo '" + tabThat(`"state":"idle"`) + "' ;;", steady, "stopped its session stopped"},
+		{"a Rex that does not answer", "all) exit 1 ;;", steady, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, id := repoWithJob(t)
+			err := r.update(t.Context(), func(b *book) error { b.Jobs[id].Block = "block:1"; return nil })
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			fakeRex(t, "case \"$1\" in\n"+c.rex+"\nesac")
+			eye := r.eye()
+			if c.since > 0 {
+				eye.since[id] = time.Now().Add(-c.since)
+			}
+
+			jobs, _, err := eye.look(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			got := ""
+			if e, certain := eye.needs(t.Context(), jobs[0]); certain {
+				got = e.What + " " + strings.Join(strings.Fields(e.Note), " ")
+			}
+
+			if got != c.want {
+				t.Errorf("an agent hears %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// TestSayReturnsOnceTheJobGoesOn checks that whoever waits for a job right after they answered it does not get the old
+// question. The session's hook takes a moment to say that it goes on.
+func TestSayReturnsOnceTheJobGoesOn(t *testing.T) {
+	r, id := repoWithJob(t)
+	err := r.update(t.Context(), func(b *book) error {
+		b.Jobs[id].Block, b.Jobs[id].State = "block:1", Asks
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rule := strings.Repeat("─", 80)
+	log := fakeRex(t, `case "$1" in
+all) echo '`+tabThat(`"state":"idle"`)+`' ;;
+screen) printf '%s\n❯ %s\n%s\n' '`+rule+`' "$(cat "$0.typed" 2>/dev/null)" '`+rule+`' ;;
+send) echo euros > "$0.typed" ;;
+esac`)
+	heard := make(chan error, 1)
+	go func() {
+		for ran := ""; !strings.Contains(ran, "send-key") && t.Context().Err() == nil; {
+			time.Sleep(10 * time.Millisecond)
+			text, _ := os.ReadFile(log) // rex may not have run yet
+			ran = string(text)
+		}
+
+		time.Sleep(100 * time.Millisecond)
+		heard <- r.update(t.Context(), func(b *book) error {
+			b.heard(b.Jobs[id], hookEvent{Name: "UserPromptSubmit", Prompt: "euros"}, false)
+			return nil
+		})
+	}()
+
+	err = r.Say(t.Context(), id, "euros")
+	if j, look := r.Job(id); errors.Join(err, look) != nil || j.State != Working {
+		t.Errorf("once Say returned, the job is %s (%v), want it at work", j.State, errors.Join(err, look))
+	}
+
+	if err := <-heard; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// tabThat is what Rex answers of the one tab block:1, where Claude Code says a status.
+func tabThat(status string) string {
+	return `[{"block":"block:1","records":[{"app":"` + rex.ClaudeCode + `",` + status + `}]}]`
+}

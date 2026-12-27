@@ -265,32 +265,6 @@ func looks(log []kiln.Event, monitor string, most int) []string {
 	return ends
 }
 
-// over returns how the last jobs ended, the newest first: the last landing of each, or else that it was dropped or
-// done.
-func over(log []kiln.Event) []*kiln.Event {
-	var ends []*kiln.Event
-	// known holds the end of each job whose start is still to come, since a later job may have the same ID.
-	known := map[string]*kiln.Event{}
-	for i := len(log) - 1; i >= 0; i-- {
-		e := &log[i]
-		switch e.What {
-		case kiln.Started:
-			delete(known, e.Job)
-		case string(kiln.Landed), string(kiln.Done), kiln.Dropped:
-			switch last := known[e.Job]; {
-			case last == nil:
-				known[e.Job] = e
-				ends = append(ends, e)
-			case last.What != string(kiln.Landed) && e.What == string(kiln.Landed):
-				known[e.Job] = e
-				ends[slices.Index(ends, last)] = e
-			}
-		}
-	}
-
-	return ends[:min(len(ends), history)]
-}
-
 func rows(now kiln.Now) []row {
 	var all, works []row
 	add := func(waits bool, r row) {
@@ -329,8 +303,9 @@ func rows(now kiln.Now) []row {
 		all = append(all, row{part: drafts, key: "spec " + s, spec: s})
 	}
 
-	for _, e := range over(now.Log) {
-		all = append(all, row{part: past, key: "past " + e.At.String(), event: e})
+	ends := kiln.Ends(now.Log)
+	for i := range ends[:min(len(ends), history)] {
+		all = append(all, row{part: past, key: "past " + ends[i].At.String(), event: &ends[i]})
 	}
 
 	return all

@@ -171,6 +171,13 @@ func TestStatusTakesOneLineForEach(t *testing.T) {
 		t.Errorf("kiln status prints %d lines, want 4 with no control character:\n%q", got, out.String())
 	}
 
+	for _, what := range []string{string(kiln.Landed), string(kiln.Asks), string(kiln.Ready), kiln.Broken, kiln.Found} {
+		l := Line(kiln.Event{What: what, Job: "a", Note: "a\r\x1b[2Kb " + forged})
+		if strings.ContainsAny(l, "\n\r\x1b") {
+			t.Errorf("kiln events tells that a job is %s in more than one line: %q", what, l)
+		}
+	}
+
 	if !strings.Contains(out.String(), "bugs: found a.md job b") {
 		t.Errorf("kiln status lost a part of the note: %q", out.String())
 	}

@@ -20,6 +20,9 @@
 //	job, err := repo.Build(ctx, "checkout") // a session starts on .kiln/specs/checkout.md
 //	err = repo.Tick(ctx)                    // each monitor that is due looks for work, and sessions start on it
 //
+// An agent or a script hears what becomes of the jobs from [Repo.Wait] and [Repo.Events]. They and the board go by
+// [JobNow.Needs] and [Ends], so all tell the same.
+//
 // Work that changes what the project calls sensitive stops before main, and [Repo.Accept] lands it, in a process that
 // outlives the board. A finished spec and the report of a fixed bug go from main with the work, in no other version
 // than the session read.

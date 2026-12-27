@@ -38,6 +38,9 @@ own files with a script of its own. Those files say nothing of a question that a
   exit status. Of ready work it says that it waits for the developer to look at it, and it names no command that accepts
   it. Until the job has its answer, another `kiln wait` ends at once with the same. After that, it waits again.
 
+A session that seems to do nothing, or whose tab is closed where no kiln goes on with it, is told of after 5 seconds. As
+it starts, it looks the same for a moment.
+
 ### 3. The job was over before
 
 - **Given**: a job that landed, was dropped or had nothing to land an hour ago.
@@ -66,7 +69,9 @@ Whoever was away for longer runs `kiln events --since 2h`, which begins with wha
 - **Given**: `kiln events` running, and a monitor whose check fails to run.
 - **When**: the monitor is due.
 - **Then**: a line names the monitor and what went wrong. While it stays broken for the same reason, no further line
-  comes.
+  comes. Two reasons are the same where only numbers in them differ, such as the time.
+
+A watch that starts again begins with that line too, if the last look was within its time.
 
 ## Constraints
 

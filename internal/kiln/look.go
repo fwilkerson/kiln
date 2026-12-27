@@ -33,7 +33,8 @@ type JobNow struct {
 
 	Open bool
 	Live rex.Status
-	// Alone is true where no kiln looks by itself, so that a closed tab stays closed until the developer opens it.
+	// Alone is true where the tab of a job at work is closed, and no kiln looks by itself. So it stays closed until the
+	// developer opens it.
 	Alone bool
 }
 
@@ -85,6 +86,32 @@ type lacked struct {
 	files []string
 }
 
+// Needs is what the job needs the developer for: [Asks], [Stuck], [Ready], [Permission] or [Stopped]. It is "" for a
+// job that waits for nobody. The board, what it tells Rex, and each command go by this.
+func (j JobNow) Needs() string {
+	asks := j.Open && j.Live.State == rex.Blocked
+	switch {
+	case j.Lands == "" && (j.State == Asks || j.State == Stuck || j.State == Ready):
+		return string(j.State)
+	case j.Lands == "" && j.State != Working:
+		return ""
+	case asks && j.Live.Kind == rex.Question:
+		return string(Asks)
+	case asks:
+		return Permission
+	case j.Lands != "":
+		return ""
+	}
+
+	// A session with a workflow at work has ended its own turn, and waits for nobody.
+	still := slices.Contains([]string{rex.Idle, rex.Done, rex.Failed}, j.Live.State) && len(j.Live.Steps) == 0
+	if !j.Open && j.Alone || j.Open && still {
+		return Stopped
+	}
+
+	return ""
+}
+
 // Says is what the job does, or all of what it waits for. It is Markdown, unless live is true. Then the program in the
 // tab says it, and it is shown as it is.
 func (j JobNow) Says() (words string, live bool) {
@@ -96,7 +123,7 @@ func (j JobNow) Says() (words string, live bool) {
 	case j.State == Working && j.Note == saidMore:
 		return saidMore, false
 	case j.State == Working && !j.Open && j.Alone:
-		return "its tab is closed. ⏎ goes on with it", false
+		return "its tab is closed. ⏎ on the board goes on with it", false
 	case j.State == Working && !j.Open:
 		return "its tab is closed. kiln goes on with it at its next look", false
 	case j.State == Working && j.Waits():
@@ -109,22 +136,7 @@ func (j JobNow) Says() (words string, live bool) {
 }
 
 // Waits is whether the job waits for the developer.
-func (j JobNow) Waits() bool {
-	if j.Lands != "" {
-		return j.Open && j.Live.State == rex.Blocked
-	}
-
-	switch j.State {
-	case Asks, Stuck, Ready:
-		return true
-	case Working:
-		// A session with a workflow at work has ended its own turn, and waits for nobody.
-		still := slices.Contains([]string{rex.Idle, rex.Done, rex.Failed}, j.Live.State) && len(j.Live.Steps) == 0
-		return !j.Open && j.Alone || j.Open && (j.Live.State == rex.Blocked || still)
-	}
-
-	return false
-}
+func (j JobNow) Waits() bool { return j.Needs() != "" }
 
 // Commits describes commits: the message of each, and the files it changed.
 func (r *Repo) Commits(ctx context.Context, commits []string) (string, error) {
@@ -151,30 +163,8 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 		}
 	}
 
-	for _, j := range b.Jobs {
-		live := JobNow{Job: *j, Alone: !scheduled}
-		at := slices.IndexFunc(programs, func(p rex.Program) bool { return p.Block == j.Block })
-		if at >= 0 {
-			live.Live, live.Open = programs[at].Status, true
-			programs = slices.Delete(programs, at, at+1)
-		}
-
-		now.Jobs = append(now.Jobs, live)
-	}
-
+	now.Jobs, programs = b.now(programs, func() bool { return !scheduled })
 	now.Tabs = r.tabs(ctx, programs)
-
-	slices.SortFunc(now.Jobs, func(a, b JobNow) int {
-		if a.Waits() != b.Waits() {
-			if a.Waits() {
-				return -1
-			}
-
-			return 1
-		}
-
-		return cmp.Or(b.Started.Compare(a.Started), strings.Compare(a.ID, b.ID))
-	})
 
 	c, wrong := r.Config(ctx)
 	var old error
@@ -401,6 +391,36 @@ func (t TabNow) Says() string { return doing(t.Live) }
 
 // Waits is whether the session waits for the developer.
 func (t TabNow) Waits() bool { return t.Live.State == rex.Blocked }
+
+// now is each job with what its tab says, and the programs that are no job's. Those that wait for the developer come
+// first, then the newest. alone is whether no kiln looks by itself, which costs a process to find out.
+func (b *book) now(programs []rex.Program, alone func() bool) (jobs []JobNow, others []rex.Program) {
+	for _, j := range b.Jobs {
+		live := JobNow{Job: *j}
+		at := slices.IndexFunc(programs, func(p rex.Program) bool { return p.Block == j.Block })
+		if at >= 0 {
+			live.Live, live.Open = programs[at].Status, true
+			programs = slices.Delete(programs, at, at+1)
+		}
+
+		live.Alone = j.State == Working && !live.Open && alone()
+		jobs = append(jobs, live)
+	}
+
+	slices.SortFunc(jobs, func(a, b JobNow) int {
+		if a.Waits() != b.Waits() {
+			if a.Waits() {
+				return -1
+			}
+
+			return 1
+		}
+
+		return cmp.Or(b.Started.Compare(a.Started), strings.Compare(a.ID, b.ID))
+	})
+
+	return jobs, programs
+}
 
 // doing is one line on what a session does, or on what it asks.
 func doing(s rex.Status) string {
