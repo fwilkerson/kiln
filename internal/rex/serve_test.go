@@ -1,0 +1,211 @@
+package rex
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	lua "github.com/yuin/gopher-lua"
+)
+
+// refuse names what Rex refuses to a test, as "<method> <session> <code>".
+const refuse = "REFUSE"
+
+// TestMain has the test binary play rex where [playRex] starts it.
+func TestMain(m *testing.M) {
+	if os.Getenv("PLAY_REX") == "" {
+		os.Exit(m.Run())
+	}
+
+	if err := play(os.Args[3]); err != nil { // after do -e
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+// TestOnlyAClosedTabIsLeftOut checks that a look leaves out a tab or a session that closes meanwhile. Anything
+// else that Rex refuses is an error, since the tab would otherwise pass for a closed one.
+func TestOnlyAClosedTabIsLeftOut(t *testing.T) {
+	for _, method := range []string{"session.view", "session.list_blocks", "block.method"} {
+		want := []string{"block:1"}
+		if method == "session.view" {
+			want = append(want, "block:2") // the view only names the tabs
+		}
+
+		playRex(t, "", method+" session:2 not_found")
+		if got, err := blocks(t, NewServer()); err != nil || !slices.Equal(got, want) {
+			t.Errorf("where %s finds nothing, kiln sees the tabs %q (%v), want %q", method, got, err, want)
+		}
+
+		playRex(t, "", method+" session:2 conflict")
+		server := NewServer()
+		if got, err := blocks(t, server); err == nil || !strings.Contains(err.Error(), "code=conflict") {
+			t.Errorf("where Rex refuses %s, kiln sees the tabs %q (%v), want Rex's error", method, got, err)
+		}
+
+		if method == "session.view" {
+			continue // a screen takes no view
+		}
+
+		if _, err := server.Screen(t.Context(), "block:2"); err == nil || errors.Is(err, ErrGone) {
+			t.Errorf("where Rex refuses %s, a screen fails with %v, want Rex's error", method, err)
+		}
+	}
+}
+
+// TestTabsOfEverySession checks that kiln sees the tabs of each Rex session from wherever it runs, and their screens.
+func TestTabsOfEverySession(t *testing.T) {
+	for _, from := range []string{"block:1", ""} { // in a tab of the first session, or in none, as from launchd
+		playRex(t, from, "")
+		server := NewServer()
+		if got, err := blocks(t, server); err != nil || !slices.Equal(got, []string{"block:1", "block:2"}) {
+			t.Errorf("from the tab %q, kiln sees the tabs %q (%v), want one in each session", from, got, err)
+		}
+
+		if screen, err := server.Screen(t.Context(), "block:2"); err != nil || screen != "the screen of block:2" {
+			t.Errorf("from the tab %q, the other session's tab shows %q (%v)", from, screen, err)
+		}
+
+		if _, err := server.Screen(t.Context(), "block:3"); !errors.Is(err, ErrGone) {
+			t.Errorf("the screen of a closed tab fails with %v, want %v", err, ErrGone)
+		}
+	}
+}
+
+func blocks(t *testing.T, server *Server) ([]string, error) {
+	t.Helper()
+	programs, err := server.All(t.Context())
+	var ids []string
+	for _, p := range programs {
+		ids = append(ids, p.Block)
+	}
+
+	return ids, err
+}
+
+func fromLua(v lua.LValue) any {
+	table, ok := v.(*lua.LTable)
+	switch {
+	case !ok && v == lua.LNil:
+		return nil
+	case !ok:
+		return v.String()
+	case table.Len() > 0:
+		var list []any
+		table.ForEach(func(_, item lua.LValue) { list = append(list, fromLua(item)) })
+		return list
+	}
+
+	object := map[string]any{}
+	table.ForEach(func(key, item lua.LValue) { object[key.String()] = fromLua(item) })
+	return object
+}
+
+// play runs a script beside two sessions with a tab each. As Rex does, it answers for a session only once the script's
+// connection is attached to it, or to all. It starts attached to the session of its own tab.
+func play(script string) error {
+	attached := map[string]bool{"session:" + strings.TrimPrefix(os.Getenv("REX_BLOCK"), "block:"): true}
+	all := false
+	answer := func(method string, args map[string]any) (string, string) {
+		id, _ := args["session_id"].(string)
+		n := strings.TrimPrefix(id, "session:")
+		code, refused := strings.CutPrefix(os.Getenv(refuse), method+" "+id+" ")
+		switch {
+		case method == "session.list":
+			return `{"sessions":[{"session_id":"session:1"},{"session_id":"session:2"}]}`, ""
+		case method == "session.attach_all":
+			all = true
+			return "{}", ""
+		case !all && !attached[id]:
+			return "", "stream is not attached to session " + id + " (status=409 code=conflict)"
+		case refused:
+			return "", "refused (status=400 code=" + code + ")"
+		case method == "session.view":
+			return `{"windows":[{"window_id":"window:` + n + `"}]}`, ""
+		case method == "session.list_blocks":
+			return `{"blocks":[{"block_id":"block:` + n + `","window_id":"window:` + n +
+				`","creator_name":"com.superlogical.terminal"}]}`, ""
+		case args["method"] == "format":
+			return `{"content":"the screen of block:` + n + `"}`, ""
+		}
+
+		return "{}", ""
+	}
+
+	l := lua.NewState()
+	defer l.Close()
+	rex, encoder := l.NewTable(), l.NewTable()
+	l.SetGlobal("rex", rex)
+	rex.RawSetString("json", encoder)
+	encoder.RawSetString("encode", l.NewFunction(func(l *lua.LState) int {
+		text, err := json.Marshal(fromLua(l.CheckAny(1)))
+		if err != nil {
+			l.RaiseError("%v", err)
+		}
+
+		l.Push(lua.LString(text))
+		return 1
+	}))
+
+	rex.RawSetString("call", l.NewFunction(func(l *lua.LState) int {
+		args, _ := fromLua(l.Get(2)).(map[string]any)
+		text, refused := answer(l.CheckString(1), args)
+		if refused != "" {
+			l.Push(lua.LNil)
+			l.Push(lua.LString(refused))
+			return 2
+		}
+
+		var got any
+		if err := json.Unmarshal([]byte(text), &got); err != nil {
+			l.RaiseError("%v", err)
+		}
+
+		l.Push(toLua(l, got))
+		return 1
+	}))
+
+	return l.DoString(script)
+}
+
+// playRex has rex run a script as Rex does, for a kiln in the tab from.
+func playRex(t *testing.T, from, refused string) {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	script := "#!/bin/sh\nPLAY_REX=1 exec '" + self + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "rex"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("REX_BLOCK", from)
+	t.Setenv(refuse, refused)
+}
+
+func toLua(l *lua.LState, v any) lua.LValue {
+	table := l.NewTable()
+	switch v := v.(type) {
+	case []any:
+		for _, item := range v {
+			table.Append(toLua(l, item))
+		}
+	case map[string]any:
+		for key, item := range v {
+			table.RawSetString(key, toLua(l, item))
+		}
+	default:
+		return lua.LString(fmt.Sprint(v))
+	}
+
+	return table
+}

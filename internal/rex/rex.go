@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -34,19 +35,33 @@ import (
 // ClaudeCode is the App of a tab where Claude Code runs.
 const ClaudeCode = "claude-code"
 
-// serve is a script that answers the requests of [Server], as package ask has it. Where Rex itself does not answer, the
-// script ends, and the next request starts it again.
+// serve is a script that answers the requests of [Server], as package ask has it. Where Rex refuses or does not answer,
+// the script ends with Rex's error, and the next request starts it again.
 const serve = `
+-- What Rex answers, or nil for a session or a tab that is closed, as it may be since the script heard of it. Any other
+-- error says nothing of the tab, so it must not pass for a closed one.
 local function call(method, args)
   local got, err = rex.call(method, args)
-  if err ~= nil then error(err, 0) end
-  return got
+  if err == nil then return got end
+  local code = tostring(err):match("code=([%w_]+)")
+  if code ~= "not_found" and code ~= "session_not_found" then error(err, 0) end
 end
 
--- A call to a block fails where its tab closes meanwhile, and returns nil.
 local function ask(session, block, method, args)
-  return (rex.call("block.method", { session_id = session, block_id = block, method = method, args = args }))
+  return call("block.method", { session_id = session, block_id = block, method = method, args = args })
 end
+
+-- The terminals of a session. Its other blocks, such as a tunnel, have no program.
+local function terminals(session)
+  local found = {}
+  for _, b in ipairs((call("session.list_blocks", { session_id = session }) or {}).blocks or {}) do
+    if b.creator_name == "com.superlogical.terminal" then found[#found + 1] = b end
+  end
+  return found
+end
+
+-- Rex answers for a session only once it is attached to it, or to all. This joins none, and brings no tab's output.
+call("session.attach_all", { event_scope = "session" })
 
 local answers = {}
 
@@ -55,11 +70,11 @@ function answers.all()
   local tabs = {}
   for _, s in ipairs(call("session.list").sessions or {}) do
     local id = s.session_id
-    local here = rex.call("session.view", { session_id = id })
     local labels = {}
-    for _, w in ipairs(here and here.windows or {}) do labels[w.window_id] = w.label end
-    local held = here and rex.call("session.list_blocks", { session_id = id })
-    for _, b in ipairs(held and held.blocks or {}) do
+    for _, w in ipairs((call("session.view", { session_id = id }) or {}).windows or {}) do
+      labels[w.window_id] = w.label
+    end
+    for _, b in ipairs(terminals(id)) do
       local status = ask(id, b.block_id, "program_status")
       if status ~= nil then
         local tab = { block = b.block_id, place = id, session = s.label, window = b.window_id }
@@ -80,8 +95,7 @@ end
 -- What a tab shows and showed, with its colors, or nil for a tab that is closed. Rex hands out a long text in parts.
 function answers.screen(block)
   for _, s in ipairs(call("session.list").sessions or {}) do
-    local held = rex.call("session.list_blocks", { session_id = s.session_id })
-    for _, b in ipairs(held and held.blocks or {}) do
+    for _, b in ipairs(terminals(s.session_id)) do
       if b.block_id == block then
         local most = 960 * 1024
         local got = ask(s.session_id, block, "format", { format = "vt", max_bytes = most })
@@ -104,7 +118,8 @@ end
 function answers.clear(place)
   for _, s in ipairs(call("session.list").sessions or {}) do
     if s.session_id == place then
-      if #(call("session.view", { session_id = place }).windows or {}) > 0 then return "false" end
+      local here = call("session.view", { session_id = place }) or {}
+      if #(here.windows or {}) > 0 then return "false" end
       call("session.destroy", { session_id = place })
     end
   end
@@ -220,7 +235,12 @@ type record struct {
 
 // NewServer returns the server. The process starts with the first request.
 func NewServer() *Server {
-	return &Server{asked: ask.New(func() *exec.Cmd { return exec.Command("rex", "do", "-e", serve) })}
+	return &Server{asked: ask.New(func() *exec.Cmd {
+		cmd := exec.Command("rex", "do", "-e", serve)
+		// By REX_BLOCK, Rex would attach it to the session of kiln's own tab, and send it what the tabs there print.
+		cmd.Env = append(os.Environ(), "REX_BLOCK=")
+		return cmd
+	})}
 }
 
 // All returns what runs in each tab of each session.
