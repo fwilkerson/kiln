@@ -22,16 +22,8 @@ const gateID = ".gate"
 // errEnded is why kiln stops on the way to main: the developer said more to the session, or dropped the job.
 var errEnded = errors.New("the work is no longer on its way to main")
 
-// Lands is a job's work on its way to main.
-type Lands struct {
-	// Work is the session's last commit in it. What the session does after that does not land with it.
-	Work string `json:"work"`
-	// Prompts is what the job's Prompts were as the session finished the work, or as the developer accepted it.
-	Prompts int `json:"prompts"`
-}
-
 // lands is whether the work up to a commit is on its way to main.
-func (j *Job) lands(work string) bool { return j.Lands != nil && j.Lands.Work == work }
+func (j *Job) lands(work string) bool { return j.Lands != "" && j.Lands == work }
 
 // Land goes on with a landing, unless another kiln is at it. It is for a process of its own, which outlives the board
 // and the terminal. What the session has to do goes to its tab.
@@ -70,17 +62,17 @@ func (r *Repo) Land(ctx context.Context, id string) error {
 // that [landing] names.
 func (r *Repo) bring(ctx context.Context, id string) (tell string, err error) {
 	j, err := r.Job(id)
-	if err != nil || j.Lands == nil {
+	if err != nil || j.Lands == "" {
 		return "", err
 	}
 
-	lands, said := *j.Lands, j.Said
+	work, said := j.Lands, j.Said
 	during, stop := context.WithCancel(ctx)
 	defer stop()
 	go func() {
 		// The gate may take an hour, and nobody waits for it once the developer said more.
 		for during.Err() == nil {
-			if now, err := r.read(); err == nil && (now.Jobs[id] == nil || !now.Jobs[id].lands(lands.Work)) {
+			if now, err := r.read(); err == nil && (now.Jobs[id] == nil || !now.Jobs[id].lands(work)) {
 				stop()
 			}
 
@@ -103,7 +95,7 @@ func (r *Repo) bring(ctx context.Context, id string) (tell string, err error) {
 		v.said = said
 	}
 
-	return r.decide(context.WithoutCancel(ctx), id, v, lands.Work, lands.Prompts, true)
+	return r.decide(context.WithoutCancel(ctx), id, v, work, j.Prompts, true)
 }
 
 // busy is whether a kiln is at the landing of a job.
@@ -248,6 +240,8 @@ func (r *Repo) merge(ctx context.Context, from, ours, theirs string) (tree strin
 	switch {
 	case errors.As(err, &exit) && exit.ExitCode() == 1:
 		return tree, strings.FieldsFunc(files, func(c rune) bool { return c == 0 }), nil
+	case errors.As(err, &exit) && exit.ExitCode() == 129: // it does not know an option
+		return "", nil, errors.New("kiln needs git 2.45 or newer. This one is too old to merge without a checkout")
 	case err != nil:
 		return "", nil, fmt.Errorf("git merge-tree: %w: %s", err, strings.TrimSpace(failed.String()))
 	}
@@ -461,7 +455,7 @@ func (r *Repo) rebase(ctx context.Context, j *Job, work string) string {
 func (r *Repo) resume(b *book) error {
 	var failed []error
 	for id, j := range b.Jobs {
-		if j.Lands == nil {
+		if j.Lands == "" {
 			continue
 		}
 
@@ -481,6 +475,10 @@ func (r *Repo) resume(b *book) error {
 func (r *Repo) rewrites(ctx context.Context, j *Job, work string) (bool, error) {
 	if !r.within(ctx, j.Root, work) {
 		return false, nil
+	}
+
+	if work != j.Root && r.within(ctx, work, j.Took) {
+		return true, nil // it dropped the last of them
 	}
 
 	fork, err := git(ctx, r.Top, "merge-base", j.Took, work)
@@ -597,7 +595,7 @@ func (r *Repo) tree(ctx context.Context, commit string) (string, error) {
 
 // try has a job's work pass on main as it is now, and lands it. The verdict has no state where main moved meanwhile.
 func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
-	work := j.Lands.Work
+	work := j.Lands
 	if work == j.Work {
 		// A kiln that was killed right after it moved main could not say so. The developer may have merged it too.
 		if r.within(ctx, j.Passed, trunkRef) {
@@ -721,7 +719,7 @@ func (r *Repo) unread(ctx context.Context, j *Job, tip string, files []string) (
 		return verdict{}, err
 	}
 
-	from, err := git(ctx, r.Top, "merge-base", j.Lands.Work, tip)
+	from, err := git(ctx, r.Top, "merge-base", j.Lands, tip)
 	if err != nil {
 		return verdict{}, err
 	}
@@ -738,7 +736,7 @@ func (r *Repo) unread(ctx context.Context, j *Job, tip string, files []string) (
 
 	names := slices.Sorted(maps.Keys(now))
 	return verdict{state: Stuck, note: "it has not read what main holds of " + strings.Join(names, ", "), read: now,
-		tell: reread(r.rebase(ctx, j, j.Lands.Work), names...)}, nil
+		tell: reread(r.rebase(ctx, j, j.Lands), names...)}, nil
 }
 
 // within is whether a commit is another, or one before it. It is not where git knows no such commit.

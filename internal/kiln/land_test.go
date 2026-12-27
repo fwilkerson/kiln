@@ -1,6 +1,7 @@
 package kiln
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,16 +15,17 @@ import (
 func TestLandingGoesOnAfterAKill(t *testing.T) {
 	t.Parallel()
 	first := filepath.Join(t.TempDir(), "first")
-	// The program is in a group of its own, as mise puts each task.
-	r, job := shop(t, Config{Gate: []string{"if [ -e '" + first + "' ]; then ! kill -0 $(cat '" + first + "'); exit; fi; " +
-		"set -m; sleep 60 & echo $! >'" + first + ".new'; mv '" + first + ".new' '" + first + "'; wait"}}, "")
+	// The program is in a group of its own, as mise puts each task. What started it prints all the time.
+	gate := fmt.Sprintf("if [ -e '%[1]s' ]; then ! kill -0 $(cat '%[1]s'); exit; fi; set -m; sleep 60 & "+
+		"echo $! >'%[1]s.new'; mv '%[1]s.new' '%[1]s'; while echo; do sleep 0.01; done", first)
+	r, job := shop(t, Config{Gate: []string{gate}}, "")
 	commit(t, r.Tree(job), fixed)
 	work, err := git(t.Context(), r.Tree(job), "rev-parse", "HEAD")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	err = r.update(t.Context(), func(b *book) error { b.Jobs[job].Lands = &Lands{Work: work}; return nil })
+	err = r.update(t.Context(), func(b *book) error { b.Jobs[job].Lands = work; return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +53,7 @@ func TestLandingGoesOnAfterAKill(t *testing.T) {
 
 	until(t, "the job is over, or stuck", func() bool {
 		j, err := r.Job(job)
-		return err == nil && j.Lands == nil
+		return err == nil && j.Lands == ""
 	})
 
 	j, err := r.Job(job)
@@ -188,6 +190,30 @@ func TestLandsWhatIsNew(t *testing.T) {
 				t.Errorf("the same work landed twice: %d commits (%v)", len(now), err)
 			}
 		})
+	}
+}
+
+// TestLandsWhatWasTakenBack checks that a commit goes from main which landed and that the session then dropped, also
+// where main got that very commit.
+func TestLandsWhatWasTakenBack(t *testing.T) {
+	t.Parallel()
+	r, job := shop(t, Config{Gate: []string{"true"}}, "")
+	tree := r.Tree(job)
+	run(t, tree, "reset", "--quiet", "--hard", "main")
+	commit(t, tree, fixed)
+	commit(t, tree, map[string]string{"extra.go": "package shop\n"})
+	if _, j := finish(t, r, job, false); j.State != Landed {
+		t.Fatalf("the job is %s: %s", j.State, j.Note)
+	}
+
+	run(t, tree, "reset", "--quiet", "--hard", "HEAD^")
+	finish(t, r, job, false)
+	if _, err := r.show(t.Context(), "extra.go"); err == nil {
+		t.Error("main still holds what the session took back")
+	}
+
+	if _, err := r.show(t.Context(), "page.go"); err != nil {
+		t.Errorf("main lacks what the session kept: %v", err)
 	}
 }
 

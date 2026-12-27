@@ -34,7 +34,8 @@ worktree and branch hold what the session did, and nothing else.
   ends.
 - **Then**: the accept ends, as today, and the board says so. The worktree and the branch hold all that the session did,
   and that is judged once its turn ends. Where a session goes on without a word from the developer, what they accepted
-  lands, and nothing that came after it.
+  lands, and nothing that came after it. Their words also end the landing of work that needed no accept, since they
+  may have stopped its session to say that it is wrong.
 
 ### 2. The gate fails
 
@@ -63,7 +64,8 @@ worktree and branch hold what the session did, and nothing else.
 - **Given**: a session whose work landed and whose tab is still open.
 - **When**: the developer gives it more to do, and it finishes that.
 - **Then**: what it changed since its landing lands, also where it amended a commit that had landed, or took something
-  out of it. Nothing lands twice, and what the developer reverted on main stays reverted.
+  out of it. Nothing lands twice, and what the developer reverted on main stays reverted. A session that only goes back
+  to where its work began takes nothing out of main, since it may just start anew.
 
 ### 6. Two landings in a row
 
@@ -81,3 +83,4 @@ worktree and branch hold what the session did, and nothing else.
 - **Decision**: where work conflicts with main, or fails only on top of it, its session rebases and repairs it in its
   own worktree. No one else resolves a conflict.
 - **Limit**: it adds no setting.
+- **Limit**: it needs git 2.45 or newer, which merges two commits without a checkout.

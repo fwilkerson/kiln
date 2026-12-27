@@ -28,7 +28,7 @@
 //
 // The directory .git/kiln holds book.json, where each job stands, and log.jsonl, a line for each thing that happened.
 // Every kiln process reads the book, changes it and writes it back under one lock, so no process holds state of its
-// own. A kiln that is killed leaves at worst a job whose tab is open or closed. Its [Lands] says what was on its way to
+// own. A kiln that is killed leaves at worst a job whose tab is open or closed. Its Lands says what was on its way to
 // main. The next [Repo.Tick], or look of the board, goes on from there.
 package kiln
 
@@ -39,6 +39,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -170,7 +171,7 @@ func (r *Repo) claim(ctx context.Context, name, what string) (unlock func(), err
 		}
 
 		by, err := os.ReadFile(r.path(name))
-		if err != nil {
+		if err != nil && !errors.Is(err, fs.ErrNotExist) { // the lock of a job goes with it
 			return nil, err
 		}
 
@@ -462,7 +463,7 @@ func script(ctx context.Context, dir, command string, out, failed io.Writer, env
 		`exec /bin/bash --posix -o pipefail -c "$2"`
 	cmd := exec.CommandContext(ctx, "/bin/bash", "-c", noted, "bash", dir+runs, command)
 	defer os.Remove(dir + runs)
-	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, out, failed
+	cmd.Dir = dir
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool {
 		name, _, _ := strings.Cut(v, "=")
 		return slices.Contains(hookVars, name) || name == "KILN" || strings.HasPrefix(name, "KILN_")
@@ -471,14 +472,44 @@ func script(ctx context.Context, dir, command string, out, failed io.Writer, env
 	cmd.Env = append(cmd.Env, env...)
 	cmd.SysProcAttr = &unix.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { _, err := endAll(cmd.Process.Pid); return err }
-	cmd.WaitDelay = time.Second
-	err := cmd.Run()
+	// It prints into files. A pipe would break once kiln is killed, and could end the command, but not all it started.
+	printed := func(to io.Writer) (f *os.File, done func() error, err error) {
+		if f, err = os.CreateTemp("", "kiln-"); err != nil {
+			return nil, nil, err
+		}
+
+		return f, func() error {
+			_, err := f.Seek(0, io.SeekStart)
+			if err == nil {
+				_, err = io.Copy(to, f)
+			}
+
+			return errors.Join(err, f.Close())
+		}, os.Remove(f.Name())
+	}
+
+	stdout, copyOut, err := printed(out)
+	if err != nil {
+		return err
+	}
+
+	stderr, copyFailed := stdout, func() error { return nil }
+	if failed != out {
+		if stderr, copyFailed, err = printed(failed); err != nil {
+			return errors.Join(err, stdout.Close())
+		}
+	}
+
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	err = cmd.Run()
+	if err := errors.Join(copyOut(), copyFailed()); err != nil {
+		return err
+	}
+
 	exit := new(exec.ExitError)
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
-	case errors.Is(err, exec.ErrWaitDelay):
-		return nil // the command passed, and left a program running
 	case errors.As(err, &exit) && exit.ExitCode() == 128+int(unix.SIGPIPE):
 		return fmt.Errorf("%w: a command in a pipe was cut off, since the next one had read enough. "+
 			"If that is no failure, have the next one read all, as sed -n 1p does for head -1, "+

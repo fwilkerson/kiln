@@ -93,8 +93,9 @@ type Job struct {
 	Base   string `json:"base,omitempty"`
 	Moved  string `json:"moved,omitempty"`
 	Passed string `json:"passed,omitempty"`
-	// Lands is what is on its way to main now, or nil.
-	Lands *Lands `json:"lands,omitempty"`
+	// Lands is the session's last commit in the work that is on its way to main now, or "". What the session does after
+	// that does not land with it. The next kiln that looks goes on with it where one was killed.
+	Lands string `json:"lands,omitempty"`
 	// Held is the sum of the change that the developer is to see before it lands. Accepted is that of the one which
 	// they accepted, while kiln or the session is at work to land it. See guarded and [Repo.Accept].
 	Held     string `json:"held,omitempty"`

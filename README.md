@@ -8,8 +8,8 @@ a schedule. Each piece of work is a Claude Code session, and lands on main once 
 
 **kiln runs on macOS, in the terminal [Rex](https://www.superlogical.com/rex).** Each session runs in a tab of Rex,
 where you can watch it, answer it and take it over. You also need [Claude Code](https://code.claude.com/docs), logged
-in, and an ordinary clone of a git repository, neither bare nor a submodule, whose main branch is named `main`. Sessions
-count against your Claude plan, like any others.
+in, git 2.45 or newer, and an ordinary clone of a git repository, neither bare nor a submodule, whose main branch is
+named `main`. Sessions count against your Claude plan, like any others.
 
 Turn on Remote Control in Rex's Settings, under General. Without it, the board cannot take you to a session's tab.
 
@@ -101,9 +101,9 @@ the board closed, so filing a bug is all it takes. `kiln off bugs` stops it.
 ## What lands, and what waits for you
 
 Builds of specs land by themselves, and so does the work of every monitor, such as the fix of a bug. Before that, kiln
-checks that the work is committed and that its session has heard what the review found. In a checkout of its own, it then
-puts the commits on `main`, runs the gate, and, for a fix, runs the monitor's check again. What fails goes back to the
-session, whose own worktree kiln never changes. No session's word stands in for any of these.
+checks that the work is committed and that its session has heard what the review found. In a checkout of its own, it
+then puts the commits on `main`, runs the gate, and, for a fix, runs the monitor's check again. What fails goes back to
+the session, whose own worktree kiln never changes. No session's word stands in for any of these.
 
 Landing moves your local `main`, and updates its files if you have it checked out. kiln never pushes. The spec or the
 bug's report goes from `main` with the work, and the job is over. Its tab closes a minute later, unless you give the

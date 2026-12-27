@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -425,23 +426,43 @@ func TestAnAcceptOutlivesTheBoard(t *testing.T) {
 
 	s.commit("feat: tax", map[string]string{"billing/tax.go": tax("7")})
 	s.turn()
-	s.change("chore: change the gate", map[string]string{".kiln/kiln.json": string(text)})
-	j, err := s.repo.Job(s.job)
-	if err != nil {
+	first := s.job
+	if _, err := s.repo.Run(t.Context(), "bugs"); err != nil {
 		t.Fatal(err)
 	}
 
-	ctx, quit := context.WithCancel(t.Context())
-	quit()
-	if err := s.repo.Accept(ctx, j); err == nil || s.holds("main", "billing/tax.go", "7") {
-		t.Fatalf("the accept did not end with its board: %v", err)
+	s.job = "bugs-lost-page"
+	s.commit("fix: tax pages", map[string]string{"billing/page.go": "package billing\n", theBug: ""})
+	s.turn()
+	s.change("chore: change the gate", map[string]string{".kiln/kiln.json": string(text)})
+
+	ctx, quit := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer quit()
+	var accepts sync.WaitGroup
+	for _, id := range []string{first, s.job} {
+		j, err := s.repo.Job(id)
+		if err != nil || j.State != kiln.Ready {
+			t.Fatalf("%s is %s (%v)", id, j.State, err)
+		}
+
+		accepts.Go(func() {
+			if err := s.repo.Accept(ctx, j); err == nil {
+				t.Errorf("the accept of %s did not end with its board", id)
+			}
+		})
 	}
 
+	accepts.Wait()
+	s.job = first
 	s.look()
-	s.shows(working, "its work is landing")
+	if n := strings.Count(s.text(), "its work is landing"); n != 2 {
+		t.Errorf("the board shows %d jobs that land, want 2:\n%s", n, s.text())
+	}
+
 	s.commit("feat: tax rent", map[string]string{"rent.go": "package cart\n"})
 	write(t, ends, "")
-	for end := time.Now().Add(20 * time.Second); !s.holds("main", "billing/tax.go", "7"); {
+	for end := time.Now().Add(20 * time.Second); !s.holds("main", "billing/tax.go", "7") ||
+		!s.holds("main", "billing/page.go", ""); {
 		if time.Sleep(20 * time.Millisecond); time.Now().After(end) {
 			t.Fatal("the accepted work did not land")
 		}
@@ -574,6 +595,9 @@ func TestNoAcceptOutlivesItsLanding(t *testing.T) {
 			s.in(s.tree(), "commit", "--quiet", "--amend", "-m", "feat: tax rents")
 			head := s.in(s.tree(), "rev-parse", "HEAD")
 			write(s.T, filepath.Join(s.tree(), "cart.go"), "package cart // half done\n")
+			write(s.T, filepath.Join(s.tab, "works"), "")
+			s.look()
+			s.shows(working, "you told its session more")
 			write(s.T, ends, "")
 			if err := <-failed; err == nil || !strings.Contains(err.Error(), "told its session more") {
 				s.Errorf("the accept says %v, want why the work did not land", err)

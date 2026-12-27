@@ -213,7 +213,7 @@ func TestFinishLandsAfterAKill(t *testing.T) {
 
 	err = r.update(t.Context(), func(b *book) error {
 		j := b.Jobs[job]
-		j.Base, j.Work, j.Moved, j.Passed, j.Lands = before, tip, tip, tip, &Lands{Work: tip}
+		j.Base, j.Work, j.Moved, j.Passed, j.Lands = before, tip, tip, tip, tip
 		return nil
 	})
 	if err != nil {

@@ -330,10 +330,9 @@ func (b *book) heard(j *Job, e hookEvent, review bool) {
 		j.Prompts++
 		ended := false
 		if !strings.HasPrefix(e.Prompt, voice) {
-			if ended = j.Lands != nil && j.Accepted != ""; ended {
-				j.Lands = nil
-			}
-
+			// Work that they did not have to accept does not land either: they may have stopped its session to say so.
+			ended = j.Lands != "" && j.Accepted != ""
+			j.Lands = ""
 			j.spoken()
 		}
 
@@ -342,7 +341,7 @@ func (b *book) heard(j *Job, e hookEvent, review bool) {
 		}
 
 		if ended {
-			j.Note = "You told its session more, so what you accepted did not land."
+			j.Note = saidMore
 			b.log(Event{What: Refused, Job: j.ID, From: j.From, Note: j.Note})
 		}
 	case "PostToolUse":
@@ -365,7 +364,7 @@ func (b *book) heard(j *Job, e hookEvent, review bool) {
 		j.Note = "Claude Code: " + span(e.Error)
 	case "SessionEnd":
 		// Any other reason may be a closed tab or a restart, after which kiln goes on with the session.
-		if e.Reason == "prompt_input_exit" && j.State == Working && j.Lands == nil {
+		if e.Reason == "prompt_input_exit" && j.State == Working && j.Lands == "" {
 			b.to(j, Stuck, "its session was closed", "")
 		}
 	}

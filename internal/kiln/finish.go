@@ -103,7 +103,7 @@ func (r *Repo) decide(ctx context.Context, id string, v verdict, at string, prom
 ) {
 	c, err := r.Config(ctx)
 	if err != nil {
-		return "", err
+		v.tell = "" // the developer has to see to that first, and a landing must not start over until they do
 	}
 
 	err = r.update(ctx, func(b *book) error {
@@ -123,11 +123,12 @@ func (r *Repo) decide(ctx context.Context, id string, v verdict, at string, prom
 
 		if lands && !j.lands(at) {
 			// They said more just as the work came to main. The job goes on, and is judged as that turn ends.
+			j.Held, j.Reviewed, j.Note = "", false, ""
 			b.log(Event{What: string(Landed), Job: id, From: j.From, Note: v.said, Commits: j.Commits})
 			return nil
 		}
 
-		j.Lands = nil
+		j.Lands = ""
 		// A session that heard this before, and committed nothing since, will not do it. The developer has to step in.
 		told := fmt.Sprintf("%s %v at %s", v.note, v.read, at)
 		if v.tell != "" && j.Rounds < c.Rounds && j.Told != told {
@@ -152,12 +153,7 @@ func (r *Repo) decide(ctx context.Context, id string, v verdict, at string, prom
 			j.Reviewed = false // what the session does after this is new work, and needs a review of its own
 		}
 
-		switch {
-		case j.Prompts != prompts && v.landed != "":
-			// The developer gave the session more to do while its work landed. The job goes on.
-			b.log(Event{What: string(Landed), Job: id, From: j.From, Note: v.said, Commits: j.Commits})
-		case j.Prompts != prompts:
-		default:
+		if j.Prompts == prompts { // else the developer gave the session more to do, and the job goes on
 			b.to(j, v.state, v.note, v.said)
 		}
 
@@ -235,7 +231,10 @@ func (r *Repo) finish(ctx context.Context, id, said string) (tell string, err er
 	err = r.update(ctx, func(b *book) error {
 		kept, err := b.job(id)
 		if err == nil {
-			kept.Lands, kept.Said = &Lands{Work: work, Prompts: j.Prompts}, said
+			kept.Lands, kept.Said = work, said
+			if kept.Prompts != j.Prompts {
+				kept.Lands = "" // the developer said more just now, and that turn ends too
+			}
 		}
 
 		return err

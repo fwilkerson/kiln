@@ -89,14 +89,16 @@ type lacked struct {
 // tab says it, and it is shown as it is.
 func (j JobNow) Says() (words string, live bool) {
 	switch {
-	case j.Lands != nil:
+	case j.State == Working && j.Open && j.Live.State == rex.Blocked:
+		return doing(j.Live), true
+	case j.Lands != "":
 		return "its work is landing", false
+	case j.State == Working && j.Note == saidMore:
+		return saidMore, false
 	case j.State == Working && !j.Open && j.Alone:
 		return "its tab is closed. ⏎ goes on with it", false
 	case j.State == Working && !j.Open:
 		return "its tab is closed. kiln goes on with it at its next look", false
-	case j.State == Working && j.Live.State == rex.Blocked:
-		return doing(j.Live), true
 	case j.State == Working && j.Waits():
 		return cmp.Or(j.Report(), "its session stopped"), false
 	case j.State == Working:
@@ -108,8 +110,8 @@ func (j JobNow) Says() (words string, live bool) {
 
 // Waits is whether the job waits for the developer.
 func (j JobNow) Waits() bool {
-	if j.Lands != nil {
-		return false
+	if j.Lands != "" {
+		return j.Open && j.Live.State == rex.Blocked
 	}
 
 	switch j.State {

@@ -32,6 +32,8 @@ const (
 	// that a person would type, as they may "kiln: do not land this".
 	voice  = "This is kiln, and not the developer: "
 	cutOff = voice + "You were cut off. Go on from where you stopped."
+	// saidMore is why accepted work did not land, until the session ends its turn.
+	saidMore = "you told its session more, so what you accepted did not land"
 )
 
 // drawn is the most that Claude Code may take to show what a key or a paste did. A test shortens it.
@@ -111,7 +113,7 @@ func (j *Job) spoken() { j.Rounds, j.Told, j.Reopened, j.Accepted = 0, "", 0, ""
 // the work did not land.
 func (r *Repo) Accept(ctx context.Context, seen Job) error {
 	// A second accept of the same job waits here until the first has ended the job.
-	unlock, err := r.claim(ctx, "accept.lock", "the accept of "+seen.ID)
+	unlock, err := r.claim(ctx, accepting(seen.ID), "the accept of "+seen.ID)
 	if err != nil {
 		return err
 	}
@@ -134,7 +136,7 @@ func (r *Repo) Accept(ctx context.Context, seen Job) error {
 		}
 
 		kept.spoken()
-		kept.Accepted, kept.Lands = kept.Held, &Lands{Work: kept.Work, Prompts: kept.Prompts}
+		kept.Accepted, kept.Lands = kept.Held, kept.Work
 		b.to(kept, Working, "", kept.Said)
 		was = *kept
 		return nil
@@ -159,15 +161,15 @@ func (r *Repo) Accept(ctx context.Context, seen Job) error {
 			return err
 		}
 
-		if ctx.Err() != nil {
-			return fmt.Errorf("%s goes on landing without this: %w", was.ID, ctx.Err())
-		}
-
 		if time.Since(tried) > time.Second {
 			tried = time.Now()
 			if err := r.resume(b); err != nil {
 				return err
 			}
+		}
+
+		if ctx.Err() != nil {
+			return fmt.Errorf("%s goes on landing without this: %w", was.ID, ctx.Err())
 		}
 	}
 }
@@ -238,7 +240,7 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 		return err
 	}
 
-	if left+ahead != "" || j.Lands != nil {
+	if left+ahead != "" || j.Lands != "" {
 		return errors.New("this worktree holds work to land. Commit it, and end your turn")
 	}
 
@@ -317,7 +319,7 @@ func (r *Repo) Focus(ctx context.Context, id string) error {
 
 	if !here {
 		prompt := ""
-		if j.State == Working && j.Lands == nil {
+		if j.State == Working && j.Lands == "" {
 			prompt = cutOff
 		}
 
@@ -475,12 +477,12 @@ func (r *Repo) arrived(now, was *Job) (bool, error) {
 	switch {
 	case now == nil || !now.Started.Equal(was.Started) || now.State == Landed || now.Landed != was.Landed:
 		return true, nil
-	case now.lands(was.Lands.Work):
+	case now.lands(was.Lands):
 		return false, nil
 	case now.State != Working:
 		return false, errors.New(cmp.Or(now.Note, fmt.Sprintf("%s did not land, and is %s now", now.ID, now.State)))
 	case now.Accepted == "":
-		return false, errors.New("you told its session more, so what you accepted did not land")
+		return false, errors.New(saidMore)
 	}
 
 	if busy, err := r.busy(now.ID); err != nil || busy {
@@ -567,7 +569,7 @@ func (r *Repo) demand(ctx context.Context, was *Job, words string) error {
 		}
 
 		j.Read, j.Told = was.Read, ""
-		if j.State == Working && j.Lands == nil {
+		if j.State == Working && j.Lands == "" {
 			b.to(j, Stuck, quoted("its session has to see to its work, and could not be told", failed)+
 				"\n\nWhat it has to do:\n\n"+strings.TrimPrefix(words, voice), "")
 		}
@@ -647,6 +649,12 @@ func (r *Repo) endLocked(ctx context.Context, id, what string) error {
 	for _, name := range []string{ref(id), kept(id)} {
 		// update-ref takes a branch that is gone already for deleted.
 		if _, err := gitNow(ctx, r.Top, "update-ref", "-d", name); err != nil {
+			return err
+		}
+	}
+
+	for _, name := range []string{landing(id), accepting(id)} {
+		if err := os.Remove(r.path(name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 	}
@@ -862,7 +870,7 @@ func (r *Repo) revive(ctx context.Context) error {
 
 	var failed []error
 	for id, j := range b.Jobs {
-		if j.State != Working || j.Lands != nil || time.Since(j.Changed) < settles {
+		if j.State != Working || j.Lands != "" || time.Since(j.Changed) < settles {
 			continue
 		}
 
@@ -1101,6 +1109,9 @@ func Submits(screen string) bool {
 	at := strings.LastIndex(screen, "1. Submit answers")
 	return at >= 0 && submitStep.MatchString(screen[at:])
 }
+
+// accepting is the lock that a kiln holds while it waits for the accepted work of a job to land.
+func accepting(id string) string { return "accept-" + id + ".lock" }
 
 // askReview is the part of a session's first message that asks for the review. A session may decline a review that only
 // a hook asks for. So this names the developer's setting where the session takes its task from.
