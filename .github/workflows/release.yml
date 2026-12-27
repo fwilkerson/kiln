@@ -24,17 +24,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - run: go vet ./...
-      - run: go test ./...
+      - uses: jdx/mise-action@v5 # installs the tools of mise.lock
+      - run: mise run --locked check
       - name: Build
         run: |
           for arch in arm64 amd64; do
             dir="kiln_darwin_${arch}"
             mkdir -p "dist/$dir"
-            CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" go build -trimpath -ldflags='-s -w' -o "dist/$dir/kiln" ./cmd/kiln
+            CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" mise exec --locked -- \
+              go build -trimpath -ldflags='-s -w' -o "dist/$dir/kiln" ./cmd/kiln
             cp LICENSE README.md "dist/$dir/"
             tar -C dist -czf "dist/$dir.tar.gz" "$dir"
           done

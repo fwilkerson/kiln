@@ -1,0 +1,323 @@
+// Package checks tests the checks of this repository: the tasks of mise.toml, and the hook that lefthook.yml sets up.
+package checks
+
+import (
+	"encoding/json"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/fwilkerson/kiln/plugin"
+)
+
+// top is the top of this repository.
+const top = "../.."
+
+// clone is a repository with this one's checks and plugin, and none of its other code.
+type clone struct {
+	dir string
+	env []string
+}
+
+// TestFreshCloneChecksItsCommits checks that all checks pass in a clone, and that its commits run them. The shell has
+// mise on its PATH, and neither mise's shims nor any tool that mise pins.
+func TestFreshCloneChecksItsCommits(t *testing.T) {
+	t.Parallel()
+	c := newClone(t)
+	if said, err := c.gate(t); err != nil {
+		t.Errorf("a check fails: %v\n%s", err, said)
+	}
+
+	c.put(t, "plugin/workflows/new.js", workflow("log(args);"))
+	if said, err := c.commit(t); err != nil || !strings.Contains(said, "[types]") {
+		t.Errorf("the commit gives %v, want it to pass its checks:\n%s", err, said)
+	}
+}
+
+// TestJobLacksNoToolOfMain checks that the gate refuses a job that took away a tool which the checks need. The job's
+// worktree lies in the checkout of main, whose mise.toml still pins that tool.
+func TestJobLacksNoToolOfMain(t *testing.T) {
+	t.Parallel()
+	main := newClone(t)
+	main.run(t, "git", "worktree", "add", "--quiet", "-b", "kiln/one", ".kiln/work/one")
+	job := clone{dir: filepath.Join(main.dir, ".kiln/work/one"), env: main.env}
+	pinned := regexp.MustCompile(`(?m)^.*oxc/oxfmt" = .*\n`)
+	job.put(t, "mise.toml", pinned.ReplaceAllString(job.read(t, "mise.toml"), ""))
+	job.gateRefuses(t, "oxfmt")
+}
+
+// TestMisspelledOptionIsRefused checks that neither a commit nor the gate takes a workflow with a misspelled option.
+func TestMisspelledOptionIsRefused(t *testing.T) {
+	t.Parallel()
+	newClone(t).refuses(t, "agent(\"Look.\", { shema: {} }).then(log);", "new.js(3,", "shema")
+}
+
+// TestNothingComesFromNpm checks that no pinned tool comes from npm, and that no file asks for a package of npm's.
+func TestNothingComesFromNpm(t *testing.T) {
+	t.Parallel()
+	for _, file := range []string{"mise.toml", "mise.lock"} {
+		text, err := os.ReadFile(filepath.Join(top, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for l := range strings.Lines(string(text)) {
+			if strings.Contains(l, "npm:") || strings.Contains(l, "registry.npmjs.org") {
+				t.Errorf("%s takes a tool from npm: %s", file, l)
+			}
+		}
+	}
+
+	for _, name := range []string{"package.json", "node_modules"} {
+		if _, err := os.Stat(filepath.Join(top, name)); err == nil {
+			t.Errorf("the repository holds %s", name)
+		}
+	}
+}
+
+// TestPluginShipsOnlyWorkflows checks that no project gets a file that only the checks of this repository need.
+func TestPluginShipsOnlyWorkflows(t *testing.T) {
+	t.Parallel()
+	files, err := fs.ReadDir(plugin.Files, "workflows")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("the plugin holds %d workflows (%v)", len(files), err)
+	}
+
+	for _, f := range files {
+		if filepath.Ext(f.Name()) != ".js" {
+			t.Errorf("the plugin ships workflows/%s", f.Name())
+		}
+	}
+}
+
+// TestStaleLockIsNamed checks that the gate refuses a tool that the lock file lacks. It has to name the command that
+// helps, and to leave the lock file alone.
+func TestStaleLockIsNamed(t *testing.T) {
+	t.Parallel()
+	c := newClone(t)
+	pinned := regexp.MustCompile(`(?m)^lefthook = ".*"`)
+	c.put(t, "mise.toml", pinned.ReplaceAllString(c.read(t, "mise.toml"), `lefthook = "2.0.0"`))
+	c.gateRefuses(t, "mise run lock")
+}
+
+// TestStyleIsRepairedOnCommit checks that a commit holds an untidy workflow in the standard style, in both places. It
+// holds no other change of the plugin, though the working tree does.
+func TestStyleIsRepairedOnCommit(t *testing.T) {
+	t.Parallel()
+	c := newClone(t)
+	c.put(t, "plugin/workflows/new.js", strings.ReplaceAll(workflow("log(args);"), " = ", "  =   "))
+	c.run(t, "git", "add", "--all")
+	c.put(t, "plugin/agents/fixer.md", "not staged\n")
+	if said, err := c.try(t, "git", "commit", "-m", "feat: add a workflow"); err != nil {
+		t.Fatalf("the commit fails: %v\n%s", err, said)
+	}
+
+	for _, dir := range []string{"plugin", ".claude/skills/kiln"} {
+		if got := c.run(t, "git", "show", "HEAD:"+dir+"/workflows/new.js"); got != workflow("log(args);") {
+			t.Errorf("the commit holds this in %s, want it in the standard style:\n%s", dir, got)
+		}
+
+		if got := c.run(t, "git", "show", "HEAD:"+dir+"/agents/fixer.md"); got == "not staged\n" {
+			t.Errorf("the commit holds a change in %s that was not staged", dir)
+		}
+	}
+}
+
+// TestUntidyFilesAreRefused checks that the gate refuses files that a commit would have repaired, and repairs none.
+func TestUntidyFilesAreRefused(t *testing.T) {
+	t.Parallel()
+	for name, text := range map[string]string{
+		"plugin/workflows/design.js":          strings.ReplaceAll(workflow("log(args);"), " = ", "  =   "),
+		"tidy.go":                             "package checks\n\nvar  untidy = 1\n",
+		".claude/skills/kiln/agents/fixer.md": "stale\n",
+	} {
+		t.Run(filepath.Base(name), func(t *testing.T) {
+			t.Parallel()
+			c := newClone(t)
+			c.put(t, name, text)
+			c.gateRefuses(t, filepath.Base(name))
+		})
+	}
+}
+
+// TestUnusedVariableIsRefused checks that neither a commit nor the gate takes a workflow with an unused variable.
+func TestUnusedVariableIsRefused(t *testing.T) {
+	t.Parallel()
+	newClone(t).refuses(t, "const lone = args;", "lone", "new.js:3:")
+}
+
+// TestWhatTheSandboxLacksIsRefused checks that the gate refuses each call that would fail only once a session runs it.
+func TestWhatTheSandboxLacksIsRefused(t *testing.T) {
+	t.Parallel()
+	c := newClone(t)
+	var words []string
+	for name, body := range map[string]string{
+		"fetch":  "fetch(\"x\");",
+		"global": "globalThis.fetch(\"x\");",
+		"clock":  "log(`${Date.now()}`);",
+		"random": "log(`${Math.random()}`);",
+		"load":   "const name = \"node:fs\";\nimport(name).then(log);",
+		"list":   "parallel([agent(\"Look.\")]);",
+		"loop":   "const runs = [];\nfor (const x of args) runs.push(agent(x));\nparallel(runs);",
+	} {
+		c.put(t, "plugin/workflows/"+name+".js", workflow(body))
+		words = append(words, name+".js")
+	}
+
+	c.run(t, "git", "add", "--all")
+	c.run(t, "mise", "run", "--locked", "plugin")
+	c.run(t, "git", "add", "--all")
+	types, _ := c.try(t, "mise", "run", "--locked", "types")
+	lint, _ := c.try(t, "mise", "run", "--locked", "lint")
+	if !holds(types+lint, words) {
+		t.Errorf("the checks miss one of %q:\n%s\n%s", words, types, lint)
+	}
+}
+
+func (c clone) commit(t *testing.T) (said string, err error) {
+	t.Helper()
+	c.run(t, "git", "add", "--all")
+	return c.try(t, "git", "commit", "-m", "feat: change something")
+}
+
+// gate runs the gate of this repository's kiln.json.
+func (c clone) gate(t *testing.T) (said string, err error) {
+	t.Helper()
+	text, err := os.ReadFile(filepath.Join(top, ".kiln/kiln.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var config struct{ Gate []string }
+	if err := json.Unmarshal(text, &config); err != nil {
+		t.Fatal(err)
+	}
+
+	return c.try(t, "sh", "-ec", strings.Join(config.Gate, "\n"))
+}
+
+// gateRefuses checks that the gate fails on what the clone holds, says each of the words, and changes no file.
+func (c clone) gateRefuses(t *testing.T, words ...string) {
+	t.Helper()
+	c.run(t, "git", "add", "--all")
+	said, err := c.gate(t)
+	if err == nil || !holds(said, words) {
+		t.Errorf("the gate gives %v, want it to refuse with %q:\n%s", err, words, said)
+	}
+
+	if changed := c.run(t, "git", "diff") + c.run(t, "git", "ls-files", "--others"); changed != "" {
+		t.Errorf("the gate changed files:\n%s", changed)
+	}
+}
+
+func (c clone) put(t *testing.T, name, text string) {
+	t.Helper()
+	path := filepath.Join(c.dir, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (c clone) read(t *testing.T, name string) string {
+	t.Helper()
+	text, err := os.ReadFile(filepath.Join(c.dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(text)
+}
+
+// refuses checks that neither a commit nor the gate takes a workflow with that body, and that both say each word.
+func (c clone) refuses(t *testing.T, body string, words ...string) {
+	t.Helper()
+	c.put(t, "plugin/workflows/new.js", workflow(body))
+	if said, err := c.commit(t); err == nil || !holds(said, words) {
+		t.Errorf("the commit gives %v, want it refused with %q:\n%s", err, words, said)
+	}
+
+	c.gateRefuses(t, words...)
+}
+
+func (c clone) run(t *testing.T, name string, args ...string) string {
+	t.Helper()
+	said, err := c.try(t, name, args...)
+	if err != nil {
+		t.Fatalf("%s %q: %v\n%s", name, args, err, said)
+	}
+
+	return said
+}
+
+func (c clone) try(t *testing.T, name string, args ...string) (said string, err error) {
+	t.Helper()
+	// env looks the program up on the clone's PATH.
+	cmd := exec.CommandContext(t.Context(), "/usr/bin/env", append([]string{name}, args...)...)
+	cmd.Dir, cmd.Env = c.dir, c.env
+	text, err := cmd.CombinedOutput()
+	return string(text), err
+}
+
+func holds(text string, words []string) bool {
+	return !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(text, w) })
+}
+
+func newClone(t *testing.T) clone {
+	t.Helper()
+	c := clone{dir: t.TempDir()}
+	for _, name := range []string{"plugin", ".claude/skills/kiln"} {
+		if err := os.CopyFS(filepath.Join(c.dir, name), os.DirFS(filepath.Join(top, name))); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, name := range []string{".oxlintrc.json", "go.mod", "go.sum", "internal/checks/workflow.d.ts", "lefthook.yml",
+		"mise.lock", "mise.toml", "tsconfig.json"} {
+		text, err := os.ReadFile(filepath.Join(top, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		c.put(t, name, string(text))
+	}
+
+	mise, err := exec.LookPath("mise")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	bin := t.TempDir()
+	if err := os.Symlink(mise, filepath.Join(bin, "mise")); err != nil {
+		t.Fatal(err)
+	}
+
+	// The clone is no part of the commit or the task that may run this test.
+	c.env = slices.DeleteFunc(os.Environ(), func(v string) bool {
+		return strings.HasPrefix(v, "GIT_") || strings.HasPrefix(v, "LEFTHOOK") || strings.HasPrefix(v, "__MISE") ||
+			strings.HasPrefix(v, "MISE_TASK") || strings.HasPrefix(v, "MISE_LOCKED")
+	})
+
+	c.env = append(c.env, "PATH="+bin+":/usr/bin:/bin")
+	c.run(t, "git", "init", "--quiet", "-b", "main")
+	c.run(t, "git", "config", "user.name", "Test")
+	c.run(t, "git", "config", "user.email", "test@example.com")
+	c.run(t, "git", "config", "commit.gpgsign", "false")
+	c.run(t, "git", "add", "--all")
+	c.run(t, "git", "commit", "--quiet", "-m", "chore: start")
+	c.run(t, "mise", "run", "--locked", "hooks")
+	return c
+}
+
+// workflow is a workflow in the standard style, with body on its third line.
+func workflow(body string) string {
+	return "export const meta = { name: \"new\", description: \"New\" };\n\n" + body + "\n"
+}

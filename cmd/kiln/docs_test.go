@@ -127,6 +127,7 @@ func TestFalseDocsAreFound(t *testing.T) {
 // TestReadmeLandsAFix runs the README's commands up to its first fix in a new project, and checks that it is on main.
 // Stand-ins play Rex and Claude Code.
 func TestReadmeLandsAFix(t *testing.T) {
+	t.Parallel()
 	top, env := project(t, fakeClaude)
 	var ran int
 	for _, s := range snippets(t, "README.md") {
@@ -159,6 +160,7 @@ func TestReadmeLandsAFix(t *testing.T) {
 // TestReadmeMonitorStartsASession commits the README's own monitor to a project. It checks that kiln run starts a
 // session once there is a TODO comment. That session has to hear of the comment, and of how its work lands.
 func TestReadmeMonitorStartsASession(t *testing.T) {
+	t.Parallel()
 	top, env := project(t, promptClaude)
 	sh(t, top, env, "kiln init")
 	var monitor string

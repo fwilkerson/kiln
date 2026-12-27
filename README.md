@@ -202,9 +202,15 @@ kiln reads `.kiln/kiln.json` as `main` holds it, so commit a change to have it c
 
 ## Work on kiln
 
-`go doc ./internal/kiln` tells how work gets from a session to main. Run `lefthook install` once in your clone, and each
-commit runs the checks. The tests hold this page to the code, and `go test ./internal/board -update` draws the picture
-of the board anew.
+With [mise](https://mise.jdx.dev) installed, run these in your clone:
+
+```sh
+mise run --locked hooks   # once: each commit then checks its files, and repairs their style
+mise run --locked check   # every check on every file, as the gate and CI run them
+```
+
+`go doc ./internal/kiln` tells how work gets from a session to main. The tests hold this page to the code, and
+`mise exec -- go test ./internal/board -update` draws the picture of the board anew.
 
 ## License
 

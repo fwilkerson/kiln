@@ -1,0 +1,91 @@
+# This file pins the tools for work on kiln, and holds its tasks. Run mise tasks to list them. A commit, the gate, CI and
+# a developer at a terminal all run these. lefthook.yml names the task that checks each kind of file.
+#
+# It holds only a version, tools and tasks, with no template: mise loads such a file without asking whether to trust it.
+# To raise a tool, change its version here and run mise run lock. Nothing comes from npm.
+min_version = "2026.12.12"
+
+[tools]
+"aqua:oxc-project/oxc/oxfmt" = "0.83.0"   # the short name takes it from npm
+"aqua:oxc-project/oxc/oxlint" = "1.98.0"
+"github:microsoft/TypeScript" = "7.1.2"
+go = "1.27.5"                             # go.mod names it too
+lefthook = "2.3.3"
+
+[tasks.check]
+description = "Run each check on every file, and change nothing. Run it with --locked, or mise may rewrite mise.lock"
+# The first one alone, since a tool that the lock file lacks makes each other check fail with words that mislead.
+run = [
+  { task = "lock:check" },
+  { tasks = ["style:check", "format:check", "plugin:check", "vet", "types", "lint", "test"] },
+]
+
+[tasks.hooks]
+description = "Have git run the checks of the staged files on each commit in this clone"
+run = "lefthook install"
+
+[tasks.lock]
+description = "Bring mise.lock up to date with the tools above, for each platform that CI and developers use"
+run = "mise lock --platform linux-x64,macos-arm64,macos-x64"
+
+[tasks."lock:check"]
+description = "Check that mise.lock holds the tools above"
+run = """
+mise lock --check --platform linux-x64,macos-arm64,macos-x64 >/dev/null || {
+  echo "mise.lock does not hold the tools of mise.toml. Run this, and commit mise.lock: mise run lock" >&2
+  exit 1
+}
+"""
+
+[tasks.style]
+description = "Fix the style of the Go files you name, or of all, and list what is left to fix by hand"
+run = "go tool style"
+
+[tasks."style:check"]
+description = "List what is wrong with the style of the Go files"
+run = "go tool style -l"
+
+[tasks.format]
+description = "Format the workflows you name, or all"
+run = '''sh -c 'oxfmt "${@:-plugin/workflows}"' oxfmt'''
+
+[tasks."format:check"]
+description = "List the workflows that are not formatted"
+run = "oxfmt --check plugin/workflows"
+
+[tasks.plugin]
+description = "Copy plugin/, as it is staged, to .claude/skills/kiln/, where Claude Code loads it"
+# From git's index, so a commit gets no change of plugin/ that is not staged. The old copy goes once the new one is whole.
+run = """
+new=$(mktemp -d)
+git ls-files -z plugin ':!plugin/plugin.go' | git checkout-index -z --stdin --prefix="$new/"
+rm -rf .claude/skills/kiln
+mkdir -p .claude/skills
+mv "$new/plugin" .claude/skills/kiln
+rmdir "$new"
+"""
+
+[tasks."plugin:check"]
+description = "Check that .claude/skills/kiln/ holds what plugin/ does"
+run = """
+diff -r --exclude=plugin.go plugin .claude/skills/kiln || {
+  echo "The copy of the plugin in .claude/skills/kiln/ is stale. Stage your change to plugin/, and run: mise run plugin" >&2
+  exit 1
+}
+"""
+
+[tasks.vet]
+description = "Run go vet on each package"
+run = "go vet ./..."
+
+[tasks.types]
+description = "Check the types in the workflows"
+run = "tsc"
+
+[tasks.lint]
+description = "Lint the workflows"
+run = "oxlint --deny-warnings plugin/workflows"
+
+[tasks.test]
+description = "Test each package"
+run = "go test ./..."

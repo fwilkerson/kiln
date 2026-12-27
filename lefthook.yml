@@ -1,23 +1,45 @@
-# This file names each check of a change, and the files that need it. Each check is a task of Taskfile.yml.
-# git runs the checks of the staged files on each commit, once lefthook install has run in the clone.
+# This file names each check of a change, and the files that need it. Each check is a task of mise.toml.
+# git runs the checks of the staged files on each commit, once mise run hooks has run in the clone.
+
+# The hook takes lefthook from mise.toml, whatever else is on PATH. Without mise, sh says so and the commit fails.
+# --locked keeps mise from changing mise.lock on its own.
+lefthook: mise exec --locked -- lefthook
+
 pre-commit:
   jobs:
+    - name: lock
+      glob: ["mise.toml", "mise.lock"]
+      run: mise run --locked lock:check
+
     # The hook fixes the staged files, and adds each fix to the commit.
     - name: style
       glob: "*.go"
-      run: task style -- {staged_files}
+      run: mise run --locked style {staged_files}
       stage_fixed: true
+
+    - name: format
+      glob: "plugin/workflows/*.js"
+      # stage_fixed would add the fix only after the last job, too late for the copy below.
+      run: mise run --locked format {staged_files} && git add {staged_files}
 
     # This repository uses its own plugin, so it holds the copy that kiln init writes to a project.
     - name: plugin
-      glob: "plugin/**"
-      run: task plugin && git add .claude/skills/kiln
+      glob: ["plugin/**", ".claude/skills/kiln/**"]
+      run: mise run --locked plugin && git add .claude/skills/kiln
 
     - name: vet
       glob: ["*.go", "go.mod", "go.sum"]
-      run: task vet
+      run: mise run --locked vet
+
+    - name: types
+      glob: ["plugin/workflows/*.js", "internal/checks/*.d.ts", "tsconfig.json"]
+      run: mise run --locked types
+
+    - name: lint
+      glob: ["plugin/workflows/*.js", ".oxlintrc.json"]
+      run: mise run --locked lint
 
     # Go's cache keys a result on PATH, and git puts GIT_EXEC_PATH first on a hook's PATH. Without it, the hook reuses a
     # terminal's run.
     - name: test
-      run: PATH="${PATH#"${GIT_EXEC_PATH:-}:"}" task test
+      run: PATH="${PATH#"${GIT_EXEC_PATH:-}:"}" mise run --locked test

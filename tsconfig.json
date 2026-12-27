@@ -1,0 +1,17 @@
+// Checks the workflows in plugin/workflows/, which Claude Code runs as plain JavaScript. It builds nothing.
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": true,
+    "target": "esnext",
+    "module": "esnext",
+    "moduleDetection": "force",
+    // Claude Code's sandbox has the language and no more: no Node, and nothing of a browser.
+    "lib": ["esnext"],
+    "types": []
+  },
+  "files": ["internal/checks/workflow.d.ts"],
+  "include": ["plugin/workflows/*.js"]
+}

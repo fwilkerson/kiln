@@ -21,7 +21,6 @@ left. A type check and a linter find such mistakes in the gate, and a formatter 
 - No commit passes unchecked because the hook found no lefthook. It runs the one that `mise.toml` pins, or it fails and
   says why.
 - The workflows have the style that most JavaScript has, which the commit hook applies by itself, as it does for Go.
-- Someone whose own project uses mise learns from the README how to write its gate.
 - Nothing comes from npm.
 
 ## Non-goals
@@ -74,15 +73,9 @@ left. A type check and a linter find such mistakes in the gate, and a formatter 
 - **Given**: a push to main, and a pushed version tag.
 - **When**: the workflows run on Linux.
 - **Then**: they take their tools from the versions this repository pins, and pass. The release holds the same files as
-  before.
+  before. mise itself is the newest release that GitHub's action for it takes, and at least `min_version`.
 
-### 7. A project that uses mise
-
-- **Given**: a project whose `mise.toml` pins its tools, sets a variable, and has a task `test`.
-- **When**: its developer sets the gate as the README says, and a job lands.
-- **Then**: the gate ran that task in the job's worktree, with the project's tools.
-
-### 8. Nothing from npm
+### 7. Nothing from npm
 
 - **Given**: the finished change.
 - **When**: someone reads the pinned tools and their lock file.
@@ -104,7 +97,8 @@ left. A type check and a linter find such mistakes in the gate, and a formatter 
   <https://code.claude.com/docs/en/workflows>. It publishes no types for `agent`, `parallel` and the other globals, so
   this repository has to declare them.
 - **Fact**: a workflow ends in a `return` outside any function, which TypeScript reports as error 1108.
-  `// @ts-expect-error` on the line above silences it. The error does not stop the other checks.
+  `// @ts-expect-error` on the line above silences it. The error does not stop the other checks. The comment hides every
+  other error of that line too. So a workflow ends in a `return` of one name, and oxlint's rule `no-undef` checks it.
 - **Decision**: oxfmt formats and oxlint lints, both native binaries from GitHub. Biome was tried and fails on every
   workflow, clean or not, because of that `return`. In mise, name oxfmt as `aqua:oxc-project/oxc/oxfmt`, since its
   short name takes it from npm. A trial of oxfmt 0.83.0, oxlint 1.98.0 and the type check passed on all three workflows.
@@ -132,13 +126,21 @@ left. A type check and a linter find such mistakes in the gate, and a formatter 
 - **Fact**: where the lock file lacks a raised tool, `mise run` rewrites it, and with this developer's settings keeps
   only `macos-arm64` for that tool. kiln refuses a gate that leaves changes, and a session that commits them would break
   CI. With `MISE_LOCKED=1`, mise writes nothing, and fails with a misleading `command not found`.
+- **Decision**: the hook, the gate, CI and the README all run mise with `--locked`, which does the same. The task
+  `check` first checks the lock file alone, and names `mise run lock` where it is stale. Without `--locked`,
+  `mise run check` may rewrite a stale lock file before any task runs.
 - **Fact**: the hook that `lefthook install` writes takes any `lefthook` on PATH first. Where it finds none, it prints
-  so and exits with 0.
+  so and exits with 0. The key `lefthook` in `lefthook.yml` replaces that with a command, here
+  `mise exec --locked -- lefthook`. Without mise, the commit fails with `mise: command not found`.
+- **Fact**: lefthook's `stage_fixed` adds a fix only after the last job. So the hook adds a formatted workflow itself,
+  before it copies the plugin. It copies what is staged, so a commit holds no change that the developer left out.
 - **Limit**: the gate stays at about 5 seconds. Go keys its test cache on PATH, so the hook and a terminal have to
   give the tests the same one, as `lefthook.yml` explains.
 - **Decision**: `Taskfile.yml` goes, with every mention of it as this repository's own. The guess of `kiln init` for
   projects that have one stays.
-- **Fact**: for a project's gate, `mise run <task>` works in a job's worktree, installs what is missing, and needs no
-  trust beyond that of the main checkout. A file that git ignores, such as `mise.local.toml`, is not in a worktree. mise
-  has to be on the PATH of a login shell, and a committed `mise.lock` has to be up to date, or kiln sends the job back.
-  The README says these things.
+- **Fact**: a job's worktree lies inside the checkout of main, so mise loads main's `mise.toml` beneath the job's. A
+  tool or a task that the job took away would still be there. So the gate sets `MISE_CEILING_PATHS`, which stops that.
+- **Decision**: the workflows name the type of a parameter in a comment where tsc cannot tell it. Without that, a list
+  of running agents that a loop built would pass.
+- **Decision**: the README does not explain mise to those who use kiln. It tells them that `.kiln/kiln.json` holds the
+  gate's commands, and those may run any tool.

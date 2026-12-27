@@ -1,0 +1,36 @@
+{
+  // The default ones, and import, for the rule that refuses import() of a name in a variable.
+  "plugins": ["unicorn", "typescript", "oxc", "import"],
+  "globals": {
+    // Those of internal/checks/workflow.d.ts. The type check misses a misspelled name in the return at a workflow's end.
+    "agent": "readonly",
+    "args": "readonly",
+    "budget": "readonly",
+    "log": "readonly",
+    "parallel": "readonly",
+    "phase": "readonly",
+    "pipeline": "readonly",
+    "workflow": "readonly"
+  },
+  "rules": {
+    "import/no-dynamic-require": ["error", { "esmodule": true }],
+    "no-undef": "error",
+    "no-restricted-globals": [
+      "error",
+      {
+        "name": "Date",
+        "message": "A workflow has no clock, since a run that resumes must do the same again. Pass the time in args."
+      },
+      { "name": "globalThis", "message": "Name what you need itself, so that the checks see what a workflow lacks." }
+    ],
+    "no-restricted-imports": ["error", { "patterns": ["*"] }],
+    "no-restricted-properties": [
+      "error",
+      {
+        "object": "Math",
+        "property": "random",
+        "message": "It throws in a workflow, since a run that resumes must do the same again."
+      }
+    ]
+  }
+}
