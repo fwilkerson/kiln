@@ -2,6 +2,8 @@ package kiln
 
 import (
 	"bytes"
+	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -148,9 +150,22 @@ func TestHookRefusesAnEarlyReview(t *testing.T) {
 	}
 }
 
-// TestMain ends at once where kiln starts itself to close a tab later, since here that is this test.
+// TestMain is kiln where kiln has itself started, since here that is this test. It ticks as launchd has it do, and ends
+// at once where it would close a tab later.
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == "tick" {
+	switch {
+	case len(os.Args) == 2 && os.Args[1] == "tick":
+		r, err := Open(context.Background(), ".")
+		if err == nil {
+			err = r.Tick(context.Background())
+		}
+
+		if err != nil {
+			fmt.Println(err)
+		}
+
+		return
+	case len(os.Args) > 1 && os.Args[1] == "tick":
 		return
 	}
 

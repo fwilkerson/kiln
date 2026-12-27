@@ -137,6 +137,8 @@ type book struct {
 	Monitors map[string]*Watch `json:"monitors"`
 	// On holds each monitor that the developer turned on. No other looks by itself.
 	On map[string]bool `json:"on"`
+	// Ticks is true once a kiln tick began since launchd was last told to run it.
+	Ticks bool `json:"ticks"`
 	// Place is the ID of the Rex session that kiln made for its tabs, or "". It goes with the last tab in it.
 	Place string `json:"place"`
 

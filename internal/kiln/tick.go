@@ -97,6 +97,15 @@ func (r *Repo) Run(ctx context.Context, monitor string) (Watch, error) {
 // Tick does all that is due, once. It goes on with sessions that were cut off, and has each monitor that is due look
 // for work. Where another Tick is at it, this one leaves the work to it.
 func (r *Repo) Tick(ctx context.Context) error {
+	b, err := r.read()
+	if err == nil && !b.Ticks {
+		err = r.update(ctx, func(b *book) error { b.Ticks = true; return nil })
+	}
+
+	if err != nil {
+		return err
+	}
+
 	unlock, err := r.tryClaim(ctx, "tick.lock", "kiln tick")
 	if err != nil || unlock == nil {
 		return err

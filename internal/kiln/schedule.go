@@ -18,16 +18,18 @@ import (
 // tickEvery is how many seconds lie between two runs of kiln tick.
 const tickEvery = 300
 
-// stopTime is how long launchd may take to end a tick that is under way. It kills one after 20 seconds.
-const stopTime = 30 * time.Second
+// launchTime is how long launchd may take to begin a tick, or to end the one under way. It kills one after 20 seconds.
+const launchTime = 30 * time.Second
 
+// agentFile runs kiln by a variable, since shells differ in how they quote a path and in what they call an argument.
 const agentFile = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
 	<key>Label</key><string>%s</string>
 	<key>ProgramArguments</key>
-	<array><string>%s</string><string>-lc</string><string>exec "$0" tick</string><string>%s</string></array>
+	<array><string>%s</string><string>-lc</string><string>exec "$KILN" tick</string></array>
+	<key>EnvironmentVariables</key><dict><key>KILN</key><string>%s</string></dict>
 	<key>WorkingDirectory</key><string>%s</string>
 	<key>StartInterval</key><integer>%d</integer>
 	<key>RunAtLoad</key><true/>
@@ -57,7 +59,7 @@ func (r *Repo) Off(ctx context.Context, monitor string) error {
 }
 
 // On has a monitor look by itself whenever it is due, and launchd run this kiln for it. With no name, it does so for
-// each monitor that main holds now. Where launchd refuses, it turns none on.
+// each monitor that main holds now. Where launchd does not run kiln, it turns none on.
 func (r *Repo) On(ctx context.Context, monitor string) error {
 	all, bad := r.Monitors(ctx)
 	if monitor != "" {
@@ -99,8 +101,46 @@ func (r *Repo) agent() (file, label string, err error) {
 	return filepath.Join(home, "Library", "LaunchAgents", label+".plist"), label, nil
 }
 
-// schedule has launchd run kiln tick every 5 minutes, in a login shell. Where launchd does so already, it leaves the
-// tick alone that may be under way.
+// launch gives launchd a file, and waits until the kiln tick in it began. launchd also takes one that cannot run, such
+// as where the login shell fails, or where macOS keeps launchd out of the repository's folder.
+func (r *Repo) launch(ctx context.Context, file, text string) error {
+	if err := r.update(ctx, func(b *book) error { b.Ticks = false; return nil }); err != nil {
+		return err
+	}
+
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil { // which a new account may lack
+		return err
+	}
+
+	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+		return err
+	}
+
+	if err := launchctl(ctx, "bootstrap", domain(), file); err != nil {
+		return err
+	}
+
+	for end := time.Now().Add(launchTime); ; time.Sleep(50 * time.Millisecond) {
+		b, err := r.read()
+		if err != nil || b.Ticks {
+			return err
+		}
+
+		if ctx.Err() != nil || time.Now().After(end) {
+			printed, err := os.ReadFile(r.path("tick.log"))
+			if errors.Is(err, fs.ErrNotExist) {
+				err = nil // launchd did not get as far as the shell
+			}
+
+			none := fmt.Errorf("launchd took kiln tick, but none began. It printed: %s",
+				cmp.Or(tail(string(printed), 10), "nothing"))
+			return errors.Join(none, ctx.Err(), err)
+		}
+	}
+}
+
+// schedule has launchd run kiln tick every 5 minutes, in a login shell, and returns once one began. Where launchd does
+// so already, it leaves the tick alone that may be under way. Where none begins, nothing of it is left.
 func (r *Repo) schedule(ctx context.Context) error {
 	file, label, err := r.agent()
 	if err != nil {
@@ -112,14 +152,15 @@ func (r *Repo) schedule(ctx context.Context) error {
 		return err
 	}
 
-	shell := os.Getenv("SHELL")
-	if shell == "" {
-		shell = "/bin/zsh"
+	b, err := r.read()
+	if err != nil {
+		return err
 	}
 
 	e, log := html.EscapeString, html.EscapeString(r.path("tick.log"))
+	shell := cmp.Or(os.Getenv("SHELL"), "/bin/zsh")
 	text := fmt.Sprintf(agentFile, e(label), e(shell), e(self), e(r.Top), tickEvery, log, log)
-	if was, err := os.ReadFile(file); err == nil && string(was) == text && loaded(ctx, label) {
+	if was, err := os.ReadFile(file); err == nil && string(was) == text && r.scheduled(ctx, b) {
 		return nil
 	}
 
@@ -128,39 +169,34 @@ func (r *Repo) schedule(ctx context.Context) error {
 		return err
 	}
 
-	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
-		return err
-	}
-
-	if err := launchctl(ctx, "bootstrap", domain(), file); err != nil {
-		return errors.Join(err, os.Remove(file)) // which would say that launchd runs kiln
+	if err := r.launch(ctx, file, text); err != nil {
+		return errors.Join(err, r.unschedule(context.WithoutCancel(ctx)))
 	}
 
 	return nil
 }
 
-// scheduled is whether launchd runs kiln tick. The file tells, since the board asks each second, and launchctl would
-// be a process each time.
-func (r *Repo) scheduled() bool {
-	file, _, err := r.agent()
-	if err != nil {
-		return false
-	}
-
-	_, err = os.Stat(file)
-	return err == nil
+// scheduled is whether launchd runs kiln tick. Only launchd knows what it has, and only a tick shows that it can run.
+func (r *Repo) scheduled(ctx context.Context, b *book) bool {
+	_, label, err := r.agent()
+	return err == nil && b.Ticks && loaded(ctx, label)
 }
 
-// unschedule has launchd no longer run kiln tick, and deletes the file once that is so.
+// unschedule has launchd no longer run kiln tick, and deletes what [Repo.schedule] made. The file goes first, so that
+// launchd does not take it up again at the next login, whatever comes of the rest.
 func (r *Repo) unschedule(ctx context.Context) error {
 	file, label, err := r.agent()
 	if err != nil {
 		return err
 	}
 
+	if err := os.Remove(file); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+
 	if loaded(ctx, label) {
 		err := launchctl(ctx, "bootout", domain()+"/"+label)
-		for end := time.Now().Add(stopTime); loaded(ctx, label); time.Sleep(100 * time.Millisecond) {
+		for end := time.Now().Add(launchTime); loaded(ctx, label); time.Sleep(100 * time.Millisecond) {
 			if ctx.Err() != nil || time.Now().After(end) {
 				return cmp.Or(err, errors.New("launchd still runs kiln tick"))
 			}
@@ -171,7 +207,7 @@ func (r *Repo) unschedule(ctx context.Context) error {
 		return err // so nothing asked launchd, which may still run it
 	}
 
-	if err := os.Remove(file); !errors.Is(err, fs.ErrNotExist) {
+	if err := os.Remove(r.path("tick.log")); !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 

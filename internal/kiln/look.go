@@ -131,7 +131,7 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 	}
 
 	now := Now{At: time.Now(), Name: r.Name()}
-	scheduled := r.scheduled()
+	scheduled := r.scheduled(ctx, b)
 	programs, err := r.rex.All(ctx)
 	if err != nil {
 		return Now{}, err // without it, each tab would seem to be closed
