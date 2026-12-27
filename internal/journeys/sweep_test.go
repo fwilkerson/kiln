@@ -9,14 +9,19 @@ import (
 	"time"
 )
 
-// TestMain lets the test's own program be the one that cleans up, as [cleaner] starts it.
+// TestMain lets the test's own program be the one that cleans up, as [cleaner] starts it. After a job
+// ends, kiln starts itself to look for more work, which is this program too, and does nothing here.
 func TestMain(m *testing.M) {
 	if len(os.Args) == 3 && os.Args[1] == sweeps {
 		sweep(os.Args[2])
 		return
 	}
 
-	os.Exit(m.Run())
+	if len(os.Args) > 1 && os.Args[1] == "tick" {
+		return
+	}
+
+	os.Exit(withRex(m))
 }
 
 // TestNothingIsLeftRunning checks that a program which left its parent's group ends with the folder it works in, and

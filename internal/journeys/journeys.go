@@ -27,7 +27,7 @@ var journeys = []journey{
 	{
 		name: "a filed bug is found, fixed, and lands",
 		scripts: []script{{{hears: "bugs/lost-page.md",
-			turns: work("The page is back.", "page.go", "fix: keep the last page", "Fixes: bugs/lost-page.md")}}},
+			turns: work("The page is back.", "page.go", "fix: keep the last page", "bugs/lost-page.md")}}},
 		what: func(s *stage) {
 			s.openBoard(home)
 			s.write(filepath.Join(s.repo, "bugs/lost-page.md"), "# The last page is lost\n")
@@ -153,16 +153,22 @@ func (s *stage) spec(name string) {
 	s.write(filepath.Join(s.repo, ".kiln/specs", name+".md"), "# Add the "+name+"\n")
 }
 
-// work is what a session does from its first turn to its report: it commits a file, and has it reviewed.
-func work(report, file string, lines ...string) []turn {
-	return append(write(file, lines...),
+// work is what a session does from its first turn to its report: it commits a file, and has it reviewed. The commit
+// deletes the bug reports that the work settles.
+func work(report, file, message string, settled ...string) []turn {
+	return append(write(file, message, settled...),
 		turn{says: "I have it reviewed.", tool: "Skill", input: map[string]string{"skill": "code-review"}},
 		turn{says: report})
 }
 
-// write is what a session does to write a file and commit it. lines are those of the commit's message.
-func write(file string, lines ...string) []turn {
-	command := "git add " + file + " && git commit --quiet -m '" + strings.Join(lines, "' -m '") + "'"
+// write is what a session does to write a file and commit it, without the bug reports that this settles.
+func write(file, message string, settled ...string) []turn {
+	command := "git add " + file
+	if len(settled) > 0 {
+		command += " && git rm --quiet " + strings.Join(settled, " ")
+	}
+
+	command += " && git commit --quiet -m '" + message + "'"
 
 	return []turn{
 		{says: "I write it.", tool: "Write", input: map[string]string{"file_path": file, "content": "package shop\n"}},

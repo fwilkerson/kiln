@@ -220,7 +220,7 @@ func newStage(ctx context.Context, dir, program string, scripts ...script) *stag
 	s.write(filepath.Join(settings, ".claude.json"), string(answers))
 	// Auto mode asks a model of Anthropic's about any other command that changes something.
 	s.write(filepath.Join(settings, "settings.json"),
-		`{"permissions": {"allow": ["Bash(git add *)", "Bash(git commit *)", "Skill(code-review)"]}}`)
+		`{"permissions": {"allow": ["Bash(git add *)", "Bash(git commit *)", "Bash(git rm *)", "Skill(code-review)"]}}`)
 	s.write(config, "")
 	s.write(filepath.Join(s.repo, "Makefile"), "test:\n\t@true\n")
 	if s.err != nil {
