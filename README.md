@@ -136,10 +136,11 @@ These wait under WAITS ON YOU. The board and `kiln status` show each job's name,
 
 A spec says what you want, and how anyone can tell that it works. In Claude Code, `/kiln:shape` writes one with you in
 `.kiln/specs/`. Once you approve, it runs `kiln build <spec>`, which commits the spec and starts a session on it. The
-build writes a test for each acceptance test of the spec. If it cannot do all that the spec says, it asks you.
+build shows that each acceptance test of the spec holds in the real program, and keeps a test only where nothing else
+would catch a later break. If it cannot do all that the spec says, it asks you.
 
 While it is at work, you can change the spec, and `kiln build <spec>` tells the session. Once the work passes, it lands
-by itself, and the spec goes. Its tests stay, and the commit that deletes it says how to print it. Work that does not do
+by itself, and the spec goes. The commit that deletes it says how to print it. Work that does not do
 what its spec said is a bug, for `/kiln:bug`. Another wish is a new spec, for `/kiln:shape`.
 
 ## Monitors
