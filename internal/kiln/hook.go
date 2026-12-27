@@ -107,6 +107,13 @@ func (r *Repo) Hook(ctx context.Context, id string, in io.Reader, out io.Writer)
 		return err
 	}
 
+	if e.Name == "PostToolUse" {
+		// Once a job's work landed, its session may review that again. This says nothing of the work that follows.
+		if ahead, err := git(ctx, r.Top, "rev-list", "-1", trunkRef+".."+ref(id)); err != nil || ahead == "" {
+			return err
+		}
+	}
+
 	return r.update(ctx, func(b *book) error {
 		j, err := b.job(id)
 		if err == nil {
@@ -149,15 +156,14 @@ func (r *Repo) died(ctx context.Context, id, block string) error {
 	return rex.Close(ctx, block) // this process runs in it, so nothing may follow
 }
 
-// early refuses the review that a job owes until its work is committed, since the review would miss the rest. So every
-// review that runs counts.
+// early refuses the review that a job owes until its work is committed, since the review would miss the rest. A job
+// whose work landed owes none until its session does more.
 func (r *Repo) early(ctx context.Context, j *Job, e hookEvent, out io.Writer) error {
-	c, err := r.Config(ctx)
-	if err != nil || !e.reviews(c) {
+	c, m, err := r.rules(ctx, j)
+	if !e.reviews(c) {
 		return err
 	}
 
-	_, m, err := r.rules(ctx, j)
 	if err == nil && !j.owesReview(c, m) {
 		return nil
 	}
@@ -172,7 +178,7 @@ func (r *Repo) early(ctx context.Context, j *Job, e hookEvent, out io.Writer) er
 	switch {
 	case err != nil:
 		why = quoted("kiln could not look at your work", err) // a hook that only fails would let the review run
-	case why == "" && ahead == "":
+	case why == "" && ahead == "" && j.Commit == "":
 		why = "Your branch holds no commit that main lacks."
 	case why == "":
 		return nil
@@ -299,7 +305,6 @@ func (b *book) heard(j *Job, e hookEvent, c Config) {
 			b.to(j, Working, "", "")
 		}
 	case "PostToolUse":
-		// One that came too early never ran, since [Repo.early] refused it.
 		if e.reviews(c) {
 			j.Reviewed = true
 		}

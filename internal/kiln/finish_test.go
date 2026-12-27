@@ -1,6 +1,7 @@
 package kiln
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -154,6 +155,19 @@ func TestFinishLands(t *testing.T) {
 
 	if j.Reviewed {
 		t.Error("what the session does next would land without a review")
+	}
+
+	// The developer has the session review what landed. That is no review of what it does next.
+	for _, name := range []string{"PreToolUse", "PostToolUse"} {
+		var out bytes.Buffer
+		event := `{"hook_event_name":"` + name + `","tool_name":"Skill","tool_input":{"skill":"code-review"}}`
+		if err := r.Hook(t.Context(), job, strings.NewReader(event), &out); err != nil || out.Len() > 0 {
+			t.Errorf("kiln answers %s of a review of landed work with %q (%v)", name, out.String(), err)
+		}
+	}
+
+	if j, err := r.Job(job); err != nil || j.Reviewed {
+		t.Errorf("a review of what landed counts for what comes next (%v)", err)
 	}
 
 	// The session says something more in its tab, which stays open.
