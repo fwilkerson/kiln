@@ -24,8 +24,9 @@ They change when the developer changes their mind about kiln, and not when a too
 | What a session is told                    | `plugin/`                   | each model. A better one needs less |
 | When macOS runs kiln                      | `internal/kiln/schedule.go` | hardly ever                         |
 
-Each of these turns the other's words into kiln's, so that a release changes one place. git has no such place. It
-changes little, and a landing is made of what git does.
+Each of these turns the other's words into kiln's, so that a release changes one place. Only `plugin/hooks/hooks.json`
+has to name Claude Code's events and tools as well, since Claude Code reads it. git has no such place. It changes
+little, and a landing is made of what git does.
 
 ## Boundaries
 
@@ -39,8 +40,8 @@ changes little, and a landing is made of what git does.
 
 ## Left out on purpose
 
-- **A service that keeps running.** Each kiln process reads what is on disk, does its part and ends. Only the landing
-  of an accept outlives the one that started it.
+- **A service that keeps running.** Each kiln process reads what is on disk, does its part and ends. Where someone waits
+  for that one, as a session does for its hook, another does the rest and ends as well.
 - **A board fed by events.** It looks at everything anew each second, so nothing that it missed can leave it wrong.
 - **Other terminals and other agents.** The packages for Rex and Claude Code keep their changes out. They do not make
   either replaceable.
