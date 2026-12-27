@@ -1,0 +1,245 @@
+package board
+
+import (
+	"reflect"
+	"slices"
+	"strings"
+
+	"charm.land/glamour/v2/ansi"
+	"charm.land/glamour/v2/styles"
+	"charm.land/lipgloss/v2"
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/extension"
+	"github.com/yuin/goldmark/parser"
+	"github.com/yuin/goldmark/renderer"
+	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
+)
+
+// lineParser finds the marks that line leaves out. It knows no other, so that anything else stays as it was written.
+var lineParser = parser.NewParser(
+	parser.WithBlockParsers(
+		util.Prioritized(parser.NewATXHeadingParser(), 1),
+		util.Prioritized(parser.NewParagraphParser(), 2),
+	),
+	parser.WithInlineParsers(
+		util.Prioritized(parser.NewCodeSpanParser(), 1),
+		util.Prioritized(boldParser{}, 2),
+	),
+)
+
+// boldParser finds words between two pairs of asterisks. Other marks of emphasis stay as they are, since a name such as
+// __init__.py holds them too.
+type boldParser struct{}
+
+// page is a Markdown text, drawn in lines of w columns.
+type page struct {
+	text  string
+	w     int
+	lines []string
+}
+
+// paragraphs breaks the line after each paragraph of a list's item that another one follows. Glamour would draw them as
+// one word.
+type paragraphs struct{}
+
+// theme holds the board's colors: those of Rex's themes Merino Dark and Merino Light, some darkened so that they read
+// on their background.
+type theme struct {
+	you    lipgloss.Style // what waits on the developer, and each key they can press
+	agent  lipgloss.Style // a session at work
+	good   lipgloss.Style
+	found  lipgloss.Style // a monitor that found work
+	bad    lipgloss.Style
+	dim    lipgloss.Style
+	frame  lipgloss.Style
+	code   lipgloss.Style
+	bold   lipgloss.Style
+	picked lipgloss.Style // the selected row
+
+	prose ansi.StyleConfig // Markdown
+	last  *page            // what page drew last, in these colors
+}
+
+// CanOpenCloser implements [parser.DelimiterProcessor].
+func (boldParser) CanOpenCloser(opener, closer *parser.Delimiter) bool {
+	return opener.Char == closer.Char
+}
+
+// IsDelimiter implements [parser.DelimiterProcessor].
+func (boldParser) IsDelimiter(b byte) bool { return b == '*' }
+
+// OnMatch implements [parser.DelimiterProcessor].
+func (boldParser) OnMatch(consumes int) ast.Node { return ast.NewEmphasis(consumes) }
+
+// Parse implements [parser.InlineParser].
+func (b boldParser) Parse(_ ast.Node, block text.Reader, pc parser.Context) ast.Node {
+	line, segment := block.PeekLine()
+	mark := parser.ScanDelimiter(line, block.PrecendingCharacter(), 2, b)
+	if mark == nil {
+		return nil
+	}
+
+	mark.Segment = segment.WithStop(segment.Start + mark.OriginalLength)
+	block.Advance(mark.OriginalLength)
+	pc.PushDelimiter(mark)
+	return mark
+}
+
+// Trigger implements [parser.InlineParser].
+func (boldParser) Trigger() []byte { return []byte{'*'} }
+
+// Transform implements [parser.ASTTransformer].
+func (paragraphs) Transform(doc *ast.Document, _ text.Reader, _ parser.Context) {
+	// The walk ends with an error only where the function returns one.
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		next := n.NextSibling()
+		if entering && n.Kind() == ast.KindParagraph && n.Parent().Kind() == ast.KindListItem &&
+			next != nil && next.Kind() == ast.KindParagraph {
+			end := ast.NewText()
+			end.SetHardLineBreak(true)
+			n.AppendChild(n, end)
+		}
+
+		return ast.WalkContinue, nil
+	})
+}
+
+// line draws the first line of a Markdown text, for a place that has room for one line. It leaves out the marks of
+// headings, code and bold words.
+func (t theme) line(markdown string, plain lipgloss.Style) string {
+	first, _, _ := strings.Cut(strings.TrimSpace(markdown), "\n")
+	source := []byte(first)
+	var drawn strings.Builder
+	// The walk ends with an error only where the function returns one.
+	_ = ast.Walk(lineParser.Parse(text.NewReader(source)), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if part, ok := n.(*ast.Text); ok && entering {
+			style := plain
+			if n.Parent().Kind() == ast.KindCodeSpan {
+				style = t.code
+			}
+
+			drawn.WriteString(style.Render(string(part.Segment.Value(source))))
+		}
+
+		return ast.WalkContinue, nil
+	})
+
+	return drawn.String()
+}
+
+// markdown draws a Markdown text in w columns.
+func (t theme) markdown(text string, w int) string {
+	draw := goldmark.New(
+		goldmark.WithParser(textParser()),
+		goldmark.WithExtensions(extension.GFM),
+		goldmark.WithRenderer(renderer.NewRenderer(renderer.WithNodeRenderers(
+			util.Prioritized(ansi.NewRenderer(ansi.Options{WordWrap: w, Styles: t.prose}), 1)))),
+	)
+
+	var drawn strings.Builder
+	if err := draw.Convert([]byte(untabbed(text)), &drawn); err != nil {
+		return text
+	}
+
+	return strings.Trim(drawn.String(), "\n")
+}
+
+// page draws a Markdown text in lines of w columns. It keeps the last one, since the board draws the same text for each
+// key, event of the wheel and look. The caller must not change the lines.
+func (t theme) page(text string, w int) []string {
+	if t.last.lines == nil || t.last.text != text || t.last.w != w {
+		*t.last = page{text: text, w: w, lines: strings.Split(t.markdown(text, w), "\n")}
+	}
+
+	return t.last.lines
+}
+
+// pick puts the selected row's background behind text that has colors of its own. Each of them ends with a reset, which
+// ends the background too.
+func (t theme) pick(text string) string {
+	const reset = "\x1b[m"
+	start, _, _ := strings.Cut(t.picked.Render(" "), " ")
+	return start + strings.ReplaceAll(text, reset, reset+start) + reset
+}
+
+func newTheme(dark bool) theme {
+	pick := func(light, dim string) string {
+		if dark {
+			return dim
+		}
+
+		return light
+	}
+
+	ink := func(light, dim string) lipgloss.Style {
+		return lipgloss.NewStyle().Foreground(lipgloss.Color(pick(light, dim)))
+	}
+
+	return theme{
+		you:    ink("#0667d8", "#58a6ff"),
+		agent:  ink("#7a48d6", "#bc8cff"),
+		good:   ink("#116329", "#3fb950"),
+		found:  ink("#9d5c00", "#e3b341"),
+		bad:    ink("#cf222e", "#ff7b72"),
+		dim:    ink("#57606a", "#8b949e"),
+		frame:  ink("#6e7781", "#6e7681"),
+		code:   ink("#0a6e7c", "#76d9e6"),
+		bold:   lipgloss.NewStyle().Bold(true),
+		picked: lipgloss.NewStyle().Background(lipgloss.Color(pick("#e6effc", "#17335a"))),
+		prose:  prose(dark, pick("#0667d8", "#58a6ff"), pick("#0a6e7c", "#76d9e6"), pick("#57606a", "#8b949e")),
+		last:   &page{},
+	}
+}
+
+// prose is how Markdown looks: headings and code stand out by color alone, and nothing is indented but lists and code.
+func prose(dark bool, heading, code, dim string) ansi.StyleConfig {
+	c := styles.LightStyleConfig
+	if dark {
+		c = styles.DarkStyleConfig
+	}
+
+	none, two, bold := uint(0), uint(2), true
+	c.Document = ansi.StyleBlock{Margin: &none}
+	c.Heading = ansi.StyleBlock{StylePrimitive: ansi.StylePrimitive{BlockSuffix: "\n", Color: &heading, Bold: &bold}}
+	c.H1, c.H2, c.H3 = ansi.StyleBlock{}, ansi.StyleBlock{}, ansi.StyleBlock{}
+	c.H4, c.H5, c.H6 = ansi.StyleBlock{}, ansi.StyleBlock{}, ansi.StyleBlock{}
+	c.Code = ansi.StyleBlock{StylePrimitive: ansi.StylePrimitive{Color: &code}}
+	c.CodeBlock.StyleBlock = ansi.StyleBlock{StylePrimitive: ansi.StylePrimitive{Color: &dim}, Margin: &two}
+	c.HorizontalRule = ansi.StylePrimitive{Color: &dim, Format: "\n────────\n"}
+	return c
+}
+
+// textParser reads Markdown that a person or a session wrote. Glamour would drop an HTML tag, and the address of a link
+// where it stands apart from the link. So this parser knows neither, and both stay as they were written.
+func textParser() parser.Parser {
+	return parser.NewParser(
+		parser.WithBlockParsers(without(parser.DefaultBlockParsers(), parser.NewHTMLBlockParser())...),
+		parser.WithInlineParsers(without(parser.DefaultInlineParsers(), parser.NewRawHTMLParser())...),
+		parser.WithASTTransformers(util.Prioritized(paragraphs{}, 1)),
+	)
+}
+
+// untabbed fills each tab with spaces up to the next multiple of four columns, as Markdown reads it. A tab has no width
+// of its own on the board.
+func untabbed(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		parts := strings.Split(l, "\t")
+		for k, part := range parts[:len(parts)-1] {
+			parts[k] = part + strings.Repeat(" ", 4-lipgloss.Width(part)%4)
+		}
+
+		lines[i] = strings.Join(parts, "")
+	}
+
+	return strings.Join(lines, "\n")
+}
+
+// without leaves a parser out of parsers.
+func without(parsers []util.PrioritizedValue, out any) []util.PrioritizedValue {
+	return slices.DeleteFunc(parsers, func(p util.PrioritizedValue) bool {
+		return reflect.TypeOf(p.Value) == reflect.TypeOf(out)
+	})
+}

@@ -1,0 +1,496 @@
+// Package board shows a person where their project stands, on one screen. The top says what waits on them, what is at
+// work, how the monitors do and what landed. The rest shows what is selected, such as a session's tab in Rex as it is
+// now.
+//
+//	err := board.Show(ctx, repo, os.Getenv("REX_BLOCK"))
+//
+// The board only reads and calls a [Repo]. So it can be closed at any time, and several can be open.
+package board
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/fwilkerson/kiln/internal/kiln"
+	"github.com/fwilkerson/kiln/internal/rex"
+)
+
+// every is the time between two looks at the repository.
+const every = time.Second
+
+// readTime is the most that a read of one row may take, since the next one waits for it.
+const readTime = 10 * time.Second
+
+// Repo is what the board shows and changes. A [kiln.Repo] is one.
+type Repo interface {
+	Now(ctx context.Context) (kiln.Now, error)
+	Commit(ctx context.Context, commit string) (string, error)
+	Screen(ctx context.Context, block string) (string, error)
+	Spec(ctx context.Context, name string) (string, error)
+
+	Accept(ctx context.Context, seen kiln.Job) error
+	Build(ctx context.Context, spec string) (*kiln.Job, error)
+	Drop(ctx context.Context, seen kiln.Job) error
+	Focus(ctx context.Context, session, from string) error
+	Press(ctx context.Context, block, key string, asked rex.Status, saw string) error
+	Run(ctx context.Context, monitor string) (kiln.Watch, error)
+	Say(ctx context.Context, session, words string) error
+	Settle(ctx context.Context) error
+	Switch(ctx context.Context, monitor string, on bool) error
+}
+
+// draft holds words that were not sent to the session of a row.
+type draft struct {
+	to    row
+	words string
+}
+
+// The messages that the board's commands answer with.
+type (
+	looked struct {
+		now kiln.Now
+		err error
+		// extra is for a look after a change. The next look follows the one before it already.
+		extra bool
+	}
+	detailed struct {
+		key, text string
+		// asked is what the row's session said as the read began, and sent how much had gone to it.
+		asked rex.Status
+		sent  int
+	}
+	did struct {
+		what string
+		err  error
+	}
+	// sent is how it went to send something to the session of the row with a key.
+	sent struct {
+		did
+
+		key string
+	}
+	again struct{}
+)
+
+type model struct {
+	ctx   context.Context
+	repo  Repo
+	block string // the board's own tab
+
+	now  kiln.Now
+	rows []row
+	selection
+	// shown is what is selected, in full, as the last read found it. See stands.
+	shown detailed
+	// reading is whether a read of a row is under way. The next one waits for it, so that a gesture over the list does
+	// not start one for each row that it passes.
+	reading bool
+	submits bool // whether that text is a question's last step, which takes no words
+	w, h    int
+	theme
+
+	// to is the row whose session gets the words in input, or nil. m always sets it, and only return and esc end it. So
+	// no letter of a message is taken for a key, whatever the session does meanwhile.
+	input textinput.Model
+	to    *row
+	// drafts are the words that were not sent, by the key of their row. m brings them back.
+	drafts map[string]draft
+	// sure is the question that waits for y, or nil. The foot shows it until it is answered.
+	sure *question
+	// sending is what goes to sessions. The first for each is under way. Any other waits for the one before it, since a
+	// question's next part takes the next key.
+	sending []sending
+	// sent is how much went to each session so far, by the key of its row.
+	sent map[string]int
+	// line is shown at the foot: an error, or what was done.
+	line string
+	bad  bool
+	help bool
+	// helpFrom is to the help what from is to a text, so that a text stays where it is behind the help.
+	helpFrom int
+	spin     int
+}
+
+// question is what the board asks before it does something that cannot be undone.
+type question struct {
+	text string
+	yes  tea.Cmd
+}
+
+// selection is the selected row, and how far its text is scrolled. They are set as one, so each text opens at its top.
+type selection struct {
+	key string
+	// from is the first line shown of a text that is longer than its part of the screen.
+	from int
+	// left is the row that was selected until it left the board, where the person has not heard of it yet. The first
+	// key that would act on the row in its place tells them instead.
+	left *row
+}
+
+// sending is something on its way to the session of a row. words is "" where a key was pressed.
+type sending struct {
+	draft
+
+	do func() did
+}
+
+// Init implements [tea.Model].
+func (m model) Init() tea.Cmd { return tea.Batch(tea.RequestBackgroundColor, m.look) }
+
+// Update implements [tea.Model].
+func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.w, m.h = msg.Width, msg.Height
+	case tea.BackgroundColorMsg:
+		m.theme = newTheme(msg.IsDark())
+	case again:
+		m, read := m.detail()
+		return m, tea.Batch(m.look, read)
+	case looked:
+		return m.took(msg)
+	case detailed:
+		m.reading = false
+		if msg.key == m.key {
+			m.shown, m.submits = msg, kiln.Submits(ansi.Strip(msg.text))
+		}
+
+		return m.refresh()
+	case sent:
+		return m.arrived(msg)
+	case did:
+		m.line, m.bad = msg.what, msg.err != nil
+		if m.bad {
+			m.line = msg.err.Error()
+		}
+
+		return m, func() tea.Msg {
+			now, err := m.repo.Now(m.ctx)
+			return looked{now: now, err: err, extra: true}
+		}
+	case tea.MouseClickMsg:
+		return m.click(msg)
+	case tea.MouseWheelMsg:
+		return m.wheel(msg)
+	case tea.KeyPressMsg:
+		return m.press(msg)
+	default: // such as what the person pastes
+		if m.to != nil {
+			var cmd tea.Cmd
+			m.input, cmd = m.input.Update(msg)
+			return m, cmd
+		}
+	}
+
+	return m, nil
+}
+
+// act runs one change of the repository, and says at the foot how it went.
+func (m model) act(what string, do func() error) (tea.Model, tea.Cmd) {
+	m.line, m.bad = what+" …", false
+	return m, func() tea.Msg { return did{what: what, err: do()} }
+}
+
+// arrived goes on once something arrived at a session, or failed to. After a failure, nothing more goes there, since
+// the rest was meant for what this one would have led to. The words among it are kept for m. The input does not open by
+// itself, since the person may be about to press a key for another row.
+func (m model) arrived(msg sent) (tea.Model, tea.Cmd) {
+	at := slices.IndexFunc(m.sending, func(s sending) bool { return s.to.key == msg.key })
+	was := m.sending[at]
+	m.sending = slices.Delete(slices.Clone(m.sending), at, at+1)
+	m.sent = maps.Clone(m.sent)
+	m.sent[msg.key]++
+	line, bad := m.line, m.bad
+	if msg.err != nil {
+		var lost []string
+		m.sending = slices.DeleteFunc(append([]sending{was}, m.sending...), func(s sending) bool {
+			if s.to.key == msg.key && s.words != "" {
+				lost = append(lost, s.words)
+			}
+
+			return s.to.key == msg.key
+		})
+
+		if len(lost) > 0 {
+			m = m.keep(draft{to: was.to, words: strings.Join(lost, " ")})
+			where := "m brings them back"
+			if m.to != nil && m.to.key == msg.key {
+				where = "are on the line again"
+			}
+
+			msg.err = fmt.Errorf("your words were not sent, and %s: %w", where, msg.err)
+		}
+	}
+
+	next, look := m.Update(msg.did)
+	m = next.(model)
+	if msg.err == nil && bad && line != "" {
+		m.line, m.bad = line, bad // what went wrong meanwhile, which the person may not have read yet
+	}
+
+	m, read := m.refresh()
+	return m, tea.Batch(look, read, m.first(msg.key))
+}
+
+// busy is whether something is on its way to the session of a row.
+func (m model) busy(key string) bool {
+	return slices.ContainsFunc(m.sending, func(s sending) bool { return s.to.key == key })
+}
+
+// choose selects the row with a key. What the foot said was of the row before it.
+func (m model) choose(key string) (tea.Model, tea.Cmd) {
+	m.selection, m.line = selection{key: key}, ""
+	return m.detail()
+}
+
+// detail reads all there is to show of the selected row, unless a read is under way. Once that one ends, it has the row
+// read that is selected by then.
+func (m model) detail() (model, tea.Cmd) {
+	r, ok := m.selected()
+	if !ok || m.reading {
+		return m, nil
+	}
+
+	m.reading = true
+	return m, func() tea.Msg {
+		ctx, cancel := context.WithTimeout(m.ctx, readTime)
+		defer cancel()
+		text, err := r.detail(ctx, m.repo)
+		if err != nil {
+			text = err.Error()
+			if !r.open() { // a screen is not Markdown
+				text = kiln.Fence("text", text)
+			}
+		}
+
+		return detailed{key: r.key, text: text, asked: r.live(), sent: m.sent[r.key]}
+	}
+}
+
+// first starts to send what is next to go to the session of a row.
+func (m model) first(key string) tea.Cmd {
+	at := slices.IndexFunc(m.sending, func(s sending) bool { return s.to.key == key })
+	if at < 0 {
+		return nil
+	}
+
+	return func() tea.Msg { return sent{did: m.sending[at].do(), key: key} }
+}
+
+// index is the selected row's place, or 0 where that row is gone.
+func (m model) index() int {
+	for i, r := range m.rows {
+		if r.key == m.key {
+			return i
+		}
+	}
+
+	return 0
+}
+
+// keep holds words that were not sent. They stand before what the person has written to the session since.
+func (m model) keep(d draft) model {
+	if m.to != nil && m.to.key == d.to.key {
+		m.input.SetValue(strings.TrimSpace(d.words + " " + m.input.Value()))
+		m.input.CursorEnd()
+		return m
+	}
+
+	d.words = strings.TrimSpace(d.words + " " + m.drafts[d.to.key].words)
+	if d.words != "" {
+		m.drafts = maps.Clone(m.drafts)
+		m.drafts[d.to.key] = d
+	}
+
+	return m
+}
+
+// kept is the rows of the last look, and each that left the board while the person has words for its session. A session
+// that is no job leaves once its turn ends, and still takes words in its tab
+// for as long as that is open.
+func (m model) kept() []row {
+	all := rows(m.now)
+	var to []row
+	for _, key := range slices.Sorted(maps.Keys(m.drafts)) {
+		to = append(to, m.drafts[key].to)
+	}
+
+	if m.to != nil {
+		to = append(to, *m.to)
+	}
+
+	for _, r := range to {
+		id, name := r.session()
+		if slices.Contains(m.now.Open, id) && !slices.ContainsFunc(all, func(is row) bool { return is.key == r.key }) {
+			all = slices.Insert(all, 0, row{part: waiting, key: r.key, tab: &kiln.TabNow{Block: id, Name: name,
+				Live: rex.Status{State: rex.Idle, Says: "you have words for it: m"}}})
+		}
+	}
+
+	return all
+}
+
+func (m model) look() tea.Msg {
+	// A job that is over leaves the board by itself. An error here comes back in the next look, or did no harm.
+	_ = m.repo.Settle(m.ctx)
+	now, err := m.repo.Now(m.ctx)
+	return looked{now: now, err: err}
+}
+
+// move selects another row.
+func (m model) move(by int) (tea.Model, tea.Cmd) {
+	if len(m.rows) == 0 {
+		return m, nil
+	}
+
+	return m.choose(m.rows[min(max(m.index()+by, 0), len(m.rows)-1)].key)
+}
+
+// refresh reads the selected row where its text is of another moment. While something goes to its session, it waits for
+// the text that follows.
+func (m model) refresh() (model, tea.Cmd) {
+	r, _ := m.selected()
+	if m.stands() || m.busy(r.key) {
+		return m, nil
+	}
+
+	return m.detail()
+}
+
+// scroll moves what stands below or beside the list by some lines.
+func (m model) scroll(by int) model {
+	from := &m.from
+	if m.help {
+		from = &m.helpFrom
+	}
+
+	w, h := m.detailSize()
+	*from = min(max(*from+by, 0), max(0, len(m.lines(w, h))-h))
+	return m
+}
+
+func (m model) selected() (row, bool) {
+	if len(m.rows) == 0 {
+		return row{}, false
+	}
+
+	return m.rows[m.index()], true
+}
+
+// send sends something to a session, once all that was sent there before has arrived.
+func (m model) send(s sending) (model, tea.Cmd) {
+	busy := m.busy(s.to.key)
+	m.sending = append(slices.Clone(m.sending), s)
+	if busy {
+		return m, nil
+	}
+
+	return m, m.first(s.to.key)
+}
+
+// stands is whether the text is of the selected row as it is now. A key may answer only then. The row's session has to
+// say what it said as the read of the text began, and nothing may have gone to a session since.
+func (m model) stands() bool {
+	r, ok := m.selected()
+	return ok && m.shown.key == r.key && m.shown.asked.Same(r.live()) && m.shown.sent == m.sent[r.key] && !m.busy(r.key)
+}
+
+// status is what the board tells Rex of itself, so its tab shows that something waits.
+func (m model) status() *tea.ProgramStatus {
+	var waits []string
+	for _, j := range m.now.Jobs {
+		if j.Waits() {
+			waits = append(waits, j.ID)
+		}
+	}
+
+	for _, t := range m.now.Tabs {
+		if t.Waits() {
+			waits = append(waits, t.Name)
+		}
+	}
+
+	if len(waits) == 0 {
+		return &tea.ProgramStatus{State: tea.ProgramStateIdle, App: kiln.App}
+	}
+
+	return &tea.ProgramStatus{State: tea.ProgramStateBlocked, App: kiln.App, Kind: "question",
+		Message: fmt.Sprintf("%d waiting: %s", len(waits), waits[0])}
+}
+
+// took shows what a look found, and has the next one follow.
+func (m model) took(msg looked) (tea.Model, tea.Cmd) {
+	var next tea.Cmd
+	if !msg.extra {
+		next = tea.Tick(every, func(time.Time) tea.Msg { return again{} })
+	}
+
+	if msg.err != nil {
+		m.line, m.bad = msg.err.Error(), true
+		return m, next
+	}
+
+	m.now, m.spin = msg.now, m.spin+1
+	at := m.index()
+	was, had := m.selected()
+	m.rows = m.kept()
+	if r, _ := m.selected(); r.key != m.key {
+		left := m.left // the row that the person chose, where others left after it
+		if had && left == nil {
+			left = &was
+		}
+
+		m.selection = selection{left: left}
+		if len(m.rows) > 0 {
+			// The row went, so its place now holds the one that followed it.
+			m.key = m.rows[min(at, len(m.rows)-1)].key
+		}
+	}
+
+	m, read := m.refresh()
+	return m, tea.Batch(next, read)
+}
+
+// wheel moves what is under the pointer by one line. A trackpad sends an event for each line that the fingers move by,
+// and others for their drift to a side, which move nothing.
+func (m model) wheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
+	var by int
+	switch msg.Button {
+	case tea.MouseWheelUp:
+		by = -1
+	case tea.MouseWheelDown:
+		by = 1
+	default:
+		return m, nil
+	}
+
+	if m.overList(msg.X, msg.Y) {
+		return m.move(by)
+	}
+
+	return m.scroll(by), nil
+}
+
+// Show draws the board until the person quits it. block is the tab it runs in, or "" outside Rex.
+func Show(ctx context.Context, repo *kiln.Repo, block string) error {
+	_, err := tea.NewProgram(newModel(ctx, repo, block), tea.WithContext(ctx)).Run()
+	if errors.Is(err, tea.ErrProgramKilled) && ctx.Err() != nil {
+		return nil
+	}
+
+	return err
+}
+
+func newModel(ctx context.Context, repo Repo, block string) model {
+	return model{ctx: ctx, repo: repo, block: block, input: textinput.New(), theme: newTheme(true),
+		drafts: map[string]draft{}, sent: map[string]int{}}
+}

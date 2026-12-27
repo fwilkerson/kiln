@@ -1,0 +1,9 @@
+{
+  "name": "kiln",
+  "description": "Shape a spec, build it, fix bugs, and land the work once the project's checks pass.",
+  "author": {
+    "name": "fwilkerson",
+    "url": "https://github.com/fwilkerson/kiln"
+  },
+  "license": "Apache-2.0"
+}

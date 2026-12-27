@@ -1,0 +1,31 @@
+# kiln
+
+kiln maintains a codebase from the developer's laptop. It builds the specs they approve, fixes the bugs that get filed,
+and runs checks on a schedule. Each piece of work is a Claude Code session in a tab of the terminal Rex, in a worktree
+of its own, and lands on main once it passes.
+
+You own this code and its design. The developer decides what kiln is for, and has a say in how it feels to use.
+
+`go doc ./internal/kiln` tells how work gets from a session to main.
+
+## What the code does not say
+
+- **Less is better.** Rex runs the sessions and Claude Code does the work, so kiln holds only what neither has. Look
+  there before you build something. When one of them gains what kiln does, delete kiln's.
+- **What must hold is code, and the rest is the session's to judge.** The gate and the landing never take a model's
+  word. The text in `plugin/` tells a session what the work is for and what only kiln knows, and trusts it with the
+  rest.
+- **`plugin/` and `internal/kiln/monitors/` ship to every project**, so they name nothing of this one. `kiln init`
+  copies `plugin/` to a project's `.claude/skills/kiln/`, over what is there.
+- **Nothing stays compatible before 1.0**, which the developer declares. Change a key, a file or a format outright, with
+  no migration and no trace of the old form.
+- **The gate takes about 5 seconds, and stays that fast.** A test earns its place where it alone fails once something
+  breaks that a user would miss: break the code, and see. Tests that run git run side by side, with `t.Parallel`.
+- **The tests start neither Rex nor Claude Code**, and CI runs them on Linux, though kiln itself is for macOS. To see a
+  change work, build kiln, run `kiln init` in a scratch repository, and start a job there. That costs real sessions.
+- **Try the board as its user does**, through Rex. `rex run --focus=false -- kiln` opens it in a tab, `rex send-key`
+  presses a key, `rex send $'\e[<65;20;25M'` turns the wheel down over column 20 and line 25, and `rex capture` reads
+  the screen. Forty of those events in a row are what one gesture on a trackpad sends.
+- **Commits** are [Conventional Commits](https://www.conventionalcommits.org), with a subject under 72 characters and a
+  body that says why. The commit hook runs the checks in `lefthook.yml`, so they need no run before it. Leave pushing to
+  the developer.

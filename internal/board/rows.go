@@ -1,0 +1,248 @@
+package board
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/fwilkerson/kiln/internal/kiln"
+	"github.com/fwilkerson/kiln/internal/rex"
+)
+
+// history is how many of the things that landed or were dropped the board lists.
+const history = 30
+
+// The parts of the board, in order.
+const (
+	waiting = "WAITS ON YOU"
+	working = "AT WORK"
+	watches = "MONITORS"
+	drafts  = "SPECS TO BUILD"
+	past    = "LATELY"
+)
+
+// row is a line of the board that can be selected. One of its last five fields is set.
+type row struct {
+	part string
+	// key names the row from one look to the next.
+	key string
+
+	job     *kiln.JobNow
+	tab     *kiln.TabNow
+	monitor *kiln.MonitorNow
+	spec    string
+	event   *kiln.Event
+}
+
+// answers returns the key that answers a session's question where a person presses key on the board, or "" for none. A
+// question may have several parts, and one that takes several choices has to be confirmed.
+func (r row) answers(key string) string {
+	kind := r.asks()
+	switch {
+	case kind != "" && len(key) == 1 && key >= "1" && key <= "9":
+		return key
+	case kind == rex.Question && (key == "left" || key == "right"):
+		return key
+	case kind == rex.Question && key == "c":
+		return "enter"
+	}
+
+	return ""
+}
+
+// asks is the kind of question with numbered answers that the row's session shows, or "" for none.
+func (r row) asks() string {
+	live := r.live()
+	if live.State == rex.Blocked && (live.Kind == rex.Question || live.Kind == rex.Permission) {
+		return live.Kind
+	}
+
+	return ""
+}
+
+// detail is all there is to show of the row: the screen of an open tab, and Markdown for anything else.
+func (r row) detail(ctx context.Context, repo Repo) (string, error) {
+	switch {
+	case r.tab != nil:
+		return repo.Screen(ctx, r.tab.Block)
+	case r.job != nil && r.job.Open:
+		return repo.Screen(ctx, r.job.Block)
+	case r.job != nil:
+		return r.job.Note, nil
+	case r.spec != "":
+		return repo.Spec(ctx, r.spec)
+	case r.event != nil && r.event.Commit != "":
+		shown, err := repo.Commit(ctx, r.event.Commit)
+		return r.event.Note + "\n\n---\n\n" + kiln.Fence("text", shown), err
+	case r.event != nil:
+		return r.event.Note, nil
+	}
+
+	return about(r.monitor), nil
+}
+
+// live is what the row's session says, unless it is a job's that is not at work.
+func (r row) live() rex.Status {
+	switch {
+	case r.tab != nil:
+		return r.tab.Live
+	case r.job != nil && r.job.State == kiln.Working:
+		return r.job.Live
+	}
+
+	return rex.Status{}
+}
+
+// name is what a person calls the row.
+func (r row) name() string {
+	switch {
+	case r.monitor != nil:
+		return r.monitor.Name
+	case r.event != nil:
+		return r.event.Job
+	case r.job != nil:
+		return r.job.ID
+	case r.tab != nil:
+		return r.tab.Name
+	}
+
+	return r.spec
+}
+
+// open is whether the row shows the screen of an open tab.
+func (r row) open() bool { return r.tab != nil || r.job != nil && r.job.Open }
+
+// session is how the [Repo] and a person know the session of the row. id is "" where it has none. It is the tab of an
+// open job, since a later job may have the same name.
+func (r row) session() (id, name string) {
+	switch {
+	case r.tab != nil:
+		return r.tab.Block, r.tab.Name
+	case r.job != nil && r.job.Open:
+		return r.job.Block, r.job.ID
+	case r.job != nil:
+		return r.job.ID, r.job.ID
+	}
+
+	return "", r.name()
+}
+
+// about describes a monitor in Markdown.
+func about(m *kiln.MonitorNow) string {
+	facts := []string{"every " + brief(m.Every)}
+	if m.From != m.To {
+		facts = append(facts, fmt.Sprintf("between %d:00 and %d:00", m.From, m.To))
+	}
+
+	if m.Agent != "" {
+		facts = append(facts, "agent `"+m.Agent+"`")
+	}
+
+	if m.Lines {
+		facts = append(facts,
+			fmt.Sprintf("a session for each line that the check prints, at most %d at once", m.Sessions))
+	}
+
+	if m.Ask {
+		facts = append(facts, "lands once you accept it")
+	}
+
+	text := kiln.Fence("sh", m.Check) + "\n\n" + strings.Join(facts, " · ") + "\n\n"
+	if m.Last.Note != "" {
+		text += "## Last look\n\n" + kiln.Fence("text", m.Last.Note) + "\n\n"
+	}
+
+	if len(m.Last.Dropped) > 0 {
+		text += "## Left alone until you press r\n\n" + kiln.Fence("text", strings.Join(m.Last.Dropped, "\n")) + "\n\n"
+	}
+
+	return text + "## What a session is told\n\n" + m.Prompt
+}
+
+// brief writes a time span in one unit, such as 5m.
+func brief(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	}
+
+	return fmt.Sprintf("%dd", int(d.Hours()/24))
+}
+
+// gates returns how long the last gates that passed took, the newest last.
+func gates(log []kiln.Event, most int) []float64 {
+	var took []float64
+	for _, e := range slices.Backward(log) {
+		if e.What == kiln.Passed && len(took) < most {
+			took = append(took, e.Seconds)
+		}
+	}
+
+	slices.Reverse(took)
+	return took
+}
+
+// looks returns how a monitor's last looks ended, the newest last.
+func looks(log []kiln.Event, monitor string, most int) []string {
+	var ends []string
+	for _, e := range slices.Backward(log) {
+		if e.Job == "" && e.From == monitor && len(ends) < most {
+			ends = append(ends, e.What)
+		}
+	}
+
+	slices.Reverse(ends)
+	return ends
+}
+
+func rows(now kiln.Now) []row {
+	var all, works []row
+	add := func(waits bool, r row) {
+		if waits {
+			r.part = waiting
+			all = append(all, r)
+		} else {
+			r.part = working
+			works = append(works, r)
+		}
+	}
+
+	for i := range now.Jobs {
+		j := &now.Jobs[i]
+		if j.Waits() || !j.Over() { // one that is over is among the past already
+			add(j.Waits(), row{key: "job " + j.ID + " " + j.Started.String(), job: j})
+		}
+	}
+
+	for i := range now.Tabs {
+		t := &now.Tabs[i]
+		add(t.Waits(), row{key: "tab " + t.Block, tab: t})
+	}
+
+	all = append(all, works...)
+
+	for i := range now.Monitors {
+		all = append(all, row{part: watches, key: "monitor " + now.Monitors[i].Name, monitor: &now.Monitors[i]})
+	}
+
+	for _, s := range now.Specs {
+		all = append(all, row{part: drafts, key: "spec " + s, spec: s})
+	}
+
+	ends := []string{string(kiln.Landed), string(kiln.Done), kiln.Accepted, kiln.Dropped}
+	n := 0
+	for i, e := range slices.Backward(now.Log) {
+		if slices.Contains(ends, e.What) && n < history {
+			all = append(all, row{part: past, key: "past " + e.At.String(), event: &now.Log[i]})
+			n++
+		}
+	}
+
+	return all
+}

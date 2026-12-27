@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="kiln">
+  <style>
+    /* The attributes draw the icon for a dark page. */
+    @media (prefers-color-scheme: light) {
+      .kiln-body-1 { stop-color: #f2b632; }
+      .kiln-body-2 { stop-color: #e0941a; }
+      .kiln-body-3 { stop-color: #e5533d; }
+      .kiln-body-4 { stop-color: #b0307f; }
+      .kiln-body-5 { stop-color: #6a35cf; }
+      .kiln-firelight-2 { stop-color: #ffe9dc; }
+      .kiln-door { fill: #1a1016; }
+      .kiln-edge { stroke-opacity: .38; stroke-width: 1.8; }
+      .kiln-tile-1 { stop-color: #f6f2ff; }
+      .kiln-tile-2 { stop-color: #e9e0fb; }
+      .kiln-heat-1 { stop-opacity: .24; }
+      .kiln-rim-1 { stop-color: #d9ccf5; }
+      .kiln-rim-2 { stop-color: #b9a3e6; }
+      .kiln-frame { stroke-opacity: 1; }
+      .kiln-shadow { fill-opacity: .22; }
+    }
+  </style>
+  <defs>
+    <linearGradient id="kiln-body" gradientUnits="userSpaceOnUse" x1="54" y1="10" x2="10" y2="58">
+      <stop class="kiln-body-1" offset="0" stop-color="#f6d57a"/>
+      <stop class="kiln-body-2" offset=".28" stop-color="#e3b341"/>
+      <stop class="kiln-body-3" offset=".52" stop-color="#ff7b72"/>
+      <stop class="kiln-body-4" offset=".74" stop-color="#c2468f"/>
+      <stop class="kiln-body-5" offset="1" stop-color="#7a48d6"/>
+    </linearGradient>
+    <linearGradient id="kiln-flame" gradientUnits="userSpaceOnUse" x1="32" y1="30" x2="32" y2="57">
+      <stop class="kiln-flame-1" offset="0" stop-color="#ff5a4f"/>
+      <stop class="kiln-flame-2" offset="1" stop-color="#ff9d5c"/>
+    </linearGradient>
+    <radialGradient id="kiln-glow" gradientUnits="userSpaceOnUse" cx="32" cy="50" r="17">
+      <stop class="kiln-glow-1" offset="0" stop-color="#ff5a4f" stop-opacity=".55"/>
+      <stop class="kiln-glow-2" offset="1" stop-color="#ff5a4f" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="kiln-highlight" gradientUnits="userSpaceOnUse" x1="0" y1="4" x2="0" y2="40">
+      <stop class="kiln-highlight-1" offset="0" stop-color="#fff"/>
+      <stop class="kiln-highlight-2" offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="kiln-firelight" gradientUnits="userSpaceOnUse" x1="0" y1="28" x2="0" y2="58">
+      <stop class="kiln-firelight-1" offset="0" stop-color="#ff5a4f"/>
+      <stop class="kiln-firelight-2" offset="1" stop-color="#e6edf3"/>
+    </linearGradient>
+    <clipPath id="kiln-wall"><path d="M23.5 6H40.5V12C40.5 22 59.5 27 59.5 45.5V58H46V47A14 14 0 0 0 18 47V58H4.5V45.5C4.5 27 23.5 22 23.5 12Z"/></clipPath>
+    <linearGradient id="kiln-tile" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="64">
+      <stop class="kiln-tile-1" offset="0" stop-color="#161b22"/>
+      <stop class="kiln-tile-2" offset="1" stop-color="#05070a"/>
+    </linearGradient>
+    <radialGradient id="kiln-heat" gradientUnits="userSpaceOnUse" cx="32" cy="60" r="42">
+      <stop class="kiln-heat-1" offset="0" stop-color="#7a48d6" stop-opacity=".5"/>
+      <stop class="kiln-heat-2" offset="1" stop-color="#7a48d6" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="kiln-rim" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="64">
+      <stop class="kiln-rim-1" offset="0" stop-color="#8b949e"/>
+      <stop class="kiln-rim-2" offset="1" stop-color="#2e3135"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14.5" fill="url(#kiln-tile)"/>
+  <rect width="64" height="64" rx="14.5" fill="url(#kiln-heat)"/>
+  <rect class="kiln-frame" x=".5" y=".5" width="63" height="63" rx="14" fill="none" stroke="url(#kiln-rim)" stroke-opacity=".55"/>
+  <g transform="translate(32 32) scale(.77) translate(-32 -33.5)">
+    <ellipse class="kiln-shadow" cx="32" cy="63.2" rx="31" ry="2.2" fill="#3b1d5e" fill-opacity="0"/>
+    <path class="kiln-door" fill="#090c10" d="M18 58V47A14 14 0 0 1 46 47V58Z"/>
+    <path fill="url(#kiln-glow)" d="M18 58V47A14 14 0 0 1 46 47V58Z"/>
+    <path fill="url(#kiln-body)" d="M23.5 6H40.5V12C40.5 22 59.5 27 59.5 45.5V58H46V47A14 14 0 0 0 18 47V58H4.5V45.5C4.5 27 23.5 22 23.5 12Z"/>
+    <g clip-path="url(#kiln-wall)" fill="none">
+      <path class="kiln-edge" stroke="url(#kiln-highlight)" stroke-opacity=".7" stroke-width="2.4" d="M23.5 6H40.5V12C40.5 22 59.5 27 59.5 45.5V58H46V47A14 14 0 0 0 18 47V58H4.5V45.5C4.5 27 23.5 22 23.5 12Z"/>
+      <path stroke="url(#kiln-firelight)" stroke-opacity=".9" stroke-width="2.6" d="M18 58V47A14 14 0 0 1 46 47V58"/>
+    </g>
+    <g transform="translate(32 56) scale(.88) translate(-32 -56)">
+      <path fill="url(#kiln-flame)" transform="translate(0 -2.5)" d="M33 33C34 39 41 42 41 49.5A9 9 0 0 1 23 49.5C23 45.5 26 43.5 26.5 40C28.5 41 29.5 42.5 29.5 44C32 41 33 37 33 33Z"/>
+      <path fill="#e6edf3" transform="translate(32 54) scale(.5) translate(-32 -58.5)" d="M33 33C34 39 41 42 41 49.5A9 9 0 0 1 23 49.5C23 45.5 26 43.5 26.5 40C28.5 41 29.5 42.5 29.5 44C32 41 33 37 33 33Z"/>
+    </g>
+    <rect y="58" width="64" height="4.5" rx="1.4" fill="url(#kiln-body)"/>
+    <rect y="58" width="64" height="1" rx=".5" fill="#fff" fill-opacity=".4"/>
+  </g>
+</svg>

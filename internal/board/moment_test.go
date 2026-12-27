@@ -1,0 +1,183 @@
+package board
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/fwilkerson/kiln/internal/kiln"
+	"github.com/fwilkerson/kiln/internal/rex"
+)
+
+// desk is a board under test, with the calls that reach its sessions.
+type desk struct {
+	model
+
+	calls *[]string
+}
+
+// TestAKeyActsOnlyOnWhatIsShown checks that a key does nothing where the board changed under it. The selected row may
+// have left, or its session may ask what its text does not show yet. The key would allow what nobody read.
+func TestAKeyActsOnlyOnWhatIsShown(t *testing.T) {
+	t.Parallel()
+	d := newDesk(t, asks("alpha", "approve Bash: ls"), asks("beta", "approve Bash: git push --force"))
+	d.read()
+	d.look(asks("beta", "approve Bash: git push --force"))
+	d.read()
+	d.press("1")
+	foot := ansi.Strip(d.foot())
+	if len(*d.calls) > 0 || !strings.Contains(foot, "alpha left the board. This is beta") {
+		t.Errorf("once alpha left, 1 asks for %q, and the foot reads %q", *d.calls, foot)
+	}
+
+	d.press("1")
+	if want := []string{"press beta 1"}; !slices.Equal(*d.calls, want) {
+		t.Errorf("the second 1 asks for %q, want %q", *d.calls, want)
+	}
+
+	d.press("1")
+	d.look(asks("beta", "approve Bash: rm -rf /"))
+	d.press("1")
+	if len(*d.calls) != 1 {
+		t.Errorf("before the text of the next request is there, 1 asks for %q", (*d.calls)[1:])
+	}
+
+	d.read()
+	d.press("1")
+	if len(*d.calls) != 2 {
+		t.Error("1 does not answer the request that the text shows")
+	}
+}
+
+// TestAPermissionTakesNoWords checks that no words go to a session that asks for a permission, where return could allow
+// it, and that the developer keeps them. The foot names who gets them, since the rows move meanwhile.
+func TestAPermissionTakesNoWords(t *testing.T) {
+	t.Parallel()
+	d := newDesk(t, asks("alpha", "approve Bash: ls"))
+	works := kiln.TabNow{Block: "alpha", Name: "alpha", Live: rex.Status{State: rex.Working}}
+	d.look(works)
+	d.press("m")
+	d.press("x")
+	if foot := ansi.Strip(d.foot()); !strings.Contains(foot, "to alpha › x") {
+		t.Errorf("the foot reads %q, want who gets the words", foot)
+	}
+
+	d.look(asks("beta", "b"), asks("alpha", "approve Bash: ls"))
+	d.press("enter")
+	if text := ansi.Strip(d.draw()); len(*d.calls) > 0 || !strings.Contains(text, "to alpha › x") ||
+		!strings.Contains(text, "alpha asks for a permission") {
+		t.Errorf("the words went to a permission as %q, or are lost, or nothing says why:\n%s", *d.calls, text)
+	}
+
+	d.press("esc")
+	d.look(works)
+	d.press("m")
+	d.press("enter")
+	if want := []string{"say alpha x"}; !slices.Equal(*d.calls, want) {
+		t.Errorf("after the permission, return asks for %q, want %q", *d.calls, want)
+	}
+}
+
+// TestAnotherSessionHoldsUpNoKey checks that a key answers a session while something is still on its way to another.
+// What the foot says meanwhile stays once that arrives.
+func TestAnotherSessionHoldsUpNoKey(t *testing.T) {
+	t.Parallel()
+	d := newDesk(t, asks("alpha", "a"), asks("beta", "b"))
+	d.read()
+	next, slow := d.Update(tea.KeyPressMsg{Text: "1"})
+	next, _ = next.Update(tea.KeyPressMsg{Text: "1"})
+	d.model = next.(model)
+	refused := d.line
+	next, _ = d.Update(slow())
+	if d.model = next.(model); refused == "" || d.line != refused {
+		t.Errorf("the foot reads %q once the first key arrived, want %q", d.line, refused)
+	}
+
+	d.read()
+	next, slow = d.Update(tea.KeyPressMsg{Text: "1"})
+	next, _ = next.Update(tea.KeyPressMsg{Text: "j"})
+	d.model = next.(model)
+	d.read()
+	next, do := d.Update(tea.KeyPressMsg{Text: "1"})
+	if do == nil {
+		t.Fatalf("beta gets no key while one is on its way to alpha: %q", next.(model).line)
+	}
+
+	next, _ = next.Update(do())
+	next, _ = next.Update(slow())
+	if want := []string{"press alpha 1", "press beta 1", "press alpha 1"}; !slices.Equal(*d.calls, want) ||
+		len(next.(model).sending) > 0 {
+		t.Errorf("the keys ask for %q, want %q", *d.calls, want)
+	}
+}
+
+// TestMovingTheSelectionShowsTheRow checks that a key acts at once on a row that the developer chose once another left.
+func TestMovingTheSelectionShowsTheRow(t *testing.T) {
+	t.Parallel()
+	d := newDesk(t, asks("alpha", "a"), asks("beta", "b"), asks("gamma", "c"))
+	d.look(asks("beta", "b"), asks("gamma", "c"))
+	d.press("j")
+	d.read()
+	d.press("1")
+	if want := []string{"press gamma 1"}; !slices.Equal(*d.calls, want) {
+		t.Errorf("the keys ask for %q, want %q", *d.calls, want)
+	}
+}
+
+// TestNoReadWhileAKeyIsOnItsWay checks that the board does not read a session's screen again and again until a key has
+// arrived there.
+func TestNoReadWhileAKeyIsOnItsWay(t *testing.T) {
+	t.Parallel()
+	d := newDesk(t, asks("alpha", "a"))
+	d.read()
+	m, read := d.detail()
+	next, _ := m.Update(tea.KeyPressMsg{Text: "1"})
+	if _, again := next.Update(read()); again != nil {
+		t.Error("the board reads the screen again while the key is on its way")
+	}
+}
+
+func (d *desk) look(tabs ...kiln.TabNow) {
+	next, _ := d.took(looked{now: kiln.Now{Tabs: tabs, Open: []string{"alpha", "beta"}}})
+	d.model = next.(model)
+}
+
+// press presses a key, and has what it sends arrive.
+func (d *desk) press(key string) {
+	k := tea.Key{Text: key}
+	switch key {
+	case "enter":
+		k = tea.Key{Code: tea.KeyEnter}
+	case "esc":
+		k = tea.Key{Code: tea.KeyEscape}
+	}
+
+	next, _ := d.Update(tea.KeyPressMsg(k))
+	for d.model = next.(model); len(d.sending) > 0; d.model = next.(model) {
+		next, _ = d.Update(d.first(d.sending[0].to.key)())
+	}
+}
+
+// read has the text of the selected row arrive.
+func (d *desk) read() {
+	d.reading = false // one that began before is not run here
+	m, read := d.detail()
+	next, _ := m.Update(read())
+	d.model = next.(model)
+}
+
+// asks is a tab whose session asks for a permission.
+func asks(name, what string) kiln.TabNow {
+	return kiln.TabNow{Block: name, Name: name, Live: rex.Status{State: rex.Blocked, Kind: rex.Permission, Says: what}}
+}
+
+func newDesk(t *testing.T, tabs ...kiln.TabNow) *desk {
+	var calls []string
+	d := &desk{model: newModel(t.Context(), heard{calls: &calls}, ""), calls: &calls}
+	d.w, d.h = 100, 40
+	d.look(tabs...)
+	return d
+}

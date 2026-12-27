@@ -1,0 +1,4 @@
+{
+  "gate": ["go vet ./...", "go test ./..."],
+  "review": "/code-review medium"
+}

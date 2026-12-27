@@ -1,0 +1,1184 @@
+package kiln
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/fwilkerson/kiln/internal/rex"
+)
+
+const (
+	specs = ".kiln/specs"
+	// work holds each job's worktree. It lies in the repository, since Claude Code trusts what the developer trusted.
+	work = ".kiln/work"
+	// reports holds a file for each bug that somebody filed.
+	reports = "bugs"
+	// reopens is how often kiln goes on with a session whose tab closed before it waits for the developer.
+	reopens = 3
+	// settles is how long a landed job's tab stays open, for whoever is reading it. A job that is just starting has no
+	// tab for a moment either.
+	settles = time.Minute
+	cutOff  = "You were cut off. Go on from where you stopped."
+)
+
+// drawn is the most that Claude Code may take to show what a key or a paste did. A test shortens it.
+var drawn = time.Second
+
+// ruler matches the line across the whole tab that Claude Code draws above a question, and below it around the input.
+// Rules within a question are indented. inputTop matches the one above the input, which may also hold how many lines
+// are scrolled out of it, and the name of the session. That one stays on the screen below a question too.
+var (
+	ruler    = regexp.MustCompile(`(?m)^[─▔]{10,}$`)
+	inputTop = regexp.MustCompile(`^(?:─{10,}|─{3,} .* ─+)$`)
+)
+
+// suggested matches what Claude Code itself suggests in an input that is empty, which it draws dim. scrolled matches
+// the line above an input that shows only the end of its text.
+var (
+	suggested = regexp.MustCompile(`\x1b\[2m[^\n]*?\x1b\[0m`)
+	scrolled  = regexp.MustCompile(`^─{3,} ↑ \d+ more `)
+)
+
+// mark matches a line that Claude Code marks, as the choice of a question that a return would take. choice matches what
+// stands between the mark and the text of a numbered answer.
+var (
+	mark   = regexp.MustCompile(`(?m)^[ \t]*❯`)
+	choice = regexp.MustCompile(`^ \d+\. (?:\[.\] )?`)
+)
+
+// report matches the path of a report. fixes matches a line of a commit's message that says which reports it settles.
+var (
+	report = regexp.MustCompile(`\b` + reports + `/[^\s/,;:]+\.md\b`)
+	fixes  = regexp.MustCompile(`(?im)^fixes\b.*$`)
+)
+
+// firstChoice matches the first of a question's numbered answers.
+var firstChoice = regexp.MustCompile(`(?m)^[ ❯]*1\. `)
+
+// submitStep matches the last step of a question in Claude Code, where the screen ends with it. One paragraph on the
+// keys follows it, and the line with the name of a session that has one.
+var submitStep = regexp.MustCompile(
+	`^1\. Submit answers[ \t\r]*\n[ \t❯]*2\. Cancel[ \t\r]*\n[ \t\r]*\n(?:[ \t\r]*[^\s][^\n]*\n?)*` +
+		`\s*(?:─{10,} .* ─+\s*)?$`)
+
+var unsafe = regexp.MustCompile(`[^a-z0-9]+`)
+
+// field is where a session takes words: its input, or the marked choice of a question.
+type field struct {
+	text  string
+	input bool
+	cut   bool // whether text is only the end of what the input holds
+}
+
+// first is what a session is told as its tab opens: the job, where the session never started, and otherwise words.
+func (j *Job) first(words string) string {
+	switch {
+	case j.Session != "":
+		return words
+	case words == "" || words == cutOff:
+		return j.Prompt
+	}
+
+	return j.Prompt + "\n\n" + words
+}
+
+// Accept takes the work of a job that waits. Ready work lands. A spec whose work landed is retired: its file goes, and
+// its job with it. seen is the job as the developer saw it, so that accepting twice does not retire a spec that nobody
+// tried.
+func (r *Repo) Accept(ctx context.Context, seen Job) error {
+	j, err := r.unchanged(seen)
+	if err != nil {
+		return err
+	}
+
+	switch {
+	case j.State == Ready:
+		return r.acceptWork(ctx, j)
+	case j.State == Landed && j.Spec:
+		if err := r.retire(ctx, j); err != nil {
+			return err
+		}
+
+		return r.end(ctx, j.ID, Accepted)
+	}
+
+	return fmt.Errorf("%s is %s, so there is nothing to accept", j.ID, j.State)
+}
+
+// Build starts a session on a spec. To build a spec is to approve it, so Build first commits what the main checkout
+// holds of it. Where the spec has a job already, the session of that one hears that the spec changed.
+func (r *Repo) Build(ctx context.Context, spec string) (*Job, error) {
+	file := path.Join(specs, spec+".md")
+	changed, err := r.approve(ctx, spec, file)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := r.show(ctx, file); err != nil {
+		return nil, fmt.Errorf("neither main nor its checkout holds %s", file)
+	}
+
+	b, err := r.read()
+	if err != nil {
+		return nil, err
+	}
+
+	if j := b.Jobs[spec]; j != nil && j.Spec && changed {
+		err := r.Say(ctx, spec, "The developer changed the spec. Run `git rebase main`, read "+file+
+			" again, and build what is new.")
+		if err != nil {
+			err = fmt.Errorf("main holds the changed spec, and its session has not heard of it: %w", err)
+		}
+
+		return j, err
+	}
+
+	return r.start(ctx, Job{ID: spec, From: spec, Spec: true, Agent: "kiln:builder",
+		Prompt: "Build the spec " + file + "."}, true)
+}
+
+// Done records that the job's session found nothing to land, and why.
+//
+// It refuses while the worktree holds work, which would be lost. A report that needs no fix goes from main. The monitor
+// leaves all else that its check found alone, as after [Repo.Drop], or it would start a session on it at each look.
+func (r *Repo) Done(ctx context.Context, id, why string) error {
+	b, err := r.read()
+	if err != nil {
+		return err
+	}
+
+	j, err := b.job(id)
+	if err != nil {
+		return err
+	}
+
+	left, ahead, err := r.unlanded(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	if left+ahead != "" {
+		return errors.New("this worktree holds work to land. Commit it, and end your turn")
+	}
+
+	if report.FindString(j.Item) == j.Item && j.Item != "" {
+		unlock, err := lock(ctx, r.path("land.lock"))
+		if err != nil {
+			return err
+		}
+
+		err = r.discard(ctx, j, j.Item, "docs(bugs): delete a report that needs no fix\n\n"+why)
+		unlock()
+		if err != nil {
+			return err
+		}
+	}
+
+	return r.update(ctx, func(b *book) error {
+		j, err := b.job(id)
+		if err != nil {
+			return err
+		}
+
+		b.leave(j)
+		b.to(j, Done, why)
+		return nil
+	})
+}
+
+// Drop closes a job's tab, and deletes its work. seen is the job as the developer saw it. A monitor then leaves what
+// its check found alone, for as long as the check goes on finding it.
+func (r *Repo) Drop(ctx context.Context, seen Job) error {
+	if _, err := r.unchanged(seen); err != nil {
+		return err
+	}
+
+	return r.end(ctx, seen.ID, Dropped)
+}
+
+// Focus shows the tab of a job, and opens it again if it was closed. id may be a session's tab too. from is the
+// caller's own tab.
+func (r *Repo) Focus(ctx context.Context, id, from string) error {
+	if rex.IsBlock(id) {
+		return rex.Focus(ctx, id, from)
+	}
+
+	b, err := r.read()
+	if err != nil {
+		return err
+	}
+
+	j, err := b.job(id)
+	if err != nil {
+		return err
+	}
+
+	here, err := rex.Here(ctx, j.Block)
+	if err != nil {
+		return err
+	}
+
+	if !here {
+		prompt := ""
+		if j.State == Working {
+			prompt = cutOff
+		}
+
+		if err := r.open(ctx, j, prompt); err != nil {
+			return err
+		}
+	}
+
+	return rex.Focus(ctx, j.Block, from)
+}
+
+// Job returns a job as it is now.
+func (r *Repo) Job(id string) (Job, error) {
+	b, err := r.read()
+	if err != nil {
+		return Job{}, err
+	}
+
+	j, err := b.job(id)
+	if err != nil {
+		return Job{}, err
+	}
+
+	return *j, nil
+}
+
+// Press presses a key in a session's tab, such as "2" for the second answer to a question. It returns once the tab
+// shows what the key did.
+//
+// asked is what the session asked when the developer chose the key, and saw is what [Repo.Screen] returned then. The
+// key must not answer anything else that the session asks by now. Its status says so before its screen does, but does
+// not tell two parts of a question apart. So both have to be as they were.
+func (r *Repo) Press(ctx context.Context, block, key string, asked rex.Status, saw string) error {
+	p, err := claude(ctx, block)
+	if err != nil {
+		return err
+	}
+
+	screen, err := rex.Screen(ctx, block)
+	if err != nil {
+		return err
+	}
+
+	shown := question(saw)
+	if p.State != rex.Blocked || !p.Same(asked) || shown == "" || question(screen) != shown {
+		return errors.New("the session no longer asks what the board showed, so the key was not sent")
+	}
+
+	if err := rex.Key(ctx, block, key); err != nil {
+		return err
+	}
+
+	// The key has arrived, so a look that fails is no error. The next key looks again.
+	for start := time.Now(); err == nil && question(screen) == shown && time.Since(start) < drawn; {
+		time.Sleep(50 * time.Millisecond)
+		screen, err = rex.Screen(ctx, block)
+	}
+
+	return nil
+}
+
+// Say sends the developer's words to the session of a job, and opens its tab again if it was closed. id may be a
+// session's tab too. A session that asks a question takes the words for the answer. Say fails where the session shows
+// something that takes no words, such as a permission to give.
+func (r *Repo) Say(ctx context.Context, id, words string) error {
+	if strings.TrimSpace(words) == "" {
+		return errors.New("there are no words to send") // return alone would pick a choice
+	}
+
+	if rex.IsBlock(id) {
+		return tell(ctx, id, words)
+	}
+
+	b, err := r.read()
+	if err != nil {
+		return err
+	}
+
+	j, err := b.job(id)
+	if err != nil {
+		return err
+	}
+
+	err = tell(ctx, j.Block, words)
+	if errors.Is(err, rex.ErrGone) {
+		return r.open(ctx, j, words)
+	}
+
+	return err
+}
+
+// Settle ends each job that has been over for a minute: it closes the tab and deletes the worktree. A job whose
+// worktree holds work after all waits for the developer. Once the last tab is closed, by whomever, the Rex session that
+// kiln made for them goes too.
+func (r *Repo) Settle(ctx context.Context) error {
+	b, err := r.read()
+	if err != nil {
+		return err
+	}
+
+	var failed []error
+	for id, j := range b.Jobs {
+		if j.Over() && time.Since(j.Changed) > settles {
+			failed = append(failed, r.settle(ctx, id))
+		}
+	}
+
+	if b.Place != "" {
+		// The board settles before each look, and must not wait here while a job opens.
+		unlock, err := tryLock(ctx, r.path("tabs.lock"))
+		if err == nil && unlock != nil {
+			err = r.vacate(ctx)
+			unlock()
+		}
+
+		failed = append(failed, err)
+	}
+
+	return errors.Join(failed...)
+}
+
+// Tree is the job's worktree.
+func (r *Repo) Tree(id string) string { return filepath.Join(r.Top, work, id) }
+
+// acceptWork lands the work of a job that is Ready.
+func (r *Repo) acceptWork(ctx context.Context, j *Job) error {
+	tell, err := r.finish(ctx, j.ID, j.Said, true)
+	if err != nil {
+		return err
+	}
+
+	if tell != "" {
+		// Main moved since the work passed, and the two no longer fit.
+		return errors.Join(errors.New("the work no longer passes, so its session was told to see to it"),
+			r.Say(ctx, j.ID, tell))
+	}
+
+	b, err := r.read()
+	if err != nil {
+		return err
+	}
+
+	if now := b.Jobs[j.ID]; now != nil && now.State != Landed && now.Commit == j.Commit {
+		return errors.New(now.Note)
+	}
+
+	return nil
+}
+
+// approve commits a spec as the main checkout holds it, and reports whether main lacked that.
+func (r *Repo) approve(ctx context.Context, spec, file string) (changed bool, err error) {
+	if _, err := os.Stat(filepath.Join(r.Top, file)); err != nil {
+		return false, nil // main may hold it, while another branch is checked out
+	}
+
+	left, err := git(ctx, r.Top, "status", "--porcelain", "--untracked-files=all", "--", file)
+	if err != nil || left == "" {
+		return false, err
+	}
+
+	if on, err := git(ctx, r.Top, "symbolic-ref", "--quiet", "HEAD"); err != nil || on != trunkRef {
+		return false, fmt.Errorf("%s is not committed, and %s is not on main: commit the spec on main first", file,
+			r.Top)
+	}
+
+	if _, err := git(ctx, r.Top, "add", "--", file); err != nil {
+		return false, err
+	}
+
+	// The path leaves out what else the developer has staged.
+	_, err = git(ctx, r.Top, "commit", "--quiet", "-m", "docs("+spec+"): approve the spec", "--", file)
+	return err == nil, err
+}
+
+// checkout makes the worktree of a job on its branch, from main's tip, unless it is there.
+func (r *Repo) checkout(ctx context.Context, id string) error {
+	if r.has(id) {
+		return nil
+	}
+
+	if err := r.clear(ctx, id); err != nil {
+		return err
+	}
+
+	if err := r.hideWork(); err != nil {
+		return err
+	}
+
+	at := trunkRef
+	if _, err := git(ctx, r.Top, "rev-parse", "--verify", "--quiet", ref(id)); err == nil {
+		at = ref(id) // the worktree was deleted, and its branch was not
+	}
+
+	_, err := git(ctx, r.Top, "worktree", "add", "--force", "-B", "kiln/"+id, r.Tree(id), at)
+	return err
+}
+
+// clear deletes the worktree of a job, or what is left of it, and has git forget it.
+func (r *Repo) clear(ctx context.Context, id string) error {
+	if err := remove(r.Tree(id)); err != nil {
+		return err
+	}
+
+	list, err := git(ctx, r.Top, "worktree", "list", "--porcelain")
+	if err != nil {
+		return err
+	}
+
+	// git worktree prune would forget the developer's own worktrees too, where one is on a disk that is not there now.
+	if slices.Contains(strings.Split(list, "\n"), "worktree "+r.Tree(id)) {
+		_, err = git(ctx, r.Top, "worktree", "remove", "--force", "--force", r.Tree(id))
+	}
+
+	return err
+}
+
+// discard deletes a file from main, in a commit of its own that says why. The job's worktree must hold no work, and the
+// caller holds land.lock.
+func (r *Repo) discard(ctx context.Context, j *Job, file, why string) error {
+	tree := r.Tree(j.ID)
+	for {
+		if _, err := git(ctx, tree, "reset", "--quiet", "--hard", trunkRef); err != nil {
+			return err
+		}
+
+		if _, err := r.show(ctx, file); err != nil {
+			return nil // it is gone already, as where kiln was cut off here
+		}
+
+		landed, err := r.landWithout(ctx, tree, file, why)
+		if err != nil {
+			// The next try has to find the worktree as this one did.
+			_, reset := git(context.WithoutCancel(ctx), tree, "reset", "--quiet", "--hard", trunkRef)
+			return errors.Join(err, reset)
+		}
+
+		if landed {
+			return nil
+		}
+	}
+}
+
+// end closes a job's tab, deletes its worktree and its branch, and forgets the job.
+func (r *Repo) end(ctx context.Context, id, what string) error {
+	unlock, err := lock(ctx, r.path("tabs.lock"))
+	if err != nil {
+		return err
+	}
+
+	defer unlock()
+	return r.endLocked(ctx, id, what)
+}
+
+// endLocked is end for a caller that holds tabs.lock.
+func (r *Repo) endLocked(ctx context.Context, id, what string) error {
+	b, err := r.read()
+	if err != nil {
+		return err
+	}
+
+	j, err := b.job(id)
+	if err != nil {
+		return err
+	}
+
+	// The developer may accept a job in its own tab. This process ends with that tab, so it closes last.
+	own := j.Block != "" && j.Block == os.Getenv("KILN_BLOCK")
+	if j.Block != "" && !own {
+		if err := rex.Close(ctx, j.Block); err != nil {
+			return err
+		}
+	}
+
+	if err := r.clear(ctx, id); err != nil {
+		return err
+	}
+
+	// update-ref takes a branch that is gone already for deleted.
+	if _, err := git(ctx, r.Top, "update-ref", "-d", ref(id)); err != nil {
+		return err
+	}
+
+	err = r.update(ctx, func(b *book) error {
+		delete(b.Jobs, id)
+		if what != "" {
+			b.log(Event{What: what, Job: id, From: j.From, Note: j.Note, Commit: j.Commit})
+		}
+
+		if what == Dropped {
+			b.leave(j)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	if !own {
+		return r.vacate(ctx)
+	}
+
+	// What is left to do once this tab is closed takes a process that outlives it.
+	return errors.Join(r.soon(j.From), rex.Close(ctx, j.Block))
+}
+
+// has is whether the worktree of a job is there. A directory without .git is no worktree: git would take the checkout
+// around it for one, which is the developer's.
+func (r *Repo) has(id string) bool {
+	_, err := os.Stat(filepath.Join(r.Tree(id), ".git"))
+	return err == nil
+}
+
+// hideWork has git ignore the worktrees, with no change to the project's own .gitignore.
+func (r *Repo) hideWork() error {
+	dir := filepath.Join(r.Top, work)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+
+	return os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("*\n"), 0o644)
+}
+
+// landWithout commits the end of a file in a worktree, and lands that unless main moved.
+func (r *Repo) landWithout(ctx context.Context, tree, file, why string) (landed bool, err error) {
+	if err := r.without(ctx, tree, []string{file}, why); err != nil {
+		return false, err
+	}
+
+	head, err := git(ctx, tree, "rev-parse", "HEAD")
+	if err != nil {
+		return false, err
+	}
+
+	landed, refused, err := r.land(ctx, head)
+	if refused != "" {
+		return false, errors.New(refused)
+	}
+
+	return landed, err
+}
+
+// open opens a tab for a job, and starts its session there or goes on with it. Another kiln may have opened it since
+// the caller looked. Then the session there gets the words.
+func (r *Repo) open(ctx context.Context, j *Job, words string) error {
+	c, err := r.Config(ctx)
+	if err != nil {
+		return err
+	}
+
+	unlock, err := lock(ctx, r.path("tabs.lock"))
+	if err != nil {
+		return err
+	}
+
+	defer unlock()
+
+	b, err := r.read()
+	if err != nil {
+		return err
+	}
+
+	kept, err := b.job(j.ID)
+	if err != nil {
+		return err
+	}
+
+	if here, err := rex.Here(ctx, kept.Block); err != nil {
+		return err
+	} else if here {
+		j.Block = kept.Block
+		if words == "" || words == cutOff {
+			return nil
+		}
+
+		return tell(ctx, j.Block, words)
+	}
+
+	if err := r.checkout(ctx, j.ID); err != nil {
+		return err
+	}
+
+	place, err := r.place(ctx, b)
+	if err != nil {
+		return err
+	}
+
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+
+	// The session may start before Open returns, and its first event names its tab. A kiln that is killed in between
+	// leaves the job without a tab for a minute, and not with the old one.
+	err = r.update(ctx, func(b *book) error {
+		kept, err := b.job(j.ID)
+		if err == nil {
+			kept.Block, kept.Starts, kept.Changed = "", true, time.Now()
+		}
+
+		return err
+	})
+	if err != nil {
+		return err
+	}
+
+	// By REX_BLOCK, a hook of Rex tells each Claude Code session to rename the Rex session, and rex finds the one to
+	// rename. That one is the developer's, or is shared with other jobs. So Claude Code does not get to know its tab.
+	// [Repo.Hook] tells the session's own shell, where rex would otherwise act on a tab of the developer's.
+	tab := rex.Tab{Place: place, Label: j.ID, Dir: r.Tree(j.ID),
+		Command: `PATH="${KILN%/*}:$PATH"; KILN_BLOCK="$REX_BLOCK"; export PATH KILN_BLOCK; unset REX_BLOCK; (` +
+			c.Session + "\n) || echo '" + died + `' | "$KILN" hook`,
+		Env: map[string]string{"KILN": self, "KILN_REPO": r.Top, "KILN_JOB": j.ID, "KILN_TITLE": j.ID,
+			"KILN_AGENT": j.Agent, "KILN_EFFORT": r.effort(ctx, j.Agent), "KILN_SESSION": j.Session, "KILN_PROMPT": j.first(words)}}
+	// Once Rex has opened the tab, the book has to say so, even where the developer stops this kiln.
+	ctx = context.WithoutCancel(ctx)
+	made := b.Place
+	if place == "" {
+		made, j.Block, err = rex.New(ctx, "kiln-"+r.Name(), tab)
+	} else {
+		j.Block, err = rex.Open(ctx, tab)
+	}
+
+	if err != nil {
+		return err
+	}
+
+	return r.update(ctx, func(b *book) error {
+		b.Place = made
+		kept, err := b.job(j.ID)
+		if err == nil {
+			kept.Block, kept.Changed = j.Block, time.Now()
+		}
+
+		return err
+	})
+}
+
+// place is the ID of the Rex session where a job's tab opens, or "" where kiln has to make one. The board comes first,
+// then the developer's other work on this repository, then its other jobs, then the session that kiln made.
+func (r *Repo) place(ctx context.Context, b *book) (string, error) {
+	programs, err := rex.All(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	ours := map[string]bool{}
+	for _, j := range b.Jobs {
+		ours[j.Block] = true
+	}
+
+	const jobs, theirs, board = 1, 2, 4
+	holds := map[string]int{}
+	for _, p := range programs {
+		switch {
+		case ours[p.Block] || strings.HasPrefix(p.Dir, r.Tree("")+"/"): // a job may open more tabs in its worktree
+			holds[p.Place] |= jobs
+		case !r.holds(ctx, p.Dir):
+		case p.App == App:
+			holds[p.Place] |= board
+		default:
+			holds[p.Place] |= theirs
+		}
+	}
+
+	best := ""
+	for _, p := range programs { // in Rex's order, of which the first counts
+		if holds[p.Place] > holds[best] {
+			best = p.Place
+		}
+	}
+
+	if best != "" {
+		return best, nil
+	}
+
+	here, err := rex.Here(ctx, b.Place)
+	if err != nil || !here {
+		return "", err
+	}
+
+	return b.Place, nil
+}
+
+// retire deletes an accepted spec from main. The commit says how to print it.
+func (r *Repo) retire(ctx context.Context, j *Job) error {
+	if err := r.checkout(ctx, j.ID); err != nil {
+		return err
+	}
+
+	// Another job may hold the lock for minutes, in which this one's session may go on. So look at its work after that.
+	unlock, err := lock(ctx, r.path("land.lock"))
+	if err != nil {
+		return err
+	}
+
+	defer unlock()
+
+	left, ahead, err := r.unlanded(ctx, j.ID)
+	if err != nil {
+		return err
+	}
+
+	if left+ahead != "" {
+		return fmt.Errorf("%s holds work that has not landed: have its session finish it, or drop the job",
+			r.Tree(j.ID))
+	}
+
+	b, err := r.read()
+	if err != nil {
+		return err
+	}
+
+	if now := b.Jobs[j.ID]; now == nil || now.State != Landed {
+		return fmt.Errorf("the session of %s went back to work, so nothing was accepted", j.ID)
+	}
+
+	return r.discard(ctx, j, path.Join(specs, j.From+".md"), "docs("+j.From+"): retire the accepted spec")
+}
+
+// revive goes on with each session that was at work when its tab closed, as when the laptop restarts.
+func (r *Repo) revive(ctx context.Context) error {
+	b, err := r.read()
+	if err != nil {
+		return err
+	}
+
+	var failed []error
+	for id, j := range b.Jobs {
+		if j.State != Working || time.Since(j.Changed) < settles {
+			continue
+		}
+
+		// A rex that fails says nothing of the tab. A second session in the same worktree would do harm.
+		if here, err := rex.Here(ctx, j.Block); err != nil || here {
+			failed = append(failed, err)
+			continue
+		}
+
+		if j.Reopened < reopens {
+			if err := r.open(ctx, j, cutOff); err != nil {
+				failed = append(failed, fmt.Errorf("%s: %w", id, err))
+				continue
+			}
+		}
+
+		failed = append(failed, r.update(ctx, func(b *book) error {
+			kept, err := b.job(id)
+			if err != nil {
+				return err
+			}
+
+			if kept.Reopened++; kept.Reopened > reopens {
+				note := fmt.Sprintf("its tab closed %d times", kept.Reopened)
+				if kept.Note != "" {
+					note += ". It said last:\n\n" + kept.Note
+				}
+
+				b.to(kept, Stuck, note)
+			}
+
+			return nil
+		}))
+	}
+
+	return errors.Join(failed...)
+}
+
+// settle ends a job that is over, unless its worktree holds work.
+func (r *Repo) settle(ctx context.Context, id string) error {
+	unlock, err := lock(ctx, r.path("tabs.lock"))
+	if err != nil {
+		return err
+	}
+
+	defer unlock()
+
+	// Another kiln may have settled the job meanwhile, or the developer gave its session more to do.
+	b, err := r.read()
+	if err != nil {
+		return err
+	}
+
+	if j := b.Jobs[id]; j == nil || !j.Over() {
+		return nil
+	}
+
+	if r.has(id) {
+		left, ahead, err := r.unlanded(ctx, id)
+		if err != nil {
+			return err
+		}
+
+		if left+ahead != "" {
+			return r.update(ctx, func(b *book) error {
+				if j, err := b.job(id); err == nil && j.Over() {
+					b.to(j, Stuck, "it is over, and its worktree still holds work that main lacks. Tell its session "+
+						"to finish that, or drop the job")
+				}
+
+				return nil
+			})
+		}
+	}
+
+	return r.endLocked(ctx, id, "")
+}
+
+// start enters a job in the book, and opens its tab. A job that cannot open leaves nothing behind.
+func (r *Repo) start(ctx context.Context, j Job, review bool) (*Job, error) {
+	c, err := r.Config(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	j.Prompt += "\n\n" + howItLands(j)
+	if review && c.Review != "" {
+		tip, err := r.tip(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		j.Prompt += "\n\n" + askReview(c, tip, j)
+	}
+
+	j.State, j.Started, j.Changed = Working, time.Now(), time.Now()
+	err = r.update(ctx, func(b *book) error {
+		if there := b.Jobs[j.ID]; there != nil {
+			return fmt.Errorf("%s has a job already, which is %s: accept or drop it, or tell its session what you want",
+				j.ID, there.State)
+		}
+
+		b.Jobs[j.ID] = &j
+		b.log(Event{What: Started, Job: j.ID, From: j.From, Note: j.Item})
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if err := r.open(ctx, &j, ""); err != nil {
+		return nil, errors.Join(err, r.end(context.WithoutCancel(ctx), j.ID, ""))
+	}
+
+	return &j, nil
+}
+
+// unchanged returns a job, or an error where it is no longer as the developer saw it. A later job may have the same ID.
+func (r *Repo) unchanged(seen Job) (*Job, error) {
+	b, err := r.read()
+	if err != nil {
+		return nil, err
+	}
+
+	j, err := b.job(seen.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	if !j.Started.Equal(seen.Started) || !j.Changed.Equal(seen.Changed) {
+		return nil, fmt.Errorf("nothing was done, since %s changed, and is %s by now: look again", j.ID, j.State)
+	}
+
+	return j, nil
+}
+
+// vacate ends the Rex session that kiln made, once no tab is left in it. The caller holds tabs.lock, so that no tab is
+// about to open there.
+func (r *Repo) vacate(ctx context.Context) error {
+	b, err := r.read()
+	if err != nil || b.Place == "" {
+		return err
+	}
+
+	if gone, err := rex.Clear(ctx, b.Place); err != nil || !gone {
+		return err
+	}
+
+	return r.update(ctx, func(b *book) error { b.Place = ""; return nil })
+}
+
+// took is whether the field, which was another before a paste, holds the words now. The input may show only a part of
+// them, or a note in their place. A paste marks the choice that takes words, and that shows them whole.
+func (f field) took(words string, was field) bool {
+	if f.text == was.text || f.input {
+		return f.text != was.text
+	}
+
+	first, _, _ := strings.Cut(strings.TrimSpace(plain(words)), "\n\n")
+	return strings.Contains(squeezed(f.text), squeezed(first))
+}
+
+// Submits is whether a session's screen, without colors, ends with the last step of a question. That step only submits
+// the answers or cancels, so it drops words. The session's status names the question's first part throughout, so only
+// the screen tells.
+func Submits(screen string) bool {
+	at := strings.LastIndex(screen, "1. Submit answers")
+	return at >= 0 && submitStep.MatchString(screen[at:])
+}
+
+// askReview is the part of a session's first message that asks for the review. A session may decline a review that only
+// a hook asks for. So this names the developer's setting where the session takes its task from.
+func askReview(c Config, base string, j Job) string {
+	skill, args := c.reviewer()
+	args = strings.TrimSpace(args + " " + base + "...HEAD")
+	if j.Spec {
+		args += ", which builds the spec " + specs + "/" + j.From +
+			".md: report too where it does not do what the spec says"
+	}
+
+	return fmt.Sprintf("Once your work is committed, run the skill `%s` on it with the args `%s`. The developer asks "+
+		"for this review in .kiln/kiln.json. Fix what it finds, unless you know that a finding is wrong or not "+
+		"worth a change, and commit.", skill, args)
+}
+
+// claude returns what Claude Code says in a tab. Once it has ended there, a shell may be left, which would run what
+// kiln types.
+func claude(ctx context.Context, block string) (rex.Program, error) {
+	programs, err := rex.All(ctx)
+	if err != nil {
+		return rex.Program{}, err
+	}
+
+	at := slices.IndexFunc(programs, func(p rex.Program) bool { return p.Block == block })
+	if at < 0 {
+		return rex.Program{}, rex.ErrGone
+	}
+
+	if programs[at].App != rex.ClaudeCode {
+		return rex.Program{}, errors.New("no Claude Code runs in that tab")
+	}
+
+	return programs[at], nil
+}
+
+// fieldOf finds where a return would go on a session's screen. ok is false where that is no place for words, such as a
+// menu.
+func fieldOf(screen string) (f field, ok bool) {
+	lines := strings.Split(plain(screen), "\n")
+	end := len(lines) - 1
+	for end >= 0 && !ruler.MatchString(lines[end]) {
+		end--
+	}
+
+	top := end - 1
+	for top >= 0 && !inputTop.MatchString(lines[top]) {
+		top--
+	}
+
+	below := strings.Join(lines[end+1:], "\n")
+	marks := mark.FindAllStringIndex(below, -1)
+	// Below the input stands the developer's status line, which may start with the same sign.
+	if top >= 0 && !firstChoice.MatchString(below) {
+		text, open := strings.CutPrefix(strings.Join(lines[top+1:end], "\n"), "❯")
+		cut := scrolled.MatchString(lines[top])
+		if open || cut {
+			return field{text: strings.TrimSpace(text), input: true, cut: cut}, true
+		}
+	}
+
+	if len(marks) == 0 || Submits(below) {
+		return field{}, false
+	}
+
+	marked := below[marks[len(marks)-1][1]:]
+	if at := choice.FindStringIndex(marked); at != nil {
+		marked, _, _ = strings.Cut(marked[at[1]:], "\n\n")
+		return field{text: marked}, true
+	}
+
+	return field{}, true // a line of a question without a number, such as the one that goes on
+}
+
+// howItLands is the part of a session's first message that tells what kiln does with its work, whatever agent it runs.
+// Only a session that works on a report hears how to settle one. A build always has something to land, so only a
+// monitor's session hears of kiln done. One that is stuck must not run it, since its monitor would then leave the
+// problem alone.
+func howItLands(j Job) string {
+	text := "When you end your turn, kiln takes over: it rebases your commits on main, runs the project's gate, and " +
+		"lands them. What fails comes back to you as your next message. So commit your work, and never push or merge " +
+		"it yourself. End with a report for the developer, who did not watch you work. Its first sentence stands " +
+		"alone on their board."
+	if name := report.FindString(j.Item); name != "" && name == j.Item {
+		text += " In your commit, name each report in `" + reports + "/` that it settles, as in `Fixes: " + name +
+			"`, and kiln deletes it."
+	}
+
+	if !j.Spec {
+		text += " Where nothing needs doing, run `kiln done \"<why>\"` in the shell before you end, which closes the " +
+			"job for good. Where you are stuck, end with a report of what stopped you, and the job waits for the " +
+			"developer."
+	}
+
+	return text
+}
+
+// plain is a screen without colors, and without the spaces that end its lines.
+func plain(screen string) string {
+	lines := strings.Split(ansi.Strip(screen), "\n")
+	for i := range lines {
+		lines[i] = strings.TrimRight(lines[i], " \t\r")
+	}
+
+	return strings.Join(lines, "\n")
+}
+
+// question is the part of a session's screen that asks, without colors, or "" where it shows no numbered answers. What
+// stands above it, such as how long a command has run, changes while the question stays.
+func question(screen string) string {
+	text := strings.TrimSpace(plain(screen))
+	if rules := ruler.FindAllStringIndex(text, -1); len(rules) > 0 {
+		text = text[rules[len(rules)-1][1]:]
+	}
+
+	if !firstChoice.MatchString(text) {
+		return ""
+	}
+
+	return text
+}
+
+// ref is the full name of a job's branch, which no tag can stand in for.
+func ref(id string) string { return "refs/heads/kiln/" + id }
+
+// remove deletes a worktree, also where a program left a directory in it that cannot be written, such as Go's module
+// cache.
+func remove(dir string) error {
+	if os.RemoveAll(dir) == nil {
+		return nil
+	}
+
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, _ error) error {
+		if d != nil && d.IsDir() {
+			_ = os.Chmod(path, 0o700)
+		}
+
+		return nil
+	})
+
+	return os.RemoveAll(dir)
+}
+
+// slug makes a job's ID of a monitor's name and what it found. taken are the IDs in use.
+func slug(monitor, item string, taken func(id string) bool) string {
+	words := strings.Fields(item)
+	name := strings.Join(words[:min(4, len(words))], "-")
+	if len(words) == 1 {
+		name = strings.TrimSuffix(path.Base(item), path.Ext(item))
+	}
+
+	name = strings.Trim(unsafe.ReplaceAllString(strings.ToLower(name), "-"), "-")
+	id := strings.Trim(monitor+"-"+name[:min(40, len(name))], "-")
+	if !taken(id) {
+		return id
+	}
+
+	for n := 2; ; n++ {
+		if next := fmt.Sprintf("%s-%d", id, n); !taken(next) {
+			return next
+		}
+	}
+}
+
+// squeezed is text without its spaces and line breaks, since Claude Code wraps what it shows.
+func squeezed(text string) string { return strings.Join(strings.Fields(text), "") }
+
+// takes returns the field of a session, and whether it takes words. The status says that a session asks before the
+// screen does, so the two have to agree.
+func takes(ctx context.Context, block string) (f field, ok bool, err error) {
+	p, err := claude(ctx, block)
+	if err != nil {
+		return field{}, false, err
+	}
+
+	screen, err := rex.Screen(ctx, block)
+	if err != nil {
+		return field{}, false, err
+	}
+
+	f, ok = fieldOf(suggested.ReplaceAllString(screen, ""))
+	if p.State == rex.Blocked {
+		return f, ok && p.Kind == rex.Question && !f.input, nil
+	}
+
+	return f, ok && f.input, nil
+}
+
+// tell sends words to a session's tab. A return may also allow a command, submit the answers to a question or pick from
+// a menu. So tell presses it only once the screen shows that it sends the words.
+func tell(ctx context.Context, block, words string) error {
+	was, ok, err := takes(ctx, block)
+	if err != nil {
+		return err
+	}
+
+	if !ok {
+		return errors.New("the session shows something that takes no words, such as a permission to give: " +
+			"see to that first")
+	}
+
+	if was.cut {
+		return errors.New("the session's input holds a long text already: send or clear that in its tab first")
+	}
+
+	if was.input && strings.HasPrefix(strings.TrimSpace(words), "!") {
+		return errors.New("Claude Code would run words that start with ! as a command: do that in its tab")
+	}
+
+	left := words
+	if was.input {
+		left = unsaid(words, was.text)
+	}
+
+	if left != "" {
+		if err := rex.Paste(ctx, block, left); err != nil {
+			return err
+		}
+	}
+
+	for start := time.Now(); time.Since(start) < drawn; time.Sleep(50 * time.Millisecond) {
+		now, ok, err := takes(ctx, block)
+		if err != nil {
+			return err
+		}
+
+		if ok && now.input == was.input && (left == "" || now.took(words, was)) {
+			return rex.Key(ctx, block, "enter")
+		}
+	}
+
+	return errors.New("the session shows something that takes no words, so return was not pressed. " +
+		"Go to its tab, where your words may stand")
+}
+
+// unsaid is what is left of words after those that the input holds, where an earlier try pasted them and pressed no
+// return. Where the input holds anything else, that is all of them.
+func unsaid(words, held string) string {
+	held = squeezed(held)
+	for i := range words {
+		if squeezed(words[:i]) == held {
+			return words[i:]
+		}
+	}
+
+	if squeezed(words) == held {
+		return ""
+	}
+
+	return words
+}

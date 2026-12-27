@@ -1,0 +1,37 @@
+# This file holds the tasks for work on kiln. Run task alone to list them. lefthook.yml names the task that checks
+# each kind of file, so a commit and a developer at a terminal run the same commands.
+version: '3'
+
+tasks:
+  default:
+    silent: true
+    cmds:
+      - '{{.TASK_EXE}} --list'
+
+  gate:
+    desc: Run each check of lefthook.yml, on every file.
+    cmds:
+      - lefthook run pre-commit --no-auto-install --all-files
+
+  vet:
+    desc: Run go vet on each package.
+    cmds:
+      - go vet ./...
+
+  style:
+    desc: Fix the style of the Go files named after --, and list what is left to fix by hand.
+    cmds:
+      - go tool style {{.CLI_ARGS}}
+
+  plugin:
+    desc: Copy plugin/ to .claude/skills/kiln/, where Claude Code loads it.
+    cmds:
+      - rm -rf .claude/skills/kiln
+      - mkdir -p .claude/skills/kiln
+      - cp -R plugin/. .claude/skills/kiln/
+      - rm .claude/skills/kiln/plugin.go
+
+  test:
+    desc: Test each package.
+    cmds:
+      - go test ./...

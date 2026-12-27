@@ -1,0 +1,10 @@
+/kiln
+*.test
+/NOTES.md
+/.claude/worktrees/
+# The global ignore hides .idea/, so un-hide it. Keep only the project dictionary and the inspection profile, which
+# GoLand reads.
+!/.idea/
+/.idea/*
+!/.idea/dictionaries/
+!/.idea/inspectionProfiles/

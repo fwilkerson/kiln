@@ -1,0 +1,72 @@
+{
+  "description": "Tells kiln what a session that it started does. In any other session, each hook ends at once.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -z \"$KILN_JOB\" ] || exec \"${KILN:-kiln}\" hook",
+            "timeout": 7200
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -z \"$KILN_JOB\" ] || exec \"${KILN:-kiln}\" hook",
+            "timeout": 7200
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -z \"$KILN_JOB\" ] || exec \"${KILN:-kiln}\" hook",
+            "timeout": 7200
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -z \"$KILN_JOB\" ] || exec \"${KILN:-kiln}\" hook",
+            "timeout": 7200
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -z \"$KILN_JOB\" ] || exec \"${KILN:-kiln}\" hook",
+            "timeout": 7200
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -z \"$KILN_JOB\" ] || exec \"${KILN:-kiln}\" hook",
+            "timeout": 7200
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,246 @@
+// Package kiln starts Claude Code sessions that build specs and fix what monitors find, and lands their work on main.
+//
+// A session works in a tab of the terminal Rex, in a worktree of its own, and kiln leaves the work to it. What must
+// not depend on a model's word, kiln does itself, each time the session ends its turn:
+//
+//	turn ends ─▶ committed? ─▶ reviewed? ─▶ rebased on main ─▶ gate ─▶ monitor's check ─▶ main
+//	    ▲            │             │              │              │            │
+//	    └────────────┴─────────────┴── what is missing, as the session's next message
+//
+// Claude Code runs [Repo.Hook] at that moment, since kiln's plugin holds a Stop hook. The session still has all it
+// learned, so it takes up a failure where it stands. It asks the developer in its own tab, and waits there.
+//
+//	repo, err := kiln.Open(ctx, ".")
+//	job, err := repo.Build(ctx, "checkout") // a session starts on .kiln/specs/checkout.md
+//	err = repo.Tick(ctx)                    // each monitor that is due looks for work, and sessions start on it
+//	err = repo.Accept(ctx, *job)
+//
+// # What kiln keeps
+//
+// The directory .git/kiln holds book.json, where each job stands, and log.jsonl, a line for each thing that happened.
+// Every kiln process reads the book, changes it and writes it back under one lock, so no process holds state of its
+// own. A kiln that is killed leaves at worst a job whose tab is open or closed, and the next [Repo.Tick] goes on from
+// there.
+package kiln
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+const (
+	trunk    = "main"
+	trunkRef = "refs/heads/" + trunk
+)
+
+// defaultSession starts Claude Code, or goes on with a session of its own.
+const defaultSession = `exec claude --permission-mode auto --name "$KILN_TITLE" ` +
+	`${KILN_AGENT:+--agent "$KILN_AGENT"} ${KILN_EFFORT:+--effort "$KILN_EFFORT"} ` +
+	`${KILN_SESSION:+--resume "$KILN_SESSION"} ` +
+	`${KILN_PROMPT:+"$KILN_PROMPT"}`
+
+// hookVars name the repository of a git hook to all that the hook runs. A gate or a check that runs git would then act
+// on that repository, and not on the one it runs in.
+var hookVars = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
+	"GIT_PREFIX"}
+
+// Config is .kiln/kiln.json, which kiln reads from main's tip. So no session can change the gate its work must pass.
+type Config struct {
+	// Gate holds the commands that must pass before work lands, each run with sh -c.
+	Gate []string `json:"gate"`
+	// Review is the command that must have run on the work, such as "/code-review medium". It is a skill, and gets the
+	// commits to review after its own arguments. "" asks for none. It has no default, since kiln tells each session
+	// that the developer asks for the review.
+	Review string `json:"review"`
+	// Rounds is how often kiln sends work back before it waits for the developer. Claude Code ends a turn by itself
+	// after 8 in a row.
+	Rounds int `json:"rounds"`
+	// Session is the shell command that starts a session, or goes on with one. It gets KILN_PROMPT, KILN_TITLE,
+	// KILN_AGENT, KILN_EFFORT and KILN_SESSION, the ID of the session to go on with. KILN_BLOCK is its tab in Rex.
+	Session string `json:"session"`
+}
+
+// Repo is a git repository that kiln works in.
+type Repo struct {
+	// Top is the top directory of the repository's main checkout.
+	Top string
+	dir string
+}
+
+// reviewer splits Review into the skill's name and its arguments.
+func (c Config) reviewer() (skill, args string) {
+	skill, args, _ = strings.Cut(strings.TrimPrefix(c.Review, "/"), " ")
+	return skill, args
+}
+
+// Config reads .kiln/kiln.json at main's tip.
+func (r *Repo) Config(ctx context.Context) (Config, error) {
+	c := Config{Rounds: 5, Session: defaultSession}
+	text, err := r.show(ctx, ".kiln/kiln.json")
+	if err != nil {
+		return c, fmt.Errorf("main holds no .kiln/kiln.json: run kiln init, and commit what it writes: %w", err)
+	}
+
+	read := json.NewDecoder(strings.NewReader(text))
+	read.DisallowUnknownFields()
+	if err := read.Decode(&c); err != nil {
+		return c, fmt.Errorf(".kiln/kiln.json at main: %w", err)
+	}
+
+	if len(c.Gate) == 0 {
+		return c, errors.New(`.kiln/kiln.json at main names no "gate", the commands that must pass before work lands`)
+	}
+
+	return c, nil
+}
+
+// Name is the repository's name.
+func (r *Repo) Name() string { return filepath.Base(r.Top) }
+
+// effort is what an agent's file at main's tip sets, or "" for the developer's own. Claude Code reads that setting for
+// a subagent, and not for a whole session: https://code.claude.com/docs/en/sub-agents
+func (r *Repo) effort(ctx context.Context, agent string) string {
+	file := ".claude/agents/" + agent + ".md"
+	if name, ours := strings.CutPrefix(agent, "kiln:"); ours {
+		file = pluginDir + "/agents/" + name + ".md"
+	}
+
+	text, _ := r.show(ctx, file) // the agent may be the developer's own, or a plugin's
+	head, _, _ := strings.Cut(strings.TrimPrefix(text, "---\n"), "\n---")
+	for line := range strings.Lines(head) {
+		if value, ok := strings.CutPrefix(line, "effort:"); ok {
+			return strings.TrimSpace(value)
+		}
+	}
+
+	return ""
+}
+
+// holds is whether a folder is in one of the repository's worktrees. The folder may be gone, or in no repository.
+func (r *Repo) holds(ctx context.Context, dir string) bool {
+	if dir == "" {
+		return false
+	}
+
+	common, err := gitDir(ctx, dir)
+	return err == nil && filepath.Join(common, "kiln") == r.dir
+}
+
+// list names the files in a directory at main's tip.
+func (r *Repo) list(ctx context.Context, dir string) ([]string, error) {
+	out, err := git(ctx, r.Top, "ls-tree", "--name-only", trunkRef, dir+"/")
+	if err != nil || out == "" {
+		return nil, err
+	}
+
+	return strings.Split(out, "\n"), nil
+}
+
+// show returns a file at main's tip.
+func (r *Repo) show(ctx context.Context, path string) (string, error) {
+	return git(ctx, r.Top, "show", trunkRef+":"+path)
+}
+
+func (r *Repo) tip(ctx context.Context) (string, error) {
+	return git(ctx, r.Top, "rev-parse", trunkRef)
+}
+
+// Open finds the repository that holds dir, which may be in one of its worktrees.
+func Open(ctx context.Context, dir string) (*Repo, error) {
+	common, err := gitDir(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+
+	r := &Repo{Top: filepath.Dir(common), dir: filepath.Join(common, "kiln")}
+	return r, os.MkdirAll(r.dir, 0o755)
+}
+
+// git runs git in dir, and returns what it prints without the last line break.
+func git(ctx context.Context, dir string, args ...string) (string, error) {
+	var out, failed bytes.Buffer
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, &out, &failed
+	// A git hook that runs kiln sets GIT_DIR, which would win over dir.
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(failed.String()+out.String()))
+	}
+
+	return strings.TrimSuffix(out.String(), "\n"), nil
+}
+
+// gitDir is the .git directory of the repository that holds dir. All worktrees of a repository share it.
+func gitDir(ctx context.Context, dir string) (string, error) {
+	return git(ctx, dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+}
+
+// lock takes the lock file at path, and waits for it until ctx ends. The lock goes when the process does.
+func lock(ctx context.Context, path string) (unlock func(), err error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+
+	for {
+		if unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) == nil {
+			return func() { f.Close() }, nil
+		}
+
+		select {
+		case <-ctx.Done():
+			f.Close()
+			return nil, fmt.Errorf("another kiln holds %s: %w", path, ctx.Err())
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+// script runs a shell command in dir. Once ctx ends, it kills all that the command started. The command does not learn
+// which job it runs for, since a kiln that it starts, as in a test, would act on that job.
+func script(ctx context.Context, dir, command string, out, failed io.Writer, env ...string) error {
+	cmd := exec.CommandContext(ctx, "sh", "-c", command)
+	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, out, failed
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool {
+		name, _, _ := strings.Cut(v, "=")
+		return slices.Contains(hookVars, name) || name == "KILN" || strings.HasPrefix(name, "KILN_")
+	})
+
+	cmd.Env = append(cmd.Env, env...)
+	cmd.SysProcAttr = &unix.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return unix.Kill(-cmd.Process.Pid, unix.SIGKILL) }
+	cmd.WaitDelay = time.Second
+	err := cmd.Run()
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case errors.Is(err, exec.ErrWaitDelay):
+		return nil // the command passed, and left a program running
+	}
+
+	return err
+}
+
+// tryLock takes the lock file at path, or returns no unlock where another kiln holds it.
+func tryLock(ctx context.Context, path string) (unlock func(), err error) {
+	soon, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+	unlock, err = lock(soon, path)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil, nil
+	}
+
+	return unlock, err
+}

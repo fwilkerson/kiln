@@ -1,0 +1,229 @@
+package board
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/fwilkerson/kiln/internal/kiln"
+	"github.com/fwilkerson/kiln/internal/rex"
+)
+
+// TestAFailureStaysUntilRead checks that the developer reads that words to one session failed, though they were writing
+// to another that takes none.
+func TestAFailureStaysUntilRead(t *testing.T) {
+	t.Parallel()
+	d := newDesk(t, atWork("alpha"), asks("beta", "b"))
+	d.repo = heard{calls: d.calls, deaf: errors.New("no input")}
+	d.press("j")
+	d.press("m")
+	d.press("x")
+	next, do := d.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	for _, k := range []tea.Key{{Text: "k"}, {Text: "m"}} {
+		next, _ = next.Update(tea.KeyPressMsg(k))
+	}
+
+	next, _ = next.Update(do())
+	next, _ = next.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	if foot := ansi.Strip(next.(model).foot()); !strings.Contains(foot, "your words were not sent") {
+		t.Errorf("the foot reads %q, want that the words were not sent", foot)
+	}
+}
+
+// TestAfterMNoLetterIsAKey checks that what follows m is words, whatever the board shows as m is pressed. Each letter
+// would otherwise be a key, and a 1 would allow a command.
+func TestAfterMNoLetterIsAKey(t *testing.T) {
+	t.Parallel()
+	ls := asks("alpha", "approve Bash: ls")
+	for name, before := range map[string]func(d *desk){
+		"a permission": func(*desk) {},
+		"a session that left": func(d *desk) {
+			d.look(asks("alpha", "approve Bash: ls"), asks("beta", "b"))
+			d.press("j")
+			d.look(ls)
+		},
+		"the help": func(d *desk) { d.press("?") },
+		"a last step": func(d *desk) {
+			d.look(kiln.TabNow{Block: "alpha", Name: "alpha", Live: rex.Status{State: rex.Blocked, Kind: rex.Question}})
+			d.repo = heard{calls: d.calls, screen: "  ❯ 1. Submit answers\n    2. Cancel\n\n  enter to select\n"}
+		},
+		"a monitor": func(d *desk) {
+			next, _ := d.took(looked{now: kiln.Now{Monitors: []kiln.MonitorNow{{Monitor: kiln.Monitor{Name: "bugs"}}}}})
+			d.model = next.(model)
+		},
+		"a question of the board": func(d *desk) {
+			next, _ := d.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{{Job: kiln.Job{ID: "a", State: kiln.Ready}}}}})
+			d.model = next.(model)
+			d.press("x") // which tells that alpha left
+			d.press("x")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := newDesk(t, ls)
+			d.read()
+			before(d)
+			d.read()
+			for _, key := range []string{"m", "1", "y", "q"} {
+				d.press(key)
+			}
+
+			if text := ansi.Strip(d.draw()); len(*d.calls) > 0 || !strings.Contains(text, "› 1yq") {
+				t.Errorf("after m, 1yq asks for %q, and the board shows:\n%s", *d.calls, text)
+			}
+		})
+	}
+}
+
+// TestNoRowForAClosedTab checks that words do not keep a session on the board whose tab is closed.
+func TestNoRowForAClosedTab(t *testing.T) {
+	t.Parallel()
+	d := newDesk(t, atWork("alpha"))
+	for _, key := range []string{"m", "x", "esc"} {
+		d.press(key)
+	}
+
+	next, _ := d.took(looked{now: kiln.Now{}})
+	if rows := next.(model).rows; len(rows) > 0 {
+		t.Errorf("the board still holds %d rows", len(rows))
+	}
+}
+
+// TestPastedWordsArrive checks that text which is pasted after m is sent like text that is typed.
+func TestPastedWordsArrive(t *testing.T) {
+	t.Parallel()
+	d := newDesk(t, atWork("alpha"))
+	d.press("m")
+	next, _ := d.Update(tea.PasteMsg{Content: "two\nlines"})
+	d.model = next.(model)
+	d.press("enter")
+	if want := []string{"say alpha two lines"}; !slices.Equal(*d.calls, want) {
+		t.Errorf("a paste asks for %q, want %q", *d.calls, want)
+	}
+}
+
+// TestTheNextRowGetsNoKeyAfterWords checks that a key after words to a session that left does not answer another one.
+// The developer has to hear first that it took the place on the board.
+func TestTheNextRowGetsNoKeyAfterWords(t *testing.T) {
+	t.Parallel()
+	for _, open := range []bool{true, false} {
+		d := newDesk(t, atWork("alpha"), asks("beta", "b"))
+		d.press("j")
+		now := kiln.Now{Tabs: []kiln.TabNow{asks("beta", "b")}}
+		if open {
+			now.Open = []string{"alpha"}
+		}
+
+		next, _ := d.took(looked{now: now})
+		d.model = next.(model)
+		d.read()
+		d.press("m")
+		d.press("esc")
+		for range 2 {
+			next, _ = d.took(looked{now: now})
+			d.model = next.(model)
+			d.read()
+		}
+
+		if d.press("1"); len(*d.calls) > 0 {
+			t.Errorf("with alpha's tab open: %t, 1 asks for %q", open, *d.calls)
+		}
+	}
+}
+
+// TestWordsAreForOneJob checks that words do not go to a later job of the same name.
+func TestWordsAreForOneJob(t *testing.T) {
+	t.Parallel()
+	d := newDesk(t)
+	look := func(started time.Time) {
+		j := kiln.Job{ID: "bugs", State: kiln.Working, Started: started}
+		next, _ := d.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{{Job: j}}}})
+		d.model = next.(model)
+	}
+
+	look(time.Unix(1, 0))
+	d.press("m")
+	d.press("x")
+	look(time.Unix(2, 0))
+	d.press("enter")
+	if text := ansi.Strip(d.draw()); len(*d.calls) > 0 || !strings.Contains(text, "› x") {
+		t.Errorf("the words went out as %q, or are gone:\n%s", *d.calls, text)
+	}
+}
+
+// TestWordsReachASessionThatEndedItsTurn checks that words still go to a session which is no job once its turn ends,
+// though it leaves the board then. Until they are sent, its row stays.
+func TestWordsReachASessionThatEndedItsTurn(t *testing.T) {
+	t.Parallel()
+	d := newDesk(t, atWork("alpha"), atWork("beta"))
+	d.press("m")
+	d.press("x")
+	d.look(atWork("beta"))
+	d.press("esc")
+	d.look(atWork("beta"))
+	d.press("m")
+	d.press("enter")
+	if want := []string{"say alpha x"}; !slices.Equal(*d.calls, want) {
+		t.Errorf("the words go out as %q, want %q", *d.calls, want)
+	}
+
+	if d.look(atWork("beta")); len(d.rows) != 1 {
+		t.Errorf("the board holds %d rows, want alpha gone once its words are sent", len(d.rows))
+	}
+}
+
+// TestWordsStayWithTheirSession checks that words which were not sent wait for m on their own session, and go to no
+// other.
+func TestWordsStayWithTheirSession(t *testing.T) {
+	t.Parallel()
+	d := newDesk(t, atWork("alpha"), atWork("beta"))
+	for _, key := range []string{"m", "x", "esc", "j", "m", "y", "enter", "k", "m", "enter"} {
+		d.press(key)
+	}
+
+	if want := []string{"say beta y", "say alpha x"}; !slices.Equal(*d.calls, want) {
+		t.Errorf("the words go out as %q, want %q", *d.calls, want)
+	}
+}
+
+// TestWordsThatFailJoinTheLine checks that words which a session did not take are there again with those that the
+// developer has written to it since.
+func TestWordsThatFailJoinTheLine(t *testing.T) {
+	t.Parallel()
+	for _, open := range []bool{true, false} {
+		d := newDesk(t, atWork("alpha"))
+		d.repo = heard{calls: d.calls, deaf: errors.New("no input")}
+		d.press("m")
+		d.press("x")
+		next, do := d.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		d.model = next.(model)
+		keys := []tea.Key{{Text: "m"}, {Text: "y"}}
+		if !open {
+			keys = append(keys, tea.Key{Code: tea.KeyEscape})
+		}
+
+		for _, k := range keys {
+			next, _ = d.Update(tea.KeyPressMsg(k))
+			d.model = next.(model)
+		}
+
+		next, _ = d.Update(do())
+		d.model = next.(model)
+		if !open {
+			d.press("m")
+		}
+
+		if got := d.input.Value(); got != "x y" {
+			t.Errorf("with the line open: %t, it holds %q, want both messages", open, got)
+		}
+	}
+}
+
+func atWork(name string) kiln.TabNow {
+	return kiln.TabNow{Block: name, Name: name, Live: rex.Status{State: rex.Working}}
+}

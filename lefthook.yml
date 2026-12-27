@@ -1,0 +1,23 @@
+# This file names each check of a change, and the files that need it. Each check is a task of Taskfile.yml.
+# git runs the checks of the staged files on each commit, once lefthook install has run in the clone.
+pre-commit:
+  jobs:
+    # The hook fixes the staged files, and adds each fix to the commit.
+    - name: style
+      glob: "*.go"
+      run: task style -- {staged_files}
+      stage_fixed: true
+
+    # This repository uses its own plugin, so it holds the copy that kiln init writes to a project.
+    - name: plugin
+      glob: "plugin/**"
+      run: task plugin && git add .claude/skills/kiln
+
+    - name: vet
+      glob: ["*.go", "go.mod", "go.sum"]
+      run: task vet
+
+    # Go's cache keys a result on PATH, and git puts GIT_EXEC_PATH first on a hook's PATH. Without it, the hook reuses a
+    # terminal's run.
+    - name: test
+      run: PATH="${PATH#"${GIT_EXEC_PATH:-}:"}" task test

@@ -1,0 +1,218 @@
+// Command kiln starts Claude Code sessions that build specs and fix what monitors find. It lands their work on main
+// once the project's checks pass. Each session works in a tab of the terminal Rex, where you can watch it and talk to
+// it.
+//
+//	kiln init              # writes .kiln/ and kiln's plugin for Claude Code, for you to commit
+//	kiln                   # the board: what waits on you, what is at work, and how the project does
+//	kiln build checkout    # a session builds .kiln/specs/checkout.md
+//	kiln on                # monitors look for work on their schedule
+//
+// kiln exits with 2 for a command line it cannot read, and with 1 for a command that fails.
+package main
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"slices"
+	"strings"
+	"syscall"
+
+	"github.com/fwilkerson/kiln/internal/board"
+	"github.com/fwilkerson/kiln/internal/kiln"
+)
+
+const usage = `kiln builds specs and maintains a codebase, with Claude Code sessions in tabs of Rex.
+
+  kiln                    show the board
+  kiln status             print the board once
+  kiln build <spec>       commit .kiln/specs/<spec>.md, and have a session build it, or build what changed in it
+  kiln run <monitor>      have a monitor look for work now, and start sessions on what it finds
+  kiln accept <job>       land work that waits for you, or retire a spec whose work you tried
+  kiln drop <job>         close a job's tab, and delete its work
+  kiln say <job> <words>  tell a job's session something, or the session of a tab that kiln status lists
+  kiln on [<monitor>]     run what is due every 5 minutes, by launchd; or let one monitor look again
+  kiln off [<monitor>]    stop that; or keep one monitor from looking
+  kiln add [<monitor>]    copy a monitor that kiln ships into .kiln/monitors/; or list them
+  kiln init               write .kiln/, and kiln's plugin into .claude/skills/kiln/; again after an upgrade
+
+A session and launchd run these:
+
+  kiln done <why>         end a job that has nothing to land
+  kiln hook               take an event of a session from Claude Code, on standard input
+  kiln tick [<monitor>]   do what is due, once; or what follows as a job of a monitor ends
+`
+
+var errUsage = errors.New("run kiln help for what each command takes")
+
+// helps are the words that print the usage.
+var helps = []string{"help", "-h", "--help"}
+
+var commands = map[string]command{
+	"": {0, 0, func(ctx context.Context, r *kiln.Repo, _ []string) error {
+		return board.Show(ctx, r, os.Getenv("REX_BLOCK"))
+	}},
+	"status": {0, 0, func(ctx context.Context, r *kiln.Repo, _ []string) error {
+		now, err := r.Now(ctx)
+		if err == nil {
+			board.Print(os.Stdout, now)
+		}
+
+		return err
+	}},
+	"build": {1, 1, func(ctx context.Context, r *kiln.Repo, args []string) error {
+		j, err := r.Build(ctx, args[0])
+		if err == nil {
+			fmt.Printf("%s: a session builds it, in the tab %s\n", args[0], j.ID)
+		}
+
+		return err
+	}},
+	"run": {1, 1, func(ctx context.Context, r *kiln.Repo, args []string) error {
+		w, err := r.Run(ctx, args[0])
+		if err == nil {
+			fmt.Printf("%s: %s %s\n", args[0], w.What, w.Note)
+		}
+
+		return err
+	}},
+	"accept": {1, 1, onJob((*kiln.Repo).Accept)},
+	"drop":   {1, 1, onJob((*kiln.Repo).Drop)},
+	"say": {2, -1, func(ctx context.Context, r *kiln.Repo, args []string) error {
+		return r.Say(ctx, args[0], strings.Join(args[1:], " "))
+	}},
+	"on":   {0, 1, func(ctx context.Context, r *kiln.Repo, args []string) error { return r.On(ctx, first(args)) }},
+	"off":  {0, 1, func(ctx context.Context, r *kiln.Repo, args []string) error { return r.Off(ctx, first(args)) }},
+	"add":  {0, 1, add},
+	"init": {0, 0, start},
+	"done": {1, -1, func(ctx context.Context, r *kiln.Repo, args []string) error {
+		return r.Done(ctx, os.Getenv("KILN_JOB"), strings.Join(args, " "))
+	}},
+	"hook": {0, 0, func(ctx context.Context, r *kiln.Repo, _ []string) error {
+		return r.Hook(ctx, os.Getenv("KILN_JOB"), os.Stdin, os.Stdout)
+	}},
+	"tick": {0, 1, func(ctx context.Context, r *kiln.Repo, args []string) error {
+		if len(args) > 0 {
+			return r.Follow(ctx, args[0])
+		}
+
+		return r.Tick(ctx)
+	}},
+}
+
+// command runs with the words after its name. least and most bound how many it takes, and most < 0 is no bound.
+type command struct {
+	least, most int
+	run         func(ctx context.Context, r *kiln.Repo, args []string) error
+}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	err := run(ctx, os.Args[1:], os.Stdout)
+	switch {
+	case errors.Is(err, errUsage):
+		fmt.Fprintln(os.Stderr, "kiln:", err)
+		os.Exit(2)
+	case err != nil:
+		fmt.Fprintln(os.Stderr, "kiln:", err)
+		os.Exit(1)
+	}
+}
+
+func add(_ context.Context, r *kiln.Repo, args []string) error {
+	if len(args) == 0 {
+		fmt.Println("kiln ships " + strings.Join(kiln.Shipped(), ", "))
+		return nil
+	}
+
+	file, err := r.Add(args[0])
+	if err == nil {
+		fmt.Printf("wrote %s: read it, change what you like, and commit it\n", file)
+	}
+
+	return err
+}
+
+func first(args []string) string {
+	if len(args) == 0 {
+		return ""
+	}
+
+	return args[0]
+}
+
+// onJob is a command that does something with the job it names, as that is now.
+func onJob(do func(*kiln.Repo, context.Context, kiln.Job) error) func(context.Context, *kiln.Repo, []string) error {
+	return func(ctx context.Context, r *kiln.Repo, args []string) error {
+		j, err := r.Job(args[0])
+		if err != nil {
+			return err
+		}
+
+		return do(r, ctx, j)
+	}
+}
+
+// parse finds the command that a command line names, and the words that it runs with.
+func parse(args []string) (c command, rest []string, err error) {
+	name := first(args)
+	c, ok := commands[name]
+	if !ok {
+		return c, nil, fmt.Errorf("no command is named %s: %w", name, errUsage)
+	}
+
+	rest = args[min(1, len(args)):]
+	if len(rest) < c.least || c.most >= 0 && len(rest) > c.most {
+		return c, nil, fmt.Errorf("kiln %s takes other words than %q: %w", name, rest, errUsage)
+	}
+
+	return c, rest, nil
+}
+
+func run(ctx context.Context, args []string, out io.Writer) error {
+	if slices.Contains(helps, first(args)) {
+		fmt.Fprint(out, usage)
+		return nil
+	}
+
+	c, rest, err := parse(args)
+	if err != nil {
+		return err
+	}
+
+	dir, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+
+	// A session may be in another repository as it ends its turn.
+	if name := first(args); name == "hook" || name == "done" {
+		dir = cmp.Or(os.Getenv("KILN_REPO"), dir)
+	}
+
+	r, err := kiln.Open(ctx, dir)
+	if err != nil {
+		return err
+	}
+
+	return c.run(ctx, r, rest)
+}
+
+func start(ctx context.Context, r *kiln.Repo, _ []string) error {
+	wrote, err := r.Init()
+	if err != nil {
+		return err
+	}
+
+	fmt.Printf("wrote %s\n\nRead them, and commit them on main. Then:\n", strings.Join(wrote, ", "))
+	fmt.Println("  claude, once, to trust this folder. Claude Code uses no plugin of a folder before that")
+	fmt.Println("  /kiln:shape in Claude Code writes a spec with you, and /kiln:bug files a bug")
+	fmt.Println("  kiln on has the monitors look for work, and kiln add lists more of them")
+	fmt.Println("  kiln shows the board")
+	return nil
+}

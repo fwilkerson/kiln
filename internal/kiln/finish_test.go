@@ -1,0 +1,432 @@
+package kiln
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// fixed is what a session does that fixes the bug of [repoWithJob].
+var fixed = map[string]string{"page.go": "package shop\n", "bugs/gone.md": ""}
+
+// said is what a session says last.
+const said = "I fixed it."
+
+// TestFinishAsMainMoves checks that work passes the gate together with what the developer committed to main while the
+// gate ran.
+func TestFinishAsMainMoves(t *testing.T) {
+	t.Parallel()
+	ran := filepath.Join(t.TempDir(), "ran")
+	r, job := shop(t, Config{}, "")
+	move := "echo >> '" + ran + "'; cd '" + r.Top + "'; [ -e pay.go ] || { echo 'package shop' > pay.go; " +
+		"git add pay.go; git commit --quiet -m 'feat: pay'; }"
+	config(t, r, Config{Gate: []string{move}})
+	commit(t, r.Tree(job), fixed)
+	if tell, j := finish(t, r, job, false); tell != "" || j.State != Landed {
+		t.Fatalf("the job is %s (%s), and its session is told %q", j.State, j.Note, tell)
+	}
+
+	for _, file := range []string{"page.go", "pay.go"} {
+		if _, err := r.show(t.Context(), file); err != nil {
+			t.Errorf("main lacks %s", file)
+		}
+	}
+
+	if n := lines(t, ran); n != 2 {
+		t.Errorf("the gate ran %d times, want once more after main moved", n)
+	}
+}
+
+// TestFinishBesideAnotherBranch checks that work lands while the developer has another branch checked out, and leaves
+// their files alone.
+func TestFinishBesideAnotherBranch(t *testing.T) {
+	t.Parallel()
+	r, job := shop(t, Config{Gate: []string{"true"}}, "")
+	run(t, r.Top, "switch", "--quiet", "-c", "feature")
+	commit(t, r.Tree(job), fixed)
+	if tell, j := finish(t, r, job, false); tell != "" || j.State != Landed {
+		t.Fatalf("the job is %s (%s), and its session is told %q", j.State, j.Note, tell)
+	}
+
+	if _, err := r.show(t.Context(), "page.go"); err != nil {
+		t.Errorf("main lacks the work: %v", err)
+	}
+
+	if left, err := git(t.Context(), r.Top, "status", "--porcelain", "--untracked-files=no"); err != nil || left != "" {
+		t.Errorf("the checkout of the other branch has changed: %s (%v)", left, err)
+	}
+}
+
+// TestFinishDeletesReports checks that the reports which a commit names as fixed go from main with the fix, and no
+// others.
+func TestFinishDeletesReports(t *testing.T) {
+	t.Parallel()
+	r, job := shop(t, Config{Gate: []string{"true"}}, "")
+	commit(t, r.Top, map[string]string{"bugs/same.md": "# Same\n", "bugs/other.md": "# Other\n"})
+	put(t, r.Tree(job), "page.go", "package shop\n")
+	run(t, r.Tree(job), "add", "--all")
+	run(t, r.Tree(job), "commit", "--quiet", "-m",
+		"fix: keep the page\n\nIt leaves bugs/other.md.\n\nFixes: bugs/gone.md, bugs/same.md, bugs/never.md")
+	if tell, j := finish(t, r, job, false); tell != "" || j.State != Landed {
+		t.Fatalf("the job is %s (%s), and its session is told %q", j.State, j.Note, tell)
+	}
+
+	if left, err := git(t.Context(), r.Top, "ls-files", "bugs"); err != nil || left != "bugs/other.md" {
+		t.Errorf("main holds the reports %q (%v), want only bugs/other.md", left, err)
+	}
+}
+
+// TestFinishGivesUp checks that a session which tries something new each time is sent back no more often than the
+// project allows.
+func TestFinishGivesUp(t *testing.T) {
+	t.Parallel()
+	r, job := shop(t, Config{Gate: []string{"false"}, Rounds: 2}, "")
+	for i := range 3 {
+		commit(t, r.Tree(job), map[string]string{"page.go": fmt.Sprintf("package shop // try %d\n", i)})
+		tell, j := finish(t, r, job, false)
+		if waits := i == 2; waits != (tell == "") || waits != (j.State == Stuck) {
+			t.Errorf("after try %d the job is %s, and its session is told %q", i+1, j.State, tell)
+		}
+	}
+}
+
+// TestFinishKeepsTheDevelopersChanges checks that work waits where it would write over what the developer has not
+// committed.
+func TestFinishKeepsTheDevelopersChanges(t *testing.T) {
+	t.Parallel()
+	r, job := shop(t, Config{Gate: []string{"true"}}, "")
+	commit(t, r.Tree(job), fixed)
+	put(t, r.Top, ".git/info/exclude", "page.go\n") // git writes over an ignored file, unless it is told not to
+	put(t, r.Top, "page.go", "package mine\n")
+	if tell, j := finish(t, r, job, false); tell != "" || j.State != Ready || !strings.Contains(j.Note, "page.go") {
+		t.Errorf("the job is %s with the note %q, and its session is told %q", j.State, j.Note, tell)
+	}
+
+	mine := filepath.Join(r.Top, "page.go")
+	if text, err := os.ReadFile(mine); err != nil || string(text) != "package mine\n" {
+		t.Errorf("the developer's file holds %q (%v)", text, err)
+	}
+
+	if err := os.Remove(mine); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, j := finish(t, r, job, true); j.State != Landed {
+		t.Errorf("with the change gone, the accepted job is %s: %s", j.State, j.Note)
+	}
+}
+
+// TestFinishLands checks a job's way to main. It waits while its session has only words to show, and then its work
+// lands, in the developer's checkout too.
+func TestFinishLands(t *testing.T) {
+	t.Parallel()
+	r, job := shop(t, Config{Gate: []string{"test -e page.go"}, Review: "/code-review"}, "")
+	if tell, j := finish(t, r, job, false); tell != "" || j.State != Asks || j.Note != said {
+		t.Errorf("with no work, the job is %s with the note %q, and its session is told %q", j.State, j.Note, tell)
+	}
+
+	commit(t, r.Tree(job), fixed)
+	review(t, r, job)
+	tell, j := finish(t, r, job, false)
+	if tell != "" || j.State != Landed {
+		t.Fatalf("the job is %s and its session is told %q, want it landed", j.State, tell)
+	}
+
+	if tip, err := r.tip(t.Context()); err != nil || j.Commit != tip {
+		t.Errorf("the job landed as %q, but main is at %q (%v)", j.Commit, tip, err)
+	}
+
+	if text, err := r.show(t.Context(), "page.go"); err != nil || text+"\n" != fixed["page.go"] {
+		t.Errorf("main holds page.go as %q (%v)", text, err)
+	}
+
+	if _, err := os.Stat(filepath.Join(r.Top, "page.go")); err != nil {
+		t.Errorf("the checkout of main lacks the work: %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(r.Top, "bugs", "gone.md")); err == nil {
+		t.Error("the checkout of main still holds the report that the work deleted")
+	}
+
+	if j.Reviewed {
+		t.Error("what the session does next would land without a review")
+	}
+
+	// The session says something more in its tab, which stays open.
+	if tell, j := finish(t, r, job, false); tell != "" || j.State != Landed {
+		t.Errorf("after another turn the job is %s and its session is told %q, want it landed still", j.State, tell)
+	}
+}
+
+// TestFinishLandsAfterAKill checks that a job is known as landed where kiln was killed right after it moved main.
+func TestFinishLandsAfterAKill(t *testing.T) {
+	t.Parallel()
+	r, job := shop(t, Config{Gate: []string{"true"}}, "")
+	commit(t, r.Tree(job), fixed)
+	run(t, r.Tree(job), "rebase", "--quiet", trunk)
+	run(t, r.Top, "merge", "--quiet", "--ff-only", "kiln/"+job)
+	tip, err := r.tip(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := r.update(t.Context(), func(b *book) error { b.Jobs[job].Passed = tip; return nil }); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, j := finish(t, r, job, false); j.State != Landed || j.Commit != tip {
+		t.Errorf("the job is %s with the commit %q, want it landed as %s", j.State, j.Commit, tip)
+	}
+}
+
+// TestFinishLandsOnlyWhatPassed checks that main gets no commit that a session makes while the gate runs. Work that
+// passes only with a file that main would lack does not land either.
+func TestFinishLandsOnlyWhatPassed(t *testing.T) {
+	t.Parallel()
+	r, job := shop(t, Config{Gate: []string{"echo 'package shop' > late.go; git add late.go; git commit -qm late"}}, "")
+	commit(t, r.Tree(job), fixed)
+	if _, j := finish(t, r, job, false); j.State != Landed {
+		t.Fatalf("the job is %s: %s", j.State, j.Note)
+	}
+
+	if _, err := r.show(t.Context(), "late.go"); err == nil {
+		t.Error("main holds a commit that never passed the gate")
+	}
+
+	config(t, r, Config{Gate: []string{"touch made.go"}})
+	if tell, _ := finish(t, r, job, false); !strings.Contains(tell, "made.go") {
+		t.Errorf("the session is told %q, want the file that only its worktree holds", tell)
+	}
+}
+
+// TestFinishSendsBack checks that main keeps out work that is not ready for it, and that the session is told why.
+func TestFinishSendsBack(t *testing.T) {
+	t.Parallel()
+	pass := Config{Gate: []string{"true"}}
+	for _, c := range []struct {
+		name   string
+		config Config
+		work   func(t *testing.T, r *Repo, tree string)
+		want   string
+	}{
+		{"a change that is not committed", pass, func(t *testing.T, _ *Repo, tree string) {
+			commit(t, tree, fixed)
+			put(t, tree, "notes.txt", "to do\n")
+		}, "notes.txt"},
+		{"no review", Config{Gate: pass.Gate, Review: "/code-review high"}, func(t *testing.T, _ *Repo, tree string) {
+			commit(t, tree, fixed)
+		}, "/code-review high"},
+		{"a conflict with main", pass, func(t *testing.T, r *Repo, tree string) {
+			commit(t, tree, fixed)
+			commit(t, r.Top, map[string]string{"page.go": "package other\n"})
+		}, "page.go"},
+		{"a gate that fails", Config{Gate: []string{"true", "echo page.go:7 is wrong; exit 3"}},
+			func(t *testing.T, _ *Repo, tree string) { commit(t, tree, fixed) }, "page.go:7 is wrong"},
+		{"work on another branch", pass, func(t *testing.T, _ *Repo, tree string) {
+			run(t, tree, "switch", "--quiet", "-c", "fix")
+			commit(t, tree, fixed)
+		}, "git checkout -B kiln/bugs-gone"},
+		{"a rebase under way", pass, func(t *testing.T, r *Repo, tree string) {
+			commit(t, tree, fixed)
+			commit(t, r.Top, map[string]string{"page.go": "package other\n"})
+			if _, err := git(t.Context(), tree, "rebase", trunk); err == nil {
+				t.Fatal("the rebase met no conflict")
+			}
+		}, "git rebase --continue"},
+		{"a bug that the check still finds", pass, func(t *testing.T, _ *Repo, tree string) {
+			commit(t, tree, map[string]string{"page.go": "package shop\n"})
+		}, "bugs/gone.md"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r, job := shop(t, c.config, "")
+			c.work(t, r, r.Tree(job))
+			before, err := r.tip(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			left, err := git(t.Context(), r.Tree(job), "status")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			tell, j := finish(t, r, job, false)
+			if !strings.Contains(tell, c.want) || j.State != Working || j.Rounds != 1 {
+				t.Errorf("the job is %s after %d rounds, and its session is told %q. Want %q in that", j.State,
+					j.Rounds, tell, c.want)
+			}
+
+			if after, err := r.tip(t.Context()); err != nil || after != before {
+				t.Errorf("main moved from %s to %s (%v)", before, after, err)
+			}
+
+			if now, err := git(t.Context(), r.Tree(job), "status"); err != nil || now != left {
+				t.Errorf("the session left its worktree so:\n%s\nNow it says:\n%s (%v)", left, now, err)
+			}
+
+			// A session that hears the same again with nothing new to show for it will not get further by itself.
+			if tell, j := finish(t, r, job, false); tell != "" || j.State != Stuck {
+				t.Errorf("the second time, the job is %s and its session is told %q. Want it to wait", j.State, tell)
+			}
+		})
+	}
+}
+
+// TestFinishTogether checks that two jobs which finish at once take turns: both land, and each passes the gate once.
+func TestFinishTogether(t *testing.T) {
+	t.Parallel()
+	ran := filepath.Join(t.TempDir(), "ran")
+	r, job := shop(t, Config{Gate: []string{"echo >> '" + ran + "'; sleep 0.1"}}, "")
+	other := "bugs-other"
+	run(t, r.Top, "worktree", "add", "--quiet", "-b", "kiln/"+other, r.Tree(other), trunk)
+	err := r.update(t.Context(), func(b *book) error {
+		b.Jobs[other] = &Job{ID: other, From: "bugs", Item: "bugs/other.md", State: Working}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	commit(t, r.Tree(job), fixed)
+	commit(t, r.Tree(other), map[string]string{"other.go": "package shop\n"})
+	failed := make(chan error, 2)
+	for _, id := range []string{job, other} {
+		go func() {
+			tell, err := r.finish(t.Context(), id, said, false)
+			if err == nil && tell != "" {
+				err = errors.New(id + " is told " + tell)
+			}
+
+			failed <- err
+		}()
+	}
+
+	if err := errors.Join(<-failed, <-failed); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, file := range []string{"page.go", "other.go"} {
+		if _, err := r.show(t.Context(), file); err != nil {
+			t.Errorf("main lacks %s", file)
+		}
+	}
+
+	if n := lines(t, ran); n != 2 {
+		t.Errorf("the gate ran %d times for two jobs", n)
+	}
+}
+
+// TestFinishWaitsForTheDeveloper checks that work of a monitor with ask lands once the developer accepts it. The gate
+// does not run again on what it passed.
+func TestFinishWaitsForTheDeveloper(t *testing.T) {
+	t.Parallel()
+	ran := filepath.Join(t.TempDir(), "ran")
+	r, job := shop(t, Config{Gate: []string{"echo >> '" + ran + "'"}}, "ask: true\n")
+	commit(t, r.Tree(job), fixed)
+	if tell, j := finish(t, r, job, false); tell != "" || j.State != Ready || !strings.Contains(j.Note, said) {
+		t.Fatalf("the job is %s with the note %q, and its session is told %q", j.State, j.Note, tell)
+	}
+
+	if _, err := r.show(t.Context(), "page.go"); err == nil {
+		t.Fatal("the work is on main, and nobody accepted it")
+	}
+
+	if _, j := finish(t, r, job, true); j.State != Landed {
+		t.Errorf("the accepted job is %s: %s", j.State, j.Note)
+	}
+
+	if n := lines(t, ran); n != 1 {
+		t.Errorf("the gate ran %d times on one commit", n)
+	}
+}
+
+// commit writes files in a checkout and commits them. It deletes those with no text.
+func commit(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, text := range files {
+		if text == "" {
+			run(t, dir, "rm", "--quiet", name)
+			continue
+		}
+
+		put(t, dir, name, text)
+		run(t, dir, "add", name)
+	}
+
+	run(t, dir, "commit", "--quiet", "-m", "chore: change files")
+}
+
+// config commits kiln.json to main.
+func config(t *testing.T, r *Repo, c Config) {
+	t.Helper()
+	c.Rounds = max(c.Rounds, 1)
+	text, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	commit(t, r.Top, map[string]string{".kiln/kiln.json": string(text)})
+}
+
+// finish ends a turn of the job's session.
+func finish(t *testing.T, r *Repo, job string, accepted bool) (tell string, j Job) {
+	t.Helper()
+	tell, err := r.finish(t.Context(), job, said, accepted)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	b, err := r.read()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return tell, *b.Jobs[job]
+}
+
+func lines(t *testing.T, file string) int {
+	t.Helper()
+	text, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return strings.Count(string(text), "\n")
+}
+
+func put(t *testing.T, dir, name, text string) {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// review notes that the project's review ran on a job's work.
+func review(t *testing.T, r *Repo, job string) {
+	t.Helper()
+	if err := r.update(t.Context(), func(b *book) error { b.Jobs[job].Reviewed = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// shop is [repoWithJob] with the settings of a project and of its monitor bugs, which main got after the job started.
+func shop(t *testing.T, c Config, keys string) (r *Repo, job string) {
+	t.Helper()
+	r, job = repoWithJob(t)
+	config(t, r, c)
+	commit(t, r.Top, map[string]string{
+		monitors + "/bugs.md": "---\ncheck: git ls-files 'bugs/*.md'\neach: line\n" + keys + "---\nFix {{found}}.\n",
+	})
+
+	return r, job
+}

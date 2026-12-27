@@ -1,0 +1,211 @@
+<h1 align="center">
+  <img src="docs/icon-tile.svg" alt="" width="128"><br>
+  kiln
+</h1>
+
+kiln maintains a codebase from your laptop. It builds the specs you approve, fixes the bugs you file, and runs checks on
+a schedule. Each piece of work is a Claude Code session, and lands on main once your project's checks pass.
+
+**kiln runs on macOS, in the terminal [Rex](https://www.superlogical.com/rex).** Each session runs in a tab of Rex,
+where you can watch it, answer it and take it over. You also need [Claude Code](https://code.claude.com/docs), logged
+in, and a git repository whose main branch is named `main`. Sessions count against your Claude plan, like any others.
+
+![The board of a project named shop. A job asks how much a refund may return, and shows its question and answers. Another job is at work, a spec has landed and waits to be tried, and three monitors show their last looks.](docs/board.svg)
+
+This is the board, which `kiln` shows. The top lists what waits on you, what is at work, how your monitors do and what
+landed. The rest shows what you select, such as a session's tab as it is now. The foot names the keys that act on it. A
+Claude Code session that you started in the repository yourself is listed too, while it works or asks you something.
+
+## Install
+
+With Go, install kiln and put Go's programs on your PATH:
+
+```sh
+go install github.com/fwilkerson/kiln/cmd/kiln@latest
+export PATH="$PATH:$(go env GOPATH)/bin"        # add this line to ~/.zprofile too
+```
+
+Or take a built binary, for an Apple M-series Mac. On an Intel Mac, write `amd64` for `arm64`:
+
+```sh
+curl -fsSL https://github.com/fwilkerson/kiln/releases/latest/download/kiln_darwin_arm64.tar.gz | tar -xz
+sudo mkdir -p /usr/local/bin
+sudo mv kiln_darwin_arm64/kiln /usr/local/bin/
+```
+
+Sessions and checks get the PATH of a login shell, which `~/.zprofile` sets and `~/.zshrc` does not. Have this print a
+path for each program, and add those that your gate needs, such as `go`:
+
+```sh
+zsh -lc 'command -v claude rex git'
+```
+
+If one is missing, add its directory to the PATH in `~/.zprofile`, as above for Go.
+
+## Set up your project
+
+In your repository, with `main` checked out:
+
+```sh
+kiln init
+```
+
+Open `.kiln/kiln.json` and check your gate: the commands that must pass before any work lands. `kiln init` guesses them
+from your files. Once they are right, commit what it wrote:
+
+```sh
+git add .kiln .claude
+git commit -m "chore: set up kiln"
+```
+
+## Your first fix
+
+Run `kiln` in a tab of Rex to open the board, and leave it open. In a second tab, tell Claude about a bug you know of:
+
+```sh
+claude "/kiln:bug the last page of a list is lost when it is not full"
+```
+
+If it asks whether you trust the folder, say yes: kiln's skills load only then. Claude reproduces the bug, and
+commits a report to `bugs/`. Once it has, start the fix right there in Claude:
+
+```text
+! kiln run bugs
+```
+
+Now watch the board. A session opens in a tab beside your own on this repository, writes a failing test, fixes the bug
+and has its work reviewed. When your gate passes, the fix lands on `main`, without the reports that its commit names,
+as in `Fixes: bugs/last-page.md`. The board lists it under LATELY. If the session needs you first, it shows up under
+WAITS ON YOU: select it and press return to go to its tab.
+
+To skip that last command from now on, run `kiln on`. It runs each monitor of this repository when it is due, even with
+the board closed. The bugs monitor looks every hour, so filing a bug is all it takes. `kiln off` stops it.
+
+## What lands, and what waits for you
+
+Builds of specs land by themselves, and so does the work of every monitor, such as the fix of a bug. Before that, kiln
+checks that the work is committed and that its review ran, rebases it on `main`, runs the gate, and, for a fix, runs the
+monitor's check again. What fails goes back to the session. No session's word stands in for any of these.
+
+Landing moves your local `main`, and updates its files if you have it checked out. kiln never pushes.
+
+These wait under WAITS ON YOU. The board and `kiln status` show each job's name, which stands for `<job>` here:
+
+| What waits                                                                                               | What you do                                                                           |
+|----------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------|
+| Work that changes `.kiln/` or `.claude/`, such as the gate or a monitor. A build may change its own spec | `kiln accept <job>` lands it                                                          |
+| Work of a monitor that you gave `ask: true`                                                              | `kiln accept <job>` lands it                                                          |
+| Work that changes a file in which you have uncommitted changes on `main`                                 | commit or undo those changes, then `kiln accept <job>`                                |
+| A session that asks you something, or that ended its turn with nothing to land                           | answer it on the board, or in its tab                                                 |
+| A session that was closed, or that never started                                                         | press return on it on the board, or `kiln say <job> <words>`: both open its tab again |
+| Work that kiln sent back as often as `"rounds": 5` allows, or that failed again with no new commit       | tell the session in its tab how to go on                                              |
+| A spec whose work **has landed**, for you to try                                                         | `kiln accept <job>` deletes the spec, or say in the tab what is wrong                 |
+
+`kiln drop <job>` closes a job's tab, and deletes its work.
+
+## What to know before you leave it running
+
+- Sessions run in Claude Code's [auto mode](https://code.claude.com/docs/en/permission-modes). Each has its own branch
+  and worktree, and is told never to push.
+- Your gate and your monitors' checks are shell commands that kiln runs directly, with no permission check.
+- A session cannot change which commands its work has to pass, since kiln reads them from `main`. It can change what
+  they run, such as a test. The review is there to catch a weakened one.
+
+## Build a spec
+
+A spec says what you want, and how anyone can tell that it works. In Claude Code, `/kiln:shape` writes one with you in
+`.kiln/specs/`. Once you approve, it runs `kiln build <spec>`, which commits the spec and starts a session on it. The
+build writes a test for each acceptance test of the spec, and lands by itself.
+
+Then try the work. If it is wrong, say so in the job's tab, which stays open. If the spec was wrong, change it, and
+`kiln build <spec>` tells the same session. Once the work is right, `kiln accept <job>` deletes the spec, and its tests
+stay.
+
+## Monitors
+
+A monitor looks for work on a schedule, and starts a session on what it finds. kiln ships four. Each command below
+copies one into `.kiln/monitors/`, for you to change and commit. `kiln init` ran the first:
+
+| Command             | What it does                                                                           |
+|---------------------|----------------------------------------------------------------------------------------|
+| `kiln add bugs`     | fixes each report in `bugs/`                                                           |
+| `kiln add deps-go`  | raises each Go module that has a newer version at least 7 days old, a session for each |
+| `kiln add flaky-go` | fixes Go tests that fail with the race detector on, each night                         |
+| `kiln add hunt`     | hunts for bugs in what landed lately, each night, and files reports for `bugs` to fix  |
+
+### Write your own
+
+A monitor is one Markdown file, named for the monitor. It holds settings, comments that start with `#`, and below them
+what a session is told. This one does what your TODO comments ask. Save it as `.kiln/monitors/todos.md`:
+
+```markdown
+---
+# Does what each TODO comment in the Go code asks, two at a time.
+check: git grep -I 'TODO' -- '*.go' || true
+every: 24h
+each: line
+sessions: 2
+agent: kiln:fixer
+---
+Do what this TODO comment asks, and delete the comment:
+
+{{found}}
+```
+
+Commit it on `main`, since kiln reads monitors only there. `kiln run todos` has it look now, and `kiln on` has it look
+once a day. In the prompt, `{{found}}` stands for what the check found. kiln adds that the session has to
+commit its work, and how that lands.
+
+The check decides what is work:
+
+- It prints what needs work, and nothing when all is well. If it exits with another status than 0, kiln takes it for
+  broken. `git grep` does so when it finds nothing, hence the `|| true`.
+- It runs with `sh` in a clean checkout of `main`, so it sees only what you committed.
+- After a session's work, it runs again. The work lands only once the check no longer finds what the session was given:
+  its own line if you set `each: line`, and otherwise anything at all.
+- kiln knows a piece of work by the text that the check printed. So print nothing that changes by itself, such as a line
+  number or a date, or kiln takes old work for new.
+- `KILN_SINCE` holds a commit of `main`, for a check that looks only at what came after it. It moves on once sessions
+  were told all that a look found. Name it in the check itself, not only in a script that the check runs. It is empty
+  the first time and on a session's work.
+- With `kiln on`, it finds only programs on the PATH of a login shell, as [Install](#install) says.
+
+Each setting is one line, and kiln reads its value as it stands, without quotes around it. All are optional:
+
+| Setting                           | What it does                                                                                                                                                                                                                                                                                                             |
+|-----------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `check: git ls-files 'bugs/*.md'` | finds the work. Without a check, each look starts a session on the prompt                                                                                                                                                                                                                                                |
+| `every: 24h`                      | the time between two looks, such as `30m`. It is a day unless you set it                                                                                                                                                                                                                                                 |
+| `between: 1-6`                    | the hours of the day when it may look: here, from 1:00 until 6:00. Set `every: 20h` with it, since a look that comes late in one night would make the next come too late. A look that has waited a day for these hours starts at any hour, since a laptop may sleep through them. `kiln run <monitor>` looks at any hour |
+| `each: line`                      | starts a session for each line that the check prints. Without it, one session gets everything the check printed                                                                                                                                                                                                          |
+| `sessions: 2`                     | how many of those sessions may work at once. It is 1 unless you set it, and more than 1 needs `each: line`                                                                                                                                                                                                               |
+| `agent: kiln:fixer`               | the agent that does the work: `kiln:fixer`, which fixes a problem at its source, or one of your own from `.claude/agents/`. The `effort` in the agent's file sets how hard it thinks. Without an agent, plain Claude Code                                                                                                |
+| `ask: true`                       | has the work wait for you before it lands                                                                                                                                                                                                                                                                                |
+| `recheck: false`                  | lands work without running the check on it again                                                                                                                                                                                                                                                                         |
+| `review: false`                   | lands work without a review                                                                                                                                                                                                                                                                                              |
+
+If you drop a job, its monitor leaves that work alone until you have it look with `kiln run <monitor>`.
+`kiln off <monitor>` keeps one monitor from looking.
+
+## Settings
+
+kiln reads `.kiln/kiln.json` as `main` holds it, so commit a change to have it count. Only the gate is required:
+
+| Setting                                     | What it does                                                                                                                                                                                                                           |
+|---------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `"gate": ["go vet ./...", "go test ./..."]` | the commands that must pass before work lands. They run in the job's worktree, which starts with only what git holds, so have them install what they need                                                                              |
+| `"review": "/code-review medium"`           | the skill that must have reviewed the work, with its arguments. `kiln init` sets this one. Without it, nothing is reviewed                                                                                                             |
+| `"rounds": 5`                               | how often kiln sends work back before the job waits for you                                                                                                                                                                            |
+| `"session": "exec ./my-claude.sh"`          | the shell command that starts a session, in place of Claude Code in auto mode. It gets `KILN_PROMPT`, `KILN_TITLE`, `KILN_AGENT`, `KILN_EFFORT`, its tab in Rex as `KILN_BLOCK` and, to go on with a session, its ID in `KILN_SESSION` |
+
+`kiln help` lists every command.
+
+## Work on kiln
+
+`go doc ./internal/kiln` tells how work gets from a session to main. Run `lefthook install` once in your clone, and each
+commit runs the checks. The tests hold this page to the code, and `go test ./internal/board -update` draws the picture
+of the board anew.
+
+## License
+
+[Apache 2.0](LICENSE).
