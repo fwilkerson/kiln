@@ -141,6 +141,7 @@ func TestNoReadWhileAKeyIsOnItsWay(t *testing.T) {
 }
 
 // TestThePastIsReadOnce checks that a board left open on something that landed does not have git show it each second.
+// A read that failed is tried again.
 func TestThePastIsReadOnce(t *testing.T) {
 	t.Parallel()
 	m := newModel(t.Context(), nil)
@@ -149,10 +150,12 @@ func TestThePastIsReadOnce(t *testing.T) {
 		t.Fatal("the board does not read what landed")
 	}
 
-	next, _ = m.Update(detailed{key: m.key, text: "fix: keep the last page"})
-	next, _ = next.Update(again{})
-	if next.(model).reading {
-		t.Error("the board reads it again")
+	for _, failed := range []bool{true, false} {
+		next, _ = m.Update(detailed{key: m.key, text: "fix: keep the last page", failed: failed})
+		next, _ = next.Update(again{})
+		if next.(model).reading != failed {
+			t.Errorf("after a read that failed: %t, the board reads it again: %t", failed, !failed)
+		}
 	}
 }
 

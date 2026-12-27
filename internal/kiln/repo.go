@@ -94,7 +94,7 @@ type Repo struct {
 	// long as it is open, so what a look reads comes from these two, and starts no process.
 	objects *ask.Program
 	rex     *rex.Server
-	// homes holds for each folder that a session worked in whether it is in this repository.
+	// homes holds for each folder of a session that is in a repository whether it is in this one.
 	homes  sync.Map
 	events journal
 	lacked lacked
@@ -178,7 +178,7 @@ func (r *Repo) effort(ctx context.Context, agent string) string {
 }
 
 // holds is whether a folder is in one of the repository's worktrees. The folder may be gone, or in no repository. git
-// says so once for each folder, since a folder stays where it is.
+// names the repository of a folder once, since a folder stays in it.
 func (r *Repo) holds(ctx context.Context, dir string) bool {
 	if dir == "" {
 		return false
@@ -189,12 +189,12 @@ func (r *Repo) holds(ctx context.Context, dir string) bool {
 	}
 
 	common, err := gitDir(ctx, dir)
-	ours := err == nil && filepath.Join(common, "kiln") == r.dir
-	// A git that could not run, or was stopped, says nothing of the folder.
-	if exit := new(exec.ExitError); err == nil || ctx.Err() == nil && errors.As(err, &exit) {
-		r.homes.Store(dir, ours)
+	if err != nil {
+		return false // for now, since the folder may become a worktree yet
 	}
 
+	ours := filepath.Join(common, "kiln") == r.dir
+	r.homes.Store(dir, ours)
 	return ours
 }
 

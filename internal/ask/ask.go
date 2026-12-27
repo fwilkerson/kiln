@@ -149,6 +149,10 @@ func start(cmd *exec.Cmd) (*process, error) {
 		return nil, err
 	}
 
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+
 	p.lines = bufio.NewReader(p.out)
-	return p, cmd.Start()
+	return p, nil
 }

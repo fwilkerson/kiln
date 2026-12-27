@@ -65,6 +65,7 @@ type (
 	}
 	detailed struct {
 		key, text string
+		failed    bool // whether text is why the read failed
 		// asked is what the row's session said as the read began, and sent how much had gone to it.
 		asked rex.Status
 		sent  int
@@ -158,7 +159,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.theme = newTheme(msg.IsDark())
 	case again:
 		var read tea.Cmd
-		if r, _ := m.selected(); r.event == nil || m.shown.key != r.key { // what is past stays as it was
+		// What is past stays as it was.
+		if r, _ := m.selected(); r.event == nil || m.shown.key != r.key || m.shown.failed {
 			m, read = m.detail()
 		}
 
@@ -281,7 +283,7 @@ func (m model) detail() (model, tea.Cmd) {
 			}
 		}
 
-		return detailed{key: r.key, text: text, asked: r.live(), sent: m.sent[r.key]}
+		return detailed{key: r.key, text: text, failed: err != nil, asked: r.live(), sent: m.sent[r.key]}
 	}
 }
 

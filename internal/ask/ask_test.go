@@ -30,6 +30,18 @@ func TestAProgramThatFailsSaysWhy(t *testing.T) {
 	}
 }
 
+// TestAProgramThatIsNotThereIsAnError checks that each request fails where the program cannot start, as on a machine
+// without rex.
+func TestAProgramThatIsNotThereIsAnError(t *testing.T) {
+	t.Parallel()
+	p := New(func() *exec.Cmd { return exec.Command("there-is-no-such-program") })
+	for range 2 {
+		if _, _, err := p.Ask(t.Context(), "a"); !errors.Is(err, exec.ErrNotFound) {
+			t.Errorf("the error is %v", err)
+		}
+	}
+}
+
 // TestARequestThatIsCutOffLeavesNoAnswer checks that the next request does not get the answer to one that was cut off.
 func TestARequestThatIsCutOffLeavesNoAnswer(t *testing.T) {
 	t.Parallel()
