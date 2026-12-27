@@ -4,15 +4,13 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
-
-// history is how many of the things that landed or were dropped the board lists.
-const history = 30
 
 // The parts of the board, in order.
 const (
@@ -146,6 +144,20 @@ func (r row) name() string {
 	return r.spec
 }
 
+// names are what a person can find the row by: its name and its kind.
+func (r row) names() []string {
+	switch {
+	case r.job != nil:
+		return []string{r.job.ID, r.job.From, r.job.Kind()}
+	case r.event != nil:
+		return []string{r.event.Job, r.event.From, r.event.Kind}
+	case r.spec != "":
+		return []string{r.spec, "spec"}
+	}
+
+	return []string{r.name()}
+}
+
 // ready is whether the row is of work that lands once the developer accepts it.
 func (r row) ready() bool { return r.job != nil && r.job.State == kiln.Ready }
 
@@ -239,6 +251,10 @@ func brief(d time.Duration) string {
 	return fmt.Sprintf("%dd", int(d.Hours()/24))
 }
 
+// endKey is the key of a row on how a job ended. Each letter that the person types may list thousands of them, so it is
+// cheap to make.
+func endKey(e kiln.Event) string { return "past " + strconv.FormatInt(e.At.UnixNano(), 36) }
+
 // gates returns how long the last gates that passed took, the newest last.
 func gates(log []kiln.Event, most int) []float64 {
 	var took []float64
@@ -265,6 +281,7 @@ func looks(log []kiln.Event, monitor string, most int) []string {
 	return ends
 }
 
+// rows is a row for each thing of a look but the past, which [model.listed] adds.
 func rows(now kiln.Now) []row {
 	var all, works []row
 	add := func(waits bool, r row) {
@@ -301,11 +318,6 @@ func rows(now kiln.Now) []row {
 
 	for _, s := range now.Specs {
 		all = append(all, row{part: drafts, key: "spec " + s, spec: s})
-	}
-
-	ends := kiln.Ends(now.Log)
-	for i := range ends[:min(len(ends), history)] {
-		all = append(all, row{part: past, key: "past " + ends[i].At.String(), event: &ends[i]})
 	}
 
 	return all

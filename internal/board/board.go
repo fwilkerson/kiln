@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"charm.land/bubbles/v2/textarea"
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -114,7 +115,10 @@ type model struct {
 	looking, changed bool
 	// clearing is whether jobs that are over are leaving. That may take long, so no look waits for it.
 	clearing bool
-	rows     []row
+	// rows are those that the list holds, and ends how each job that is over ended, the newest first. See listed.
+	rows []row
+	ends []kiln.Event
+	find find
 	selection
 	// shown is what is selected, in full, as the last read found it. See stands.
 	shown detailed
@@ -238,10 +242,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		return m.press(msg)
 	default: // such as what the person pastes
-		if m.to != nil {
+		switch {
+		case m.to != nil:
 			var cmd tea.Cmd
 			m.input, cmd = m.input.Update(msg)
 			return m, cmd
+		case m.find.typing:
+			return m.typed(msg)
 		}
 	}
 
@@ -385,9 +392,9 @@ func (m model) keep(d draft) model {
 	return m
 }
 
-// kept is the rows of the last look, and each that left the board while the person has words for its session. A session
-// that is no job leaves once its turn ends, and still takes words in its tab
-// for as long as that is open.
+// kept is the rows of the last look but the past, and each that left the board while the person has words for its
+// session. A session that is no job leaves once its turn ends, and still takes words in its tab for as long as that is
+// open.
 func (m model) kept() []row {
 	all := rows(m.now)
 	var to []row
@@ -545,9 +552,10 @@ func (m model) took(msg looked) (tea.Model, tea.Cmd) {
 	}
 
 	m.now, m.seen, m.known, m.spin = msg.now, clock(), true, m.spin+1
+	m.ends = kiln.Ends(m.now.Log)
 	at := m.index()
 	was, had := m.selected()
-	m.rows = m.kept()
+	m = m.listed()
 	if r, _ := m.selected(); r.key != m.key {
 		left := m.unnoticed(m.moved) // the row that the person chose, where others left after it
 		if had && left == nil {
@@ -643,6 +651,9 @@ func newModel(ctx context.Context, repo Repo) model {
 	input.Prompt, input.ShowLineNumbers, input.DynamicHeight = " ", false, true
 	input.SetStyles(textarea.Styles{Cursor: input.Styles().Cursor,
 		Focused: textarea.StyleState{Selection: lipgloss.NewStyle().Reverse(true)}})
-	return model{ctx: ctx, repo: repo, input: input, theme: newTheme(true), seen: clock(),
+	wanted := textinput.New()
+	wanted.Prompt = ""
+	wanted.SetStyles(textinput.Styles{Cursor: wanted.Styles().Cursor})
+	return model{ctx: ctx, repo: repo, input: input, find: find{input: wanted}, theme: newTheme(true), seen: clock(),
 		drafts: map[string]draft{}, sent: map[string]int{}}
 }

@@ -201,7 +201,9 @@ func (r *Repo) gate(ctx context.Context, c Config, j *Job) (failure string, err 
 	}
 
 	return failure, r.update(context.WithoutCancel(ctx), func(b *book) error {
-		b.log(Event{What: what, Job: j.ID, From: j.From, Seconds: time.Since(start).Seconds()})
+		e := j.event(what, "")
+		e.Seconds = time.Since(start).Seconds()
+		b.log(e)
 		return nil
 	})
 }

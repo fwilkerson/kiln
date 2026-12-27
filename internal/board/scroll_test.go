@@ -142,12 +142,12 @@ func (stalled) Spec(ctx context.Context, _ string) (string, error) {
 	return "", ctx.Err()
 }
 
-// withText is a board of w columns with 31 rows. The first is selected, and its text has some lines.
+// withText is a board of w columns with 26 rows. The first is selected, and its text has some lines.
 func withText(t *testing.T, w, lines int) model {
 	now := kiln.Now{Specs: []string{"long"}}
-	for i := range history {
+	for i := range recent {
 		now.Log = append(now.Log, kiln.Event{What: string(kiln.Landed), Job: fmt.Sprint("job", i),
-			At: time.Unix(int64(i), 0), Note: fmt.Sprint("note ", history-i)})
+			At: time.Unix(int64(i), 0), Note: fmt.Sprint("note ", recent-i)})
 	}
 
 	m := newModel(t.Context(), nil)

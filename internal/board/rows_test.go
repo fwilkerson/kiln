@@ -95,8 +95,8 @@ func TestLatelyListsAJobOnce(t *testing.T) {
 	}
 
 	var got []string
-	for _, r := range rows(kiln.Now{Log: log}) {
-		got = append(got, r.event.Note)
+	for _, e := range kiln.Ends(log) {
+		got = append(got, e.Note)
 	}
 
 	if want := []string{"fourth", "second"}; !slices.Equal(got, want) {
@@ -147,9 +147,9 @@ func TestReturnGoesToATab(t *testing.T) {
 			Jobs: []kiln.JobNow{job("bugs-a", "bugs", kiln.Ready)}}, "bugs-a", []string{"bugs-a"}},
 		{"a monitor with nothing at work", "monitor bugs", kiln.Now{Monitors: []kiln.MonitorNow{bugs},
 			Jobs: []kiln.JobNow{build, job("bugs-done", "bugs", kiln.Done)}}, "", []string{"bugs has no session", "r "}},
-		{"a spec that has just landed", "past " + landed("bugs").At.String(),
+		{"a spec that has just landed", endKey(landed("bugs")),
 			kiln.Now{Jobs: []kiln.JobNow{build}, Log: []kiln.Event{landed("bugs")}}, "bugs", []string{"bugs"}},
-		{"a job that is over", "past " + landed("bugs-a").At.String(),
+		{"a job that is over", endKey(landed("bugs-a")),
 			kiln.Now{Jobs: []kiln.JobNow{again}, Log: []kiln.Event{landed("bugs-a")}}, "",
 			[]string{"the tab of bugs-a is closed", "space "}},
 	} {

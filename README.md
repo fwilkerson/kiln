@@ -19,6 +19,10 @@ This is the board, which `kiln` shows. The top lists what waits on you, what is 
 landed. The rest shows what you select, such as a session's tab as it is now. The foot names the keys that act on it. A
 Claude Code session that you started in the repository yourself is listed too, while it works or asks you something.
 
+LATELY holds the last 25 jobs that are over. To find any other, press `/` and type a part of its name, or its kind:
+`spec`, `bug` or the name of a monitor. The whole list then shows only what has that, and what waits on you. Return has
+the keys act on what you found, and `esc` brings everything back.
+
 ## Install
 
 With Go, install kiln and put Go's programs on your PATH:

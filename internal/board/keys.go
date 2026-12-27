@@ -143,6 +143,10 @@ func (m model) hints(r row) [][2]string {
 		add("⏎", "go to its tab")
 	}
 
+	if r.job == nil && r.tab == nil { // else there may be no room for it in 80 columns
+		add("/", "find")
+	}
+
 	return append(keys, [2]string{"?", "help"}, [2]string{"q", "quit"})
 }
 
@@ -169,6 +173,17 @@ func (m model) leads(r row) *kiln.JobNow {
 	}
 
 	return found
+}
+
+// leaf scrolls the text by as much as is on the screen.
+func (m model) leaf(key string) model {
+	_, _, room := m.scrolled()
+	by := max(1, room)
+	if key == "pgup" || key == "b" {
+		by = -by
+	}
+
+	return m.scroll(by)
 }
 
 // paging takes a key that moves a text which has all the room, or leaves it. ok is false for any other key.
@@ -202,6 +217,10 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case m.to != nil:
 		return m.type_(msg)
+	case m.find.typing:
+		return m.typeFind(msg)
+	case key == "/": // what follows is words, whatever the board shows
+		return m.search()
 	case key == "m":
 		if gone != nil { // what follows is words all the same
 			return m.write(*gone)
@@ -226,12 +245,8 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 
 	switch key {
-	case "pgdown", "space":
-		_, _, room := m.scrolled()
-		return m.scroll(max(1, room)), nil
-	case "pgup", "b":
-		_, _, room := m.scrolled()
-		return m.scroll(-max(1, room)), nil
+	case "pgdown", "space", "pgup", "b":
+		return m.leaf(key), nil
 	}
 
 	if m.help {
@@ -246,7 +261,13 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 
 	switch key {
-	case "q", "esc":
+	case "esc":
+		if m.find.wants() != "" {
+			return m.all()
+		}
+
+		return m, tea.Quit
+	case "q":
 		return m, tea.Quit
 	case "?":
 		m.help, m.helpFrom = true, 0
@@ -419,7 +440,7 @@ func (m model) write(r row) (tea.Model, tea.Cmd) {
 	m.input.SetValue(m.drafts[r.key].words)
 	m.drafts = maps.Clone(m.drafts)
 	delete(m.drafts, r.key)
-	m.rows = m.kept()
+	m = m.listed()
 	focus := m.input.Focus()
 	m = m.roomy()
 	if m.key != r.key && slices.ContainsFunc(m.rows, func(is row) bool { return is.key == r.key }) {

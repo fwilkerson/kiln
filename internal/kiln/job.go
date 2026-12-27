@@ -688,7 +688,7 @@ func (r *Repo) endLocked(ctx context.Context, id, what string) error {
 	err = r.update(ctx, func(b *book) error {
 		delete(b.Jobs, id)
 		if what != "" {
-			b.log(Event{What: what, Job: id, From: j.From, Note: j.Report()})
+			b.log(j.event(what, j.Report()))
 		}
 
 		if what == Dropped {
@@ -1016,7 +1016,7 @@ func (r *Repo) start(ctx context.Context, j Job, review bool) (*Job, error) {
 		}
 
 		b.Jobs[j.ID] = &j
-		b.log(Event{What: Started, Job: j.ID, From: j.From, Note: j.Item})
+		b.log(j.event(Started, j.Item))
 		return nil
 	})
 	if err != nil {

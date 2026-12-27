@@ -58,13 +58,15 @@ var helpKeys = [][2]string{
 	{"x", "drop a job: close its tab, and delete its work"},
 	{"r", "have a monitor look for work now"},
 	{"o", "turn a monitor on or off. One that is on looks by itself whenever it is due, also while the board is closed"},
+	{"/", "find a job at work or long over by a part of its name, or by its kind: spec, bug, or the name of a monitor. What waits on you stays on the list. ⏎ has the keys act on the rows again, and esc shows all"},
 	{"q", "quit. Sessions go on without the board"},
 }
 
-// line is a line of the list: a row, the title of a part, or nothing.
+// line is a line of the list: a row, the title of a part, how much the list leaves out, or nothing.
 type line struct {
 	row   *row
 	title string
+	left  int
 }
 
 // View implements [tea.Model].
@@ -75,6 +77,17 @@ func (m model) View() tea.View {
 	v.WindowTitle = "kiln " + m.now.Name
 	v.ProgramStatus = m.status()
 	return v
+}
+
+// below is the line below the head: what the list is cut down to, and what is wrong.
+func (m model) below() string {
+	wrong := m.wrong()
+	if wrong == "" {
+		return m.find.line(m.theme, m.w)
+	}
+
+	line := m.find.line(m.theme, m.w/2)
+	return line + ansi.Truncate(wrong, m.w-ansi.StringWidth(line), "…")
 }
 
 // beside puts the list before the details: to their left, or above them.
@@ -170,7 +183,7 @@ func (m model) draw() string {
 		}
 	}
 
-	return strings.Join(slices.Concat([]string{m.head(), m.wrong()}, body, []string{rule, m.foot()}), "\n")
+	return strings.Join(slices.Concat([]string{m.head(), m.below()}, body, []string{rule, m.foot()}), "\n")
 }
 
 func (m model) foot() string {
@@ -187,7 +200,9 @@ func (m model) foot() string {
 
 	r, _ := m.selected()
 	does := m.hints(r)
-	if m.help {
+	if m.find.typing {
+		does = [][2]string{{"↑ ↓", "select"}, {"⏎", "use the keys on it"}, {"esc", "show all"}}
+	} else if m.help {
 		does = [][2]string{{"space", "scroll"}, {"b", "scroll back"}, {"any other key", "closes the help"}}
 	}
 
@@ -256,6 +271,8 @@ func (m model) lines(w int) []string {
 			kiln.Fence("text", m.lost.Error()), false, w-1)
 	case !ok && !m.known:
 		return m.page("kiln looks at what goes on.", false, w-1)
+	case !ok && m.find.wants() != "":
+		return m.page("Nothing has this in its name or kind.", false, w-1)
 	case !ok:
 		return m.page("Nothing here yet. Write a spec with `/kiln:shape` in Claude Code, or file a "+
 			"bug with `/kiln:bug`.", false, w-1)
@@ -292,6 +309,10 @@ func (m model) listAll() []line {
 		all = append(all, line{row: r})
 	}
 
+	if m.find.older > 0 {
+		all = append(all, line{left: m.find.older})
+	}
+
 	return all
 }
 
@@ -305,6 +326,9 @@ func (m model) listLine(l line, w int) string {
 		}
 
 		return text
+	case l.left > 0:
+		older := m.dim.Render(fmt.Sprintf("%d older: ", l.left))
+		return fit("    "+older+m.you.Render("/")+m.dim.Render(" finds them"), w)
 	case l.title == waiting:
 		return fit(" "+m.you.Bold(true).Render(l.title), w)
 	}

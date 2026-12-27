@@ -186,7 +186,8 @@ func (l *eye) needs(ctx context.Context, j JobNow) (Event, bool) {
 	}
 
 	says, _ := j.Says()
-	e := Event{At: time.Now(), What: j.Needs(), Job: j.ID, From: j.From, Note: says}
+	e := j.event(j.Needs(), says)
+	e.At = time.Now()
 	certain := e.What != Stopped
 	if e.What == string(Asks) && j.State == Working {
 		now := l.read(ctx, j)
@@ -289,7 +290,9 @@ func (n *news) take(jobs []JobNow, log []Event, needs func(JobNow) (Event, bool)
 			tell = append(tell, e)
 		case certain:
 		case begins && !j.Over():
-			tell = append(tell, Event{At: time.Now(), What: string(Working), Job: j.ID, From: j.From})
+			works := j.event(string(Working), "")
+			works.At = time.Now()
+			tell = append(tell, works)
 		case e.What == "" && e.Job != "":
 			delete(n.told, j.ID)
 		}

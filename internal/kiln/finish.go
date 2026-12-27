@@ -124,7 +124,9 @@ func (r *Repo) decide(ctx context.Context, id string, v verdict, at string, prom
 		if lands && !j.lands(at) {
 			// They said more just as the work came to main. The job goes on, and is judged as that turn ends.
 			j.Held, j.Reviewed, j.Note = "", false, ""
-			b.log(Event{What: string(Landed), Job: id, From: j.From, Note: v.said, Commits: j.Commits})
+			e := j.event(string(Landed), v.said)
+			e.Commits = j.Commits
+			b.log(e)
 			return nil
 		}
 
@@ -144,7 +146,7 @@ func (r *Repo) decide(ctx context.Context, id string, v verdict, at string, prom
 			}
 
 			j.Note, j.Said = v.note, ""
-			b.log(Event{What: Refused, Job: id, From: j.From, Note: v.note})
+			b.log(j.event(Refused, v.note))
 			return nil
 		}
 

@@ -13,7 +13,7 @@
 - **When**: the developer presses `/` and types `gate`.
 - **Then**: with each letter, every section shows only what has that in its name or kind. LATELY then searches all that
   is past. The board shows what it is filtered by, so that a short list is not taken for a quiet day. They can act on a
-  row that they found as on any other. `esc` brings everything back.
+  row that they found as on any other, once return ended the typing. `esc` brings everything back.
 
 ### 2. Find a kind
 

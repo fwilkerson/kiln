@@ -45,6 +45,8 @@ type Event struct {
 	// Job is the job's ID, or "" for a monitor's check. From is the spec or the monitor.
 	Job  string `json:"job,omitempty"`
 	From string `json:"from,omitempty"`
+	// Kind is [Job.Kind].
+	Kind string `json:"kind,omitempty"`
 	Note string `json:"note,omitempty"`
 	// Commits are all that the job landed so far, the oldest first.
 	Commits []string `json:"commits,omitempty"`
@@ -172,6 +174,18 @@ type journal struct {
 	read   int64 // bytes
 }
 
+// Kind is "spec" for the build of a spec, "bug" for the fix of a reported bug, and "" for other work of a monitor.
+func (j *Job) Kind() string {
+	switch {
+	case j.Spec:
+		return "spec"
+	case report.MatchString(j.Item):
+		return "bug"
+	}
+
+	return ""
+}
+
 // Over is whether nothing more happens to the job.
 func (j *Job) Over() bool { return j.State == Done || j.State == Landed }
 
@@ -189,6 +203,11 @@ func (j *Job) Source() string {
 	}
 
 	return ""
+}
+
+// event is something that happened to the job.
+func (j *Job) event(what, note string) Event {
+	return Event{What: what, Job: j.ID, From: j.From, Kind: j.Kind(), Note: note}
 }
 
 // Log returns what happened, the oldest first. The file grows for as long as the project does, and each line in it
@@ -337,7 +356,9 @@ func (b *book) log(e Event) {
 // to moves a job to a state, and logs it. note is kiln's word on why, and said the session's.
 func (b *book) to(j *Job, s State, note, said string) {
 	j.State, j.Note, j.Said, j.Changed = s, note, said, time.Now()
-	b.log(Event{What: string(s), Job: j.ID, From: j.From, Note: j.Report(), Commits: j.Commits})
+	e := j.event(string(s), j.Report())
+	e.Commits = j.Commits
+	b.log(e)
 }
 
 // unchanged returns a job, or an error where it is no longer as the developer saw it. A later job may have the same ID.

@@ -342,7 +342,7 @@ func (b *book) heard(j *Job, e hookEvent, review bool) {
 
 		if ended {
 			j.Note = saidMore
-			b.log(Event{What: Refused, Job: j.ID, From: j.From, Note: j.Note})
+			b.log(j.event(Refused, j.Note))
 		}
 	case "PostToolUse":
 		id := e.Result.Resumed

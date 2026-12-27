@@ -38,9 +38,9 @@ func TestAFailureStaysUntilRead(t *testing.T) {
 	}
 }
 
-// TestAfterMNoLetterIsAKey checks that what follows m is words, whatever the board shows as m is pressed. Each letter
-// would otherwise be a key, and a 1 would allow a command.
-func TestAfterMNoLetterIsAKey(t *testing.T) {
+// TestAfterMOrSlashNoLetterIsAKey checks that what follows m or / is words, whatever the board shows as it is pressed.
+// Each letter would otherwise be a key, and a 1 would allow a command.
+func TestAfterMOrSlashNoLetterIsAKey(t *testing.T) {
 	t.Parallel()
 	ls := asks("alpha", "approve Bash: ls")
 	for name, before := range map[string]func(d *desk){
@@ -70,20 +70,22 @@ func TestAfterMNoLetterIsAKey(t *testing.T) {
 			}
 		},
 	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			d := newDesk(t, ls)
-			d.read()
-			before(d)
-			d.read()
-			for _, key := range []string{"m", "1", "y", "q"} {
-				d.press(key)
-			}
+		for first, want := range map[string]string{"m": "›\n 1yq", "/": "\n / 1yq"} {
+			t.Run(name+" and "+first, func(t *testing.T) {
+				t.Parallel()
+				d := newDesk(t, ls)
+				d.read()
+				before(d)
+				d.read()
+				for _, key := range []string{first, "1", "y", "q"} {
+					d.press(key)
+				}
 
-			if text := ansi.Strip(d.draw()); len(*d.calls) > 0 || !strings.Contains(text, "›\n 1yq") {
-				t.Errorf("after m, 1yq asks for %q, and the board shows:\n%s", *d.calls, text)
-			}
-		})
+				if text := ansi.Strip(d.draw()); len(*d.calls) > 0 || !strings.Contains(text, want) {
+					t.Errorf("after %s, 1yq asks for %q, and the board shows:\n%s", first, *d.calls, text)
+				}
+			})
+		}
 	}
 }
 
