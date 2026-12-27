@@ -38,6 +38,9 @@ own files with a script of its own. Those files say nothing of a question that a
   exit status. Of ready work it says that it waits for the developer to look at it, and it names no command that accepts
   it. Until the job has its answer, another `kiln wait` ends at once with the same. After that, it waits again.
 
+An agent can answer a question to its end: `kiln say <job> Next` goes on from several choices, and
+`kiln say <job> Submit answers` sends the answers off.
+
 A session that seems to do nothing, or whose tab is closed where no kiln goes on with it, is told of after 5 seconds. As
 it starts, it looks the same for a moment.
 
@@ -47,6 +50,9 @@ it starts, it looks the same for a moment.
 - **When**: someone runs `kiln wait <job>`.
 - **Then**: it ends at once and says how the job ended. It succeeds only where the work landed. A job that was dropped
   or had nothing to land gives a status of its own. For a name that no job had, the command fails, and says so.
+
+A wait for more work of a job that landed before goes by what becomes of that work. If it is dropped, the wait does not
+succeed, though the board goes on to list the landing.
 
 ### 4. Several jobs at once
 

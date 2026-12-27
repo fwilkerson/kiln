@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fwilkerson/kiln/internal/rex"
@@ -39,6 +40,8 @@ type eye struct {
 	blind bool
 	// since is when each job began to look [Stopped], or to ask what its tab does not show.
 	since map[string]time.Time
+	// shown is what the tab of each job that asks showed when it was last read.
+	shown map[string]shown
 }
 
 // news tells what is new since the last look.
@@ -51,6 +54,16 @@ type news struct {
 	broken map[string]Event
 	// told is what each job needed when the last line on that came. See [Event.topic].
 	told map[string]string
+	// landed holds each job whose work landed, until its session gets more to do. It is over already, so its end tells
+	// nothing new.
+	landed map[string]bool
+}
+
+// shown is a part of a question, as a tab showed it at a time. status is what the session said then.
+type shown struct {
+	at     time.Time
+	status rex.Status
+	part   string
 }
 
 // topic is what tells one need of a job from the next. For a question, it leaves out the answers, since those change
@@ -69,7 +82,7 @@ func (e Event) topic() string {
 // [Event.What] may be [Working]. For a job that needs the developer, it is what [JobNow.Needs] says, and the note is
 // all of what is asked.
 func (r *Repo) Events(ctx context.Context, since time.Time, all bool, tell func(Event) error) error {
-	n := news{all: all, since: since, broken: map[string]Event{}, told: map[string]string{}}
+	n := newNews(since, all)
 	eye := r.eye()
 	for {
 		jobs, log, err := eye.look(ctx)
@@ -96,7 +109,7 @@ func (r *Repo) Events(ctx context.Context, since time.Time, all bool, tell func(
 // Wait returns once a job is over or needs the developer, and says which, as [Repo.Events] does. It is an error where
 // no job had that ID.
 func (r *Repo) Wait(ctx context.Context, id string) (Event, error) {
-	var started time.Time
+	var started, since time.Time
 	for eye := r.eye(); ; {
 		jobs, log, err := eye.look(ctx)
 		if err != nil {
@@ -106,11 +119,14 @@ func (r *Repo) Wait(ctx context.Context, id string) (Event, error) {
 		at := slices.IndexFunc(jobs, func(j JobNow) bool { return j.ID == id })
 		if at >= 0 && started.IsZero() {
 			started = jobs[at].Started
+			if !jobs[at].Over() {
+				since = jobs[at].Changed // what landed before that is not what this waits for
+			}
 		}
 
 		// A later job may have taken the ID.
 		if at < 0 || jobs[at].Over() || !jobs[at].Started.Equal(started) {
-			if e, ok := End(log, id, started); ok {
+			if e, ok := End(log, id, since); ok {
 				return e, nil
 			}
 
@@ -134,7 +150,9 @@ func (r *Repo) Wait(ctx context.Context, id string) (Event, error) {
 	}
 }
 
-func (r *Repo) eye() *eye { return &eye{repo: r, since: map[string]time.Time{}} }
+func (r *Repo) eye() *eye {
+	return &eye{repo: r, since: map[string]time.Time{}, shown: map[string]shown{}}
+}
 
 // look returns each job as it is now, and the log. It asks Rex only where a job is at work. What the book says holds
 // also while Rex does not answer.
@@ -155,7 +173,7 @@ func (l *eye) look(ctx context.Context) ([]JobNow, []Event, error) {
 		l.blind = err != nil
 	}
 
-	jobs, _ := b.now(programs, func() bool { return !l.repo.scheduled(ctx, b) })
+	jobs, _ := b.now(programs, sync.OnceValue(func() bool { return !l.blind && !l.repo.scheduled(ctx, b) }))
 	log, err := l.repo.Log() // after the book, so that it holds the end of each job that is gone from there
 	return jobs, log, errors.Join(err, ctx.Err())
 }
@@ -171,9 +189,8 @@ func (l *eye) needs(ctx context.Context, j JobNow) (Event, bool) {
 	e := Event{At: time.Now(), What: j.Needs(), Job: j.ID, From: j.From, Note: says}
 	certain := e.What != Stopped
 	if e.What == string(Asks) && j.State == Working {
-		screen, _ := l.repo.rex.Screen(ctx, j.Block) // the tab may have closed since
-		part := asked(screen)
-		e.Note, certain = cmp.Or(part, says), part != ""
+		now := l.read(ctx, j)
+		e.Note, certain = cmp.Or(now.part, says), now.part != ""
 	}
 
 	if e.What == "" || certain {
@@ -186,6 +203,19 @@ func (l *eye) needs(ctx context.Context, j JobNow) (Event, bool) {
 	}
 
 	return e, e.At.Sub(l.since[j.ID]) >= steady
+}
+
+// read is the part of a question that a job's tab shows. A tab may hold megabytes, and a question may wait all night.
+// So one that was read stands for some looks, unless the session says something else.
+func (l *eye) read(ctx context.Context, j JobNow) shown {
+	last := l.shown[j.ID]
+	if last.part == "" || !last.status.Same(j.Live) || time.Since(last.at) >= steady {
+		screen, _ := l.repo.rex.Screen(ctx, j.Block) // the tab may have closed since
+		last = shown{at: time.Now(), status: j.Live, part: asked(screen)}
+		l.shown[j.ID] = last
+	}
+
+	return last
 }
 
 // breaks notes the look of a monitor, and is whether that broke for another reason than the look before it.
@@ -208,19 +238,26 @@ func (n *news) breaks(e Event) bool {
 func (n *news) take(jobs []JobNow, log []Event, needs func(JobNow) (Event, bool)) []Event {
 	begins := !n.begun
 	var tell []Event
-	for i, e := range log[n.read:] {
+	for _, e := range log[n.read:] {
 		broke := n.breaks(e)
 		switch State(e.What) {
 		case Asks, Stuck, Ready: // which the jobs below tell, for as long as it is so
 			continue
 		case Landed, Done, State(Dropped):
-			// Work that landed did so whatever became of the job later.
-			e, _ = End(log[:n.read+i+1], e.Job, time.Time{})
+			over := n.landed[e.Job]
+			n.landed[e.Job] = e.What == string(Landed)
+			if over && !n.landed[e.Job] {
+				continue
+			}
 		case Broken:
 			if !broke {
 				continue
 			}
 		default:
+			if e.What == Started || e.What == string(Working) {
+				delete(n.landed, e.Job)
+			}
+
 			if !n.all {
 				continue
 			}
@@ -233,8 +270,13 @@ func (n *news) take(jobs []JobNow, log []Event, needs func(JobNow) (Event, bool)
 
 	n.begun, n.read = true, len(log)
 	if begins {
-		tell = append(Ends(log), slices.Collect(maps.Values(n.broken))...)
-		tell = slices.DeleteFunc(tell, func(e Event) bool { return e.At.Before(n.since) })
+		tell = Ends(after(log, n.since))
+		for _, e := range n.broken {
+			if !e.At.Before(n.since) {
+				tell = append(tell, e)
+			}
+		}
+
 		slices.Reverse(tell) // the ends come with the newest first
 		slices.SortStableFunc(tell, func(a, b Event) int { return a.At.Compare(b.At) })
 	}
@@ -256,19 +298,34 @@ func (n *news) take(jobs []JobNow, log []Event, needs func(JobNow) (Event, bool)
 	return tell
 }
 
-// End is how the last job with an ID ended, and false where none did after a time.
-func End(log []Event, id string, after time.Time) (Event, bool) {
-	for _, e := range Ends(log) {
-		if e.Job == id {
-			return e, !e.At.Before(after)
-		}
+// End is how the last job with an ID ended, going by what happened since a time. It is false where none ended since.
+func End(log []Event, id string, since time.Time) (Event, bool) {
+	ends := Ends(after(log, since))
+	at := slices.IndexFunc(ends, func(e Event) bool { return e.Job == id })
+	if at < 0 {
+		return Event{}, false
 	}
 
-	return Event{}, false
+	return ends[at], true
+}
+
+// after is the part of the log since a time.
+func after(log []Event, since time.Time) []Event {
+	at := slices.IndexFunc(log, func(e Event) bool { return !e.At.Before(since) })
+	if at < 0 {
+		return nil
+	}
+
+	return log[at:]
 }
 
 // asked is the part of a question that a session's screen shows, with its answers and without the keys. It is "" for a
 // screen that shows none.
 func asked(screen string) string {
 	return strings.TrimSpace(keysLine.ReplaceAllString(Question(screen), ""))
+}
+
+func newNews(since time.Time, all bool) *news {
+	return &news{all: all, since: since, broken: map[string]Event{}, told: map[string]string{},
+		landed: map[string]bool{}}
 }

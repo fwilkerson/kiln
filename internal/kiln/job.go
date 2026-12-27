@@ -32,6 +32,8 @@ const (
 	// that a person would type, as they may "kiln: do not land this".
 	voice  = "This is kiln, and not the developer: "
 	cutOff = voice + "You were cut off. Go on from where you stopped."
+	// submits is the choice of a question's last step that sends off the answers.
+	submits = "Submit answers"
 	// saidMore is why accepted work did not land, until the session ends its turn.
 	saidMore = "you told its session more, so what you accepted did not land"
 )
@@ -61,6 +63,9 @@ var (
 	mark   = regexp.MustCompile(`(?m)^[ \t]*❯`)
 	choice = regexp.MustCompile(`^ \d+\. (?:\[.\] )?`)
 )
+
+// next matches the line that goes on from a part with several choices, where a return would take it.
+var next = regexp.MustCompile(`(?m)^ *❯ +Next$`)
 
 // report matches the path of a report.
 var report = regexp.MustCompile(`^` + reports + `/[^/\n]+\.md$`)
@@ -398,14 +403,16 @@ func (r *Repo) Say(ctx context.Context, id, words string) error {
 		return err
 	}
 
+	limit := 5 * drawn
 	err = r.tell(ctx, j.Block, words)
 	if errors.Is(err, rex.ErrGone) {
-		return r.open(ctx, j, words)
+		limit = 20 * drawn // Claude Code has to start first
+		err = r.open(ctx, j, words)
 	}
 
 	// The session's hook puts the job back to work. Until then, whoever looks would find that it still waits. No error
 	// comes of that, since the words have arrived.
-	for start := time.Now(); err == nil && j.State != Working && time.Since(start) < 5*drawn; {
+	for start := time.Now(); err == nil && j.State != Working && time.Since(start) < limit; {
 		time.Sleep(50 * time.Millisecond)
 		if now, err := r.Job(id); err != nil || now.Prompts != j.Prompts {
 			break
@@ -1023,6 +1030,33 @@ func (r *Repo) start(ctx context.Context, j Job, review bool) (*Job, error) {
 	return &j, nil
 }
 
+// step presses what leads on from a part of a question, where words name just that. It is Next below several choices,
+// or Submit answers on the last step. Whoever answered each part by words could not send the answers off otherwise.
+func (r *Repo) step(ctx context.Context, block, words string) (pressed bool, err error) {
+	key := ""
+	var shows func(question string) bool
+	switch words = strings.TrimSpace(words); {
+	case strings.EqualFold(words, submits):
+		key, shows = "1", Submits
+	case strings.EqualFold(words, "Next"):
+		key, shows = "enter", next.MatchString
+	default:
+		return false, nil
+	}
+
+	p, err := r.claude(ctx, block)
+	if err != nil {
+		return false, err
+	}
+
+	screen, err := r.rex.Screen(ctx, block)
+	if err != nil || p.State != rex.Blocked || p.Kind != rex.Question || !shows(Question(screen)) {
+		return false, err
+	}
+
+	return true, r.Press(ctx, block, key, p.Status, screen)
+}
+
 // takes returns the field of a session, and whether it takes words. The status says that a session asks before the
 // screen does, so the two have to agree.
 func (r *Repo) takes(ctx context.Context, block string) (f field, ok bool, err error) {
@@ -1047,6 +1081,10 @@ func (r *Repo) takes(ctx context.Context, block string) (f field, ok bool, err e
 // tell sends words to a session's tab. A return may also allow a command, submit the answers to a question or pick from
 // a menu. So tell presses it only once the screen shows that it sends the words.
 func (r *Repo) tell(ctx context.Context, block, words string) error {
+	if pressed, err := r.step(ctx, block, words); err != nil || pressed {
+		return err
+	}
+
 	was, ok, err := r.takes(ctx, block)
 	if err != nil {
 		return err
@@ -1054,7 +1092,7 @@ func (r *Repo) tell(ctx context.Context, block, words string) error {
 
 	if !ok {
 		return errors.New("the session shows something that takes no words, such as a permission to give: " +
-			"see to that first")
+			"see to that first. The last step of a question takes only these: " + submits)
 	}
 
 	if was.cut {
@@ -1140,7 +1178,7 @@ func Question(screen string) string {
 // the answers or cancels, so it drops words. The session's status names the question's first part throughout, so only
 // the screen tells.
 func Submits(screen string) bool {
-	at := strings.LastIndex(screen, "1. Submit answers")
+	at := strings.LastIndex(screen, "1. "+submits)
 	return at >= 0 && submitStep.MatchString(screen[at:])
 }
 

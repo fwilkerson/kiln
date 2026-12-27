@@ -57,9 +57,9 @@ In your repository, with `main` checked out:
 kiln init
 ```
 
-Next, name your gate in `.kiln/kiln.json`: the commands that must pass before any work lands. Until you do, it fails, and
-nothing lands. A good gate has the checks that your CI runs. Before them, it installs all that they need, since it starts
-from only what git holds. For a Node project, it may be:
+Next, name your gate in `.kiln/kiln.json`: the commands that must pass before any work lands. Until you do, it fails,
+and nothing lands. A good gate has the checks that your CI runs. Before them, it installs all that they need, since it
+starts from only what git holds. For a Node project, it may be:
 
 ```json
 {
@@ -151,8 +151,9 @@ The board tells you what goes on. These tell an agent or a script, also while no
   JSON, with the whole report.
 
 A line on a question holds the question and its answers, so an agent can answer what you settled already, with
-`kiln say <job> <words>`. Where only you can go on, as with a permission or with work to accept, the line says so. In
-Claude Code, have the Monitor tool run `kiln events`, and the session hears each line as it comes.
+`kiln say <job> <words>`. It goes on from several choices with the word `Next`, and sends all answers off with
+`Submit answers`, where the line shows these. Where only you can go on, as with a permission or with work to accept, the
+line says so. In Claude Code, have the Monitor tool run `kiln events`, and the session hears each line as it comes.
 
 ## What to know before you leave it running
 

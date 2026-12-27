@@ -21,21 +21,23 @@ func TestEventsTellWhatIsNew(t *testing.T) {
 
 	job := func(id string, s State, note string) JobNow { return JobNow{Job: Job{ID: id, State: s, Note: note}} }
 	log := []Event{ago(3*time.Hour, Started, "old", ""), ago(2*time.Hour, Landed, "old", ""),
-		ago(time.Hour, Broken, "", "no go"), ago(time.Hour, Started, "a", ""), ago(time.Hour, Started, "b", ""),
+		ago(time.Hour, Working, "old", ""), ago(time.Hour, Broken, "", "no go"), ago(time.Hour, Started, "a", ""), ago(time.Hour, Started, "b", ""),
 		ago(4*time.Minute, Started, "new", ""), ago(3*time.Minute, Landed, "new", ""),
-		ago(2*time.Minute, Dropped, "new", "")}
+		ago(2*time.Minute, Dropped, "new", ""), ago(time.Minute, Dropped, "old", "")}
 	part2 := strings.Replace(part, "How many", "How large", 1)
 	for _, all := range []bool{false, true} {
-		n := news{all: all, since: now.Add(-10 * time.Minute), broken: map[string]Event{}, told: map[string]string{}}
+		n := newNews(now.Add(-10*time.Minute), all)
 		log := slices.Clone(log)
 		for _, look := range []struct {
 			adds       []Event
 			jobs       []JobNow
 			want, more string // more is what comes only with all
 		}{
-			{nil, []JobNow{job("a", Working, ""), job("b", Working, "")}, "landed new, working a, working b", ""},
+			{nil, []JobNow{job("a", Working, ""), job("b", Working, "")}, "landed new, dropped old, working a, working b",
+				""},
 			{[]Event{ago(0, Landed, "a", ""), ago(0, Refused, "b", "")}, []JobNow{job("a", Landed, ""), job("b", Asks, part)},
 				"landed a, asks b", "refused b"},
+			{[]Event{ago(0, Dropped, "a", "")}, []JobNow{job("b", Asks, part)}, "", ""}, // which only closed its tab
 			{nil, []JobNow{job("b", Asks, strings.NewReplacer("❯ 1", "  1", "  3. Type something else", "❯ 3. five").Replace(part))}, "", ""},
 			{nil, []JobNow{job("b", Asks, part2)}, "asks b", ""},
 			{nil, []JobNow{job("b", Working, "")}, "", ""},
@@ -92,6 +94,7 @@ func TestNeedsAreCertain(t *testing.T) {
 			0, "permission approve Bash: ls"},
 		{"a session that starts", "all) echo '" + tabThat(`"state":"idle"`) + "' ;;", 0, ""},
 		{"one that stopped", "all) echo '" + tabThat(`"state":"idle"`) + "' ;;", steady, "stopped its session stopped"},
+		{"one at work", "all) echo '" + tabThat(`"state":"working"`) + "' ;;", 0, "it needs nothing"},
 		{"a Rex that does not answer", "all) exit 1 ;;", steady, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -113,8 +116,11 @@ func TestNeedsAreCertain(t *testing.T) {
 			}
 
 			got := ""
-			if e, certain := eye.needs(t.Context(), jobs[0]); certain {
+			switch e, certain := eye.needs(t.Context(), jobs[0]); {
+			case certain:
 				got = e.What + " " + strings.Join(strings.Fields(e.Note), " ")
+			case e.What == "" && e.Job != "":
+				got = "it needs nothing"
 			}
 
 			if got != c.want {
@@ -163,6 +169,41 @@ esac`)
 	}
 
 	if err := <-heard; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestWaitGoesByWhatItWaitedFor checks that work which is dropped does not pass for landed, where the job had landed
+// something before its session got more to do.
+func TestWaitGoesByWhatItWaitedFor(t *testing.T) {
+	r, id := repoWithJob(t)
+	fakeRex(t, "exit 1")
+	err := r.update(t.Context(), func(b *book) error {
+		b.events = append(b.events, Event{At: time.Now().Add(-time.Hour), What: string(Landed), Job: id})
+		b.to(b.Jobs[id], Working, "", "")
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dropped := make(chan error, 1)
+	looks := make(chan bool, 1)
+	r.Waits = func(string) { looks <- true } // once it cannot see into Rex
+	go func() {
+		<-looks
+		dropped <- r.update(t.Context(), func(b *book) error {
+			delete(b.Jobs, id)
+			b.log(Event{What: Dropped, Job: id})
+			return nil
+		})
+	}()
+
+	if e, err := r.Wait(t.Context(), id); err != nil || e.What != Dropped {
+		t.Errorf("the wait ends with %q (%v), want %s", e.What, err, Dropped)
+	}
+
+	if err := <-dropped; err != nil {
 		t.Fatal(err)
 	}
 }
