@@ -337,8 +337,13 @@ func lock(ctx context.Context, path string) (unlock func(), err error) {
 // developer's. That git may move a branch or check out another, so what do relies on has to be read within it. A lock
 // that is still there after lockTime is the error.
 func patiently(ctx context.Context, do func() error) error {
+	var held error
 	for start := time.Now(); ; {
 		err := do()
+		if err != nil && held != nil && ctx.Err() != nil {
+			return held // the end of ctx cut this try off, and the lock is why it was still at it
+		}
+
 		if err == nil || !locked.MatchString(err.Error()) || time.Since(start) > lockTime {
 			return err
 		}
@@ -347,6 +352,7 @@ func patiently(ctx context.Context, do func() error) error {
 		case <-ctx.Done():
 			return err
 		case <-time.After(100 * time.Millisecond):
+			held = err
 		}
 	}
 }

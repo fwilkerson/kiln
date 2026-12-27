@@ -206,22 +206,27 @@ func TestFinishLandsOnlyWhatPassed(t *testing.T) {
 // TestFinishRebasesAgain checks that work lands where another git's lock stopped its rebase halfway.
 func TestFinishRebasesAgain(t *testing.T) {
 	t.Parallel()
-	r, job := shop(t, Config{Gate: []string{"true"}}, "")
-	commit(t, r.Tree(job), fixed)
-	// The rebase runs this hook once it has checked out main, and before it picks the work.
-	hook := filepath.Join(r.Top, ".git", "hooks", "post-checkout")
-	put(t, r.Top, ".git/hooks/post-checkout", "#!/bin/sh\nrm \"$0\"\nlock=$(git rev-parse --git-path index.lock)\n"+
-		"touch \"$lock\"\n(sleep 0.3; rm \"$lock\") >/dev/null 2>&1 &\n")
-	if err := os.Chmod(hook, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	for _, lock := range []string{"index", ref("bugs-gone")} {
+		t.Run(lock, func(t *testing.T) {
+			t.Parallel()
+			r, job := shop(t, Config{Gate: []string{"true"}}, "")
+			commit(t, r.Tree(job), fixed)
+			// The rebase runs this hook once it has checked out main, and before it picks the work.
+			hook := filepath.Join(r.Top, ".git", "hooks", "post-checkout")
+			put(t, r.Top, ".git/hooks/post-checkout", "#!/bin/sh\nrm \"$0\"\nlock=$(git rev-parse --git-path "+lock+
+				".lock)\ntouch \"$lock\"\n(sleep 0.5; rm \"$lock\") >/dev/null 2>&1 &\n")
+			if err := os.Chmod(hook, 0o755); err != nil {
+				t.Fatal(err)
+			}
 
-	if tell, j := finish(t, r, job, false); tell != "" || j.State != Landed {
-		t.Errorf("the job is %s (%s), and its session is told %q", j.State, j.Note, tell)
-	}
+			if tell, j := finish(t, r, job, false); tell != "" || j.State != Landed {
+				t.Errorf("the job is %s (%s), and its session is told %q", j.State, j.Note, tell)
+			}
 
-	if _, err := os.Stat(hook); err == nil {
-		t.Error("the rebase met no lock")
+			if _, err := os.Stat(hook); err == nil {
+				t.Error("the rebase met no lock")
+			}
+		})
 	}
 }
 

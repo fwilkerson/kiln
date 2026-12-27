@@ -1,6 +1,7 @@
 package kiln
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -320,6 +321,36 @@ func TestSettle(t *testing.T) {
 		if j := b.Jobs[id]; (j != nil) != work || work && j.State != Stuck || r.has(id) != work {
 			t.Errorf("with work left: %t, the job is %v, and its worktree is there: %t", work, j, r.has(id))
 		}
+	}
+}
+
+// TestSettleDoesNotWait checks that a lock of git's holds up no look of the board, which settles first. The job goes at
+// a later look, once the lock is gone.
+func TestSettleDoesNotWait(t *testing.T) {
+	t.Parallel()
+	r, id := repoWithJob(t)
+	if err := r.update(t.Context(), func(b *book) error { b.Jobs[id].State = Landed; return nil }); err != nil {
+		t.Fatal(err)
+	}
+
+	lock := filepath.Join(r.Top, ".git", ref(id)+".lock")
+	put(t, r.Top, ".git/"+ref(id)+".lock", "")
+	ctx, cancel := context.WithTimeout(t.Context(), lockTime/4)
+	defer cancel()
+	if err := r.Settle(ctx); err == nil || ctx.Err() != nil {
+		t.Errorf("with a lock, it gives %v, and waited for it: %t", err, ctx.Err() != nil)
+	}
+
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := r.Settle(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	if b, err := r.read(); err != nil || b.Jobs[id] != nil {
+		t.Errorf("with the lock gone, the job is still there: %v (%v)", b.Jobs[id], err)
 	}
 }
 

@@ -311,19 +311,25 @@ func (r *Repo) pass(ctx context.Context, c Config, j *Job, m Monitor) (head stri
 	tree := r.Tree(j.ID)
 	var files string
 	err = patiently(ctx, func() error {
-		_, err := gitNow(ctx, tree, "rebase", "--quiet", trunkRef)
+		_, err := gitNow(ctx, tree, "rebase", "--quiet", "--no-autostash", trunkRef)
 		if err == nil {
 			return nil
 		}
 
-		// A lock may stop a rebase halfway too, and the next try has to find none under way.
+		// A lock may stop a rebase halfway too, and the next try has to find the worktree as this one did.
 		files, _ = git(ctx, tree, "diff", "--name-only", "--diff-filter=U")
-		if _, abort := git(ctx, tree, "rebase", "--abort"); abort != nil {
-			files = "" // the session cannot start a rebase of its own
-			return errors.Join(err, abort)
+		_, back := git(ctx, tree, "rebase", "--abort")
+		if back == nil {
+			// Where the branch is locked, the abort does well and leaves the worktree off it. A rebase starts only
+			// without changes, so this overwrites none.
+			_, back = git(ctx, tree, "checkout", "--quiet", "--force", "kiln/"+j.ID, "--")
 		}
 
-		return err
+		if back != nil {
+			files = "" // the session cannot start a rebase of its own
+		}
+
+		return errors.Join(err, back)
 	})
 	if err != nil {
 		if files == "" {

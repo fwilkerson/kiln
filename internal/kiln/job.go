@@ -489,7 +489,11 @@ func (r *Repo) discard(ctx context.Context, j *Job, file, why string) error {
 		landed, err := r.landWithout(ctx, tree, file, why)
 		if err != nil {
 			// The next try has to find the worktree as this one did.
-			_, reset := git(context.WithoutCancel(ctx), tree, "reset", "--quiet", "--hard", trunkRef)
+			reset := patiently(ctx, func() error {
+				_, err := gitNow(context.WithoutCancel(ctx), tree, "reset", "--quiet", "--hard", trunkRef)
+				return err
+			})
+
 			return errors.Join(err, reset)
 		}
 
@@ -501,16 +505,19 @@ func (r *Repo) discard(ctx context.Context, j *Job, file, why string) error {
 
 // end closes a job's tab, deletes its worktree and its branch, and forgets the job.
 func (r *Repo) end(ctx context.Context, id, what string) error {
-	unlock, err := lock(ctx, r.path("tabs.lock"))
-	if err != nil {
-		return err
-	}
+	return patiently(ctx, func() error {
+		unlock, err := lock(ctx, r.path("tabs.lock"))
+		if err != nil {
+			return err
+		}
 
-	defer unlock()
-	return r.endLocked(ctx, id, what)
+		defer unlock()
+		return r.endLocked(ctx, id, what)
+	})
 }
 
-// endLocked is end for a caller that holds tabs.lock.
+// endLocked is end for a caller that holds tabs.lock. It does not wait for another git, since the board settles before
+// each look. A later try goes on from where this one stopped.
 func (r *Repo) endLocked(ctx context.Context, id, what string) error {
 	b, err := r.read()
 	if err != nil {
@@ -535,7 +542,7 @@ func (r *Repo) endLocked(ctx context.Context, id, what string) error {
 	}
 
 	// update-ref takes a branch that is gone already for deleted.
-	if _, err := git(ctx, r.Top, "update-ref", "-d", ref(id)); err != nil {
+	if _, err := gitNow(ctx, r.Top, "update-ref", "-d", ref(id)); err != nil {
 		return err
 	}
 
