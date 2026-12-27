@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 )
 
 func main() {
@@ -32,6 +33,15 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
+	go func() {
+		// A signal to mise or to go run alone does not get here, and only leaves this process to another parent.
+		for parent := os.Getppid(); os.Getppid() == parent; {
+			time.Sleep(200 * time.Millisecond)
+		}
+
+		stop()
+	}()
+
 	if err := run(ctx, os.Args[1:], os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "journeys:", err)
 		os.Exit(1)

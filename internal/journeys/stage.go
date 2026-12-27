@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -36,10 +38,22 @@ type stage struct {
 	board string
 }
 
-func (s *stage) command(program string, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(s.ctx, program, args...)
-	cmd.Dir, cmd.Env = s.repo, append(s.env, "REX_BLOCK="+s.board)
-	return cmd
+// command runs a program as [stage.run] does, and gives up on one that hangs.
+func (s *stage) command(program string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(s.ctx, patience)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, program, args...)
+	cmd.Dir, cmd.Env = s.repo, append(slices.Clone(s.env), "REX_BLOCK="+s.board)
+	cmd.WaitDelay = time.Second
+	out, err := cmd.CombinedOutput()
+	switch {
+	case s.ctx.Err() == nil && ctx.Err() != nil:
+		err = errors.New("it did not end within a minute")
+	case errors.Is(err, exec.ErrWaitDelay):
+		err = nil // it did well, and left a program running
+	}
+
+	return string(out), err
 }
 
 // commit commits all that the checkout of main holds. git may ignore what kiln init wrote.
@@ -66,8 +80,12 @@ func (s *stage) openBoard(label string) {
 // others is what the tabs beside the board show. A session that Claude Code holds up says why only there.
 func (s *stage) others() string {
 	var all strings.Builder
-	tabs, _ := s.command("rex", "block", "ls", "--all", "--quiet", "--short=false").Output()
-	for tab := range strings.FieldsSeq(string(tabs)) {
+	tabs, err := s.command("rex", "block", "ls", "--all", "--quiet", "--short=false")
+	if err != nil {
+		return "No other tab can be shown: " + tabs
+	}
+
+	for tab := range strings.FieldsSeq(tabs) {
 		if tab != s.board {
 			fmt.Fprintf(&all, "Another tab showed:\n%s\n", s.screen(tab))
 		}
@@ -111,24 +129,28 @@ func (s *stage) run(program string, args ...string) string {
 		return ""
 	}
 
-	cmd := s.command(program, args...)
-	out, err := cmd.CombinedOutput()
+	out, err := s.command(program, args...)
 	if err != nil {
 		s.err = fmt.Errorf("%s %s: %w\n%s", filepath.Base(program), args[0], err, out)
 	}
 
-	return string(out)
+	return out
 }
 
 // screen is what a tab shows, or "" for one that is closed.
 func (s *stage) screen(tab string) string {
-	out, _ := s.command("rex", "capture", "--trim", "-s", tab, "-b", tab).Output()
-	return string(out)
+	out, err := s.command("rex", "capture", "--trim", "-s", tab, "-b", tab)
+	if err != nil {
+		return ""
+	}
+
+	return out
 }
 
 // try is whether a program does well.
 func (s *stage) try(program string, args ...string) bool {
-	return s.command(program, args...).Run() == nil
+	_, err := s.command(program, args...)
+	return err == nil
 }
 
 // wait waits until ok holds of what the board shows.
@@ -188,9 +210,7 @@ func newStage(ctx context.Context, dir, program string, scripts ...script) *stag
 	s.env = append(s.env, "TERM=xterm-256color", "REX_SERVER="+socket, "CLAUDE_CONFIG_DIR="+settings,
 		"ANTHROPIC_BASE_URL="+url, "ANTHROPIC_API_KEY="+key, "DISABLE_AUTOUPDATER=1",
 		"HTTPS_PROXY="+url, "HTTP_PROXY="+url, "NO_PROXY=127.0.0.1", "GIT_SSH_COMMAND=false",
-		"CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1", "TMPDIR="+temporary, "CLAUDE_CODE_TMPDIR="+temporary,
-		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_AUTHOR_NAME=Journeys", "GIT_AUTHOR_EMAIL=journeys@example.com",
-		"GIT_COMMITTER_NAME=Journeys", "GIT_COMMITTER_EMAIL=journeys@example.com")
+		"CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1", "TMPDIR="+temporary, "CLAUDE_CODE_TMPDIR="+temporary)
 	// What Claude Code asks on its first start, and whether it trusts the folder.
 	answers, _ := json.Marshal(map[string]any{
 		"hasCompletedOnboarding": true,
@@ -229,6 +249,12 @@ func newStage(ctx context.Context, dir, program string, scripts ...script) *stag
 	})
 
 	s.run("git", "init", "--quiet", "--initial-branch=main")
+	// kiln drops what a variable tells git, so only the repository can keep out the developer's name, key and hooks.
+	for _, set := range [][2]string{{"user.name", "Journeys"}, {"user.email", "journeys@example.com"},
+		{"commit.gpgsign", "false"}, {"core.hooksPath", "/dev/null"}} {
+		s.run("git", "config", set[0], set[1])
+	}
+
 	s.commit("chore: start the shop")
 	s.run(program, "init")
 	s.commit("chore: set up kiln")
