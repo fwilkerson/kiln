@@ -81,15 +81,15 @@ type Job struct {
 	// Told is what kiln last sent back, with the versions to read, and the commit it was about.
 	Told string `json:"told,omitempty"`
 	// Read holds the version of each spec and report that the session last read, as [Repo.versions] gives them. It
-	// starts as what main holds then, and gets each that the session is told to read. kiln deletes no other version.
+	// starts as what main holds then, and gets each that the session is told to read. No other version goes from main.
 	Read map[string]string `json:"read"`
 	// Passed is the commit that last passed the gate. It stands on Base, which main held then. Work is the session's
-	// last commit in it, which only kiln's own deletions may follow.
+	// last commit in it, which only kiln's deletion of the spec may follow.
 	Base   string `json:"base,omitempty"`
 	Work   string `json:"work,omitempty"`
 	Passed string `json:"passed,omitempty"`
-	// Struck is the commit by which kiln last deleted what the work settles. It stands on the session's branch only
-	// while kiln tries to land the work.
+	// Struck is the commit by which kiln last deleted the spec that the work builds. It stands on the session's branch
+	// only while kiln tries to land the work.
 	Struck string `json:"struck,omitempty"`
 	// Held is the sum of the change that the developer is to see before it lands. Accepted is that of the one which
 	// they accepted, while kiln or the session is at work to land it. See guarded and [Repo.Accept].
@@ -168,7 +168,7 @@ func (j *Job) Source() string {
 	switch {
 	case j.Spec:
 		return path.Join(specs, j.From+".md")
-	case report.FindString(j.Item) == j.Item:
+	case report.MatchString(j.Item):
 		return j.Item
 	}
 

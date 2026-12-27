@@ -56,9 +56,8 @@ hook() { echo "$1" | "$KILN" hook; }
 hook '{"hook_event_name": "SessionStart", "session_id": "one"}'
 echo '// Fixed is what the session wrote.
 const Fixed = true' >>page.go
-git commit --quiet --all -m "fix: keep the last page
-
-Fixes: bugs/last-page.md"
+rm bugs/last-page.md
+git commit --quiet --all -m "fix: keep the last page"
 hook '{"hook_event_name": "PostToolUse", "tool_name": "Skill", "tool_input": {"skill": "code-review"}}'
 hook '{"hook_event_name": "Stop", "last_assistant_message": "The last page is there."}'
 `

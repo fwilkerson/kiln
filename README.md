@@ -80,9 +80,9 @@ commits a report to `bugs/`. Once it has, start the fix right there in Claude:
 ```
 
 Now watch the board. A session opens in a tab beside your own on this repository, writes a failing test, fixes the bug
-and has its work reviewed. When your gate passes, the fix lands on `main`, without the reports that its commit names,
-as in `Fixes: bugs/last-page.md`. The board lists it under LATELY. If the session needs you first, it shows up under
-WAITS ON YOU: select it and press return to go to its tab.
+and has its work reviewed. When your gate passes, the fix lands on `main`, and the report goes with it. The board lists
+it under LATELY. If the session needs you first, it shows up under WAITS ON YOU: select it and press return to go to
+its tab.
 
 To skip that last command from now on, run `kiln on bugs`. The bugs monitor then looks every hour by itself, even with
 the board closed, so filing a bug is all it takes. `kiln off bugs` stops it.

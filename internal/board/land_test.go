@@ -181,8 +181,8 @@ func TestAQuestionAfterALandingWaits(t *testing.T) {
 	}
 }
 
-// TestAReportThatChangedIsReadBeforeItGoes checks that kiln deletes no report in a version that the session has not
-// read. A commit may name it, or kiln done may end its job.
+// TestAReportThatChangedIsReadBeforeItGoes checks that no report goes from main in a version that the session has not
+// read. A commit may delete it, or kiln done may end its job.
 func TestAReportThatChangedIsReadBeforeItGoes(t *testing.T) {
 	t.Parallel()
 	const other = "bugs/other.md"
@@ -195,10 +195,22 @@ func TestAReportThatChangedIsReadBeforeItGoes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := fix(t)
-			s.commit("fix: x\n\nFixes: "+theBug+", "+other, map[string]string{"cart.go": "package cart\n"})
+			s.commit("fix: x", map[string]string{"cart.go": "package cart\n", theBug: ""})
+			// git stops at a report that changed on main and that the session deleted, which then deletes it again.
+			rebase := func() {
+				if _, err := s.try("rebase", "--quiet", "main"); err != nil {
+					s.in(s.tree(), "rm", "--quiet", c.report)
+					s.in(s.tree(), "-c", "core.editor=true", "rebase", "--continue")
+				}
+			}
+
 			s.change("docs: more is broken", map[string]string{c.report: "# A page is lost\n\nAnd another one.\n"})
 			if c.rebase {
-				s.in(s.tree(), "rebase", "--quiet", "main")
+				rebase()
+			}
+
+			if c.report == other {
+				s.commit("docs: that is fixed too", map[string]string{other: ""})
 			}
 
 			if said := s.turn(); !strings.Contains(said, c.report) || !s.holds("main", c.report, "another one") {
@@ -210,7 +222,7 @@ func TestAReportThatChangedIsReadBeforeItGoes(t *testing.T) {
 				t.Errorf("once the report changed again, the session is told %q", said)
 			}
 
-			s.in(s.tree(), "rebase", "--quiet", "main")
+			rebase()
 			s.turn()
 			if !s.holds("main", "cart.go", "") || s.holds("main", c.report, "") {
 				t.Error("once the session read what is new, the work is not on main, or the report still is")
@@ -406,7 +418,7 @@ func TestFinishedWorkIsOver(t *testing.T) {
 		t.Run(source, func(t *testing.T) {
 			t.Parallel()
 			s := start(t)
-			s.commit("feat: list carts\n\nFixes: "+theBug, map[string]string{"cart.go": "package cart\n"})
+			s.commit("feat: list carts", map[string]string{"cart.go": "package cart\n", theBug: ""})
 			s.commit("test: list no cart", map[string]string{"cart_test.go": "package cart\n"})
 			s.turn()
 			if !s.holds("main", "cart.go", "") || s.holds("main", source, "") {
@@ -428,7 +440,7 @@ func TestFinishedWorkIsOver(t *testing.T) {
 			s.selection = selection{key: past[0].key}
 			s.read()
 			s.shows("Carts are listed.", "feat: list carts", "cart.go", "test: list no cart", "cart_test.go",
-				"git show")
+				source)
 			s.later()
 			if err := s.repo.Settle(t.Context()); err != nil {
 				t.Fatal(err)
@@ -672,12 +684,12 @@ func TestReadyWorkIsReadOnTheBoard(t *testing.T) {
 			t.Parallel()
 			s := start(t)
 			hidden := "// \x1b[8mhidden " + string(rune(0x202e)) + "turned\n"
-			files := map[string]string{"billing/tax.go": tax("7") + hidden}
+			files := map[string]string{"billing/tax.go": tax("7") + hidden, theBug: ""}
 			for i := range 9 {
 				files[fmt.Sprintf("a%d.go", i)] = "package cart\n"
 			}
 
-			s.commit("feat: tax a cart\n\nFixes: "+theBug, files)
+			s.commit("feat: tax a cart", files)
 			s.turn()
 			s.look()
 			text := s.text()
@@ -753,7 +765,8 @@ func TestSensitiveWorkWaits(t *testing.T) {
 			t.Parallel()
 			s := c.start(t)
 			before := s.git("rev-parse", "main")
-			s.commit("feat: change it\n\nFixes: "+theBug, c.files)
+			c.files[theBug] = ""
+			s.commit("feat: change it", c.files)
 			s.turn()
 			s.look()
 			if moved := s.git("rev-parse", "main") != before; moved != (c.waits == "") {
@@ -845,7 +858,12 @@ func TestWorkOnAnyNameLands(t *testing.T) {
 				t.Errorf("the job is for %q, want %q", j.Source(), source)
 			}
 
-			s.commit("feat: list sizes\n\nFixes: "+source, map[string]string{"size.go": "package size\n"})
+			files := map[string]string{"size.go": "package size\n"}
+			if !j.Spec {
+				files[source] = ""
+			}
+
+			s.commit("feat: list sizes", files)
 			s.turn()
 			if !s.holds("main", "size.go", "") || s.holds("main", source, "") {
 				j, _ := s.repo.Job(s.job)
@@ -856,8 +874,8 @@ func TestWorkOnAnyNameLands(t *testing.T) {
 }
 
 // TestWorkThatMainHasAlreadyIsOver checks that a job is over too where the developer brought its work to main, and is
-// news once. Its spec or report goes, unless they deleted that themselves. If they ask the session something before its
-// tab closes, the answer waits for them, and the landing is no news again.
+// news once. Its spec goes, unless they deleted that themselves. If they ask the session something before its tab
+// closes, the answer waits for them, and the landing is no news again.
 func TestWorkThatMainHasAlreadyIsOver(t *testing.T) {
 	t.Parallel()
 	picked := func(s *shop) {
@@ -871,10 +889,6 @@ func TestWorkThatMainHasAlreadyIsOver(t *testing.T) {
 		bring  func(*shop)
 	}{
 		"a fix": {fix, theBug, picked},
-		"a fix whose report is gone": {fix, theBug, func(s *shop) {
-			picked(s)
-			s.change("chore: gone", map[string]string{theBug: ""})
-		}},
 		"a build whose spec is gone": {build, theSpec, func(s *shop) {
 			picked(s)
 			s.change("chore: gone", map[string]string{theSpec: ""})
@@ -898,7 +912,7 @@ func TestWorkThatMainHasAlreadyIsOver(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := c.start(t)
-			s.commit("feat: tax a cart\n\nFixes: "+theBug, map[string]string{"billing/tax.go": tax("7")})
+			s.commit("feat: tax a cart", map[string]string{"billing/tax.go": tax("7"), theBug: ""})
 			c.bring(s)
 			for _, waits := range []bool{false, true} {
 				if said := s.turn(); strings.Contains(said, "block") {

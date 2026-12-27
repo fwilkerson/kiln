@@ -342,11 +342,11 @@ func (r *Repo) left(ctx context.Context, id string) (string, error) {
 	return git(ctx, r.Tree(id), "status", "--porcelain", "--untracked-files=normal")
 }
 
-// merged sees to work that the developer merged themselves. It deletes the spec or the report that kiln would have
-// deleted with it, unless that changed since. It returns what main has got.
+// merged sees to work that the developer merged themselves. It deletes the spec that kiln would have deleted with it,
+// unless that changed since. It returns what main has got.
 func (r *Repo) merged(ctx context.Context, j *Job) ([]string, error) {
 	landed, err := r.between(ctx, j.Base, j.Work)
-	if err != nil || j.Source() == "" {
+	if err != nil || !j.Spec {
 		return landed, err
 	}
 
@@ -410,12 +410,12 @@ func (r *Repo) pass(ctx context.Context, c Config, m Monitor, j *Job) (tell stri
 }
 
 // rebase puts a job's work on a commit of main. It returns the files in which the two conflict. It keeps a commit whose
-// change main has already, since that one's message still says what the work settles.
+// change main got before, since the developer may have reverted that.
 func (r *Repo) rebase(ctx context.Context, id, on string) (conflicts string, err error) {
 	tree := r.Tree(id)
 	var files []string
 	err = patiently(ctx, func() error {
-		_, err := gitNow(ctx, tree, "rebase", "--quiet", "--no-autostash", "--reapply-cherry-picks", "--empty=keep", on)
+		_, err := gitNow(ctx, tree, "rebase", "--quiet", "--no-autostash", "--reapply-cherry-picks", on)
 		if err == nil {
 			return nil
 		}
@@ -475,26 +475,26 @@ func (r *Repo) rules(ctx context.Context, j *Job) (c Config, m Monitor, err erro
 	return c, m, err
 }
 
-// settled names what a job's work settles: each report that its commits name as fixed, and the spec that it built. Main
-// may hold no such file. tip is the commit of main that the work is to stand on.
+// settled names the files that go from main with a job's work: each report that the session deleted, and the spec that
+// it built. tip is the commit of main that the work is to stand on.
 func (r *Repo) settled(ctx context.Context, j *Job, tip string) ([]string, error) {
-	said, err := git(ctx, r.Tree(j.ID), "log", "--format=%B", tip+"..HEAD")
+	tree := r.Tree(j.ID)
+	from, err := git(ctx, tree, "merge-base", "HEAD", tip)
 	if err != nil {
 		return nil, err
 	}
 
-	files := report.FindAllString(strings.Join(fixes.FindAllString(said, -1), "\n"), -1)
+	files, err := gitList(ctx, tree, changes(from, "HEAD", "--name-only", "--no-renames", "--diff-filter=D"), reports)
 	if j.Spec {
 		files = append(files, j.Source())
 	}
 
-	slices.Sort(files)
-	return slices.Compact(files), nil
+	return files, err
 }
 
-// strike deletes the files that a job's work settles, so that main never holds one beside the finished work. work is
-// the session's last commit. It returns the commit that main is to get.
-func (r *Repo) strike(ctx context.Context, j *Job, work string, files []string) (head string, err error) {
+// strike deletes the spec that a job built, so that main never holds it beside the finished work. work is the session's
+// last commit. It returns the commit that main is to get.
+func (r *Repo) strike(ctx context.Context, j *Job, work string) (head string, err error) {
 	tree := r.Tree(j.ID)
 	if work == j.Work {
 		// The same work has passed already, as when the developer accepts it, and need not pass again.
@@ -503,21 +503,16 @@ func (r *Repo) strike(ctx context.Context, j *Job, work string, files []string) 
 		}
 	}
 
-	if len(files) == 0 {
+	if !j.Spec {
 		return work, nil
 	}
 
-	why := "docs(bugs): delete what is fixed"
-	if j.Spec {
-		why = "docs(" + j.From + "): delete the spec, whose work is done"
-	}
-
-	there, err := gitList(ctx, tree, []string{"ls-files"}, files...)
-	if err != nil || len(there) == 0 {
+	if there, err := r.version(ctx, work, j.Source()); err != nil || there == "" {
 		return work, err
 	}
 
-	if err := r.without(ctx, tree, there, why); err != nil {
+	why := "docs(" + j.From + "): delete the spec, whose work is done"
+	if err := r.without(ctx, tree, j.Source(), why); err != nil {
 		return "", err
 	}
 
@@ -574,7 +569,7 @@ func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
 		return v, err
 	}
 
-	head, err := r.strike(ctx, j, work, files)
+	head, err := r.strike(ctx, j, work)
 	if err != nil {
 		return v, err
 	}
@@ -639,7 +634,7 @@ func (r *Repo) unlanded(ctx context.Context, id string) (left, ahead string, err
 }
 
 // unread has the session read each of the files that main holds in another version than it read, or than its branch
-// holds. Without that, kiln would delete a spec that nobody built, or a bug that nobody fixed.
+// holds. Without that, main would lose a spec that nobody built, or a bug that nobody fixed.
 func (r *Repo) unread(ctx context.Context, j *Job, tip string, files []string) (verdict, error) {
 	if len(files) == 0 {
 		return verdict{}, nil
@@ -690,27 +685,22 @@ func (r *Repo) unstrike(ctx context.Context, j *Job) error {
 	return err
 }
 
-// without commits the end of some files in a worktree. The commit says why, and how to print them.
-func (r *Repo) without(ctx context.Context, tree string, files []string, why string) error {
+// without commits the end of a file in a worktree. The commit says why, and how to print it.
+func (r *Repo) without(ctx context.Context, tree, file, why string) error {
 	tip, err := git(ctx, tree, "rev-parse", "HEAD")
 	if err != nil {
 		return err
 	}
 
-	_, err = git(ctx, tree, append([]string{"--literal-pathspecs", "rm", "--quiet", "--"}, files...)...)
-	if err != nil {
+	if _, err = git(ctx, tree, "--literal-pathspecs", "rm", "--quiet", "--", file); err != nil {
 		return err
 	}
 
-	why += "\n\nTo print what it held:\n"
-	for _, file := range files {
-		why += fmt.Sprintf("\ngit show %.12s:%s", tip, file)
-	}
-
+	why += fmt.Sprintf("\n\nTo print what it held:\n\ngit show %.12s:%s", tip, file)
 	// --no-verify, since the project's hooks check code, and this only deletes Markdown.
 	if _, err = git(ctx, tree, "commit", "--quiet", "--no-verify", "-m", why); err != nil {
 		_, back := git(context.WithoutCancel(ctx), tree,
-			append([]string{"--literal-pathspecs", "checkout", "--quiet", "HEAD", "--"}, files...)...)
+			"--literal-pathspecs", "checkout", "--quiet", "HEAD", "--", file)
 		return errors.Join(err, back)
 	}
 

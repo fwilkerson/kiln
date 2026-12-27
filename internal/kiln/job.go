@@ -60,11 +60,8 @@ var (
 	choice = regexp.MustCompile(`^ \d+\. (?:\[.\] )?`)
 )
 
-// report matches the path of a report. fixes matches a line of a commit's message that says which reports it settles.
-var (
-	report = regexp.MustCompile(`\b` + reports + `/[^\s/,;:]+\.md\b`)
-	fixes  = regexp.MustCompile(`(?im)^fixes\b.*$`)
-)
+// report matches the path of a report.
+var report = regexp.MustCompile(`^` + reports + `/[^/\n]+\.md$`)
 
 // firstChoice matches the first of a question's numbered answers.
 var firstChoice = regexp.MustCompile(`(?m)^[ ❯]*1\. `)
@@ -673,7 +670,7 @@ func (r *Repo) hideWork() error {
 
 // landWithout commits the end of a file in a worktree, and lands that unless main moved.
 func (r *Repo) landWithout(ctx context.Context, tree, file, why string) (landed bool, err error) {
-	if err := r.without(ctx, tree, []string{file}, why); err != nil {
+	if err := r.without(ctx, tree, file, why); err != nil {
 		return false, err
 	}
 
@@ -1147,8 +1144,8 @@ func howItLands(j Job) string {
 		"it yourself. End with a report for the developer, who did not watch you work. Its first sentence stands " +
 		"alone on their board."
 	if name := j.Source(); name != "" && !j.Spec {
-		text += " In your commit, name each report in `" + reports + "/` that it settles, as in `Fixes: " + name +
-			"`, and kiln deletes it."
+		text += " In your commit, delete `" + name + "`, and any other report in `" + reports +
+			"/` that your work settles."
 	}
 
 	if !j.Spec {
@@ -1203,8 +1200,8 @@ func remove(dir string) error {
 
 // reread tells a session of specs and reports that main holds in a version it has not read.
 func reread(files ...string) string {
-	return "Main holds a version of " + strings.Join(files, ", ") + " that you have not read, and kiln deletes what " +
-		"your work settles. Run `git rebase main`, read it, and see to what is new."
+	return "Main holds a version of " + strings.Join(files, ", ") + " that you have not read, and it goes from " +
+		"main once you are done. Run `git rebase main`, read it, and see to what is new."
 }
 
 // slug makes a job's ID of a monitor's name and what it found. It keeps all of that, since only the check knows which

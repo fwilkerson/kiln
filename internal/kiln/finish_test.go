@@ -23,10 +23,21 @@ const said = "I fixed it."
 // killed before it could undo that. The session may still need it.
 func TestFinishAfterAKillInTheGate(t *testing.T) {
 	t.Parallel()
+	const spec = specs + "/checkout.md"
 	r, id := shop(t, Config{Gate: []string{"false"}}, "")
-	put(t, r.Tree(id), "page.go", "package shop\n")
-	run(t, r.Tree(id), "add", "--all")
-	run(t, r.Tree(id), "commit", "--quiet", "-m", "fix: keep the page\n\nFixes: bugs/gone.md")
+	commit(t, r.Top, map[string]string{spec: "# Checkout\n"})
+	run(t, r.Tree(id), "rebase", "--quiet", trunk)
+	err := r.update(t.Context(), func(b *book) (err error) {
+		j := b.Jobs[id]
+		j.From, j.Item, j.Spec = "checkout", "", true
+		j.Read, err = r.versions(t.Context(), trunkRef, specs)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	commit(t, r.Tree(id), map[string]string{"page.go": "package shop\n"})
 	j, err := r.Job(id)
 	if err != nil {
 		t.Fatal(err)
@@ -37,7 +48,7 @@ func TestFinishAfterAKillInTheGate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := r.strike(t.Context(), &j, work, []string{"bugs/gone.md"}); err != nil {
+	if _, err := r.strike(t.Context(), &j, work); err != nil {
 		t.Fatal(err)
 	}
 
@@ -45,8 +56,8 @@ func TestFinishAfterAKillInTheGate(t *testing.T) {
 		t.Fatalf("the session is told %q", tell)
 	}
 
-	if _, err := os.Stat(filepath.Join(r.Tree(id), "bugs", "gone.md")); err != nil {
-		t.Errorf("the session lacks the report that it works on: %v", err)
+	if _, err := os.Stat(filepath.Join(r.Tree(id), spec)); err != nil {
+		t.Errorf("the session lacks the spec that it builds: %v", err)
 	}
 }
 
@@ -95,9 +106,23 @@ func TestFinishBesideAnotherBranch(t *testing.T) {
 	}
 }
 
-// TestFinishDeletesReports checks that the reports which a commit names as fixed go from main with the fix, and no
-// others.
-func TestFinishDeletesReports(t *testing.T) {
+// TestFinishGivesUp checks that a session which tries something new each time is sent back no more often than the
+// project allows.
+func TestFinishGivesUp(t *testing.T) {
+	t.Parallel()
+	r, job := shop(t, Config{Gate: []string{"false"}, Rounds: 2}, "")
+	for i := range 3 {
+		commit(t, r.Tree(job), map[string]string{"page.go": fmt.Sprintf("package shop // try %d\n", i)})
+		tell, j := finish(t, r, job, false)
+		if waits := i == 2; waits != (tell == "") || waits != (j.State == Stuck) {
+			t.Errorf("after try %d the job is %s, and its session is told %q", i+1, j.State, tell)
+		}
+	}
+}
+
+// TestFinishKeepsOtherReports checks that only the reports which the session deleted go from main, whatever its commit
+// says of others.
+func TestFinishKeepsOtherReports(t *testing.T) {
 	t.Parallel()
 	r, job := shop(t, Config{Gate: []string{"true"}}, "")
 	commit(t, r.Top, map[string]string{"bugs/same.md": "# Same\n", "bugs/other.md": "# Other\n"})
@@ -110,30 +135,15 @@ func TestFinishDeletesReports(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	put(t, r.Tree(job), "page.go", "package shop\n")
-	run(t, r.Tree(job), "add", "--all")
-	run(t, r.Tree(job), "commit", "--quiet", "-m",
-		"fix: keep the page\n\nIt leaves bugs/other.md.\n\nFixes: bugs/gone.md, bugs/same.md, bugs/never.md")
+	commit(t, r.Tree(job), map[string]string{"page.go": "package shop\n", "bugs/gone.md": "", "bugs/same.md": ""})
+	run(t, r.Tree(job), "commit", "--quiet", "--amend", "-m",
+		"fix: keep the page\n\nFixes only the first half of bugs/other.md.\n\nFixes: docs/bugs/other.md")
 	if tell, j := finish(t, r, job, false); tell != "" || j.State != Landed {
 		t.Fatalf("the job is %s (%s), and its session is told %q", j.State, j.Note, tell)
 	}
 
 	if left, err := git(t.Context(), r.Top, "ls-files", "bugs"); err != nil || left != "bugs/other.md" {
 		t.Errorf("main holds the reports %q (%v), want only bugs/other.md", left, err)
-	}
-}
-
-// TestFinishGivesUp checks that a session which tries something new each time is sent back no more often than the
-// project allows.
-func TestFinishGivesUp(t *testing.T) {
-	t.Parallel()
-	r, job := shop(t, Config{Gate: []string{"false"}, Rounds: 2}, "")
-	for i := range 3 {
-		commit(t, r.Tree(job), map[string]string{"page.go": fmt.Sprintf("package shop // try %d\n", i)})
-		tell, j := finish(t, r, job, false)
-		if waits := i == 2; waits != (tell == "") || waits != (j.State == Stuck) {
-			t.Errorf("after try %d the job is %s, and its session is told %q", i+1, j.State, tell)
-		}
 	}
 }
 
@@ -454,9 +464,7 @@ func TestFinishWaitsForTheDeveloper(t *testing.T) {
 	t.Parallel()
 	ran := filepath.Join(t.TempDir(), "ran")
 	r, job := shop(t, Config{Gate: []string{"echo >> '" + ran + "'"}}, "ask: true\n")
-	put(t, r.Tree(job), "page.go", "package shop\n")
-	run(t, r.Tree(job), "add", "--all")
-	run(t, r.Tree(job), "commit", "--quiet", "-m", "fix: keep the page\n\nFixes: bugs/gone.md")
+	commit(t, r.Tree(job), fixed)
 	if tell, j := finish(t, r, job, false); tell != "" || j.State != Ready || j.Said != said {
 		t.Fatalf("the job is %s and says %q, and its session is told %q", j.State, j.Said, tell)
 	}
