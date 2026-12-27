@@ -206,6 +206,8 @@ esac`)
 			true, true},
 		{"the end of a long text", "no garlic", idle, "─── ↑ 1 more ──────── bugs-gone ─\n  garlic\n" + rule, "", "", false,
 			false},
+		{"a long text that an earlier try pasted", strings.Repeat("no garlic\n", 9), idle,
+			input("[Pasted text #1 +9 lines]"), "", "", false, false},
 		{"a status line with a mark", "no", idle, input("") + "  ❯ main\n", idle, input("no") + "  ❯ main\n", true, true},
 		{"a menu", "no", idle, models, "", "", false, false},
 		{"a menu that comes with the words", "no", idle, input(""), idle, models, true, false},

@@ -44,10 +44,11 @@ var (
 )
 
 // suggested matches what Claude Code itself suggests in an input that is empty, which it draws dim. scrolled matches
-// the line above an input that shows only the end of its text.
+// the line above an input that shows only the end of its text, and folded what stands there for a long paste.
 var (
 	suggested = regexp.MustCompile(`\x1b\[2m[^\n]*?\x1b\[0m`)
 	scrolled  = regexp.MustCompile(`^─{3,} ↑ \d+ more `)
+	folded    = regexp.MustCompile(`\[Pasted text #\d+`)
 )
 
 // mark matches a line that Claude Code marks, as the choice of a question that a return would take. choice matches what
@@ -78,7 +79,7 @@ var unsafe = regexp.MustCompile(`[^a-z0-9]+`)
 type field struct {
 	text  string
 	input bool
-	cut   bool // whether text is only the end of what the input holds
+	cut   bool // whether text does not show all that the input holds
 }
 
 // first is what a session is told as its tab opens: the job, where the session never started, and otherwise words.
@@ -986,9 +987,9 @@ func fieldOf(screen string) (f field, ok bool) {
 	// Below the input stands the developer's status line, which may start with the same sign.
 	if top >= 0 && !firstChoice.MatchString(below) {
 		text, open := strings.CutPrefix(strings.Join(lines[top+1:end], "\n"), "❯")
-		cut := scrolled.MatchString(lines[top])
-		if open || cut {
-			return field{text: strings.TrimSpace(text), input: true, cut: cut}, true
+		tail := scrolled.MatchString(lines[top])
+		if open || tail {
+			return field{text: strings.TrimSpace(text), input: true, cut: tail || folded.MatchString(text)}, true
 		}
 	}
 

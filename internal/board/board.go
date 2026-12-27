@@ -18,6 +18,7 @@ import (
 
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/fwilkerson/kiln/internal/kiln"
@@ -502,7 +503,8 @@ func Show(ctx context.Context, repo *kiln.Repo, block string) error {
 func newModel(ctx context.Context, repo Repo, block string) model {
 	input := textarea.New()
 	input.Prompt, input.ShowLineNumbers, input.DynamicHeight = " ", false, true
-	input.SetStyles(textarea.Styles{Cursor: input.Styles().Cursor})
+	input.SetStyles(textarea.Styles{Cursor: input.Styles().Cursor,
+		Focused: textarea.StyleState{Selection: lipgloss.NewStyle().Reverse(true)}})
 	return model{ctx: ctx, repo: repo, block: block, input: input, theme: newTheme(true),
 		drafts: map[string]draft{}, sent: map[string]int{}}
 }

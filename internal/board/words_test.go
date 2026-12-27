@@ -164,6 +164,18 @@ func TestPastedWordsArrive(t *testing.T) {
 	}
 }
 
+// TestSelectedWordsStandOut checks that the developer sees which words the next key would replace.
+func TestSelectedWordsStandOut(t *testing.T) {
+	t.Parallel()
+	d := newDesk(t, atWork("alpha"))
+	d.press("m")
+	d.press("no garlic")
+	next, _ := d.Update(tea.KeyPressMsg{Code: 'g', Mod: tea.ModCtrl})
+	if text := next.(model).draw(); !strings.Contains(text, "\x1b[7mno garlic") {
+		t.Errorf("ctrl+g selects all words, and nothing shows it: %q", text)
+	}
+}
+
 // TestTheNextRowGetsNoKeyAfterWords checks that a key after words to a session that left does not answer another one.
 // The developer has to hear first that it took the place on the board.
 func TestTheNextRowGetsNoKeyAfterWords(t *testing.T) {
