@@ -21,6 +21,8 @@ You own this code and its design. The developer decides what kiln is for, and ha
   no migration and no trace of the old form.
 - **The gate takes about 5 seconds, and stays that fast.** A test earns its place where it alone fails once something
   breaks that a user would miss: break the code, and see. Tests that run git run side by side, with `t.Parallel`.
+- **Run the tests with `mise run test`.** The commit and the gate take its results, and run only what changed since.
+  They take none from a plain `go test`, which sees your own environment.
 - **The tests start neither Rex nor Claude Code**, and CI runs them on Linux, though kiln itself is for macOS.
   `mise run journeys` takes kiln through what its users do most in the real ones, in seconds and with no tokens. A
   journey is added only where a break got past everything else. To see another change work, build kiln, run `kiln init`
