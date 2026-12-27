@@ -39,10 +39,8 @@ pre-commit:
       glob: ["plugin/workflows/*.js", ".oxlintrc.json"]
       run: mise run --locked lint
 
-    # Go's cache keys a result on PATH, and git puts GIT_EXEC_PATH first on a hook's PATH. Without it, the hook reuses a
-    # terminal's run.
     - name: test
-      run: PATH="${PATH#"${GIT_EXEC_PATH:-}:"}" mise run --locked test
+      run: mise run --locked test
 
 pre-push:
   jobs:

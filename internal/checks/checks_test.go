@@ -80,6 +80,46 @@ func TestNothingComesFromNpm(t *testing.T) {
 	}
 }
 
+// TestPassedTestsAreNotRunAgain checks that what passed in a session counts for its commit and for the gate. Each has
+// an environment of its own, and the test that they run depends on every variable that it sees.
+func TestPassedTestsAreNotRunAgain(t *testing.T) {
+	t.Parallel()
+	c := newClone(t)
+	c.put(t, "seen/seen_test.go", `// Package seen reads its whole environment.
+package seen
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestSeen(*testing.T) {
+	for _, v := range os.Environ() {
+		name, _, _ := strings.Cut(v, "=")
+		os.Getenv(name)
+	}
+}
+`)
+
+	session := clone{dir: c.dir, env: append(slices.Clone(c.env), "KILN_JOB=one", "TMPDIR="+t.TempDir())}
+	for i, v := range session.env {
+		if path, ok := strings.CutPrefix(v, "PATH="); ok {
+			session.env[i] = "PATH=" + t.TempDir() + ":" + path
+		}
+	}
+
+	session.run(t, "mise", "run", "--locked", "test")
+	passed := regexp.MustCompile(`ok .*/seen\s+\(cached\)`)
+	if said, err := c.commit(t); err != nil || !passed.MatchString(said) {
+		t.Errorf("the commit gives %v, want it to pass without running the test again:\n%s", err, said)
+	}
+
+	if said, err := c.gate(t); err != nil || !passed.MatchString(said) {
+		t.Errorf("the gate gives %v, want it to pass without running the test again:\n%s", err, said)
+	}
+}
+
 // TestPluginShipsOnlyWorkflows checks that no project gets a file that only the checks of this repository need.
 func TestPluginShipsOnlyWorkflows(t *testing.T) {
 	t.Parallel()

@@ -92,4 +92,15 @@ run = "oxlint --deny-warnings plugin/workflows"
 
 [tasks.test]
 description = "Test each package"
-run = "go test ./..."
+# Go answers from an earlier run while the variables that a test read stand. A session, a hook, a terminal and the gate
+# each have their own, so the tests see only these. They are the same wherever the tests run in a clone.
+run = '''
+go=$(go env GOROOT)/bin
+mise=$(command -v mise)
+env -i \
+  HOME="$HOME" \
+  PATH="$go:${mise%/*}:/usr/bin:/bin:/usr/sbin:/sbin" \
+  GOPATH="$(go env GOPATH)" GOMODCACHE="$(go env GOMODCACHE)" GOCACHE="$(go env GOCACHE)" \
+  MISE_DATA_DIR="${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}" \
+  go test ./...
+'''
