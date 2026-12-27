@@ -78,6 +78,9 @@ type Config struct {
 type Repo struct {
 	// Top is the top directory of the repository's main checkout.
 	Top string
+	// Waits is told what a call waits for, where another kiln may be at that for an hour. It may be nil.
+	Waits func(what string)
+
 	dir string
 }
 
@@ -110,6 +113,34 @@ func (r *Repo) Config(ctx context.Context) (Config, error) {
 
 // Name is the repository's name.
 func (r *Repo) Name() string { return filepath.Base(r.Top) }
+
+// claim takes a lock that a kiln may hold for an hour, and waits for it until ctx ends. what is what this one does with
+// it. The lock file holds that, so [Repo.Waits] can tell what another call waits for.
+func (r *Repo) claim(ctx context.Context, name, what string) (unlock func(), err error) {
+	told := ""
+	for {
+		unlock, err := r.tryClaim(ctx, name, what)
+		if err != nil || unlock != nil {
+			return unlock, err
+		}
+
+		by, err := os.ReadFile(r.path(name))
+		if err != nil {
+			return nil, err
+		}
+
+		if told != string(by) && len(by) > 0 && r.Waits != nil {
+			r.Waits(what + " waits for " + string(by))
+		}
+
+		told = string(by)
+	}
+}
+
+// does writes into a lock file what the kiln that holds it does from now on.
+func (r *Repo) does(name, what string) error {
+	return os.WriteFile(r.path(name), []byte(what+", which began at "+time.Now().Format("15:04")), 0o600)
+}
 
 // effort is what an agent's file at main's tip sets, or "" for the developer's own. Claude Code reads that setting for
 // a subagent, and not for a whole session: https://code.claude.com/docs/en/sub-agents
@@ -159,6 +190,21 @@ func (r *Repo) tip(ctx context.Context) (string, error) {
 	return git(ctx, r.Top, "rev-parse", trunkRef)
 }
 
+// tryClaim is claim for a caller that does not wait. It returns no unlock where another kiln holds the lock.
+func (r *Repo) tryClaim(ctx context.Context, name, what string) (unlock func(), err error) {
+	unlock, err = tryLock(ctx, r.path(name))
+	if err != nil || unlock == nil {
+		return nil, err
+	}
+
+	if err := r.does(name, what); err != nil {
+		unlock()
+		return nil, err
+	}
+
+	return unlock, nil
+}
+
 // Open finds the repository that holds dir, which may be in one of its worktrees.
 func Open(ctx context.Context, dir string) (*Repo, error) {
 	common, err := gitDir(ctx, dir)
@@ -170,14 +216,18 @@ func Open(ctx context.Context, dir string) (*Repo, error) {
 	return r, os.MkdirAll(r.dir, 0o755)
 }
 
-// git runs git in dir, and returns what it prints without the last line break.
+// git runs git in dir, and returns what it prints without the last line break. Once ctx ends, it asks git to end. A git
+// that is killed leaves its lock files behind, and no other git then works there.
 func git(ctx context.Context, dir string, args ...string) (string, error) {
 	var out, failed bytes.Buffer
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, &out, &failed
 	// A git hook that runs kiln sets GIT_DIR, which would win over dir.
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
-	if err := cmd.Run(); err != nil {
+	cmd.Cancel = func() error { return cmd.Process.Signal(unix.SIGTERM) }
+	cmd.WaitDelay = 5 * time.Second
+	// A git that did well may leave a hook's program running, which holds on to the output.
+	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return "", fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(failed.String()+out.String()))
 	}
 
@@ -295,7 +345,7 @@ func tryLock(ctx context.Context, path string) (unlock func(), err error) {
 	soon, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
 	defer cancel()
 	unlock, err = lock(soon, path)
-	if errors.Is(err, context.DeadlineExceeded) {
+	if err != nil && soon.Err() != nil && ctx.Err() == nil {
 		return nil, nil
 	}
 

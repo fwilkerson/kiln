@@ -59,7 +59,7 @@ func TestHelpReadsToItsEnd(t *testing.T) {
 			read += "\n" + text
 		}
 
-		for _, want := range []string{"drop a job", "Sessions go on without the board", "not look."} {
+		for _, want := range []string{"drop a job", "Sessions go on without the board", "work, ▪ failed."} {
 			if !strings.Contains(read, want) {
 				t.Errorf("space never shows %q in the help, and ends at:\n%s", want, text)
 			}

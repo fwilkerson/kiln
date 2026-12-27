@@ -2,8 +2,37 @@ package kiln
 
 import (
 	"bytes"
+	"context"
+	"os"
+	"path/filepath"
 	"testing"
 )
+
+// TestGitCutOffLeavesNoLock checks that git still works in a repository where kiln cut off another git.
+func TestGitCutOffLeavesNoLock(t *testing.T) {
+	t.Parallel()
+	r, _ := repoWithJob(t)
+	hook := filepath.Join(r.Top, ".git", "hooks", "pre-commit")
+	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	wait, _ := during(t, func() error { cancel(); return nil })
+	// The hook ends by itself, and holds none of git's output.
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexec >/dev/null 2>&1\n"+wait+"sleep 0.2\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	put(t, r.Top, "bugs/gone.md", "# Changed\n")
+	if _, err := git(ctx, r.Top, "commit", "--all", "-m", "docs: change it"); err == nil {
+		t.Fatal("the commit was not cut off")
+	}
+
+	if _, err := git(t.Context(), r.Top, "add", "--all"); err != nil {
+		t.Errorf("the next git fails: %v", err)
+	}
+}
 
 // TestScriptFailsInsideAPipe checks that a gate or a check fails with any command of a pipe. It goes on where the next
 // command had read enough, and so cut one off.

@@ -175,7 +175,7 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 	}
 
 	if report.FindString(j.Item) == j.Item && j.Item != "" {
-		unlock, err := lock(ctx, r.path("land.lock"))
+		unlock, err := r.claim(ctx, "land.lock", "the landing of "+j.ID)
 		if err != nil {
 			return err
 		}
@@ -724,7 +724,7 @@ func (r *Repo) retire(ctx context.Context, j *Job) error {
 	}
 
 	// Another job may hold the lock for minutes, in which this one's session may go on. So look at its work after that.
-	unlock, err := lock(ctx, r.path("land.lock"))
+	unlock, err := r.claim(ctx, "land.lock", "the landing of "+j.ID)
 	if err != nil {
 		return err
 	}

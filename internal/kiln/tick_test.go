@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,6 +64,123 @@ func TestJobNames(t *testing.T) {
 		if got := m.job(c.item, map[string]*Job{}).ID; got != c.want {
 			t.Errorf("the job of %s on %q is named %s, want %s", c.monitor, c.item, got, c.want)
 		}
+	}
+}
+
+// TestLookAfterAKill checks that a monitor looks again whatever state a killed kiln or check left its checkout in, and
+// leaves the developer's own checkout alone.
+func TestLookAfterAKill(t *testing.T) {
+	t.Parallel()
+	for name, kill := range map[string]func(t *testing.T, r *Repo){
+		"a lock of git": func(t *testing.T, r *Repo) {
+			t.Helper()
+			dir, err := git(t.Context(), r.Tree(".main"), "rev-parse", "--absolute-git-dir")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.WriteFile(filepath.Join(dir, "index.lock"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"half a checkout": func(t *testing.T, r *Repo) {
+			t.Helper()
+			if err := os.Remove(filepath.Join(r.Tree(".main"), ".git")); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, _ := shop(t, Config{Gate: []string{"true"}}, "")
+			m := Monitor{Name: "lint", Check: "test -e bugs/gone.md", Sessions: 1}
+			if _, err := r.look(t.Context(), m); err != nil {
+				t.Fatal(err)
+			}
+
+			kill(t, r)
+			put(t, r.Top, "bugs/gone.md", "mine\n")
+			if now, err := r.look(t.Context(), m); err != nil || now.What != Healthy {
+				t.Errorf("the next look is %s: %v", now.What, err)
+			}
+
+			if text, err := os.ReadFile(filepath.Join(r.Top, "bugs/gone.md")); err != nil || string(text) != "mine\n" {
+				t.Errorf("the look undid a change of the developer: %q (%v)", text, err)
+			}
+		})
+	}
+}
+
+// TestLookCutOff checks that a look which was cut off does not count, so that the next tick looks again.
+func TestLookCutOff(t *testing.T) {
+	t.Parallel()
+	r, _ := shop(t, Config{Gate: []string{"true"}}, "")
+	ctx, cancel := context.WithCancel(t.Context())
+	wait, _ := during(t, func() error { cancel(); return nil })
+	if _, err := r.look(ctx, Monitor{Name: "lint", Check: wait + "sleep 30", Sessions: 1}); err == nil {
+		t.Error("the look that was cut off gives no error")
+	}
+
+	b, err := r.read()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if last := b.watch("lint"); !last.At.IsZero() {
+		t.Errorf("the look that was cut off counts as %s: %s", last.What, last.Note)
+	}
+}
+
+// TestLookCutOffAtAStart checks that the book has a look which was cut off as it started a session. The next tick then
+// goes on with what is left.
+func TestLookCutOffAtAStart(t *testing.T) {
+	r, _ := shop(t, Config{Gate: []string{"true"}}, "")
+	ctx, cancel := context.WithCancel(t.Context())
+	wait, _ := during(t, func() error { cancel(); return nil })
+	fakeRex(t, wait+"exit 1")
+	if _, err := r.look(ctx, Monitor{Name: "lint", Check: "echo a.go", Sessions: 1}); err == nil {
+		t.Error("the look that was cut off gives no error")
+	}
+
+	b, err := r.read()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if last := b.watch("lint"); last.At.IsZero() || !last.More {
+		t.Errorf("the book holds %+v, want the look, with more to do", last)
+	}
+}
+
+// TestLookWithoutACheckout checks that the board gets the reason why a check could not even start.
+func TestLookWithoutACheckout(t *testing.T) {
+	t.Parallel()
+	r, _ := shop(t, Config{Gate: []string{"true"}}, "")
+	hook := filepath.Join(r.Top, ".git", "hooks", "post-checkout")
+	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho no room >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := r.look(t.Context(), Monitor{Name: "lint", Check: "true", Sessions: 1}); err == nil {
+		t.Error("the look gives no error")
+	}
+
+	b, err := r.read()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	last := b.watch("lint")
+	if last.What != Broken || !strings.Contains(last.Note, "no room") {
+		t.Errorf("the board shows %q: %q, want why the look failed", last.What, last.Note)
+	}
+
+	if !last.More {
+		t.Error("the monitor waits for its next time, though its check never ran")
 	}
 }
 
@@ -170,6 +288,33 @@ func TestOffDuringTick(t *testing.T) {
 	}
 }
 
+// TestRunSaysWhatItWaitsFor checks that the developer learns which look holds up theirs.
+func TestRunSaysWhatItWaitsFor(t *testing.T) {
+	t.Parallel()
+	r, _ := shop(t, Config{Gate: []string{"true"}}, "")
+	unlock, err := r.claim(t.Context(), "tick.lock", lookOf("hunt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var said []string
+	r.Waits = func(what string) {
+		said = append(said, what)
+		unlock()
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	if _, err := r.Run(ctx, "bugs"); err != nil {
+		t.Fatal(err)
+	}
+
+	const want = "the look of bugs waits for the look of hunt, which began at "
+	if len(said) != 1 || !strings.HasPrefix(said[0], want) {
+		t.Errorf("the developer hears %q, want %q once", said, want)
+	}
+}
+
 // TestSinceWaitsForASession checks that KILN_SINCE stays where it is until sessions were told all that a look found.
 func TestSinceWaitsForASession(t *testing.T) {
 	t.Parallel()
@@ -216,8 +361,9 @@ func TestSinceWaitsForASession(t *testing.T) {
 				run(t, r.Top, "commit", "--quiet", "--allow-empty", "-m", subject)
 			}
 
-			if _, err := r.look(t.Context(), c.m); (err == nil) != c.busy {
-				t.Fatalf("the look ends with %v", err)
+			now, err := r.look(t.Context(), c.m)
+			if (err == nil) != c.busy || (now.What == Broken) == c.busy {
+				t.Fatalf("the look ends with %v, and the board shows %s: %s", err, now.What, now.Note)
 			}
 
 			run(t, r.Top, "commit", "--quiet", "--allow-empty", "-m", "three")

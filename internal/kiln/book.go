@@ -21,7 +21,7 @@ const (
 	Started  = "started"
 	Healthy  = "healthy" // a check that found nothing
 	Found    = "found"   // a check that found work
-	Broken   = "broken"  // a check that could not run
+	Broken   = "broken"  // a check that could not run, or found work that no session could start on
 	Passed   = "passed"  // a gate
 	Refused  = "refused" // a gate, or another step before landing
 	Accepted = "accepted"
@@ -104,7 +104,8 @@ type Watch struct {
 	Note string    `json:"note,omitempty"`
 	// Tip is main's tip at the last look after which sessions had been told all that was found.
 	Tip string `json:"tip,omitempty"`
-	// More is true when the last look found more work than it could start.
+	// More is true when the next look need not wait for its time. The last one found more work than it could start, or
+	// kiln could not check out main for it.
 	More bool `json:"more,omitempty"`
 	// Dropped are the items that the developer dropped, or that a session found nothing to do for. The monitor leaves
 	// them alone while its check finds them.

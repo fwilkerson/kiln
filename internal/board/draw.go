@@ -215,7 +215,7 @@ func (m model) helpLines(w int) []string {
 	lines = append(append(lines, ""), wrap(helpEnd, w)...)
 	square := "▪"
 	return append(append(lines, ""), wrap("Each square is one look of a monitor: "+m.good.Render(square)+
-		" found nothing, "+m.found.Render(square)+" found work, "+m.theme.bad.Render(square)+" could not look.", w)...)
+		" found nothing, "+m.found.Render(square)+" found work, "+m.theme.bad.Render(square)+" failed.", w)...)
 }
 
 // lines is all there is to show of the selected row, or the help, in lines of w columns. A session's screen fits

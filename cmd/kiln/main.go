@@ -200,6 +200,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 
+	r.Waits = func(what string) { fmt.Fprintln(os.Stderr, "kiln:", what) }
 	return c.run(ctx, r, rest)
 }
 

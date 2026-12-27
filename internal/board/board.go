@@ -80,6 +80,8 @@ type (
 		key string
 	}
 	again struct{}
+	// waits says what something that the person asked for waits for.
+	waits string
 )
 
 type model struct {
@@ -178,6 +180,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			now, err := m.repo.Now(m.ctx)
 			return looked{now: now, err: err, extra: true}
 		}
+	case waits:
+		m.line, m.bad = string(msg), false
 	case tea.MouseClickMsg:
 		return m.click(msg)
 	case tea.MouseWheelMsg:
@@ -491,7 +495,9 @@ func (m model) wheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 
 // Show draws the board until the person quits it.
 func Show(ctx context.Context, repo *kiln.Repo) error {
-	_, err := tea.NewProgram(newModel(ctx, repo), tea.WithContext(ctx)).Run()
+	p := tea.NewProgram(newModel(ctx, repo), tea.WithContext(ctx))
+	repo.Waits = func(what string) { p.Send(waits(what)) }
+	_, err := p.Run()
 	if errors.Is(err, tea.ErrProgramKilled) && ctx.Err() != nil {
 		return nil
 	}

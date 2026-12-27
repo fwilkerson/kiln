@@ -226,7 +226,7 @@ func (r *Repo) judge(ctx context.Context, j *Job, said string, accepted bool) (v
 			c.Review + "` has not run on it. The developer asks for that review in .kiln/kiln.json."}, nil
 	}
 
-	unlock, err := lock(ctx, r.path("land.lock"))
+	unlock, err := r.claim(ctx, "land.lock", "the landing of "+j.ID)
 	if err != nil {
 		return verdict{}, err
 	}
@@ -263,7 +263,7 @@ func (r *Repo) judge(ctx context.Context, j *Job, said string, accepted bool) (v
 // land moves main to a job's commit head. It does not where main holds a commit that head lacks. refused says why main
 // cannot move, such as for a change in its checkout that is not committed.
 func (r *Repo) land(ctx context.Context, head string) (landed bool, refused string, err error) {
-	ctx = context.WithoutCancel(ctx) // a merge that is killed leaves its lock behind, and half of its files
+	ctx = context.WithoutCancel(ctx) // a merge that is cut off leaves half of its files behind
 	if behind, err := git(ctx, r.Top, "rev-list", "-1", head+".."+trunkRef); err != nil || behind != "" {
 		return false, "", err
 	}
