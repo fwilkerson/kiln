@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/rex"
@@ -354,13 +353,12 @@ func (m model) type_(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // write has the person write words to the session of a row. It starts from those that were not sent there.
 func (m model) write(r row) (tea.Model, tea.Cmd) {
 	m.to, m.sure, m.help, m.line = &r, nil, false, ""
-	m.input.Prompt = "to " + ansi.Truncate(flat.Replace(r.name()), 28, "…") + " › "
 	m.input.SetValue(m.drafts[r.key].words)
-	m.input.CursorEnd()
 	m.drafts = maps.Clone(m.drafts)
 	delete(m.drafts, r.key)
 	m.rows = m.kept()
 	focus := m.input.Focus()
+	m = m.roomy()
 	if m.left != nil && slices.ContainsFunc(m.rows, func(is row) bool { return is.key == r.key }) {
 		m.selection = selection{key: r.key} // it is back, so no other row takes its place
 	}

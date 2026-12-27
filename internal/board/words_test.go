@@ -2,12 +2,14 @@ package board
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/fwilkerson/kiln/internal/kiln"
@@ -73,9 +75,64 @@ func TestAfterMNoLetterIsAKey(t *testing.T) {
 				d.press(key)
 			}
 
-			if text := ansi.Strip(d.draw()); len(*d.calls) > 0 || !strings.Contains(text, "› 1yq") {
+			if text := ansi.Strip(d.draw()); len(*d.calls) > 0 || !strings.Contains(text, "›\n 1yq") {
 				t.Errorf("after m, 1yq asks for %q, and the board shows:\n%s", *d.calls, text)
 			}
+		})
+	}
+}
+
+// TestAllOfAMessageShows checks that the developer sees all of a message of a few sentences, in a pane of any width. Of
+// one that is too long for the pane, they see where they write. The board fits its pane throughout.
+func TestAllOfAMessageShows(t *testing.T) {
+	t.Parallel()
+	const message = "Start with the refunds, since the shop loses money on them each day. A refund returns what was " +
+		"paid, less what earlier refunds of that order returned. Leave the gift cards for later, and tell me first " +
+		"if a test has to change."
+	for _, size := range []tea.WindowSizeMsg{{Width: 40, Height: 12}, {Width: 80, Height: 24},
+		{Width: 200, Height: 12}} {
+		t.Run(fmt.Sprint(size.Width), func(t *testing.T) {
+			t.Parallel()
+			d := newDesk(t)
+			update := func(msg tea.Msg) {
+				next, _ := d.Update(msg)
+				d.model = next.(model)
+			}
+
+			shows := func(when, want string) {
+				t.Helper()
+				text := ansi.Strip(d.draw())
+				if !strings.Contains(strings.Join(strings.Fields(text), " "), want) {
+					t.Errorf("%s, the board does not show %q:\n%s", when, want, text)
+				}
+
+				if w, h := lipgloss.Size(text); w > size.Width || h != size.Height {
+					t.Errorf("%s, the board takes %d columns and %d rows, want %v:\n%s", when, w, h, size, text)
+				}
+			}
+
+			update(looked{now: kiln.Now{Jobs: []kiln.JobNow{{Open: true, Job: kiln.Job{ID: "alpha", Block: "alpha",
+				State: kiln.Asks, Note: "Which one is first?"}}, {Open: true, Job: kiln.Job{ID: "beta", Block: "beta",
+				State: kiln.Asks}}}}})
+			d.shown = detailed{key: d.key, text: "a line\nanother"}
+			update(tea.WindowSizeMsg{Width: 120, Height: 40})
+			d.press("m")
+			for _, letter := range message {
+				d.press(string(letter))
+			}
+
+			update(size)
+			shows("once the message is written", message)
+			update(tea.PasteMsg{Content: strings.Repeat(" and so on", 500) + " to the end"})
+			shows("after a long paste", "to the end")
+			d.press("esc")
+			d.press("j")
+			d.press("m")
+			shows("in a message to another session", "to beta ›")
+			d.press("esc")
+			d.press("k")
+			d.press("m")
+			shows("once it is back", "to the end")
 		})
 	}
 }
@@ -94,7 +151,7 @@ func TestNoRowForAClosedTab(t *testing.T) {
 	}
 }
 
-// TestPastedWordsArrive checks that text which is pasted after m is sent like text that is typed.
+// TestPastedWordsArrive checks that text which is pasted after m is sent as it stands.
 func TestPastedWordsArrive(t *testing.T) {
 	t.Parallel()
 	d := newDesk(t, atWork("alpha"))
@@ -102,7 +159,7 @@ func TestPastedWordsArrive(t *testing.T) {
 	next, _ := d.Update(tea.PasteMsg{Content: "two\nlines"})
 	d.model = next.(model)
 	d.press("enter")
-	if want := []string{"say alpha two lines"}; !slices.Equal(*d.calls, want) {
+	if want := []string{"say alpha two\nlines"}; !slices.Equal(*d.calls, want) {
 		t.Errorf("a paste asks for %q, want %q", *d.calls, want)
 	}
 }
@@ -151,7 +208,7 @@ func TestWordsAreForOneJob(t *testing.T) {
 	d.press("x")
 	look(time.Unix(2, 0))
 	d.press("enter")
-	if text := ansi.Strip(d.draw()); len(*d.calls) > 0 || !strings.Contains(text, "› x") {
+	if text := ansi.Strip(d.draw()); len(*d.calls) > 0 || !strings.Contains(text, "›\n x") {
 		t.Errorf("the words went out as %q, or are gone:\n%s", *d.calls, text)
 	}
 }

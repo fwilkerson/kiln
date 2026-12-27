@@ -61,13 +61,13 @@ func TestAPermissionTakesNoWords(t *testing.T) {
 	d.look(works)
 	d.press("m")
 	d.press("x")
-	if foot := ansi.Strip(d.foot()); !strings.Contains(foot, "to alpha › x") {
+	if foot := ansi.Strip(d.foot()); !strings.Contains(foot, "to alpha ›\n x") {
 		t.Errorf("the foot reads %q, want who gets the words", foot)
 	}
 
 	d.look(asks("beta", "b"), asks("alpha", "approve Bash: ls"))
 	d.press("enter")
-	if text := ansi.Strip(d.draw()); len(*d.calls) > 0 || !strings.Contains(text, "to alpha › x") ||
+	if text := ansi.Strip(d.draw()); len(*d.calls) > 0 || !strings.Contains(text, "to alpha ›\n x") ||
 		!strings.Contains(text, "alpha asks for a permission") {
 		t.Errorf("the words went to a permission as %q, or are lost, or nothing says why:\n%s", *d.calls, text)
 	}

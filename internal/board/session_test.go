@@ -146,7 +146,7 @@ func TestTheSubmitStepTakesNoWords(t *testing.T) {
 		next, _ = next.Update(tea.KeyPressMsg(k))
 	}
 
-	if text := ansi.Strip(next.(model).draw()); !strings.Contains(text, "› x") ||
+	if text := ansi.Strip(next.(model).draw()); !strings.Contains(text, "›\n x") ||
 		!strings.Contains(text, "1 submits") || !strings.Contains(text, "←") {
 		t.Fatalf("the board does not hold the words, or does not say what to do instead:\n%s", text)
 	}

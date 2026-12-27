@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/bubbles/v2/textinput"
+	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -100,7 +100,7 @@ type model struct {
 
 	// to is the row whose session gets the words in input, or nil. m always sets it, and only return and esc end it. So
 	// no letter of a message is taken for a key, whatever the session does meanwhile.
-	input textinput.Model
+	input textarea.Model
 	to    *row
 	// drafts are the words that were not sent, by the key of their row. m brings them back.
 	drafts map[string]draft
@@ -151,6 +151,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
+		m = m.roomy()
 	case tea.BackgroundColorMsg:
 		m.theme = newTheme(msg.IsDark())
 	case again:
@@ -301,8 +302,7 @@ func (m model) index() int {
 func (m model) keep(d draft) model {
 	if m.to != nil && m.to.key == d.to.key {
 		m.input.SetValue(strings.TrimSpace(d.words + " " + m.input.Value()))
-		m.input.CursorEnd()
-		return m
+		return m.roomy()
 	}
 
 	d.words = strings.TrimSpace(d.words + " " + m.drafts[d.to.key].words)
@@ -364,6 +364,15 @@ func (m model) refresh() (model, tea.Cmd) {
 	}
 
 	return m.detail()
+}
+
+// roomy gives the input as many lines as its words take, up to all between the head and the foot's other lines. Of more
+// words than that, it shows those around the cursor.
+func (m model) roomy() model {
+	m.input.MaxHeight = max(1, m.h-headRows-footRows)
+	m.input.SetWidth(m.w)
+	m.input, _ = m.input.Update(nil) // which scrolls to the cursor
+	return m
 }
 
 // scroll moves what stands below or beside the list by some lines.
@@ -491,6 +500,9 @@ func Show(ctx context.Context, repo *kiln.Repo, block string) error {
 }
 
 func newModel(ctx context.Context, repo Repo, block string) model {
-	return model{ctx: ctx, repo: repo, block: block, input: textinput.New(), theme: newTheme(true),
+	input := textarea.New()
+	input.Prompt, input.ShowLineNumbers, input.DynamicHeight = " ", false, true
+	input.SetStyles(textarea.Styles{Cursor: input.Styles().Cursor})
+	return model{ctx: ctx, repo: repo, block: block, input: input, theme: newTheme(true),
 		drafts: map[string]draft{}, sent: map[string]int{}}
 }

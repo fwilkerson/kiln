@@ -16,6 +16,7 @@ import (
 
 const (
 	headRows = 2
+	// footRows is the rule above the foot, and its first line. The words that the person writes stand below that.
 	footRows = 2
 	// beside is the width from which the details stand beside the list, and not below it.
 	beside = 150
@@ -71,6 +72,16 @@ func (m model) View() tea.View {
 	return v
 }
 
+// bodyRows is the room between the head and the foot. The words that the person writes may take all of it.
+func (m model) bodyRows() int {
+	h := m.h - headRows - footRows
+	if m.to != nil {
+		h -= m.input.Height()
+	}
+
+	return max(0, h)
+}
+
 func (m model) columns(w int, mark, name, says, when string) string {
 	nameW := min(28, w/3)
 	return mark + " " + fit(name, nameW) + " " + fit(says, w-nameW-3-6) + fmt.Sprintf("%6s", when)
@@ -82,7 +93,7 @@ func (m model) detailSize() (w, h int) {
 		return m.w - listW - 2, listH
 	}
 
-	return m.w, m.h - headRows - footRows - listH - 1
+	return m.w, max(0, m.bodyRows()-listH-1)
 }
 
 // details is the lower or the right part: what is selected, in full, or the help, from the line it is scrolled to. A
@@ -110,26 +121,24 @@ func (m model) draw() string {
 	}
 
 	w, h := m.listSize()
-	left := make([]string, h)
-	for i := range left {
-		left[i] = strings.Repeat(" ", w)
+	body := make([]string, h)
+	for i := range body {
+		body[i] = strings.Repeat(" ", w)
 	}
 
 	for i, l := range m.list(h) {
-		left[i] = m.listLine(l, w)
-	}
-
-	var body string
-	if m.w >= beside {
-		rule := strings.TrimSuffix(strings.Repeat(m.frame.Render("│")+"\n", h), "\n")
-		body = lipgloss.JoinHorizontal(lipgloss.Top, strings.Join(left, "\n"), rule,
-			strings.Join(m.details(), "\n"))
-	} else {
-		body = strings.Join(left, "\n") + "\n" + m.frame.Render(strings.Repeat("─", m.w)) + "\n" +
-			strings.Join(m.details(), "\n")
+		body[i] = m.listLine(l, w)
 	}
 
 	rule := m.frame.Render(strings.Repeat("─", m.w))
+	if m.w >= beside {
+		for i, l := range m.details() {
+			body[i] += m.frame.Render("│") + l
+		}
+	} else {
+		body = append(append(body, rule), m.details()...)[:m.bodyRows()]
+	}
+
 	if m.to != nil { // the foot holds the words
 		if why := m.refuses(); why != "" {
 			rule = m.trouble(why)
@@ -138,14 +147,13 @@ func (m model) draw() string {
 		}
 	}
 
-	return m.head() + "\n\n" + body + "\n" + rule + "\n" + m.foot()
+	return strings.Join(slices.Concat([]string{m.head(), ""}, body, []string{rule, m.foot()}), "\n")
 }
 
 func (m model) foot() string {
 	switch {
 	case m.to != nil:
-		m.input.SetWidth(m.w - ansi.StringWidth(m.input.Prompt) - 2)
-		return m.input.View()
+		return ansi.Truncate(" to "+flat.Replace(m.to.name()), m.w-2, "…") + " ›\n" + m.input.View()
 	case m.sure != nil:
 		return m.theme.bad.Render(ansi.Truncate(" "+m.sure.text, m.w, "…"))
 	case m.line != "" && m.bad:
@@ -277,7 +285,7 @@ func (m model) listLine(l line, w int) string {
 
 // listSize is the room for the list.
 func (m model) listSize() (w, h int) {
-	h = m.h - headRows - footRows
+	h = m.bodyRows()
 	if m.w >= beside {
 		return m.listWidth(), h
 	}
@@ -402,7 +410,7 @@ func (m model) screen(r row, w, h int) []string {
 
 	// Only these lines are cut to the width, since a tab may hold thousands above them.
 	lines := strings.Split(strings.TrimRight(m.shown.text, " \n"), "\n")
-	for _, l := range lines[max(0, len(lines)-h+len(note)):] {
+	for _, l := range lines[min(max(0, len(lines)-h+len(note)), len(lines)):] {
 		note = append(note, ansi.Truncate(strings.TrimRight(l, "\r"), w-1, "")+ansi.ResetStyle)
 	}
 
