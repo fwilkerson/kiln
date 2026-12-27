@@ -166,6 +166,7 @@ func newPlayer(t *testing.T, source string) player {
 		t.Fatal(err)
 	}
 
+	put(t, filepath.Join(top, ".kiln/kiln.json"), shopConfig)
 	name := strings.TrimSuffix(filepath.Base(source), ".md")
 	spec := strings.HasPrefix(source, "specs/")
 	if spec {

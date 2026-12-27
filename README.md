@@ -56,8 +56,18 @@ In your repository, with `main` checked out:
 kiln init
 ```
 
-Open `.kiln/kiln.json` and check your gate: the commands that must pass before any work lands. `kiln init` guesses them
-from your files. Once they are right, commit what it wrote. `--force` adds it also where git ignores `.claude/`:
+Next, name your gate in `.kiln/kiln.json`: the commands that must pass before any work lands. Until you do, it fails, and
+nothing lands. A good gate has the checks that your CI runs. Before them, it installs all that they need, since it starts
+from only what git holds. For a Node project, it may be:
+
+```json
+{
+  "gate": ["npm ci", "npm run lint", "npm test"],
+  "review": "/code-review medium"
+}
+```
+
+Then commit what `kiln init` wrote. `--force` adds it also where git ignores `.claude/`:
 
 ```sh
 git add --force .kiln/kiln.json .kiln/monitors .claude/skills/kiln

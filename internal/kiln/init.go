@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/fwilkerson/kiln/internal/ask"
@@ -23,15 +22,13 @@ const pluginDir = ".claude/skills/kiln"
 //go:embed monitors/*.md
 var shipped embed.FS
 
-// gates are the gates that kiln init starts a project with, by a file at its top. The first that fits counts.
-var gates = [][2]string{
-	{"go.mod", `"go vet ./...", "go test ./..."`},
-	{"uv.lock", `"uv run ruff check", "uv run pytest"`},
-	{"package.json", `"npm test"`},
-	{"Cargo.toml", `"cargo clippy -- -D warnings", "cargo test"`},
-	{"Taskfile.yml", `"task test"`},
-	{"Makefile", `"make test"`},
+// firstConfig is the kiln.json that a project starts with. Its gate fails, since what it means that a project works is
+// for the project to say.
+const firstConfig = `{
+  "gate": ["false # name the commands that must pass before work lands"],
+  "review": "/code-review medium"
 }
+`
 
 // Add copies a monitor that kiln ships into the working tree, for the developer to change and commit.
 func (r *Repo) Add(monitor string) (file string, err error) {
@@ -87,7 +84,7 @@ func (r *Repo) Init() (wrote []string, err error) {
 	}
 
 	for _, first := range []struct{ file, text string }{
-		{settings, r.firstConfig()},
+		{settings, firstConfig},
 		{monitors + "/bugs.md", string(bugs)},
 	} {
 		err := r.put(first.file, []byte(first.text))
@@ -108,17 +105,6 @@ func (r *Repo) Init() (wrote []string, err error) {
 // .claude/, and git takes a file from there only by force.
 func (r *Repo) ToCommit(files ...string) string {
 	return "git -C '" + strings.ReplaceAll(r.Top, "'", `'\''`) + "' add --force " + strings.Join(files, " ")
-}
-
-func (r *Repo) firstConfig() string {
-	gate := `"false # name the commands that must pass before work lands"`
-	for _, g := range slices.Backward(gates) {
-		if _, err := os.Stat(filepath.Join(r.Top, g[0])); err == nil {
-			gate = g[1]
-		}
-	}
-
-	return "{\n  \"gate\": [" + gate + "],\n  \"review\": \"/code-review medium\"\n}\n"
 }
 
 // outdated says so where main holds another plugin than this kiln writes, as after an upgrade. A project's

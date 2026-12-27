@@ -24,6 +24,8 @@ const (
 	key = "sk-ant-the-journeys-have-no-key"
 	// home is the label of the Rex session where the board is.
 	home = "home"
+	// shopConfig is the kiln.json of the shop.
+	shopConfig = `{"gate": ["make test"], "review": "/code-review medium"}`
 )
 
 // stage is a repository with kiln in it. Its Rex server and its Claude Code have settings of their own, and a script is
@@ -257,6 +259,7 @@ func newStage(ctx context.Context, dir, program string, scripts ...script) *stag
 
 	s.commit("chore: start the shop")
 	s.run(program, "init")
+	s.write(filepath.Join(s.repo, ".kiln/kiln.json"), shopConfig)
 	s.commit("chore: set up kiln")
 	return s
 }

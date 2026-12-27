@@ -143,7 +143,18 @@ func TestReadmeLandsAFix(t *testing.T) {
 		typed, bang := strings.CutPrefix(s.text, "! ")
 		if s.lang == "sh" || s.lang == "text" && bang {
 			ran++
-			sh(t, top, env, typed)
+			said := sh(t, top, env, typed)
+			if strings.TrimSpace(typed) != "kiln init" {
+				continue
+			}
+
+			// kiln init names no gate, so the developer has to hear that it is theirs to name.
+			if !strings.Contains(said, "name your gate in .kiln/kiln.json") {
+				t.Errorf("kiln init says %q, want it to ask for the gate", said)
+			}
+
+			put(t, filepath.Join(top, ".kiln/kiln.json"),
+				`{"gate": ["go vet ./..."], "review": "/code-review medium"}`, 0o644)
 		}
 	}
 
