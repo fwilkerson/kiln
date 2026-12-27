@@ -120,7 +120,7 @@ func (j JobNow) Waits() bool {
 
 // Commits describes commits: the message of each, and the files it changed.
 func (r *Repo) Commits(ctx context.Context, commits []string) (string, error) {
-	return git(ctx, r.Top, append([]string{"show", "--stat", "--format=%h %s%n%n%b"}, commits...)...)
+	return git(ctx, r.Top, append([]string{"show", "--stat", wholeModules, "--format=%h %s%n%n%b"}, commits...)...)
 }
 
 // Now looks at everything once. The jobs that wait for the developer come first, then the newest.
@@ -228,8 +228,7 @@ func (r *Repo) changed(ctx context.Context) (left, ahead []string, err error) {
 		return left, nil, nil // the branch shares nothing with main, or has no commit yet
 	}
 
-	files, err := gitList(ctx, r.Top, []string{"diff-tree", "-r", "--name-only", "--no-renames", base, "HEAD"},
-		kilns...)
+	files, err := gitList(ctx, r.Top, changes(base, "HEAD", "--name-only", "--no-renames"), kilns...)
 	for _, file := range files {
 		if reads(file) && !slices.Contains(left, file) {
 			ahead = append(ahead, file)

@@ -441,6 +441,76 @@ func TestNoAcceptOutlivesItsLanding(t *testing.T) {
 	}
 }
 
+// TestNoSettingHidesAChange checks that work on a sensitive path waits, and that the developer can read all of it,
+// whatever git is set to hide. A file that is binary in truth does not fill the diff.
+func TestNoSettingHidesAChange(t *testing.T) {
+	t.Parallel()
+	info := func(s *shop, line string) { write(s.T, filepath.Join(s.repo.Top, ".git/info/attributes"), line+"\n") }
+	for name, hide := range map[string]func(*shop){
+		"the project's attributes": func(s *shop) {
+			s.put(s.repo.Top, map[string]string{".gitattributes": "* -diff\n"})
+		},
+		"the clone's attributes": func(s *shop) { info(s, "billing/* -diff") },
+		"a driver that is binary": func(s *shop) {
+			info(s, "billing/* diff=quiet")
+			s.git("config", "diff.quiet.binary", "true")
+		},
+		"a limit on size": func(s *shop) { s.git("config", "core.bigFileThreshold", "1") },
+		"a replaced object": func(s *shop) {
+			s.git("replace", "kiln/checkout:billing/tax.go", "main:billing/tax.go")
+		},
+		"a submodule to ignore": func(s *shop) {
+			s.git("config", "-f", ".gitmodules", "submodule.lib.path", "billing/lib")
+			s.git("config", "-f", ".gitmodules", "submodule.lib.ignore", "all")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newShop(t)
+			old := s.git("rev-parse", "main")
+			s.git("update-index", "--add", "--cacheinfo", "160000,"+old+",billing/lib")
+			s.git("commit", "--quiet", "-m", "chore: lib")
+			if _, err := s.repo.Build(t.Context(), "checkout"); err != nil {
+				t.Fatal(err)
+			}
+
+			s.job = "checkout"
+			lib := s.in(s.tree(), "rev-parse", "HEAD")
+			s.in(s.tree(), "update-index", "--cacheinfo", "160000,"+lib+",billing/lib")
+			s.in(s.tree(), "commit", "--quiet", "-m", "feat: newer lib")
+			want := []string{"+Subproject commit " + lib}
+			if name != "a submodule to ignore" {
+				s.put(s.tree(), map[string]string{"billing/tax.go": tax("7"), "billing/logo.png": "PNG\x00\x01"})
+				s.in(s.tree(), "add", "billing/tax.go", "billing/logo.png")
+				s.in(s.tree(), "commit", "--quiet", "-m", "feat: tax")
+				want = append(want, "const Rate = 7", "Binary files")
+			}
+
+			hide(s)
+			s.turn()
+			j, err := s.repo.Job(s.job)
+			if err != nil || j.State != kiln.Ready {
+				t.Fatalf("the job is %s, want it to wait: %s (%v)", j.State, j.Note, err)
+			}
+
+			diff, err := s.repo.Diff(t.Context(), j)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for _, text := range want {
+				if !strings.Contains(diff, text) {
+					t.Errorf("the diff hides %q:\n%s", text, diff)
+				}
+			}
+
+			if strings.Contains(diff, "␀") {
+				t.Errorf("the diff prints a binary file:\n%s", diff)
+			}
+		})
+	}
+}
+
 // TestNothingIsDoneToWorkThatIsNotShown checks that no key ends a job before the text of its row is there.
 func TestNothingIsDoneToWorkThatIsNotShown(t *testing.T) {
 	t.Parallel()

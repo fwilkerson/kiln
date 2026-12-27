@@ -352,10 +352,11 @@ func gitDir(ctx context.Context, dir string) (string, error) {
 }
 
 // gitEnv is the environment for git. A git hook that runs kiln sets GIT_DIR, which would win over the directory that
-// git starts in. The board looks all the time, and must not hold the index while the developer commits.
+// git starts in. The board looks all the time, and must not hold the index while the developer commits. What lands is
+// what a commit holds, and not what git replace shows for it.
 func gitEnv() []string {
 	env := slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
-	env = append(env, "GIT_OPTIONAL_LOCKS=0", "LANGUAGE=en") // [locked] reads what git says
+	env = append(env, "GIT_OPTIONAL_LOCKS=0", "GIT_NO_REPLACE_OBJECTS=1", "LANGUAGE=en") // [locked] reads what git says
 	return append(env, unquoted(env)...)
 }
 
