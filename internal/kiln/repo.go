@@ -8,7 +8,8 @@
 //	    └────────────┴─────────────┴── what is missing, as the session's next message
 //
 // Claude Code runs [Repo.Hook] at that moment, since kiln's plugin holds a Stop hook. The session still has all it
-// learned, so it takes up a failure where it stands. It asks the developer in its own tab, and waits there.
+// learned, so it takes up a failure where it stands. It asks the developer in its own tab, and waits there. A review
+// that the session starts before its work is committed is refused at once, by a PreToolUse hook.
 //
 //	repo, err := kiln.Open(ctx, ".")
 //	job, err := repo.Build(ctx, "checkout") // a session starts on .kiln/specs/checkout.md

@@ -22,6 +22,11 @@ type verdict struct {
 	commit string
 }
 
+// owesReview is whether a job's work still needs the project's review before it can land.
+func (j *Job) owesReview(c Config, m Monitor) bool {
+	return c.Review != "" && !j.Reviewed && (j.Spec || m.Review)
+}
+
 // astray says what the session has to do where its worktree is not on the job's branch, or "". Only that branch lands.
 func (r *Repo) astray(ctx context.Context, id string) (tell string, err error) {
 	tree := r.Tree(id)
@@ -42,6 +47,23 @@ func (r *Repo) astray(ctx context.Context, id string) (tell string, err error) {
 
 	return fmt.Sprintf("Your worktree is not on the branch `kiln/%s`, and only that one lands. Check out a commit "+
 		"that holds all of your work, and run `git checkout -B kiln/%s`.", id, id), nil
+}
+
+// committed is the first step of the way to main, and a review waits for it too. ahead lists the commits that main
+// lacks. The verdict tells the session what to do where they are not all of its work.
+func (r *Repo) committed(ctx context.Context, id string) (ahead string, v verdict, err error) {
+	if tell, err := r.astray(ctx, id); err != nil || tell != "" {
+		return "", verdict{state: Stuck, note: "its worktree is not on its branch", tell: tell}, err
+	}
+
+	left, ahead, err := r.unlanded(ctx, id)
+	if err != nil || left == "" {
+		return ahead, verdict{}, err
+	}
+
+	return ahead, verdict{state: Stuck, note: "it left changes that are not committed", tell: "Your worktree holds " +
+		"changes that are not committed. Commit those that belong to your work, and delete the rest. If you need the " +
+		"developer first, ask with the AskUserQuestion tool.\n\n" + left}, nil
 }
 
 // empty is the verdict on a job whose branch holds nothing that main lacks.
@@ -218,19 +240,9 @@ func (r *Repo) hold(ctx context.Context, j *Job, m Monitor, head string) (string
 
 // judge takes a job's work as far towards main as it gets. Each step that fails says what the session has to do.
 func (r *Repo) judge(ctx context.Context, j *Job, said string, accepted bool) (verdict, error) {
-	if tell, err := r.astray(ctx, j.ID); err != nil || tell != "" {
-		return verdict{state: Stuck, note: "its worktree is not on its branch", tell: tell}, err
-	}
-
-	left, ahead, err := r.unlanded(ctx, j.ID)
-	if err != nil {
-		return verdict{}, err
-	}
-
-	if left != "" {
-		return verdict{state: Stuck, note: "it left changes that are not committed", tell: "Your worktree holds changes " +
-			"that are not committed. Commit those that belong to your work, and delete the rest. If you need the " +
-			"developer first, ask with the AskUserQuestion tool.\n\n" + left}, nil
+	ahead, v, err := r.committed(ctx, j.ID)
+	if err != nil || v.tell != "" {
+		return v, err
 	}
 
 	if ahead == "" {
@@ -242,7 +254,7 @@ func (r *Repo) judge(ctx context.Context, j *Job, said string, accepted bool) (v
 		return verdict{}, err
 	}
 
-	if c.Review != "" && !j.Reviewed && (j.Spec || m.Review) {
+	if j.owesReview(c, m) {
 		return verdict{state: Stuck, note: "no review of its work ran", tell: "This work has not landed, since `" +
 			c.Review + "` has not run on it. The developer asks for that review in .kiln/kiln.json."}, nil
 	}

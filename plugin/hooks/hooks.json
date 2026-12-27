@@ -56,6 +56,18 @@
         ]
       }
     ],
+    "PreToolUse": [
+      {
+        "matcher": "Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -z \"$KILN_JOB\" ] || exec \"${KILN:-kiln}\" hook",
+            "timeout": 7200
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "Skill",

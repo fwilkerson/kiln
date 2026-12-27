@@ -100,3 +100,50 @@ func TestHookNamesTheTab(t *testing.T) {
 		t.Errorf("the session's commands run after %q (%v)", text, err)
 	}
 }
+
+// TestHookRefusesAnEarlyReview checks that a session hears why the review that it owes cannot start yet, before it
+// spends one that would miss its work. Any other skill, and a review that it does not owe, start at once.
+func TestHookRefusesAnEarlyReview(t *testing.T) {
+	t.Parallel()
+	settings := Config{Gate: []string{"true"}, Review: "/code-review medium"}
+	fix := func(t *testing.T, tree string) { commit(t, tree, fixed) }
+	for _, c := range []struct {
+		name, keys, skill string
+		work              func(t *testing.T, tree string)
+		want              string
+	}{
+		{"no commit", "", "code-review", func(*testing.T, string) {}, "no commit"},
+		{"a commit that was refused", "", "code-review", func(t *testing.T, tree string) {
+			fix(t, tree)
+			put(t, tree, "notes.txt", "to do\n")
+		}, "notes.txt"},
+		{"work on another branch", "", "code-review", func(t *testing.T, tree string) {
+			run(t, tree, "switch", "--quiet", "-c", "fix")
+			fix(t, tree)
+		}, "git checkout -B kiln/bugs-gone"},
+		{"committed work", "", "code-review", fix, ""},
+		{"another skill", "", "simplify", func(*testing.T, string) {}, ""},
+		{"no review owed", "review: false\n", "code-review", func(*testing.T, string) {}, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r, id := shop(t, settings, c.keys)
+			c.work(t, r.Tree(id))
+			var out bytes.Buffer
+			event := `{"hook_event_name":"PreToolUse","tool_name":"Skill","tool_input":{"skill":"` + c.skill + `"}}`
+			if err := r.Hook(t.Context(), id, strings.NewReader(event), &out); err != nil {
+				t.Fatal(err)
+			}
+
+			got := out.String()
+			if c.want == "" && got != "" {
+				t.Errorf("kiln answers %q, want the skill to start", got)
+			}
+
+			denied := strings.Contains(got, `"permissionDecision":"deny"`)
+			if c.want != "" && (!denied || !strings.Contains(got, c.want)) {
+				t.Errorf("kiln answers %q, want a refusal with %q in it", got, c.want)
+			}
+		})
+	}
+}

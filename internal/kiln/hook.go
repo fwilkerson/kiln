@@ -49,6 +49,15 @@ type task struct {
 	About  string `json:"description"`
 }
 
+// toolReply is what kiln answers a PreToolUse event to refuse the tool. The session gets Reason as the tool's result.
+type toolReply struct {
+	Output struct {
+		Name     string `json:"hookEventName"`
+		Decision string `json:"permissionDecision"`
+		Reason   string `json:"permissionDecisionReason"`
+	} `json:"hookSpecificOutput"`
+}
+
 // hears is whether an event is of the job's own session. A session may start another Claude Code in its tab, such as to
 // try a plugin. That one gives kiln its events for the same job.
 func (j *Job) hears(e hookEvent) bool {
@@ -86,20 +95,16 @@ func (r *Repo) Hook(ctx context.Context, id string, in io.Reader, out io.Writer)
 		return err
 	}
 
-	if e.Name == "Stop" {
+	switch e.Name {
+	case "Stop":
 		return r.stop(ctx, id, e, out)
+	case "PreToolUse":
+		return r.early(ctx, b.Jobs[id], e, out)
 	}
 
 	c, err := r.Config(ctx)
 	if err != nil {
 		return err
-	}
-
-	if e.Name == "PostToolUse" {
-		// A review has nothing to look at before the first commit, and does not count.
-		if ahead, err := git(ctx, r.Top, "rev-list", "-1", trunkRef+".."+ref(id)); err != nil || ahead == "" {
-			return err
-		}
 	}
 
 	return r.update(ctx, func(b *book) error {
@@ -142,6 +147,42 @@ func (r *Repo) died(ctx context.Context, id, block string) error {
 	}
 
 	return rex.Close(ctx, block) // this process runs in it, so nothing may follow
+}
+
+// early refuses the review that a job owes until its work is committed, since the review would miss the rest. So every
+// review that runs counts.
+func (r *Repo) early(ctx context.Context, j *Job, e hookEvent, out io.Writer) error {
+	c, err := r.Config(ctx)
+	if err != nil || !e.reviews(c) {
+		return err
+	}
+
+	_, m, err := r.rules(ctx, j)
+	if err == nil && !j.owesReview(c, m) {
+		return nil
+	}
+
+	var ahead string
+	var v verdict
+	if err == nil {
+		ahead, v, err = r.committed(ctx, j.ID)
+	}
+
+	why := v.tell
+	switch {
+	case err != nil:
+		why = quoted("kiln could not look at your work", err) // a hook that only fails would let the review run
+	case why == "" && ahead == "":
+		why = "Your branch holds no commit that main lacks."
+	case why == "":
+		return nil
+	}
+
+	var reply toolReply
+	reply.Output.Name, reply.Output.Decision = e.Name, "deny"
+	reply.Output.Reason = "kiln: the review did not start, since it looks only at what is committed. Start it again " +
+		"once all of your work is. " + why
+	return json.NewEncoder(out).Encode(reply)
 }
 
 // still has a session end the commands that it no longer needs, since kiln judges its work only once none runs. A
@@ -258,7 +299,8 @@ func (b *book) heard(j *Job, e hookEvent, c Config) {
 			b.to(j, Working, "", "")
 		}
 	case "PostToolUse":
-		if skill, _ := c.reviewer(); e.Tool == "Skill" && strings.TrimPrefix(e.Input.Skill, "/") == skill {
+		// One that came too early never ran, since [Repo.early] refused it.
+		if e.reviews(c) {
 			j.Reviewed = true
 		}
 	case "StopFailure":
@@ -269,6 +311,12 @@ func (b *book) heard(j *Job, e hookEvent, c Config) {
 			b.to(j, Stuck, "its session was closed", "")
 		}
 	}
+}
+
+// reviews is whether an event is of the project's review.
+func (e hookEvent) reviews(c Config) bool {
+	skill, _ := c.reviewer()
+	return e.Tool == "Skill" && strings.TrimPrefix(e.Input.Skill, "/") == skill
 }
 
 // nameTab has the commands that a session runs find its tab in REX_BLOCK, as in any other tab. Claude Code runs them
