@@ -122,7 +122,7 @@ func (s *stage) run(program string, args ...string) string {
 
 // screen is what a tab shows, or "" for one that is closed.
 func (s *stage) screen(tab string) string {
-	out, _ := s.command("rex", "capture", "--trim", "-b", tab).Output()
+	out, _ := s.command("rex", "capture", "--trim", "-s", tab, "-b", tab).Output()
 	return string(out)
 }
 
