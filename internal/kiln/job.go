@@ -1076,17 +1076,18 @@ func remove(dir string) error {
 }
 
 // slug makes a job's ID of a monitor's name and what it found. It keeps all of that, since only the check knows which
-// part tells one item from the next. A long one loses its middle. taken are the IDs in use.
+// part tells one item from the next. An ID of more than 48 characters loses its middle, since Claude Code draws it into
+// a line that [submitStep] has to know. taken are the IDs in use.
 func slug(monitor, item string, taken func(id string) bool) string {
-	const most, end = 60, 30
+	const half = 24
 	name := unsafe.ReplaceAllString(strings.ToLower(strings.TrimSuffix(item, ".md")), "-")
 	// The monitor bugs finds bugs/a-report.md, and one bugs in the name is enough.
 	name = strings.TrimPrefix(strings.Trim(name, "-"), monitor+"-")
-	if len(name) > most {
-		name = strings.Trim(name[:most-end-1], "-") + "-" + strings.Trim(name[len(name)-end:], "-")
+	id := strings.Trim(monitor+"-"+name, "-")
+	if all := []rune(id); len(all) > 2*half {
+		id = strings.Trim(string(all[:half]), "-") + "-" + strings.Trim(string(all[len(all)-half+1:]), "-")
 	}
 
-	id := strings.Trim(monitor+"-"+name, "-")
 	if !taken(id) {
 		return id
 	}

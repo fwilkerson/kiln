@@ -121,6 +121,20 @@ func TestLongTextScrolls(t *testing.T) {
 	}
 }
 
+// TestQuestionFits checks that a person reads what y would delete, and that the board waits for it, however long the
+// job's name is.
+func TestQuestionFits(t *testing.T) {
+	m := newModel(t.Context(), nil, "")
+	m.w, m.h = 80, 24
+	job := kiln.Job{ID: "deps-go-github-com-charmbracelet-x-ansi", State: kiln.Ready}
+	next, _ := m.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{{Job: job}}}})
+	next, _ = next.(model).Update(tea.KeyPressMsg(tea.Key{Code: 'x', Text: "x"}))
+	foot := ansi.Strip(next.(model).foot())
+	if !strings.HasSuffix(foot, "x-ansi, and delete its work? y/n") || ansi.StringWidth(foot) > m.w {
+		t.Errorf("the last line reads %q", foot)
+	}
+}
+
 // TestQuestionStaysUntilAnswered checks that the board shows what y would delete for as long as y deletes it.
 func TestQuestionStaysUntilAnswered(t *testing.T) {
 	m := newModel(t.Context(), nil, "")

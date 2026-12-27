@@ -155,7 +155,7 @@ func (m model) foot() string {
 	case m.to != nil:
 		return ansi.Truncate(" to "+flat.Replace(m.to.name()), m.w-2, "…") + " ›\n" + m.input.View()
 	case m.sure != nil:
-		return m.theme.bad.Render(ansi.Truncate(" "+m.sure.text, m.w, "…"))
+		return m.theme.bad.Render(ends(" "+m.sure.text, m.w))
 	case m.line != "" && m.bad:
 		return m.trouble(m.line)
 	case m.line != "":
@@ -436,16 +436,16 @@ func chart(numbers []float64) string {
 	return text.String()
 }
 
-// ends cuts a name to w columns in its middle, since names may differ only at their end.
-func ends(name string, w int) string {
-	name = flat.Replace(name)
-	over := ansi.StringWidth(name) - w
+// ends cuts text to w columns in its middle. Names may differ only at their end, and a question ends with its keys.
+func ends(text string, w int) string {
+	text = flat.Replace(text)
+	over := ansi.StringWidth(text) - w
 	if over <= 0 {
-		return name
+		return text
 	}
 
 	start := w / 2
-	return ansi.Truncate(name, start, "…") + ansi.TruncateLeft(name, start+over, "")
+	return ansi.Truncate(text, start, "…") + ansi.TruncateLeft(text, start+over, "")
 }
 
 // fit cuts text to w columns, or fills it up with spaces.

@@ -57,7 +57,7 @@ func TestJobNames(t *testing.T) {
 		{"deps-go", "gopkg.in/yaml.v3", "deps-go-gopkg-in-yaml-v3"},
 		{"lint", "internal/board/keys.go", "lint-internal-board-keys-go"},
 		{"todos", "shop/cart.go: // TODO: round the discount down, as the shop's terms say, and test it with a refund",
-			"todos-shop-cart-go-todo-round-the-d-say-and-test-it-with-a-refund"},
+			"todos-shop-cart-go-todo-d-test-it-with-a-refund"},
 	} {
 		m := Monitor{Name: c.monitor, Lines: true}
 		if got := m.job(c.item, map[string]*Job{}).ID; got != c.want {
