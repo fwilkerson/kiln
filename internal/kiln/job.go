@@ -266,12 +266,12 @@ func (r *Repo) Job(id string) (Job, error) {
 // key must not answer anything else that the session asks by now. Its status says so before its screen does, but does
 // not tell two parts of a question apart. So both have to be as they were.
 func (r *Repo) Press(ctx context.Context, block, key string, asked rex.Status, saw string) error {
-	p, err := claude(ctx, block)
+	p, err := r.claude(ctx, block)
 	if err != nil {
 		return err
 	}
 
-	screen, err := rex.Screen(ctx, block)
+	screen, err := r.rex.Screen(ctx, block)
 	if err != nil {
 		return err
 	}
@@ -288,7 +288,7 @@ func (r *Repo) Press(ctx context.Context, block, key string, asked rex.Status, s
 	// The key has arrived, so a look that fails is no error. The next key looks again.
 	for start := time.Now(); err == nil && question(screen) == shown && time.Since(start) < drawn; {
 		time.Sleep(50 * time.Millisecond)
-		screen, err = rex.Screen(ctx, block)
+		screen, err = r.rex.Screen(ctx, block)
 	}
 
 	return nil
@@ -303,7 +303,7 @@ func (r *Repo) Say(ctx context.Context, id, words string) error {
 	}
 
 	if rex.IsBlock(id) {
-		return tell(ctx, id, words)
+		return r.tell(ctx, id, words)
 	}
 
 	b, err := r.read()
@@ -316,7 +316,7 @@ func (r *Repo) Say(ctx context.Context, id, words string) error {
 		return err
 	}
 
-	err = tell(ctx, j.Block, words)
+	err = r.tell(ctx, j.Block, words)
 	if errors.Is(err, rex.ErrGone) {
 		return r.open(ctx, j, words)
 	}
@@ -428,6 +428,26 @@ func (r *Repo) checkout(ctx context.Context, id string) error {
 
 	_, err := git(ctx, r.Top, "worktree", "add", "--force", "-B", "kiln/"+id, r.Tree(id), at)
 	return err
+}
+
+// claude returns what Claude Code says in a tab. Once it has ended there, a shell may be left, which would run what
+// kiln types.
+func (r *Repo) claude(ctx context.Context, block string) (rex.Program, error) {
+	programs, err := r.rex.All(ctx)
+	if err != nil {
+		return rex.Program{}, err
+	}
+
+	at := slices.IndexFunc(programs, func(p rex.Program) bool { return p.Block == block })
+	if at < 0 {
+		return rex.Program{}, rex.ErrGone
+	}
+
+	if programs[at].App != rex.ClaudeCode {
+		return rex.Program{}, errors.New("no Claude Code runs in that tab")
+	}
+
+	return programs[at], nil
 }
 
 // clear deletes the worktree of a job, or what is left of it, and has git forget it.
@@ -608,7 +628,7 @@ func (r *Repo) open(ctx context.Context, j *Job, words string) error {
 			return nil
 		}
 
-		return tell(ctx, j.Block, words)
+		return r.tell(ctx, j.Block, words)
 	}
 
 	if err := r.checkout(ctx, j.ID); err != nil {
@@ -674,7 +694,7 @@ func (r *Repo) open(ctx context.Context, j *Job, words string) error {
 // place is the ID of the Rex session where a job's tab opens, or "" where kiln has to make one. The board comes first,
 // then the developer's other work on this repository, then its other jobs, then the session that kiln made.
 func (r *Repo) place(ctx context.Context, b *book) (string, error) {
-	programs, err := rex.All(ctx)
+	programs, err := r.rex.All(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -880,6 +900,74 @@ func (r *Repo) start(ctx context.Context, j Job, review bool) (*Job, error) {
 	return &j, nil
 }
 
+// takes returns the field of a session, and whether it takes words. The status says that a session asks before the
+// screen does, so the two have to agree.
+func (r *Repo) takes(ctx context.Context, block string) (f field, ok bool, err error) {
+	p, err := r.claude(ctx, block)
+	if err != nil {
+		return field{}, false, err
+	}
+
+	screen, err := r.rex.Screen(ctx, block)
+	if err != nil {
+		return field{}, false, err
+	}
+
+	f, ok = fieldOf(suggested.ReplaceAllString(screen, ""))
+	if p.State == rex.Blocked {
+		return f, ok && p.Kind == rex.Question && !f.input, nil
+	}
+
+	return f, ok && f.input, nil
+}
+
+// tell sends words to a session's tab. A return may also allow a command, submit the answers to a question or pick from
+// a menu. So tell presses it only once the screen shows that it sends the words.
+func (r *Repo) tell(ctx context.Context, block, words string) error {
+	was, ok, err := r.takes(ctx, block)
+	if err != nil {
+		return err
+	}
+
+	if !ok {
+		return errors.New("the session shows something that takes no words, such as a permission to give: " +
+			"see to that first")
+	}
+
+	if was.cut {
+		return errors.New("the session's input holds a long text already: send or clear that in its tab first")
+	}
+
+	if was.input && strings.HasPrefix(strings.TrimSpace(words), "!") {
+		return errors.New("Claude Code would run words that start with ! as a command: do that in its tab")
+	}
+
+	left := words
+	if was.input {
+		left = unsaid(words, was.text)
+	}
+
+	if left != "" {
+		if err := rex.Paste(ctx, block, left); err != nil {
+			return err
+		}
+	}
+
+	for start := time.Now(); time.Since(start) < drawn; time.Sleep(50 * time.Millisecond) {
+		now, ok, err := r.takes(ctx, block)
+		if err != nil {
+			return err
+		}
+
+		if ok && now.input == was.input && (left == "" || now.took(words, was)) {
+			return rex.Key(ctx, block, "enter")
+		}
+	}
+
+	return errors.New("the session shows something that takes no words, so return was not pressed. " +
+		"Go to its tab, where your words may stand")
+}
+
 // unchanged returns a job, or an error where it is no longer as the developer saw it. A later job may have the same ID.
 func (r *Repo) unchanged(seen Job) (*Job, error) {
 	b, err := r.read()
@@ -907,7 +995,7 @@ func (r *Repo) vacate(ctx context.Context) error {
 		return err
 	}
 
-	if gone, err := rex.Clear(ctx, b.Place); err != nil || !gone {
+	if gone, err := r.rex.Clear(ctx, b.Place); err != nil || !gone {
 		return err
 	}
 
@@ -946,26 +1034,6 @@ func askReview(c Config, base string, j Job) string {
 	return fmt.Sprintf("Once your work is committed, run the skill `%s` on it with the args `%s`. The developer asks "+
 		"for this review in .kiln/kiln.json. Fix what it finds, unless you know that a finding is wrong or not "+
 		"worth a change, and commit.", skill, args)
-}
-
-// claude returns what Claude Code says in a tab. Once it has ended there, a shell may be left, which would run what
-// kiln types.
-func claude(ctx context.Context, block string) (rex.Program, error) {
-	programs, err := rex.All(ctx)
-	if err != nil {
-		return rex.Program{}, err
-	}
-
-	at := slices.IndexFunc(programs, func(p rex.Program) bool { return p.Block == block })
-	if at < 0 {
-		return rex.Program{}, rex.ErrGone
-	}
-
-	if programs[at].App != rex.ClaudeCode {
-		return rex.Program{}, errors.New("no Claude Code runs in that tab")
-	}
-
-	return programs[at], nil
 }
 
 // fieldOf finds where a return would go on a session's screen. ok is false where that is no place for words, such as a
@@ -1101,74 +1169,6 @@ func slug(monitor, item string, taken func(id string) bool) string {
 
 // squeezed is text without its spaces and line breaks, since Claude Code wraps what it shows.
 func squeezed(text string) string { return strings.Join(strings.Fields(text), "") }
-
-// takes returns the field of a session, and whether it takes words. The status says that a session asks before the
-// screen does, so the two have to agree.
-func takes(ctx context.Context, block string) (f field, ok bool, err error) {
-	p, err := claude(ctx, block)
-	if err != nil {
-		return field{}, false, err
-	}
-
-	screen, err := rex.Screen(ctx, block)
-	if err != nil {
-		return field{}, false, err
-	}
-
-	f, ok = fieldOf(suggested.ReplaceAllString(screen, ""))
-	if p.State == rex.Blocked {
-		return f, ok && p.Kind == rex.Question && !f.input, nil
-	}
-
-	return f, ok && f.input, nil
-}
-
-// tell sends words to a session's tab. A return may also allow a command, submit the answers to a question or pick from
-// a menu. So tell presses it only once the screen shows that it sends the words.
-func tell(ctx context.Context, block, words string) error {
-	was, ok, err := takes(ctx, block)
-	if err != nil {
-		return err
-	}
-
-	if !ok {
-		return errors.New("the session shows something that takes no words, such as a permission to give: " +
-			"see to that first")
-	}
-
-	if was.cut {
-		return errors.New("the session's input holds a long text already: send or clear that in its tab first")
-	}
-
-	if was.input && strings.HasPrefix(strings.TrimSpace(words), "!") {
-		return errors.New("Claude Code would run words that start with ! as a command: do that in its tab")
-	}
-
-	left := words
-	if was.input {
-		left = unsaid(words, was.text)
-	}
-
-	if left != "" {
-		if err := rex.Paste(ctx, block, left); err != nil {
-			return err
-		}
-	}
-
-	for start := time.Now(); time.Since(start) < drawn; time.Sleep(50 * time.Millisecond) {
-		now, ok, err := takes(ctx, block)
-		if err != nil {
-			return err
-		}
-
-		if ok && now.input == was.input && (left == "" || now.took(words, was)) {
-			return rex.Key(ctx, block, "enter")
-		}
-	}
-
-	return errors.New("the session shows something that takes no words, so return was not pressed. " +
-		"Go to its tab, where your words may stand")
-}
 
 // unsaid is what is left of words after those that the input holds, where an earlier try pasted them and pressed no
 // return. Where the input holds anything else, that is all of them.

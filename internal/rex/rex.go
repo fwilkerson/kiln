@@ -1,12 +1,15 @@
 // Package rex opens and watches terminals in Rex, through its command line. It is the one place where kiln knows Rex.
 //
 //	block, err := rex.Open(ctx, rex.Tab{Place: place, Label: "bugs", Dir: tree, Command: "exec claude 'Hi'"})
-//	tabs, err := rex.All(ctx)
+//	server := rex.NewServer()
+//	tabs, err := server.All(ctx)
 //	for _, p := range tabs {
 //		if p.Block == block && p.State == rex.Blocked {
 //			err = rex.Key(ctx, block, "2")
 //		}
 //	}
+//
+// What the board asks at each look goes through [Server], which starts one process for all of it.
 //
 // A program tells Rex what it is doing by the Program Status Protocol, and Claude Code does. So All needs to read no
 // screen: https://www.superlogical.com/rex/docs/build/program-status
@@ -24,59 +27,100 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/fwilkerson/kiln/internal/ask"
 )
 
 // ClaudeCode is the App of a tab where Claude Code runs.
 const ClaudeCode = "claude-code"
 
-// all is a script that asks each tab of each session what runs there. One process of rex does so in the time that one
-// call for one tab takes. A call that fails returns nil, as when a tab closes meanwhile, and its tab is left out.
-const all = `
-local list, err = rex.call("session.list")
-if list == nil then error(err, 0) end
-local tabs = {}
-for _, s in ipairs(list.sessions or {}) do
-  local id = s.session_id
-  local here = rex.call("session.attach", { session_id = id })
-  local labels = {}
-  for _, w in ipairs(here and here.view.windows or {}) do labels[w.window_id] = w.label end
-  local held = here and rex.call("session.list_blocks", { session_id = id })
-  for _, b in ipairs(held and held.blocks or {}) do
-    local function ask(method)
-      return rex.call("block.method", { session_id = id, block_id = b.block_id, method = method })
-    end
-    local status = ask("program_status")
-    if status ~= nil then
-      local tab = { block = b.block_id, place = id, session = s.label, window = b.window_id }
-      tab.label = labels[b.window_id]
-      tab.dir = ((ask("process") or {}).foreground or {}).cwd
-      -- An empty table would become an object, and not a list.
-      if status.records and #status.records > 0 then
-        tab.records = status.records
-        tab.title = (ask("title") or {}).title
-      end
-      tabs[#tabs + 1] = tab
-    end
-  end
+// serve is a script that answers the requests of [Server], as package ask has it. Where Rex itself does not answer, the
+// script ends, and the next request starts it again.
+const serve = `
+local function call(method, args)
+  local got, err = rex.call(method, args)
+  if err ~= nil then error(err, 0) end
+  return got
 end
-if #tabs > 0 then return tabs end
-`
 
-// clear is a script that ends a Rex session with no tab, and returns whether the session is gone. One process looks and
-// ends it, so that a tab which the developer opens has no time to come in between.
-const clear = `
-local list, err = rex.call("session.list")
-if list == nil then error(err, 0) end
-for _, s in ipairs(list.sessions or {}) do
-  if s.session_id == rex.args.place then
-    local here, err = rex.call("session.attach", { session_id = s.session_id })
-    if here == nil then error(err, 0) end
-    if #(here.view.windows or {}) > 0 then return { gone = false } end
-    local _, err = rex.call("session.destroy", { session_id = s.session_id })
-    if err ~= nil then error(err, 0) end
+-- A call to a block fails where its tab closes meanwhile, and returns nil.
+local function ask(session, block, method, args)
+  return (rex.call("block.method", { session_id = session, block_id = block, method = method, args = args }))
+end
+
+local answers = {}
+
+-- What runs in each tab of each session. A tab that closes meanwhile is left out.
+function answers.all()
+  local tabs = {}
+  for _, s in ipairs(call("session.list").sessions or {}) do
+    local id = s.session_id
+    local here = rex.call("session.view", { session_id = id })
+    local labels = {}
+    for _, w in ipairs(here and here.windows or {}) do labels[w.window_id] = w.label end
+    local held = here and rex.call("session.list_blocks", { session_id = id })
+    for _, b in ipairs(held and held.blocks or {}) do
+      local status = ask(id, b.block_id, "program_status")
+      if status ~= nil then
+        local tab = { block = b.block_id, place = id, session = s.label, window = b.window_id }
+        tab.label = labels[b.window_id]
+        tab.dir = ((ask(id, b.block_id, "process") or {}).foreground or {}).cwd
+        -- An empty table would become an object, and not a list.
+        if status.records and #status.records > 0 then
+          tab.records = status.records
+          tab.title = (ask(id, b.block_id, "title") or {}).title
+        end
+        tabs[#tabs + 1] = tab
+      end
+    end
+  end
+  return #tabs > 0 and rex.json.encode(tabs) or ""
+end
+
+-- What a tab shows and showed, with its colors, or nil for a tab that is closed. Rex hands out a long text in parts.
+function answers.screen(block)
+  for _, s in ipairs(call("session.list").sessions or {}) do
+    local held = rex.call("session.list_blocks", { session_id = s.session_id })
+    for _, b in ipairs(held and held.blocks or {}) do
+      if b.block_id == block then
+        local most = 960 * 1024
+        local got = ask(s.session_id, block, "format", { format = "vt", max_bytes = most })
+        if got == nil then return nil end
+        local parts, size, id = { got.content }, #got.content, got.id
+        while id do
+          local part = ask(s.session_id, block, "blob_read", { id = id, offset = size, max_bytes = most })
+          if part == nil then return nil end
+          parts[#parts + 1], size = part.data, size + #part.data
+          if part.eof then id = nil end
+        end
+        return table.concat(parts)
+      end
+    end
   end
 end
-return { gone = true }
+
+-- Ends a session with no tab, and returns whether the session is gone. Nothing comes between the look and the end, so
+-- that a tab which the developer opens has no time to.
+function answers.clear(place)
+  for _, s in ipairs(call("session.list").sessions or {}) do
+    if s.session_id == place then
+      if #(call("session.view", { session_id = place }).windows or {}) > 0 then return "false" end
+      call("session.destroy", { session_id = place })
+    end
+  end
+  return "true"
+end
+
+for line in io.lines() do
+  local what, id = line:match("^(%S+) ?(.*)$")
+  local text = answers[what](id)
+  if text then
+    io.write(what, " ", #text, "\n", text, "\n")
+  else
+    io.write(what, " missing\n")
+  end
+  io.stdout:flush()
+end
 `
 
 // ErrGone is the error for a tab that is closed.
@@ -126,6 +170,9 @@ type Program struct {
 	Title, Label, Session string
 }
 
+// Server is Rex's server, asked through one process of rex that keeps running.
+type Server struct{ asked *ask.Program }
+
 // Status is what the program in a tab last said of itself.
 type Status struct {
 	State string `json:"state"`
@@ -163,15 +210,15 @@ type record struct {
 	Title string `json:"title"`
 }
 
-// Same is whether both say the same. The steps within the program are left out.
-func (s Status) Same(as Status) bool {
-	return s.State == as.State && s.Kind == as.Kind && s.Says == as.Says
+// NewServer returns the server. The process starts with the first request.
+func NewServer() *Server {
+	return &Server{asked: ask.New(func() *exec.Cmd { return exec.Command("rex", "do", "-e", serve) })}
 }
 
 // All returns what runs in each tab of each session.
-func All(ctx context.Context) ([]Program, error) {
-	out, err := run(ctx, "do", "-e", all)
-	if err != nil || len(bytes.TrimSpace(out)) == 0 {
+func (s *Server) All(ctx context.Context) ([]Program, error) {
+	_, out, err := s.asked.Ask(ctx, "all")
+	if err != nil || len(out) == 0 {
 		return nil, err
 	}
 
@@ -207,20 +254,24 @@ func All(ctx context.Context) ([]Program, error) {
 
 // Clear ends a Rex session that has no tab left, and reports whether the session is gone. Rex itself keeps a session
 // whose last tab closed.
-func Clear(ctx context.Context, place string) (gone bool, err error) {
-	out, err := run(ctx, "do", "-e", clear, "place="+place)
-	if err != nil {
-		return false, err
+func (s *Server) Clear(ctx context.Context, place string) (gone bool, err error) {
+	_, out, err := s.asked.Ask(ctx, "clear "+place)
+	return string(out) == "true", err
+}
+
+// Screen returns what the tab shows, with its colors as escape sequences.
+func (s *Server) Screen(ctx context.Context, block string) (string, error) {
+	_, out, err := s.asked.Ask(ctx, "screen "+block)
+	if errors.Is(err, ask.ErrMissing) {
+		return "", ErrGone
 	}
 
-	var said struct {
-		Gone bool `json:"gone"`
-	}
-	if err := json.Unmarshal(out, &said); err != nil {
-		return false, fmt.Errorf("rex do: %w", err)
-	}
+	return spaced(string(out)), err
+}
 
-	return said.Gone, nil
+// Same is whether both say the same. The steps within the program are left out.
+func (s Status) Same(as Status) bool {
+	return s.State == as.State && s.Kind == as.Kind && s.Says == as.Says
 }
 
 // Close closes a tab, and ends its program. A tab that is closed already is no error.
@@ -307,12 +358,6 @@ func Paste(ctx context.Context, block, text string) error {
 	case <-time.After(200 * time.Millisecond):
 		return nil
 	}
-}
-
-// Screen returns what the tab shows, with its colors as escape sequences.
-func Screen(ctx context.Context, block string) (string, error) {
-	out, err := run(ctx, "capture", "-s", block, "-b", block, "--format=vt")
-	return spaced(string(out)), err
 }
 
 // Text returns all that the tab showed, without colors.

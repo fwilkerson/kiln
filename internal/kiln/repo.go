@@ -36,10 +36,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/sys/unix"
 	"mvdan.cc/sh/v3/syntax"
+
+	"github.com/fwilkerson/kiln/internal/ask"
+	"github.com/fwilkerson/kiln/internal/rex"
 )
 
 const (
@@ -86,6 +90,14 @@ type Repo struct {
 	Waits func(what string)
 
 	dir string
+	// objects is git, which answers what an object holds, and rex is Rex's server. The board looks each second for as
+	// long as it is open, so what a look reads comes from these two, and starts no process.
+	objects *ask.Program
+	rex     *rex.Server
+	// homes holds for each folder that a session worked in whether it is in this repository.
+	homes  sync.Map
+	events journal
+	lacked lacked
 }
 
 // reviewer splits Review into the skill's name and its arguments.
@@ -165,33 +177,64 @@ func (r *Repo) effort(ctx context.Context, agent string) string {
 	return ""
 }
 
-// holds is whether a folder is in one of the repository's worktrees. The folder may be gone, or in no repository.
+// holds is whether a folder is in one of the repository's worktrees. The folder may be gone, or in no repository. git
+// says so once for each folder, since a folder stays where it is.
 func (r *Repo) holds(ctx context.Context, dir string) bool {
 	if dir == "" {
 		return false
 	}
 
+	if ours, ok := r.homes.Load(dir); ok {
+		return ours.(bool)
+	}
+
 	common, err := gitDir(ctx, dir)
-	return err == nil && filepath.Join(common, "kiln") == r.dir
+	ours := err == nil && filepath.Join(common, "kiln") == r.dir
+	// A git that could not run, or was stopped, says nothing of the folder.
+	if exit := new(exec.ExitError); err == nil || ctx.Err() == nil && errors.As(err, &exit) {
+		r.homes.Store(dir, ours)
+	}
+
+	return ours
 }
 
 // list names the files in a directory at main's tip.
 func (r *Repo) list(ctx context.Context, dir string) ([]string, error) {
-	out, err := git(ctx, r.Top, "ls-tree", "--name-only", trunkRef, dir+"/")
-	if err != nil || out == "" {
+	id, tree, err := r.object(ctx, trunkRef+":"+dir)
+	if errors.Is(err, ask.ErrMissing) {
+		return nil, nil
+	} else if err != nil {
 		return nil, err
 	}
 
-	return strings.Split(out, "\n"), nil
+	// An entry is a mode, a space, a name, a zero byte, and an ID in half as many bytes as it has digits.
+	var files []string
+	for len(tree) > 0 {
+		entry, rest, _ := bytes.Cut(tree, []byte{0})
+		_, name, _ := strings.Cut(string(entry), " ")
+		files = append(files, dir+"/"+name)
+		tree = rest[min(len(id)/2, len(rest)):]
+	}
+
+	return files, nil
 }
 
-// show returns a file at main's tip.
+// object returns the ID of an object that git knows by a name, and what it holds.
+func (r *Repo) object(ctx context.Context, name string) (id string, body []byte, err error) {
+	head, body, err := r.objects.Ask(ctx, name)
+	id, _, _ = strings.Cut(head, " ")
+	return id, body, err
+}
+
+// show returns a file at main's tip, without its last line break.
 func (r *Repo) show(ctx context.Context, path string) (string, error) {
-	return git(ctx, r.Top, "show", trunkRef+":"+path)
+	_, text, err := r.object(ctx, trunkRef+":"+path)
+	return strings.TrimSuffix(string(text), "\n"), err
 }
 
 func (r *Repo) tip(ctx context.Context) (string, error) {
-	return git(ctx, r.Top, "rev-parse", trunkRef)
+	id, _, err := r.object(ctx, trunkRef)
+	return id, err
 }
 
 // tryClaim is claim for a caller that does not wait. It returns no unlock where another kiln holds the lock.
@@ -216,7 +259,13 @@ func Open(ctx context.Context, dir string) (*Repo, error) {
 		return nil, err
 	}
 
-	r := &Repo{Top: filepath.Dir(common), dir: filepath.Join(common, "kiln")}
+	r := &Repo{Top: filepath.Dir(common), dir: filepath.Join(common, "kiln"), rex: rex.NewServer()}
+	r.objects = ask.New(func() *exec.Cmd {
+		cmd := exec.Command("git", "cat-file", "--batch")
+		cmd.Dir, cmd.Env = r.Top, gitEnv()
+		return cmd
+	})
+
 	return r, os.MkdirAll(r.dir, 0o755)
 }
 
@@ -226,10 +275,7 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	var out, failed bytes.Buffer
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, &out, &failed
-	// A git hook that runs kiln sets GIT_DIR, which would win over dir.
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
-	// The board looks all the time, and must not hold the index while the developer commits.
-	cmd.Env = append(cmd.Env, "GIT_OPTIONAL_LOCKS=0")
+	cmd.Env = gitEnv()
 	cmd.Cancel = func() error { return cmd.Process.Signal(unix.SIGTERM) }
 	cmd.WaitDelay = 5 * time.Second
 	// A git that did well may leave a hook's program running, which holds on to the output.
@@ -243,6 +289,13 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 // gitDir is the .git directory of the repository that holds dir. All worktrees of a repository share it.
 func gitDir(ctx context.Context, dir string) (string, error) {
 	return git(ctx, dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+}
+
+// gitEnv is the environment for git. A git hook that runs kiln sets GIT_DIR, which would win over the directory that
+// git starts in. The board looks all the time, and must not hold the index while the developer commits.
+func gitEnv() []string {
+	env := slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
+	return append(env, "GIT_OPTIONAL_LOCKS=0")
 }
 
 // lock takes the lock file at path, and waits for it until ctx ends. The lock goes when the process does.

@@ -20,7 +20,9 @@ import (
 // fakeRex plays Rex. A tab is a process in the background, and every tab is closed to whoever asks.
 const fakeRex = `#!/bin/sh
 case "$1" in
-do) exit ;;
+do)
+	while read -r what _; do printf '%s 0\n\n' "$what"; done
+	exit ;;
 new) ;;
 *) exit 3 ;;
 esac

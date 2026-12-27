@@ -5,13 +5,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/ask"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
@@ -75,6 +78,14 @@ type TabNow struct {
 	Live rex.Status
 }
 
+// lacked is what [Repo.lacking] found last, and what [Repo.stands] was then.
+type lacked struct {
+	sync.Mutex
+
+	at    string
+	files []string
+}
+
 // Says is one line on what the job does, or what it waits for. It is Markdown, unless live is true. Then the program in
 // the tab says it, and it is shown as it is.
 func (j JobNow) Says() (words string, live bool) {
@@ -126,7 +137,7 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 	}
 
 	now := Now{At: time.Now(), Name: r.Name(), Scheduled: r.scheduled()}
-	programs, err := rex.All(ctx)
+	programs, err := r.rex.All(ctx)
 	if err != nil {
 		return Now{}, err // without it, each tab would seem to be closed
 	}
@@ -176,9 +187,12 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 		return now, err
 	}
 
-	if now.Tip, err = git(ctx, r.Top, "log", "-1", "--format=%h %s", trunkRef); err != nil {
+	id, commit, err := r.object(ctx, trunkRef)
+	if err != nil {
 		return now, err
 	}
+
+	now.Tip = fmt.Sprintf("%.8s %s", id, subject(string(commit)))
 
 	now.Log, err = r.Log()
 	return now, err
@@ -186,7 +200,7 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 
 // Screen returns what a job's tab shows, with its colors.
 func (r *Repo) Screen(ctx context.Context, block string) (string, error) {
-	return rex.Screen(ctx, block)
+	return r.rex.Screen(ctx, block)
 }
 
 // Spec returns a spec as main holds it.
@@ -229,24 +243,8 @@ func (r *Repo) changed(ctx context.Context) (left, ahead []string, err error) {
 	return left, ahead, err
 }
 
-// held maps each file of kiln's to git's ID of what a commit holds of it.
-func (r *Repo) held(ctx context.Context, commit string) (map[string]string, error) {
-	out, err := git(ctx, r.Top, append([]string{"ls-tree", "-r", "-z", commit, "--"}, kilns...)...)
-	ids := map[string]string{}
-	for entry := range strings.SplitSeq(out, "\x00") {
-		about, file, _ := strings.Cut(entry, "\t")
-		if fields := strings.Fields(about); len(fields) == 3 {
-			ids[file] = fields[2]
-		}
-	}
-
-	return ids, err
-}
-
-// lacking names each file that kiln reads from main, and that the main checkout changed to something else. The change
-// may not be committed, or be on another branch, or git may ignore the file. The plugin counts as one file. kiln goes
-// by main alone, so without this list nothing would say why a change does not count.
-func (r *Repo) lacking(ctx context.Context) ([]string, error) {
+// compare is lacking, as git tells it now.
+func (r *Repo) compare(ctx context.Context) ([]string, error) {
 	left, ahead, err := r.changed(ctx)
 	if err != nil || len(left)+len(ahead) == 0 {
 		return nil, err
@@ -288,6 +286,72 @@ func (r *Repo) lacking(ctx context.Context) ([]string, error) {
 
 	slices.Sort(files)
 	return slices.Compact(files), nil
+}
+
+// held maps each file of kiln's to git's ID of what a commit holds of it.
+func (r *Repo) held(ctx context.Context, commit string) (map[string]string, error) {
+	out, err := git(ctx, r.Top, append([]string{"ls-tree", "-r", "-z", commit, "--"}, kilns...)...)
+	ids := map[string]string{}
+	for entry := range strings.SplitSeq(out, "\x00") {
+		about, file, _ := strings.Cut(entry, "\t")
+		if fields := strings.Fields(about); len(fields) == 3 {
+			ids[file] = fields[2]
+		}
+	}
+
+	return ids, err
+}
+
+// lacking names each file that kiln reads from main, and that the main checkout changed to something else. The change
+// may not be committed, or be on another branch, or git may ignore the file. The plugin counts as one file. kiln goes
+// by main alone, so without this list nothing would say why a change does not count.
+//
+// git takes several processes to tell, so it does only where something changed since it last did.
+func (r *Repo) lacking(ctx context.Context) ([]string, error) {
+	last := &r.lacked
+	last.Lock()
+	defer last.Unlock()
+
+	at, err := r.stands(ctx)
+	if err != nil || at == last.at {
+		return last.files, err
+	}
+
+	files, err := r.compare(ctx)
+	if err == nil {
+		last.at, last.files = at, files
+	}
+
+	return files, err
+}
+
+// stands sums up all that [Repo.compare] goes by: what main and the checkout's branch hold, git's index, and each file
+// of kiln's in the checkout. The size of a file and the time of its last change stand for what it holds.
+func (r *Repo) stands(ctx context.Context) (string, error) {
+	var at strings.Builder
+	for _, name := range []string{trunkRef, "HEAD"} {
+		id, _, err := r.object(ctx, name)
+		if err != nil && !errors.Is(err, ask.ErrMissing) { // a new branch has no commit yet
+			return "", err
+		}
+
+		fmt.Fprintln(&at, id)
+	}
+
+	add := func(file string, _ fs.DirEntry, _ error) error {
+		// A folder changes with what is in it. A file that is gone is no longer among those here.
+		if is, err := os.Stat(file); err == nil && !is.IsDir() {
+			fmt.Fprintln(&at, file, is.Mode(), is.Size(), is.ModTime().UnixNano())
+		}
+
+		return nil
+	}
+
+	for _, place := range append([]string{".git/index"}, kilns...) {
+		_ = filepath.WalkDir(filepath.Join(r.Top, place), add) // which add never ends
+	}
+
+	return at.String(), nil
 }
 
 // tabs picks the sessions of this repository that work or wait from the programs that are no job. Those that wait come
@@ -362,4 +426,11 @@ func reads(file string) bool {
 	}
 
 	return file == settings
+}
+
+// subject is the first paragraph of a commit's message, on one line. An empty line ends what git holds before it.
+func subject(commit string) string {
+	_, message, _ := strings.Cut(commit, "\n\n")
+	first, _, _ := strings.Cut(strings.TrimSpace(message), "\n\n")
+	return strings.ReplaceAll(first, "\n", " ")
 }

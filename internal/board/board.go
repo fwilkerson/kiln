@@ -157,7 +157,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.BackgroundColorMsg:
 		m.theme = newTheme(msg.IsDark())
 	case again:
-		m, read := m.detail()
+		var read tea.Cmd
+		if r, _ := m.selected(); r.event == nil || m.shown.key != r.key { // what is past stays as it was
+			m, read = m.detail()
+		}
+
 		return m, tea.Batch(m.look, read)
 	case looked:
 		return m.took(msg)

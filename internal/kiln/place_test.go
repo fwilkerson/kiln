@@ -16,7 +16,7 @@ func TestNothingIsLeftInRex(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, id := repoWithJob(t)
-			log := fakeRex(t, `[ "$1" != do ] || echo '{"gone":`+c.gone+`}'`)
+			log := fakeRex(t, `[ "$1" != clear ] || printf `+c.gone)
 			err := r.update(t.Context(), func(b *book) error {
 				b.Jobs[id].Block, b.Place = "block:1", c.made
 				return nil
@@ -40,7 +40,7 @@ func TestNothingIsLeftInRex(t *testing.T) {
 			}
 
 			_, after, closed := strings.Cut(string(ran), "block close -s block:1 block:1\n")
-			if ends := strings.Contains(after, "place=session:made"); !closed || ends != (c.made != "") {
+			if ends := strings.Contains(after, "clear session:made"); !closed || ends != (c.made != "") {
 				t.Errorf("kiln ran this in Rex, want the tab closed, and then an end of %q:\n%s", c.made, ran)
 			}
 
@@ -78,7 +78,7 @@ func TestPlace(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			log := fakeRex(t, `case "$1 $3" in
-"do "*) echo '[`+strings.Join(c.tabs, ",")+`]' ;;
+"all "*) echo '[`+strings.Join(c.tabs, ",")+`]' ;;
 "session session:made") echo '{"session_id":"session:made"}' ;;
 session*) exit 3 ;;
 new*) echo '{"session_id":"session:new","initial_windows":[{"block_ids":["block:new"]}]}' ;;

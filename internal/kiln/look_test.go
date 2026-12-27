@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -85,6 +87,83 @@ func TestALostLookIsAnError(t *testing.T) {
 	}
 }
 
+// TestLooksStartNoProcess checks that git and rex do not start again for each look of an open board. The board still
+// sees what changed since the last one.
+func TestLooksStartNoProcess(t *testing.T) {
+	r, id := shop(t, Config{Gate: []string{"true"}}, "")
+	commit(t, r.Top, map[string]string{monitors + "/lint.md": "---\ncheck: true\n---\nFix it.\n"})
+	err := r.update(t.Context(), func(b *book) error {
+		b.Jobs[id].Block, b.Place = "block:1", "session:made"
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fakeRex(t, `case "$1" in
+all) echo '[{"block":"block:2","dir":"`+r.Top+`","records":[{"app":"claude-code","state":"working"}]}]' ;;
+clear) printf false ;;
+screen) echo hello ;;
+esac`)
+	starts := countStarts(t, "git", "rex")
+	look := func() Now {
+		t.Helper()
+		if err := r.Settle(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+
+		now, err := r.Now(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if screen, err := r.Screen(t.Context(), "block:1"); err != nil || screen != "hello\n" {
+			t.Fatalf("the tab shows %q (%v)", screen, err)
+		}
+
+		return now
+	}
+
+	if now := look(); len(now.Monitors) != 2 || len(now.Tabs) != 1 || len(now.Specs) != 0 {
+		t.Fatalf("the first look finds %+v", now)
+	}
+
+	commit(t, r.Top, map[string]string{specs + "/café.md": "# Café\n"})
+	// git compares the checkout with main once more after a change, and not again.
+	put(t, r.Top, monitors+"/own.md", "mine\n")
+	if now := look(); !slices.Equal(now.Lacking, []string{monitors + "/own.md"}) {
+		t.Errorf("main lacks %q, want the new monitor", now.Lacking)
+	}
+
+	if err := r.update(t.Context(), func(b *book) error { b.log(Event{What: Passed}); return nil }); err != nil {
+		t.Fatal(err)
+	}
+
+	before := starts()
+	now := look()
+	look()
+	if n := starts() - before; n != 0 {
+		t.Errorf("two more looks started git and rex %d times, want none", n)
+	}
+
+	if err := os.Remove(filepath.Join(r.Top, monitors, "own.md")); err != nil {
+		t.Fatal(err)
+	}
+
+	if now := look(); len(now.Lacking) != 0 {
+		t.Errorf("main lacks %q, though the new monitor is gone", now.Lacking)
+	}
+
+	want, err := git(t.Context(), r.Top, "log", "-1", "--format=%s", trunkRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.HasSuffix(now.Tip, " "+want) || !slices.Equal(now.Specs, []string{"café"}) || len(now.Log) != 1 {
+		t.Errorf("the next look finds main at %q with the specs %q, and %d events", now.Tip, now.Specs, len(now.Log))
+	}
+}
+
 // TestPressAnswersOnlyWhatWasAsked checks that a key reaches a session only while its status and its screen ask what
 // the developer saw. The key would otherwise answer another question, or allow a command that nobody read.
 func TestPressAnswersOnlyWhatWasAsked(t *testing.T) {
@@ -113,8 +192,8 @@ func TestPressAnswersOnlyWhatWasAsked(t *testing.T) {
 			}
 
 			log := fakeRex(t, `case "$1" in
-do) echo '[{"block":"block:1","records":[`+c.record+`]}]' ;;
-capture) cat '`+screen+`' ;;
+all) echo '[{"block":"block:1","records":[`+c.record+`]}]' ;;
+screen) cat '`+screen+`' ;;
 send-key) : > '`+screen+`' ;;
 esac`)
 			err := r.Press(t.Context(), "block:1", "2", saw, "⏺ Running\n"+asking)
@@ -157,7 +236,7 @@ func TestSayLosesNoWords(t *testing.T) {
 	tabs := t.TempDir()
 	log := fakeRex(t, `cd '`+tabs+`'
 case "$1" in
-do)
+all)
 	sep=[
 	for tab in block:*; do
 		read -r status <"$tab/status" # no cat, since this runs for each tab at each look
@@ -165,7 +244,7 @@ do)
 		sep=,
 	done
 	echo ] ;;
-capture) cat "$3/screen" ;;
+screen) cat "$2/screen" ;;
 send) mv "$3/status2" "$3/status"; mv "$3/screen2" "$3/screen" ;;
 esac`)
 	for i, c := range []struct {
@@ -265,12 +344,54 @@ func TestUnsaid(t *testing.T) {
 	}
 }
 
-// fakeRex has a script stand in for rex, and returns the file that its calls are written to.
+// countStarts has a script stand before each program, and returns how often they started since.
+func countStarts(t *testing.T, programs ...string) func() int {
+	t.Helper()
+	dir := t.TempDir()
+	log := filepath.Join(dir, "starts")
+	for _, name := range programs {
+		program, err := exec.LookPath(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		text := "#!/bin/sh\necho " + name + " >> '" + log + "'\nexec '" + program + "' \"$@\"\n"
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return func() int {
+		text, err := os.ReadFile(log)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+
+		return strings.Count(string(text), "\n")
+	}
+}
+
+// fakeRex has a script stand in for rex, and returns the file that its calls are written to. The script gets a request
+// to [rex.Server] as arguments too, such as "screen block:1", and prints the answer.
 func fakeRex(t *testing.T, script string) (log string) {
 	t.Helper()
 	dir := t.TempDir()
 	log = filepath.Join(dir, "log")
-	text := "#!/bin/sh\necho \"$*\" >> '" + log + "'\n" + script + "\n"
+	text := `#!/bin/sh
+answer() {
+echo "$*" >> '` + log + `'
+` + script + `
+}
+[ "$1 $2" = "do -e" ] || { answer "$@"; exit; }
+out='` + dir + `'/out.$$
+while read -r what id; do
+	answer "$what" "$id" > "$out"
+	echo "$what" $(wc -c < "$out")
+	cat "$out"
+	echo
+done
+`
 	if err := os.WriteFile(filepath.Join(dir, "rex"), []byte(text), 0o755); err != nil {
 		t.Fatal(err)
 	}

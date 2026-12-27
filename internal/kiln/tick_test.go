@@ -19,7 +19,7 @@ func TestAskingHoldsUpNoOther(t *testing.T) {
 	for state, want := range map[string]int{rex.Blocked: 1, rex.Working: 0} {
 		fakeRex(t, `echo '[{"block":"block:1","records":[{"app":"claude-code","state":"`+state+`"}]}]'`)
 		jobs := map[string]*Job{"bugs-a": {From: "bugs", Item: "a.md", State: Working, Block: "block:1"}}
-		asking(t.Context(), m, jobs)
+		(&Repo{rex: rex.NewServer()}).asking(t.Context(), m, jobs)
 		if next, _ := m.pick([]string{"a.md", "b.md"}, nil, jobs); len(next) != want {
 			t.Errorf("beside a session that is %s, the monitor starts on %q, want %d", state, next, want)
 		}

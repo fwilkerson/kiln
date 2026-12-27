@@ -140,6 +140,22 @@ func TestNoReadWhileAKeyIsOnItsWay(t *testing.T) {
 	}
 }
 
+// TestThePastIsReadOnce checks that a board left open on something that landed does not have git show it each second.
+func TestThePastIsReadOnce(t *testing.T) {
+	t.Parallel()
+	m := newModel(t.Context(), nil)
+	next, read := m.took(looked{now: kiln.Now{Log: []kiln.Event{{What: string(kiln.Landed), Commit: "abc"}}}})
+	if m = next.(model); read == nil || !m.reading {
+		t.Fatal("the board does not read what landed")
+	}
+
+	next, _ = m.Update(detailed{key: m.key, text: "fix: keep the last page"})
+	next, _ = next.Update(again{})
+	if next.(model).reading {
+		t.Error("the board reads it again")
+	}
+}
+
 func (d *desk) look(tabs ...kiln.TabNow) {
 	next, _ := d.took(looked{now: kiln.Now{Tabs: tabs, Open: []string{"alpha", "beta"}}})
 	d.model = next.(model)

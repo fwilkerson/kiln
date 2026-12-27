@@ -123,7 +123,7 @@ func (r *Repo) Tick(ctx context.Context) error {
 			}
 		}
 
-		if asking(ctx, m, b.Jobs); !m.due(time.Now(), *last, b.Jobs) {
+		if r.asking(ctx, m, b.Jobs); !m.due(time.Now(), *last, b.Jobs) {
 			continue
 		}
 
@@ -137,6 +137,30 @@ func (r *Repo) Tick(ctx context.Context) error {
 	}
 
 	return errors.Join(failed...)
+}
+
+// asking marks the jobs of a monitor whose sessions ask the developer something, since those hold up no other. A Rex
+// that does not answer is no reason not to look.
+func (r *Repo) asking(ctx context.Context, m Monitor, jobs map[string]*Job) {
+	var at []*Job
+	for _, j := range jobs {
+		if j.From == m.Name && j.State == Working && j.Block != "" {
+			at = append(at, j)
+		}
+	}
+
+	if len(at) == 0 {
+		return
+	}
+
+	programs, _ := r.rex.All(ctx)
+	for _, j := range at {
+		for _, p := range programs {
+			if p.Block == j.Block && p.State == rex.Blocked {
+				j.State = Asks
+			}
+		}
+	}
 }
 
 // clean returns a checkout that holds what main's tip does, for checks to run in. A kiln or a check that was killed may
@@ -210,7 +234,7 @@ func (r *Repo) look(ctx context.Context, m Monitor) (Watch, error) {
 	// A job that was there before the check keeps its item, even if it ended since. The check saw main without its
 	// work.
 	jobs := b.Jobs
-	asking(ctx, m, jobs)
+	r.asking(ctx, m, jobs)
 	var next []string
 	var left, more bool
 	err = r.update(ctx, func(b *book) error {
@@ -288,7 +312,7 @@ func (r *Repo) next(ctx context.Context, monitor string) error {
 		return err
 	}
 
-	if asking(ctx, m, b.Jobs); !m.due(time.Now(), *last, b.Jobs) {
+	if r.asking(ctx, m, b.Jobs); !m.due(time.Now(), *last, b.Jobs) {
 		return nil
 	}
 
@@ -307,30 +331,6 @@ func (r *Repo) soon(monitor string) error {
 	cmd.Dir = r.Top
 	cmd.SysProcAttr = &unix.SysProcAttr{Setsid: true}
 	return cmd.Start()
-}
-
-// asking marks the jobs of a monitor whose sessions ask the developer something, since those hold up no other. A Rex
-// that does not answer is no reason not to look.
-func asking(ctx context.Context, m Monitor, jobs map[string]*Job) {
-	var at []*Job
-	for _, j := range jobs {
-		if j.From == m.Name && j.State == Working && j.Block != "" {
-			at = append(at, j)
-		}
-	}
-
-	if len(at) == 0 {
-		return
-	}
-
-	programs, _ := rex.All(ctx)
-	for _, j := range at {
-		for _, p := range programs {
-			if p.Block == j.Block && p.State == rex.Blocked {
-				j.State = Asks
-			}
-		}
-	}
 }
 
 // lookOf is what a kiln does that holds tick.lock for a monitor.

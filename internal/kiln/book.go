@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -128,6 +130,14 @@ type book struct {
 	events []Event
 }
 
+// journal is what [Repo.Log] has read of log.jsonl so far.
+type journal struct {
+	sync.Mutex
+
+	events []Event
+	read   int64 // bytes
+}
+
 // Over is whether nothing more happens to the job.
 func (j *Job) Over() bool { return j.State == Done || j.State == Landed && !j.Spec }
 
@@ -135,8 +145,13 @@ func (j *Job) Over() bool { return j.State == Done || j.State == Landed && !j.Sp
 // only Note, since the tab shows what the session said.
 func (j *Job) Report() string { return strings.TrimSpace(j.Note + "\n\n" + j.Said) }
 
-// Log returns what happened, the oldest first.
+// Log returns what happened, the oldest first. The file grows for as long as the project does, and each line in it
+// stays as it is. So Log reads only those that are new since its last call.
 func (r *Repo) Log() ([]Event, error) {
+	log := &r.events
+	log.Lock()
+	defer log.Unlock()
+
 	f, err := os.Open(r.path("log.jsonl"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -146,18 +161,22 @@ func (r *Repo) Log() ([]Event, error) {
 
 	defer f.Close()
 
-	var events []Event
+	if _, err := f.Seek(log.read, io.SeekStart); err != nil {
+		return nil, err
+	}
+
 	lines := bufio.NewReader(f)
 	for {
 		line, err := lines.ReadBytes('\n')
 		if err != nil {
 			// A line with no end is one that a kiln is writing.
-			return events, nil
+			return slices.Clip(log.events), nil
 		}
 
+		log.read += int64(len(line))
 		var e Event
 		if json.Unmarshal(line, &e) == nil {
-			events = append(events, e)
+			log.events = append(log.events, e)
 		}
 	}
 }

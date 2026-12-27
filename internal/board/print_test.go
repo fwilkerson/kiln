@@ -1,6 +1,7 @@
 package board
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -52,7 +53,8 @@ func TestStatusListsSessionsThatAreNoJob(t *testing.T) {
 		`{"block":"block:7","title":"cargo","dir":"` + shop + `","records":[{"state":"working","app":"cargo"}]}`,
 		`{"block":"block:8"}`,
 	}
-	script := "#!/bin/sh\n[ \"$1\" = do ] && cat <<'EOF'\n[" + strings.Join(tabs, ",") + "]\nEOF\n"
+	answer := "[" + strings.Join(tabs, ",") + "]"
+	script := fmt.Sprintf("#!/bin/sh\nread -r all && cat <<'EOF'\nall %d\n%s\nEOF\n", len(answer), answer)
 	if err := os.WriteFile(filepath.Join(dir, "rex"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +98,8 @@ func TestStatusListsSessionsThatAreNoJob(t *testing.T) {
 // the checkout does. A script stands in for rex.
 func TestWhatMainLacksIsShown(t *testing.T) {
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "rex"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+	noTabs := "#!/bin/sh\nread -r all && printf 'all 0\\n\\n'\n"
+	if err := os.WriteFile(filepath.Join(bin, "rex"), []byte(noTabs), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
