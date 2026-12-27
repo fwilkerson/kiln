@@ -11,7 +11,32 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
+	"github.com/fwilkerson/kiln/internal/rex/rextest"
 )
+
+// TestALandingNeedsNoSession checks that a landing goes on, and its accept lasts, where a tab opens meanwhile and no
+// session starts there.
+func TestALandingNeedsNoSession(t *testing.T) {
+	r, id := repoWithJob(t)
+	rextest.Fake(t, "")
+	t.Setenv("KILN_BLOCK", "block:7")
+	err := r.update(t.Context(), func(b *book) error {
+		j := b.Jobs[id]
+		j.Starts, j.Lands, j.Accepted = true, "its commit", "its change"
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := r.Hook(t.Context(), id, strings.NewReader(claudetest.Dies().String()), new(bytes.Buffer)); err != nil {
+		t.Fatal(err)
+	}
+
+	if j, err := r.Job(id); err != nil || j.State != Working || j.Accepted == "" {
+		t.Errorf("the job is %s, with the accept %q (%v), want it at work and still accepted", j.State, j.Accepted, err)
+	}
+}
 
 // TestHook checks which events of a session's tab end in an answer. Another Claude Code that the session runs there
 // gives kiln events too. A command that never ends would keep the work from being judged, so kiln asks about it once.

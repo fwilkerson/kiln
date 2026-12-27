@@ -45,7 +45,8 @@ func (r *Repo) Hook(ctx context.Context, id string, in io.Reader, out io.Writer)
 }
 
 // died sees to a job whose tab outlived its session. One that did not start waits for the developer, with what Claude
-// Code said. One that broke off stays at work, and goes on at kiln's next look, since its tab is closed.
+// Code said, unless its work is landing, which takes no session. One that broke off stays at work, and goes on at
+// kiln's next look, since its tab is closed.
 func (r *Repo) died(ctx context.Context, id, block string) error {
 	said, err := rex.Text(ctx, block)
 	if err != nil {
@@ -57,7 +58,7 @@ func (r *Repo) died(ctx context.Context, id, block string) error {
 		switch {
 		case err != nil:
 			return err
-		case j.Starts:
+		case j.Starts && j.Lands == "":
 			b.to(j, Stuck, r.unborn(said), "")
 		case j.State == Working:
 			j.Note = "Claude Code broke off. Its tab showed:\n\n" + Fence("text", tail(said, 20))

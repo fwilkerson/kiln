@@ -82,6 +82,9 @@ func Choose(question string, n int) string {
 // Closes is the event of a session that a person ends.
 func Closes() Event { return Event{"hook_event_name": "SessionEnd", "reason": "prompt_input_exit"} }
 
+// Dies is the event of a tab in which Claude Code failed, or never started.
+func Dies() Event { return Event{"hook_event_name": "Died"} }
+
 // GoesOn is whether the answer to an event has the session go on.
 func GoesOn(answer string) bool { return strings.Contains(answer, `"decision":"block"`) }
 
