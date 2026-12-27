@@ -96,6 +96,10 @@ func Question(screen string) string {
 	return text
 }
 
+// SameQuestion is whether two screens of a session ask the same, or both ask nothing. A question has other line breaks
+// and rules once its tab gets another width.
+func SameQuestion(a, b string) bool { return unwrapped(Question(a)) == unwrapped(Question(b)) }
+
 // Submits is whether a session's screen, without colors, ends with the last step of a question. That step only submits
 // the answers or cancels, so it drops words. The session's status names the question's first part throughout, so only
 // the screen tells.
@@ -181,3 +185,6 @@ func unsaid(words, held string) string {
 
 	return words
 }
+
+// unwrapped is text without all that follows from the width of the tab.
+func unwrapped(text string) string { return squeezed(Rule.ReplaceAllString(text, "")) }

@@ -212,7 +212,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.reading = false
 		if msg.of.key == m.key && msg.sheet == m.sheet {
 			was := m.shown
-			if msg.screen != was.screen || msg.screen && claude.Question(msg.text) != claude.Question(was.text) ||
+			if msg.screen != was.screen || msg.screen && !claude.SameQuestion(msg.text, was.text) ||
 				!msg.of.changed().Equal(was.of.changed()) {
 				m.from, m.held = 0, false // the person has not seen this yet
 			}

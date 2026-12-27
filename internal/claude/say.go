@@ -30,8 +30,7 @@ func Press(ctx context.Context, server *rex.Server, block, key string, asked rex
 		return err
 	}
 
-	shown := Question(saw)
-	if p.State != rex.Blocked || !p.Same(asked) || shown == "" || Question(screen) != shown {
+	if p.State != rex.Blocked || !p.Same(asked) || Question(saw) == "" || !SameQuestion(screen, saw) {
 		return errors.New("the session no longer asks what the board showed, so the key was not sent")
 	}
 
@@ -39,7 +38,7 @@ func Press(ctx context.Context, server *rex.Server, block, key string, asked rex
 		return err
 	}
 
-	moves(ctx, server, block, shown)
+	moves(ctx, server, block, saw)
 	return nil
 }
 
@@ -121,16 +120,16 @@ func answer(ctx context.Context, server *rex.Server, block string) error {
 		return err
 	}
 
-	moves(ctx, server, block, Question(screen))
+	moves(ctx, server, block, screen)
 	return nil
 }
 
-// moves returns once a tab no longer shows a question, or soon after. The key that leads on from it has arrived by
-// then, so a look that fails is no error.
+// moves returns once a tab no longer asks what a screen of it showed, or soon after. The key that leads on from it has
+// arrived by then, so a look that fails is no error.
 func moves(ctx context.Context, server *rex.Server, block, shown string) {
 	for start := time.Now(); time.Since(start) < drawn; {
 		time.Sleep(50 * time.Millisecond)
-		if screen, err := server.Screen(ctx, block); err != nil || Question(screen) != shown {
+		if screen, err := server.Screen(ctx, block); err != nil || !SameQuestion(screen, shown) {
 			return
 		}
 	}

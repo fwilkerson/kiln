@@ -98,6 +98,9 @@ function answers.all()
   return #tabs > 0 and rex.json.encode(tabs) or ""
 end
 
+-- The room that each tab got last. A tab gets the same room only once, so two boards do not take turns to resize it.
+local given = {}
+
 -- Gives a tab some room, and returns whether that changed its size. A tab with an owner has the size that fits the Rex
 -- app which shows it.
 function answers.fit(args)
@@ -105,9 +108,16 @@ function answers.fit(args)
   columns, rows = tonumber(columns), tonumber(rows)
   local session = home(block)
   local size = session and ask(session, block, "size")
-  if not size or size.owner or size.columns == columns and size.rows == rows then return "false" end
-  ask(session, block, "resize", { columns = columns, rows = rows })
-  return "true"
+  if not size or size.owner then
+    given[block] = nil
+    return "false"
+  end
+  if given[block] == args then return "false" end
+  if size.columns ~= columns or size.rows ~= rows then
+    ask(session, block, "resize", { columns = columns, rows = rows })
+  end
+  given[block] = args
+  return tostring(size.columns ~= columns or size.rows ~= rows)
 end
 
 -- What a tab shows and showed, with its colors, or nil for a tab that is closed. Rex hands out a long text in parts.

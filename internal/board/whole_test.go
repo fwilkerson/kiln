@@ -40,6 +40,10 @@ func TestANewQuestionComesIntoView(t *testing.T) {
 		t.Fatalf("b does not scroll up, or a look scrolls back:\n%s", text)
 	}
 
+	if text := show("Run\n  ls?"); strings.Contains(text, "ls?") {
+		t.Errorf("the board scrolls back once the question wraps elsewhere:\n%s", text)
+	}
+
 	if text := show("Run rm?"); !strings.Contains(text, "Run rm?") {
 		t.Errorf("the board does not show the new question:\n%s", text)
 	}

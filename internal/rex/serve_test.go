@@ -1,7 +1,6 @@
 package rex
 
 import (
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +18,9 @@ const shown = "block:1"
 
 // refuse names what Rex refuses to a test, as "<method> <session> <code>".
 const refuse = "REFUSE"
+
+// sizes names the folder with the size of each tab that got one. All that play rex in a test share it.
+const sizes = "SIZES"
 
 // TestATabGetsTheRoomThereIs checks that a tab which no app shows takes the size that the board has for it. Any other
 // tab stays as it is, and none gets smaller than Rex opens it.
@@ -43,6 +45,21 @@ func TestATabGetsTheRoomThereIs(t *testing.T) {
 		if err != nil || !strings.HasSuffix(screen, " in "+c.want) {
 			t.Errorf("with room for %dx%d, there is %q (%v), want it in %s", c.columns, c.rows, screen, err, c.want)
 		}
+	}
+
+	// Two boards of different sizes show the same tab, and each looks again.
+	other := NewServer()
+	for _, s := range []struct {
+		*Server
+		columns int
+	}{{server, 137}, {other, 117}, {server, 137}} {
+		if err := s.Fit(t.Context(), "block:2", s.columns, 35); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if screen, err := server.Screen(t.Context(), "block:2"); err != nil || !strings.HasSuffix(screen, " in 117x35") {
+		t.Errorf("two boards take turns to resize a tab: %q (%v)", screen, err)
 	}
 
 	if err := server.Fit(t.Context(), "block:3", 137, 35); err != nil {
@@ -146,7 +163,14 @@ func fromLua(v lua.LValue) any {
 func play(script string) error {
 	attached := map[string]bool{"session:" + strings.TrimPrefix(os.Getenv("REX_BLOCK"), "block:"): true}
 	all := false
-	sizes := map[string]string{}
+	sizeOf := func(n string) []byte {
+		if size, err := os.ReadFile(os.Getenv(sizes) + n); err == nil {
+			return size
+		}
+
+		return []byte(`{"columns":80,"rows":24}`)
+	}
+
 	answer := func(method string, args map[string]any) (string, string) {
 		id, _ := args["session_id"].(string)
 		n := strings.TrimPrefix(id, "session:")
@@ -173,16 +197,20 @@ func play(script string) error {
 		case method == "size" && "block:"+n == shown:
 			return `{"columns":80,"rows":24,"owner":"client:1"}`, ""
 		case method == "size":
-			return cmp.Or(sizes[n], `{"columns":80,"rows":24}`), ""
+			return string(sizeOf(n)), ""
 		case method == "resize":
 			to, _ := args["args"].(map[string]any)
-			sizes[n] = fmt.Sprintf(`{"columns":%s,"rows":%s}`, to["columns"], to["rows"])
+			size := fmt.Sprintf(`{"columns":%s,"rows":%s}`, to["columns"], to["rows"])
+			if err := os.WriteFile(os.Getenv(sizes)+n, []byte(size), 0o600); err != nil {
+				return "", err.Error()
+			}
+
 			return "{}", ""
 		case method == "format":
 			return `{"content":"the screen of ","id":"rest"}`, ""
 		case method == "blob_read":
 			var size struct{ Columns, Rows int }
-			_ = json.Unmarshal([]byte(cmp.Or(sizes[n], `{"columns":80,"rows":24}`)), &size)
+			_ = json.Unmarshal(sizeOf(n), &size)
 			return fmt.Sprintf(`{"data":"block:%s in %dx%d","eof":"true"}`, n, size.Columns, size.Rows), ""
 		}
 
@@ -242,6 +270,7 @@ func playRex(t *testing.T, from, refused string) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("REX_BLOCK", from)
 	t.Setenv(refuse, refused)
+	t.Setenv(sizes, dir+"/size-")
 }
 
 func toLua(l *lua.LState, v any) lua.LValue {

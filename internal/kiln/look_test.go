@@ -120,6 +120,7 @@ func TestPressAnswersOnlyWhatWasAsked(t *testing.T) {
 		{"a permission", claudes + `"state":"blocked","kind":"permission","msg":"Which size?"}`, "", false},
 		{"nothing", claudes + `"state":"working","msg":"Which size?"}`, "", false},
 		{"the same as time goes by", same, "⏺ Running · 41s\n" + asking, true},
+		{"the same in a tab of another width", same, strings.ReplaceAll(asking, "How many", "How\n  many"), true},
 		{"another part of the question", same, strings.ReplaceAll(asking, "How many", "How large"), false},
 		{"a request that the screen does not show yet", same, "⏺ Running\n", false},
 		{"another program", `{"app":"cargo","state":"blocked","kind":"question","msg":"Which size?"}`, "", false},

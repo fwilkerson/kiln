@@ -196,10 +196,7 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 
 // Screen returns what a job's tab shows, with its colors, once the tab has the room that there is to show it in.
 func (r *Repo) Screen(ctx context.Context, block string, columns, rows int) (string, error) {
-	if err := r.rex.Fit(ctx, block, columns, rows); err != nil {
-		return "", err
-	}
-
+	_ = r.rex.Fit(ctx, block, columns, rows) // without the room, the tab can still be read
 	return r.rex.Screen(ctx, block)
 }
 
