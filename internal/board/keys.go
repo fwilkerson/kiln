@@ -14,6 +14,10 @@ import (
 
 // click selects the row under the pointer. A click on the selected row does what return does.
 func (m model) click(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
+	if r := m.unnoticed(); r != nil {
+		return m.tooSoon(r), nil
+	}
+
 	_, h := m.listSize()
 	lines := m.list(h)
 	if y := msg.Y - headRows; m.overList(msg.X, msg.Y) && y < len(lines) && lines[y].row != nil {
@@ -32,10 +36,6 @@ func (m model) enter() (tea.Model, tea.Cmd) {
 	r, ok := m.selected()
 	if !ok {
 		return m, nil
-	}
-
-	if m.left != nil {
-		return m.tellLeft(r), nil
 	}
 
 	if j := m.leads(r); j != nil {
@@ -189,24 +189,25 @@ func (m model) paging(key string) (next model, ok bool) {
 	return m, false
 }
 
+// press takes a key. One that was meant for a row which just left goes to no other row, and does nothing.
 func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
 	if m.to == nil && m.bad {
 		m.line, m.bad = "", false // the person had the time to read what went wrong
 	}
 
+	gone := m.unnoticed()
 	switch {
 	case key == "ctrl+c":
 		return m, tea.Quit
 	case m.to != nil:
 		return m.type_(msg)
 	case key == "m":
-		r, ok := m.selected()
-		if m.left != nil { // the person has not heard yet that another row is selected
-			r, ok = *m.left, true
+		if gone != nil { // what follows is words all the same
+			return m.write(*gone)
 		}
 
-		if ok {
+		if r, ok := m.selected(); ok {
 			return m.write(r)
 		}
 
@@ -220,6 +221,8 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 
 		return m, nil
+	case gone != nil:
+		return m.tooSoon(gone), nil
 	}
 
 	switch key {
@@ -261,10 +264,6 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		r, ok := m.selected()
 		if !ok {
 			return m, nil
-		}
-
-		if m.left != nil {
-			return m.tellLeft(r), nil
 		}
 
 		for _, p := range r.sheets() {
@@ -371,10 +370,9 @@ func (m model) refuses() string {
 	return ""
 }
 
-// tellLeft says that the row which was selected left the board, and what is selected now.
-func (m model) tellLeft(r row) model {
-	m.line, m.bad = m.left.name()+" left the board. This is "+r.name(), true
-	m.left = nil
+// tooSoon says why a key or a click did nothing, right after a row left the board.
+func (m model) tooSoon(left *row) model {
+	m.line, m.bad = "nothing was done, since "+left.name()+" just left the board: look again", true
 	return m
 }
 
@@ -420,7 +418,7 @@ func (m model) write(r row) (tea.Model, tea.Cmd) {
 	m.rows = m.kept()
 	focus := m.input.Focus()
 	m = m.roomy()
-	if m.left != nil && slices.ContainsFunc(m.rows, func(is row) bool { return is.key == r.key }) {
+	if m.key != r.key && slices.ContainsFunc(m.rows, func(is row) bool { return is.key == r.key }) {
 		m.selection = selection{key: r.key} // it is back, so no other row takes its place
 	}
 

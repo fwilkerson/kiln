@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -71,37 +72,83 @@ func TestAJobThatIsBackIsNotDroppedUnseen(t *testing.T) {
 	}
 }
 
+// TestAKeyActsOnTheRowThatTookThePlace checks that the first key goes to the row that the developer sees selected, once
+// they had the time to see it. They may have sent the row before it away themselves.
+func TestAKeyActsOnTheRowThatTookThePlace(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		for key, want := range map[string]string{"enter": "focus beta", "1": "press beta 1", "m": "say beta x"} {
+			d := newDesk(t, asks("alpha", "a"), atWork("beta"))
+			beta := atWork("beta")
+			if key == "1" {
+				beta = asks("beta", "b")
+			}
+
+			d.look(beta)
+			d.read()
+			d.pause()
+			next, do := d.Update(tea.KeyPressMsg(keyOf(key)))
+			d.model = next.(model)
+			if key == "m" {
+				d.press("x")
+				next, do = d.Update(tea.KeyPressMsg(keyOf("enter")))
+				d.model = next.(model)
+			}
+
+			if do == nil {
+				t.Errorf("%s does nothing: %q", key, d.line)
+				continue
+			}
+
+			do()
+			if !slices.Equal(*d.calls, []string{want}) {
+				t.Errorf("%s asks for %q, want %q", key, *d.calls, want)
+			}
+		}
+	})
+}
+
 // TestAKeyActsOnlyOnWhatIsShown checks that a key does nothing where the board changed under it. The selected row may
 // have left, or its session may ask what its text does not show yet. The key would allow what nobody read.
 func TestAKeyActsOnlyOnWhatIsShown(t *testing.T) {
 	t.Parallel()
-	d := newDesk(t, asks("alpha", "approve Bash: ls"), asks("beta", "approve Bash: git push --force"))
-	d.read()
-	d.look(asks("beta", "approve Bash: git push --force"))
-	d.read()
-	d.press("1")
-	foot := ansi.Strip(d.foot())
-	if len(*d.calls) > 0 || !strings.Contains(foot, "alpha left the board. This is beta") {
-		t.Errorf("once alpha left, 1 asks for %q, and the foot reads %q", *d.calls, foot)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		d := newDesk(t, asks("alpha", "approve Bash: ls"), asks("beta", "approve Bash: git push --force"))
+		d.read()
+		d.look(asks("beta", "approve Bash: git push --force"))
+		d.read()
+		for _, key := range []string{"1", "enter", "j", "q"} {
+			next, do := d.Update(tea.KeyPressMsg(keyOf(key)))
+			d.model = next.(model)
+			if foot := ansi.Strip(d.foot()); do != nil || !strings.Contains(foot, "alpha just left the board") {
+				t.Errorf("as alpha leaves, %s does something, or the foot does not say why not: %q", key, foot)
+			}
+		}
 
-	d.press("1")
-	if want := []string{"press beta 1"}; !slices.Equal(*d.calls, want) {
-		t.Errorf("the second 1 asks for %q, want %q", *d.calls, want)
-	}
+		next, _ := d.Update(tea.MouseClickMsg{X: 3, Y: headRows + 1})
+		if d.model = next.(model); !strings.Contains(d.line, "alpha just left the board") {
+			t.Errorf("as alpha leaves, a click on beta does something: %q", d.line)
+		}
 
-	d.press("1")
-	d.look(asks("beta", "approve Bash: rm -rf /"))
-	d.press("1")
-	if len(*d.calls) != 1 {
-		t.Errorf("before the text of the next request is there, 1 asks for %q", (*d.calls)[1:])
-	}
+		d.pause()
+		d.press("1")
+		if want := []string{"press beta 1"}; !slices.Equal(*d.calls, want) {
+			t.Errorf("once beta was there to see, 1 asks for %q, want %q", *d.calls, want)
+		}
 
-	d.read()
-	d.press("1")
-	if len(*d.calls) != 2 {
-		t.Error("1 does not answer the request that the text shows")
-	}
+		d.press("1")
+		d.look(asks("beta", "approve Bash: rm -rf /"))
+		d.press("1")
+		if len(*d.calls) != 1 {
+			t.Errorf("before the text of the next request is there, 1 asks for %q", (*d.calls)[1:])
+		}
+
+		d.read()
+		d.press("1")
+		if len(*d.calls) != 2 {
+			t.Error("1 does not answer the request that the text shows")
+		}
+	})
 }
 
 // TestAPermissionTakesNoWords checks that no words go to a session that asks for a permission, where return could allow
@@ -166,19 +213,6 @@ func TestAnotherSessionHoldsUpNoKey(t *testing.T) {
 	}
 }
 
-// TestMovingTheSelectionShowsTheRow checks that a key acts at once on a row that the developer chose once another left.
-func TestMovingTheSelectionShowsTheRow(t *testing.T) {
-	t.Parallel()
-	d := newDesk(t, asks("alpha", "a"), asks("beta", "b"), asks("gamma", "c"))
-	d.look(asks("beta", "b"), asks("gamma", "c"))
-	d.press("j")
-	d.read()
-	d.press("1")
-	if want := []string{"press gamma 1"}; !slices.Equal(*d.calls, want) {
-		t.Errorf("the keys ask for %q, want %q", *d.calls, want)
-	}
-}
-
 // TestNoReadWhileAKeyIsOnItsWay checks that the board does not read a session's screen again and again until a key has
 // arrived there.
 func TestNoReadWhileAKeyIsOnItsWay(t *testing.T) {
@@ -217,17 +251,13 @@ func (d *desk) look(tabs ...kiln.TabNow) {
 	d.model = next.(model)
 }
 
+// pause gives the developer the time to see what the board selected. A test that turns on this time runs in synctest,
+// where no other time passes.
+func (d *desk) pause() { time.Sleep(glance) }
+
 // press presses a key, and has what it sends arrive.
 func (d *desk) press(key string) {
-	k := tea.Key{Text: key}
-	switch key {
-	case "enter":
-		k = tea.Key{Code: tea.KeyEnter}
-	case "esc":
-		k = tea.Key{Code: tea.KeyEscape}
-	}
-
-	next, _ := d.Update(tea.KeyPressMsg(k))
+	next, _ := d.Update(tea.KeyPressMsg(keyOf(key)))
 	for d.model = next.(model); len(d.sending) > 0; d.model = next.(model) {
 		next, _ = d.Update(d.first(d.sending[0].to.key)())
 	}
@@ -244,6 +274,17 @@ func (d *desk) read() {
 // asks is a tab whose session asks for a permission.
 func asks(name, what string) kiln.TabNow {
 	return kiln.TabNow{Block: name, Name: name, Live: rex.Status{State: rex.Blocked, Kind: rex.Permission, Says: what}}
+}
+
+func keyOf(name string) tea.Key {
+	switch name {
+	case "enter":
+		return tea.Key{Code: tea.KeyEnter}
+	case "esc":
+		return tea.Key{Code: tea.KeyEscape}
+	}
+
+	return tea.Key{Text: name}
 }
 
 func newDesk(t *testing.T, tabs ...kiln.TabNow) *desk {

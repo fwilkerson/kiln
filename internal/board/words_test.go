@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -61,23 +62,29 @@ func TestAfterMNoLetterIsAKey(t *testing.T) {
 		"a question of the board": func(d *desk) {
 			next, _ := d.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{{Job: kiln.Job{ID: "a", State: kiln.Ready}}}}})
 			d.model = next.(model)
-			d.press("x") // which tells that alpha left
+			d.pause()
+			d.read()
 			d.press("x")
+			if d.sure == nil {
+				panic("x asks nothing")
+			}
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			d := newDesk(t, ls)
-			d.read()
-			before(d)
-			d.read()
-			for _, key := range []string{"m", "1", "y", "q"} {
-				d.press(key)
-			}
+			synctest.Test(t, func(t *testing.T) {
+				d := newDesk(t, ls)
+				d.read()
+				before(d)
+				d.read()
+				for _, key := range []string{"m", "1", "y", "q"} {
+					d.press(key)
+				}
 
-			if text := ansi.Strip(d.draw()); len(*d.calls) > 0 || !strings.Contains(text, "›\n 1yq") {
-				t.Errorf("after m, 1yq asks for %q, and the board shows:\n%s", *d.calls, text)
-			}
+				if text := ansi.Strip(d.draw()); len(*d.calls) > 0 || !strings.Contains(text, "›\n 1yq") {
+					t.Errorf("after m, 1yq asks for %q, and the board shows:\n%s", *d.calls, text)
+				}
+			})
 		})
 	}
 }
@@ -177,32 +184,34 @@ func TestSelectedWordsStandOut(t *testing.T) {
 }
 
 // TestTheNextRowGetsNoKeyAfterWords checks that a key after words to a session that left does not answer another one.
-// The developer has to hear first that it took the place on the board.
+// The developer has to see first that it took the place on the board.
 func TestTheNextRowGetsNoKeyAfterWords(t *testing.T) {
 	t.Parallel()
-	for _, open := range []bool{true, false} {
-		d := newDesk(t, atWork("alpha"), asks("beta", "b"))
-		d.press("j")
-		now := kiln.Now{Tabs: []kiln.TabNow{asks("beta", "b")}}
-		if open {
-			now.Open = []string{"alpha"}
-		}
+	synctest.Test(t, func(t *testing.T) {
+		for _, open := range []bool{true, false} {
+			d := newDesk(t, atWork("alpha"), asks("beta", "b"))
+			d.press("j")
+			now := kiln.Now{Tabs: []kiln.TabNow{asks("beta", "b")}}
+			if open {
+				now.Open = []string{"alpha"}
+			}
 
-		next, _ := d.took(looked{now: now})
-		d.model = next.(model)
-		d.read()
-		d.press("m")
-		d.press("esc")
-		for range 2 {
-			next, _ = d.took(looked{now: now})
+			next, _ := d.took(looked{now: now})
 			d.model = next.(model)
 			d.read()
-		}
+			d.press("m")
+			d.press("esc")
+			for range 2 {
+				next, _ = d.took(looked{now: now})
+				d.model = next.(model)
+				d.read()
+			}
 
-		if d.press("1"); len(*d.calls) > 0 {
-			t.Errorf("with alpha's tab open: %t, 1 asks for %q", open, *d.calls)
+			if d.press("1"); len(*d.calls) > 0 {
+				t.Errorf("with alpha's tab open: %t, 1 asks for %q", open, *d.calls)
+			}
 		}
-	}
+	})
 }
 
 // TestWordsAreForOneJob checks that words do not go to a later job of the same name.

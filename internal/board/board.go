@@ -31,6 +31,9 @@ const every = time.Second
 // late is how old what the board shows may be before the board says so. A look takes far less.
 const late = 5 * time.Second
 
+// glance is how long a person takes to see that the board selected another row, and to press a key for that one.
+const glance = 500 * time.Millisecond
+
 // readTime is the most that a read of one row may take, since the next one waits for it. Rex gives up sooner by itself,
 // and says so.
 const readTime = 30 * time.Second
@@ -160,9 +163,10 @@ type selection struct {
 	// instead, where the tab goes on, until the person scrolled up. Then held is true.
 	from int
 	held bool
-	// left is the row that was selected until it left the board, where the person has not heard of it yet. The first
-	// key that would act on the row in its place tells them instead.
-	left *row
+	// left is the row that was selected until it left the board, and moved is when the board selected another in its
+	// place. See unnoticed.
+	left  *row
+	moved time.Time
 }
 
 // sending is something on its way to the session of a row. words is "" where a key was pressed.
@@ -541,12 +545,12 @@ func (m model) took(msg looked) (tea.Model, tea.Cmd) {
 	was, had := m.selected()
 	m.rows = m.kept()
 	if r, _ := m.selected(); r.key != m.key {
-		left := m.left // the row that the person chose, where others left after it
+		left := m.unnoticed() // the row that the person chose, where others left after it
 		if had && left == nil {
 			left = &was
 		}
 
-		m.selection = selection{left: left}
+		m.selection = selection{left: left, moved: time.Now()}
 		if len(m.rows) > 0 {
 			// The row went, so its place now holds the one that followed it.
 			m.key = m.rows[min(at, len(m.rows)-1)].key
@@ -565,6 +569,16 @@ func (m model) took(msg looked) (tea.Model, tea.Cmd) {
 func (m model) turn(to sheet) model {
 	m.sheet, m.from, m.held = to, 0, false
 	return m
+}
+
+// unnoticed is the row that was selected, where it left the board so lately that the person may not have seen it go, or
+// nil. A key is still meant for that one.
+func (m model) unnoticed() *row {
+	if time.Since(m.moved) < glance {
+		return m.left
+	}
+
+	return nil
 }
 
 // unseen says that the board shows what it last knew, and not what is so now, or "" where the two are the same.
