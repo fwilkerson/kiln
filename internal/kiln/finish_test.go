@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -16,6 +17,37 @@ var fixed = map[string]string{"page.go": "package shop\n", "bugs/gone.md": ""}
 
 // said is what a session says last.
 const said = "I fixed it."
+
+// TestFinishAfterAKillInTheGate checks that a session gets back what kiln deleted in its worktree, where kiln was
+// killed before it could undo that. The session may still need it.
+func TestFinishAfterAKillInTheGate(t *testing.T) {
+	t.Parallel()
+	r, id := shop(t, Config{Gate: []string{"false"}}, "")
+	put(t, r.Tree(id), "page.go", "package shop\n")
+	run(t, r.Tree(id), "add", "--all")
+	run(t, r.Tree(id), "commit", "--quiet", "-m", "fix: keep the page\n\nFixes: bugs/gone.md")
+	j, err := r.Job(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	work, err := git(t.Context(), r.Tree(id), "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := r.strike(t.Context(), &j, work+"~1", work); err != nil {
+		t.Fatal(err)
+	}
+
+	if tell, _ := finish(t, r, id, false); !strings.Contains(tell, "The gate failed") {
+		t.Fatalf("the session is told %q", tell)
+	}
+
+	if _, err := os.Stat(filepath.Join(r.Tree(id), "bugs", "gone.md")); err != nil {
+		t.Errorf("the session lacks the report that it works on: %v", err)
+	}
+}
 
 // TestFinishAsMainMoves checks that work passes the gate together with what the developer committed to main while the
 // gate ran.
@@ -137,8 +169,8 @@ func TestFinishLands(t *testing.T) {
 		t.Fatalf("the job is %s and its session is told %q, want it landed", j.State, tell)
 	}
 
-	if tip, err := r.tip(t.Context()); err != nil || j.Commit != tip {
-		t.Errorf("the job landed as %q, but main is at %q (%v)", j.Commit, tip, err)
+	if tip, err := r.tip(t.Context()); err != nil || j.Commits[len(j.Commits)-1] != tip {
+		t.Errorf("the job landed as %q, but main is at %q (%v)", j.Commits, tip, err)
 	}
 
 	if text, err := r.show(t.Context(), "page.go"); err != nil || text+"\n" != fixed["page.go"] {
@@ -180,6 +212,11 @@ func TestFinishLands(t *testing.T) {
 func TestFinishLandsAfterAKill(t *testing.T) {
 	t.Parallel()
 	r, job := shop(t, Config{Gate: []string{"true"}}, "")
+	before, err := r.tip(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	commit(t, r.Tree(job), fixed)
 	run(t, r.Tree(job), "rebase", "--quiet", trunk)
 	run(t, r.Top, "merge", "--quiet", "--ff-only", "kiln/"+job)
@@ -188,12 +225,16 @@ func TestFinishLandsAfterAKill(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := r.update(t.Context(), func(b *book) error { b.Jobs[job].Passed = tip; return nil }); err != nil {
+	err = r.update(t.Context(), func(b *book) error {
+		b.Jobs[job].Base, b.Jobs[job].Passed = before, tip
+		return nil
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	if _, j := finish(t, r, job, false); j.State != Landed || j.Commit != tip {
-		t.Errorf("the job is %s with the commit %q, want it landed as %s", j.State, j.Commit, tip)
+	if _, j := finish(t, r, job, false); j.State != Landed || !slices.Equal(j.Commits, []string{tip}) {
+		t.Errorf("the job is %s with the commits %q, want it landed as %s", j.State, j.Commits, tip)
 	}
 }
 
@@ -338,7 +379,7 @@ func TestFinishTogether(t *testing.T) {
 	failed := make(chan error, 2)
 	for _, id := range []string{job, other} {
 		go func() {
-			tell, err := r.finish(t.Context(), id, said, false)
+			tell, err := r.finish(t.Context(), id, said)
 			if err == nil && tell != "" {
 				err = errors.New(id + " is told " + tell)
 			}
@@ -395,7 +436,9 @@ func TestFinishWaitsForTheDeveloper(t *testing.T) {
 	t.Parallel()
 	ran := filepath.Join(t.TempDir(), "ran")
 	r, job := shop(t, Config{Gate: []string{"echo >> '" + ran + "'"}}, "ask: true\n")
-	commit(t, r.Tree(job), fixed)
+	put(t, r.Tree(job), "page.go", "package shop\n")
+	run(t, r.Tree(job), "add", "--all")
+	run(t, r.Tree(job), "commit", "--quiet", "-m", "fix: keep the page\n\nFixes: bugs/gone.md")
 	if tell, j := finish(t, r, job, false); tell != "" || j.State != Ready || j.Said != said {
 		t.Fatalf("the job is %s and says %q, and its session is told %q", j.State, j.Said, tell)
 	}
@@ -441,10 +484,17 @@ func config(t *testing.T, r *Repo, c Config) {
 	commit(t, r.Top, map[string]string{".kiln/kiln.json": string(text), pluginDir + "/a": "a\n"})
 }
 
-// finish ends a turn of the job's session.
+// finish ends a turn of the job's session, or has the developer accept its work, and leaves its worktree there.
 func finish(t *testing.T, r *Repo, job string, accepted bool) (tell string, j Job) {
 	t.Helper()
-	tell, err := r.finish(t.Context(), job, said, accepted)
+	if accepted {
+		err := r.update(t.Context(), func(b *book) error { b.Jobs[job].Accepted = b.Jobs[job].Held; return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tell, err := r.finish(t.Context(), job, said)
 	if err != nil {
 		t.Fatal(err)
 	}

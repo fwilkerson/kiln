@@ -8,10 +8,14 @@ Build the spec you are given. Its Goals, acceptance tests and Constraints are wh
 yours, and so is what the spec leaves open.
 
 Write a test for each acceptance test, which drives the program the way its user does, and checks what the Then says and
-no more. Name it for what it shows, since the spec's file goes once the developer accepts the work.
+no more. Name it for what it shows, since the spec's file goes as the work lands.
 
-You will learn what the spec could not know. Where an acceptance test cannot hold, or another would serve its Goal
-better, change the spec's file to say what you built.
+You will learn what the spec could not know. Where another acceptance test would serve its Goal better, change the
+spec's file to say what you built.
+
+Work that passes the project's checks lands by itself, and then the spec is done. So where you cannot build all that it
+says, or make one of its acceptance tests hold, ask the developer with the AskUserQuestion tool before you end your
+turn. Say what is missing, and what they can choose.
 
 Start your report with what someone can do now, and how to try it. Then say what you decided, what you changed in the
 spec, and what you could not show working.

@@ -4,12 +4,10 @@
 <g font-family="ui-monospace, Menlo, Consolas, monospace" font-size="14" fill="#e6edf3">
 <text x="24.4" y="30" textLength="33.6" lengthAdjust="spacingAndGlyphs" font-weight="bold">shop</text>
 <text x="66.4" y="30" textLength="58.8" lengthAdjust="spacingAndGlyphs" fill="#8b949e">4be19c0</text>
-<text x="133.6" y="30" textLength="42.0" lengthAdjust="spacingAndGlyphs" fill="#8b949e">feat:</text>
-<text x="184.0" y="30" textLength="42.0" lengthAdjust="spacingAndGlyphs" fill="#8b949e">check</text>
-<text x="234.4" y="30" textLength="25.2" lengthAdjust="spacingAndGlyphs" fill="#8b949e">out</text>
-<text x="268.0" y="30" textLength="16.8" lengthAdjust="spacingAndGlyphs" fill="#8b949e">as</text>
-<text x="293.2" y="30" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#8b949e">a</text>
-<text x="310.0" y="30" textLength="42.0" lengthAdjust="spacingAndGlyphs" fill="#8b949e">guest</text>
+<text x="133.6" y="30" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#8b949e">fix:</text>
+<text x="175.6" y="30" textLength="42.0" lengthAdjust="spacingAndGlyphs" fill="#8b949e">round</text>
+<text x="226.0" y="30" textLength="25.2" lengthAdjust="spacingAndGlyphs" fill="#8b949e">tax</text>
+<text x="259.6" y="30" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#8b949e">once</text>
 <text x="570.4" y="30" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#8b949e">gate</text>
 <text x="612.4" y="30" textLength="25.2" lengthAdjust="spacingAndGlyphs" fill="#8b949e">20s</text>
 <text x="646.0" y="30" textLength="67.2" lengthAdjust="spacingAndGlyphs" fill="#bc8cff">▇▇▇███▆▇</text>
@@ -36,21 +34,17 @@
 <text x="520.0" y="87" textLength="50.4" lengthAdjust="spacingAndGlyphs">refund</text>
 <text x="578.8" y="87" textLength="58.8" lengthAdjust="spacingAndGlyphs">return?</text>
 <text x="822.4" y="87" textLength="25.2" lengthAdjust="spacingAndGlyphs">12m</text>
-<text x="32.8" y="106" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#3fb950">✓</text>
+<text x="32.8" y="106" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#58a6ff">◆</text>
 <text x="49.6" y="106" textLength="117.6" lengthAdjust="spacingAndGlyphs">guest-checkout</text>
-<text x="293.2" y="106" textLength="50.4" lengthAdjust="spacingAndGlyphs">landed</text>
-<text x="352.0" y="106" textLength="16.8" lengthAdjust="spacingAndGlyphs">as</text>
-<text x="377.2" y="106" textLength="75.6" lengthAdjust="spacingAndGlyphs">4be19c07.</text>
-<text x="461.2" y="106" textLength="25.2" lengthAdjust="spacingAndGlyphs">Try</text>
-<text x="494.8" y="106" textLength="25.2" lengthAdjust="spacingAndGlyphs">it,</text>
-<text x="528.4" y="106" textLength="33.6" lengthAdjust="spacingAndGlyphs">then</text>
-<text x="570.4" y="106" textLength="50.4" lengthAdjust="spacingAndGlyphs">accept</text>
-<text x="629.2" y="106" textLength="16.8" lengthAdjust="spacingAndGlyphs">it</text>
-<text x="654.4" y="106" textLength="16.8" lengthAdjust="spacingAndGlyphs">or</text>
-<text x="679.6" y="106" textLength="25.2" lengthAdjust="spacingAndGlyphs">say</text>
-<text x="713.2" y="106" textLength="33.6" lengthAdjust="spacingAndGlyphs">what</text>
-<text x="755.2" y="106" textLength="16.8" lengthAdjust="spacingAndGlyphs">is</text>
-<text x="780.4" y="106" textLength="16.8" lengthAdjust="spacingAndGlyphs">w…</text>
+<text x="293.2" y="106" textLength="58.8" lengthAdjust="spacingAndGlyphs">Changes</text>
+<text x="360.4" y="106" textLength="117.6" lengthAdjust="spacingAndGlyphs" fill="#76d9e6">billing/tax.go</text>
+<text x="478.0" y="106" textLength="8.4" lengthAdjust="spacingAndGlyphs">,</text>
+<text x="494.8" y="106" textLength="42.0" lengthAdjust="spacingAndGlyphs">which</text>
+<text x="545.2" y="106" textLength="25.2" lengthAdjust="spacingAndGlyphs">you</text>
+<text x="578.8" y="106" textLength="33.6" lengthAdjust="spacingAndGlyphs">want</text>
+<text x="620.8" y="106" textLength="16.8" lengthAdjust="spacingAndGlyphs">to</text>
+<text x="646.0" y="106" textLength="25.2" lengthAdjust="spacingAndGlyphs">see</text>
+<text x="679.6" y="106" textLength="50.4" lengthAdjust="spacingAndGlyphs">first.</text>
 <text x="830.8" y="106" textLength="16.8" lengthAdjust="spacingAndGlyphs">3h</text>
 <text x="24.4" y="144" textLength="16.8" lengthAdjust="spacingAndGlyphs" fill="#8b949e">AT</text>
 <text x="49.6" y="144" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#8b949e">WORK</text>

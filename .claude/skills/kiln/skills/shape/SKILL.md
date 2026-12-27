@@ -51,6 +51,8 @@ run this in the main checkout, which commits the spec on main and starts a sessi
 kiln build <name>
 ```
 
-If the work turns out wrong once it has landed, its session still knows the most about it. Where the spec's words were
-right, tell the session what is wrong with `kiln say <name> "<words>"`. Where they were not, revise the spec here, and
-run `kiln build <name>` again once the developer approves: the same session then builds what is new.
+While the build is at work, the spec can still change: revise it here, and run `kiln build <name>` again once the
+developer approves. The same session then builds what is new.
+
+The spec goes from main once its work lands. Work that does not do what the spec said is a bug, for `/kiln:bug`. Another
+wish is a new spec, for `/kiln:shape`.

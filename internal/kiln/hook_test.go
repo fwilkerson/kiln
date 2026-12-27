@@ -147,3 +147,12 @@ func TestHookRefusesAnEarlyReview(t *testing.T) {
 		})
 	}
 }
+
+// TestMain ends at once where kiln starts itself to close a tab later, since here that is this test.
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "tick" {
+		return
+	}
+
+	os.Exit(m.Run())
+}

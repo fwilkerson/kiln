@@ -64,7 +64,7 @@ type Now struct {
 	Log     []Event
 	// Scheduled is whether launchd runs kiln tick.
 	Scheduled bool
-	// Wrong is what keeps kiln from working, such as a monitor it cannot read.
+	// Wrong is what the developer has to put right in kiln's settings, such as a monitor it cannot read.
 	Wrong error
 }
 
@@ -100,8 +100,6 @@ func (j JobNow) Says() (words string, live bool) {
 		return cmp.Or(j.Report(), "its session stopped"), false
 	case j.State == Working:
 		return doing(j.Live), true
-	case j.State == Landed && j.Spec:
-		return fmt.Sprintf("landed as %.8s. Try it, then accept it or say what is wrong", j.Commit), false
 	}
 
 	return j.Report(), false
@@ -112,8 +110,6 @@ func (j JobNow) Waits() bool {
 	switch j.State {
 	case Asks, Stuck, Ready:
 		return true
-	case Landed:
-		return j.Spec
 	case Working:
 		// A session with a workflow at work has ended its own turn, and waits for nobody.
 		still := slices.Contains([]string{rex.Idle, rex.Done, rex.Failed}, j.Live.State) && len(j.Live.Steps) == 0
@@ -123,9 +119,9 @@ func (j JobNow) Waits() bool {
 	return false
 }
 
-// Commit describes a commit: its message, and the files it changed.
-func (r *Repo) Commit(ctx context.Context, commit string) (string, error) {
-	return git(ctx, r.Top, "show", "--stat", "--format=%h %s%n%n%b", commit)
+// Commits describes commits: the message of each, and the files it changed.
+func (r *Repo) Commits(ctx context.Context, commits []string) (string, error) {
+	return git(ctx, r.Top, append([]string{"show", "--stat", "--format=%h %s%n%n%b"}, commits...)...)
 }
 
 // Now looks at everything once. The jobs that wait for the developer come first, then the newest.
@@ -172,7 +168,7 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 		return cmp.Or(b.Started.Compare(a.Started), strings.Compare(a.ID, b.ID))
 	})
 
-	_, wrong := r.Config(ctx)
+	c, wrong := r.Config(ctx)
 	var old error
 	if wrong == nil {
 		old = r.outdated(ctx)
@@ -180,7 +176,7 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 
 	all, err := r.Monitors(ctx)
 	lacking, unseen := r.lacking(ctx)
-	now.Lacking, now.Wrong = lacking, errors.Join(wrong, err, unseen, old)
+	now.Lacking, now.Wrong = lacking, errors.Join(wrong, err, unseen, old, r.idle(ctx, c))
 	for _, m := range all {
 		last := *b.watch(m.Name)
 		now.Monitors = append(now.Monitors, MonitorNow{Monitor: m, Last: last, Off: b.Off[m.Name],

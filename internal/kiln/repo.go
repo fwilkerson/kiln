@@ -14,7 +14,9 @@
 //	repo, err := kiln.Open(ctx, ".")
 //	job, err := repo.Build(ctx, "checkout") // a session starts on .kiln/specs/checkout.md
 //	err = repo.Tick(ctx)                    // each monitor that is due looks for work, and sessions start on it
-//	err = repo.Accept(ctx, *job)
+//
+// Work that changes what the project calls sensitive stops before main, and [Repo.Accept] lands it. A finished spec and
+// the report of a fixed bug go from main with the work.
 //
 // # What kiln keeps
 //
@@ -71,10 +73,14 @@ const defaultSession = `exec claude --permission-mode auto --name "$KILN_TITLE" 
 var hookVars = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
 	"GIT_PREFIX"}
 
-// Config is .kiln/kiln.json, which kiln reads from main's tip. So no session can change the gate its work must pass.
+// Config is .kiln/kiln.json, which kiln reads from main's tip. So no session can change the gate its work must pass, or
+// what the developer wants to see first.
 type Config struct {
 	// Gate holds the commands that must pass before work lands, each run as a [script].
 	Gate []string `json:"gate"`
+	// Ask names folders and files, from the top of the repository. Work that changes any of them waits for the
+	// developer.
+	Ask []string `json:"ask"`
 	// Review is the command that must have run on the work, such as "/code-review medium". It is a skill, and gets the
 	// commits to review after its own arguments. "" asks for none. It has no default, since kiln tells each session
 	// that the developer asks for the review.
@@ -265,6 +271,11 @@ func (r *Repo) tryClaim(ctx context.Context, name, what string) (unlock func(), 
 	}
 
 	return unlock, nil
+}
+
+// version names what a commit holds of a file, or is "" where it holds none.
+func (r *Repo) version(ctx context.Context, commit, file string) (string, error) {
+	return git(ctx, r.Top, "--literal-pathspecs", "ls-tree", commit, "--", file)
 }
 
 // Find finds the repository that holds dir, which may be in one of its worktrees. kiln may not be able to work there,

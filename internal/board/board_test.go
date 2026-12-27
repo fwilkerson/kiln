@@ -180,8 +180,8 @@ func TestSelectionStays(t *testing.T) {
 		m = next.(model)
 	}
 
-	past := []kiln.Event{event(string(kiln.Landed), 0), event(string(kiln.Landed), time.Second)}
-	look(kiln.Now{Jobs: []kiln.JobNow{job("first", kiln.Landed), job("second", kiln.Working)}, Log: past})
+	past := []kiln.Event{event(string(kiln.Landed), 0)}
+	look(kiln.Now{Jobs: []kiln.JobNow{job("first", kiln.Stuck), job("second", kiln.Working)}, Log: past})
 	if r, _ := m.selected(); r.name() != "first" {
 		t.Fatalf("the board starts at %q, want the first row", m.key)
 	}
@@ -192,7 +192,7 @@ func TestSelectionStays(t *testing.T) {
 		t.Fatal("the first job's text does not scroll")
 	}
 
-	past = append(past, event(kiln.Accepted, time.Minute))
+	past = append(past, event(string(kiln.Landed), time.Minute))
 	look(kiln.Now{Jobs: []kiln.JobNow{job("second", kiln.Working)}, Log: past})
 	if r, _ := m.selected(); r.name() != "second" {
 		t.Errorf("after the first job left, the board selects %q, want the second", m.key)

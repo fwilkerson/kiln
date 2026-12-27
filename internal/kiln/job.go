@@ -96,27 +96,72 @@ func (j *Job) first(words string) string {
 	return j.Prompt + "\n\n" + words
 }
 
-// Accept takes the work of a job that waits. Ready work lands. A spec whose work landed is retired: its file goes, and
-// its job with it. seen is the job as the developer saw it, so that accepting twice does not retire a spec that nobody
-// tried.
+// reread tells the session of a build that its spec is another by now.
+func (j *Job) reread() string {
+	return "The developer changed the spec. Run `git rebase main`, read " + j.Source() +
+		" again, and build what is new."
+}
+
+// Accept lands the work of a job that is [Ready], and ends the job. It covers the change as it was when the job began
+// to wait. seen is the job as the developer saw it.
 func (r *Repo) Accept(ctx context.Context, seen Job) error {
-	j, err := r.unchanged(seen)
+	// A second accept of the same job waits here until the first has ended the job.
+	unlock, err := r.claim(ctx, "accept.lock", "the accept of "+seen.ID)
 	if err != nil {
 		return err
 	}
 
-	switch {
-	case j.State == Ready:
-		return r.acceptWork(ctx, j)
-	case j.State == Landed && j.Spec:
-		if err := r.retire(ctx, j); err != nil {
+	defer unlock()
+
+	var j Job
+	err = r.update(ctx, func(b *book) error {
+		if b.Jobs[seen.ID] == nil {
+			return fmt.Errorf("%s is over, so there is nothing to accept", seen.ID)
+		}
+
+		kept, err := b.unchanged(seen)
+		if err != nil {
 			return err
 		}
 
-		return r.end(ctx, j.ID, Accepted)
+		if kept.State != Ready {
+			return fmt.Errorf("%s is %s, so there is nothing to accept", kept.ID, kept.State)
+		}
+
+		kept.Accepted = kept.Held
+		j = *kept
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 
-	return fmt.Errorf("%s is %s, so there is nothing to accept", j.ID, j.State)
+	tell, err := r.finish(ctx, j.ID, j.Said)
+	if err != nil {
+		return err
+	}
+
+	if tell != "" {
+		// Main moved since the work passed, and the two no longer fit.
+		return errors.Join(errors.New("the work no longer passes, so its session was told to see to it"),
+			r.demand(ctx, j.ID, tell))
+	}
+
+	b, err := r.read()
+	if err != nil {
+		return err
+	}
+
+	switch now := b.Jobs[j.ID]; {
+	case now == nil:
+		return nil
+	case now.State == Landed:
+		return r.settle(ctx, j.ID)
+	case len(now.Commits) == len(j.Commits):
+		return errors.New(cmp.Or(now.Note, fmt.Sprintf("%s did not land, and is %s now", j.ID, now.State)))
+	}
+
+	return nil
 }
 
 // Build starts a session on a spec. To build a spec is to approve it, so Build first commits what the main checkout
@@ -127,12 +172,16 @@ func (r *Repo) Build(ctx context.Context, spec string) (*Job, error) {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
 
-	changed, err := r.approve(ctx, spec, file)
+	if err := r.approve(ctx, spec, file); err != nil {
+		return nil, err
+	}
+
+	now, err := r.version(ctx, trunkRef, file)
 	if err != nil {
 		return nil, err
 	}
 
-	if _, err := r.show(ctx, file); err != nil {
+	if now == "" {
 		return nil, fmt.Errorf("neither main nor its checkout holds %s", file)
 	}
 
@@ -141,17 +190,22 @@ func (r *Repo) Build(ctx context.Context, spec string) (*Job, error) {
 		return nil, err
 	}
 
-	if j := b.Jobs[spec]; j != nil && j.Spec && changed {
-		err := r.Say(ctx, spec, "The developer changed the spec. Run `git rebase main`, read "+file+
-			" again, and build what is new.")
-		if err != nil {
-			err = fmt.Errorf("main holds the changed spec, and its session has not heard of it: %w", err)
+	if j := b.Jobs[spec]; j != nil && j.Spec && j.Read != now {
+		if err := r.Say(ctx, spec, j.reread()); err != nil {
+			return j, fmt.Errorf("main holds the changed spec, and its session has not heard of it: %w", err)
 		}
 
-		return j, err
+		return j, r.update(ctx, func(b *book) error {
+			j, err := b.job(spec)
+			if err == nil {
+				j.Read = now
+			}
+
+			return err
+		})
 	}
 
-	return r.start(ctx, Job{ID: spec, From: spec, Spec: true, Agent: "kiln:builder",
+	return r.start(ctx, Job{ID: spec, From: spec, Spec: true, Read: now, Agent: "kiln:builder",
 		Prompt: "Build the spec " + file + "."}, true)
 }
 
@@ -179,13 +233,13 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 		return errors.New("this worktree holds work to land. Commit it, and end your turn")
 	}
 
-	if report.FindString(j.Item) == j.Item && j.Item != "" {
+	if j.Source() != "" && !j.Spec {
 		unlock, err := r.claim(ctx, "land.lock", "the landing of "+j.ID)
 		if err != nil {
 			return err
 		}
 
-		err = r.discard(ctx, j, j.Item, "docs(bugs): delete a report that needs no fix\n\n"+why)
+		err = r.discard(ctx, j, j.Source(), "docs(bugs): delete a report that needs no fix\n\n"+why)
 		unlock()
 		if err != nil {
 			return err
@@ -207,7 +261,12 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 // Drop closes a job's tab, and deletes its work. seen is the job as the developer saw it. A monitor then leaves what
 // its check found alone, for as long as the check goes on finding it.
 func (r *Repo) Drop(ctx context.Context, seen Job) error {
-	if _, err := r.unchanged(seen); err != nil {
+	b, err := r.read()
+	if err != nil {
+		return err
+	}
+
+	if _, err := b.unchanged(seen); err != nil {
 		return err
 	}
 
@@ -362,38 +421,13 @@ func (r *Repo) Settle(ctx context.Context) error {
 // Tree is the job's worktree.
 func (r *Repo) Tree(id string) string { return filepath.Join(r.Top, work, id) }
 
-// acceptWork lands the work of a job that is Ready.
-func (r *Repo) acceptWork(ctx context.Context, j *Job) error {
-	tell, err := r.finish(ctx, j.ID, j.Said, true)
-	if err != nil {
-		return err
-	}
-
-	if tell != "" {
-		// Main moved since the work passed, and the two no longer fit.
-		return errors.Join(errors.New("the work no longer passes, so its session was told to see to it"),
-			r.Say(ctx, j.ID, tell))
-	}
-
-	b, err := r.read()
-	if err != nil {
-		return err
-	}
-
-	if now := b.Jobs[j.ID]; now != nil && now.State != Landed && now.Commit == j.Commit {
-		return errors.New(cmp.Or(now.Note, fmt.Sprintf("%s did not land, and is %s now", j.ID, now.State)))
-	}
-
-	return nil
-}
-
-// approve commits a spec as the main checkout holds it, and reports whether main lacked that.
-func (r *Repo) approve(ctx context.Context, spec, file string) (changed bool, err error) {
+// approve commits a spec as the main checkout holds it, unless main holds that.
+func (r *Repo) approve(ctx context.Context, spec, file string) error {
 	if _, err := os.Stat(filepath.Join(r.Top, file)); err != nil {
-		return false, nil // main may hold it, while another branch is checked out
+		return nil // main may hold it, while another branch is checked out
 	}
 
-	err = patiently(ctx, func() error {
+	return patiently(ctx, func() error {
 		left, err := gitNow(ctx, r.Top, "status", "--porcelain", "--untracked-files=all", "--", file)
 		if err != nil || left == "" {
 			return err
@@ -409,11 +443,8 @@ func (r *Repo) approve(ctx context.Context, spec, file string) (changed bool, er
 
 		// The path leaves out what else the developer has staged.
 		_, err = gitNow(ctx, r.Top, "commit", "--quiet", "-m", "docs("+spec+"): approve the spec", "--", file)
-		changed = err == nil
 		return err
 	})
-
-	return changed, err
 }
 
 // checkout makes the worktree of a job on its branch, from main's tip, unless it is there.
@@ -476,6 +507,24 @@ func (r *Repo) clear(ctx context.Context, id string) error {
 	}
 
 	return err
+}
+
+// demand is [Repo.Say] for what a job has to do before its work can land. Where the session does not hear it, kiln has
+// to say it anew.
+func (r *Repo) demand(ctx context.Context, id, words string) error {
+	failed := r.Say(ctx, id, words)
+	if failed == nil {
+		return nil
+	}
+
+	return errors.Join(failed, r.update(context.WithoutCancel(ctx), func(b *book) error {
+		j, err := b.job(id)
+		if err == nil {
+			j.Read, j.Told = "", ""
+		}
+
+		return err
+	}))
 }
 
 // discard deletes a file from main, in a commit of its own that says why. The job's worktree must hold no work, and the
@@ -554,7 +603,7 @@ func (r *Repo) endLocked(ctx context.Context, id, what string) error {
 	err = r.update(ctx, func(b *book) error {
 		delete(b.Jobs, id)
 		if what != "" {
-			b.log(Event{What: what, Job: id, From: j.From, Note: j.Report(), Commit: j.Commit})
+			b.log(Event{What: what, Job: id, From: j.From, Note: j.Report()})
 		}
 
 		if what == Dropped {
@@ -572,7 +621,7 @@ func (r *Repo) endLocked(ctx context.Context, id, what string) error {
 	}
 
 	// What is left to do once this tab is closed takes a process that outlives it.
-	return errors.Join(r.soon(j.From), rex.Close(ctx, j.Block))
+	return errors.Join(r.soon(j), rex.Close(ctx, j.Block))
 }
 
 // has is whether the worktree of a job is there. A directory without .git is no worktree: git would take the checkout
@@ -648,6 +697,10 @@ func (r *Repo) open(ctx context.Context, j *Job, words string) error {
 	}
 
 	if err := r.checkout(ctx, j.ID); err != nil {
+		return err
+	}
+
+	if err := r.unstrike(ctx, kept); err != nil {
 		return err
 	}
 
@@ -751,42 +804,6 @@ func (r *Repo) place(ctx context.Context, b *book) (string, error) {
 	}
 
 	return b.Place, nil
-}
-
-// retire deletes an accepted spec from main. The commit says how to print it.
-func (r *Repo) retire(ctx context.Context, j *Job) error {
-	if err := r.checkout(ctx, j.ID); err != nil {
-		return err
-	}
-
-	// Another job may hold the lock for minutes, in which this one's session may go on. So look at its work after that.
-	unlock, err := r.claim(ctx, "land.lock", "the landing of "+j.ID)
-	if err != nil {
-		return err
-	}
-
-	defer unlock()
-
-	left, ahead, err := r.unlanded(ctx, j.ID)
-	if err != nil {
-		return err
-	}
-
-	if left+ahead != "" {
-		return fmt.Errorf("%s holds work that has not landed: have its session finish it, or drop the job",
-			r.Tree(j.ID))
-	}
-
-	b, err := r.read()
-	if err != nil {
-		return err
-	}
-
-	if now := b.Jobs[j.ID]; now == nil || now.State != Landed {
-		return fmt.Errorf("the session of %s went back to work, so nothing was accepted", j.ID)
-	}
-
-	return r.discard(ctx, j, path.Join(specs, j.From+".md"), "docs("+j.From+"): retire the accepted spec")
 }
 
 // revive goes on with each session that was at work when its tab closed, as when the laptop restarts.
@@ -897,7 +914,7 @@ func (r *Repo) start(ctx context.Context, j Job, review bool) (*Job, error) {
 	j.State, j.Started, j.Changed = Working, time.Now(), time.Now()
 	err = r.update(ctx, func(b *book) error {
 		if there := b.Jobs[j.ID]; there != nil {
-			return fmt.Errorf("%s has a job already, which is %s: accept or drop it, or tell its session what you want",
+			return fmt.Errorf("%s has a job already, which is %s: drop it, or tell its session what you want",
 				j.ID, there.State)
 		}
 
@@ -984,25 +1001,6 @@ func (r *Repo) tell(ctx context.Context, block, words string) error {
 		"Go to its tab, where your words may stand")
 }
 
-// unchanged returns a job, or an error where it is no longer as the developer saw it. A later job may have the same ID.
-func (r *Repo) unchanged(seen Job) (*Job, error) {
-	b, err := r.read()
-	if err != nil {
-		return nil, err
-	}
-
-	j, err := b.job(seen.ID)
-	if err != nil {
-		return nil, err
-	}
-
-	if !j.Started.Equal(seen.Started) || !j.Changed.Equal(seen.Changed) {
-		return nil, fmt.Errorf("nothing was done, since %s changed, and is %s by now: look again", j.ID, j.State)
-	}
-
-	return j, nil
-}
-
 // vacate ends the Rex session that kiln made, once no tab is left in it. The caller holds tabs.lock, so that no tab is
 // about to open there.
 func (r *Repo) vacate(ctx context.Context) error {
@@ -1058,8 +1056,8 @@ func askReview(c Config, base string, j Job) string {
 	skill, args := c.reviewer()
 	args = strings.TrimSpace(args + " " + base + "...HEAD")
 	if j.Spec {
-		args += ", which builds the spec " + specs + "/" + j.From +
-			".md: report too where it does not do what the spec says"
+		args += ", which builds the spec " + j.Source() +
+			": report too where it does not do what the spec says"
 	}
 
 	return fmt.Sprintf("Once your work is committed, run the skill `%s` on it with the args `%s`. The developer asks "+
@@ -1114,7 +1112,7 @@ func howItLands(j Job) string {
 		"lands them. What fails comes back to you as your next message. So commit your work, and never push or merge " +
 		"it yourself. End with a report for the developer, who did not watch you work. Its first sentence stands " +
 		"alone on their board."
-	if name := report.FindString(j.Item); name != "" && name == j.Item {
+	if name := j.Source(); name != "" && !j.Spec {
 		text += " In your commit, name each report in `" + reports + "/` that it settles, as in `Fixes: " + name +
 			"`, and kiln deletes it."
 	}

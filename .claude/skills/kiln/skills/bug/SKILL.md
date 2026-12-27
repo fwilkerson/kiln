@@ -1,6 +1,6 @@
 ---
 name: bug
-description: Files a bug report in bugs/, for a fix by a session of its own. Use it when the developer describes a bug they do not want fixed right now, or when you find one that is outside your task.
+description: Files a bug report in bugs/, for a fix by a session of its own. Use it when the developer describes a bug they do not want fixed right now, such as finished work that does not do what its spec said, or when you find one that is outside your task.
 argument-hint: <what went wrong>
 ---
 

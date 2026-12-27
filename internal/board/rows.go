@@ -24,6 +24,12 @@ const (
 	past    = "LATELY"
 )
 
+// leaf is a sheet that a key opens.
+type leaf struct {
+	is        sheet
+	key, name string
+}
+
 // row is a line of the board that can be selected. One of its last six fields is set.
 type row struct {
 	part string
@@ -37,6 +43,16 @@ type row struct {
 	spec    string
 	event   *kiln.Event
 }
+
+// sheet is a text that belongs to a row.
+type sheet int
+
+// The sheets are what a person can read of work that is ready.
+const (
+	reportSheet sheet = iota
+	diffSheet
+	sourceSheet
+)
 
 // answers returns the key that answers a session's question where a person presses key on the board, or "" for none. A
 // question may have several parts, and one that takes several choices has to be confirmed.
@@ -64,10 +80,24 @@ func (r row) asks() string {
 	return ""
 }
 
+// changed is when the row's job last changed.
+func (r row) changed() time.Time {
+	if r.job == nil {
+		return time.Time{}
+	}
+
+	return r.job.Changed
+}
+
 // detail is all there is to show of the row: what a tab shows, and Markdown for anything else.
-func (r row) detail(ctx context.Context, repo Repo) (string, error) {
+func (r row) detail(ctx context.Context, repo Repo, on sheet) (string, error) {
 	block := r.screen()
 	switch {
+	case r.ready() && on == diffSheet:
+		diff, err := repo.Diff(ctx, r.job.Job)
+		return kiln.Fence("diff", diff), err
+	case r.ready() && on == sourceSheet:
+		return repo.Source(ctx, r.job.Job)
 	case block != "":
 		return repo.Screen(ctx, block)
 	case r.job != nil:
@@ -76,8 +106,8 @@ func (r row) detail(ctx context.Context, repo Repo) (string, error) {
 		return "kiln goes by `main`, which does not hold this file as it is here: " + uncounted(r.file) + ".", nil
 	case r.spec != "":
 		return repo.Spec(ctx, r.spec)
-	case r.event != nil && r.event.Commit != "":
-		shown, err := repo.Commit(ctx, r.event.Commit)
+	case r.event != nil && len(r.event.Commits) > 0:
+		shown, err := repo.Commits(ctx, r.event.Commits)
 		return r.event.Note + "\n\n---\n\n" + kiln.Fence("text", shown), err
 	case r.event != nil:
 		return r.event.Note, nil
@@ -116,6 +146,9 @@ func (r row) name() string {
 	return r.spec
 }
 
+// ready is whether the row is of work that lands once the developer accepts it.
+func (r row) ready() bool { return r.job != nil && r.job.State == kiln.Ready }
+
 // screen is the tab whose screen the row shows, or "". A job that stopped shows its report instead, where it has one.
 func (r row) screen() string {
 	switch {
@@ -141,6 +174,23 @@ func (r row) session() (id, name string) {
 	}
 
 	return "", r.name()
+}
+
+// sheets are what a person can read of the row beside its report.
+func (r row) sheets() []leaf {
+	if !r.ready() {
+		return nil
+	}
+
+	all := []leaf{{diffSheet, "d", "diff"}}
+	switch {
+	case r.job.Spec:
+		all = append(all, leaf{sourceSheet, "s", "spec"})
+	case r.job.Source() != "":
+		all = append(all, leaf{sourceSheet, "s", "bug"})
+	}
+
+	return all
 }
 
 // about describes a monitor in Markdown.
@@ -215,6 +265,32 @@ func looks(log []kiln.Event, monitor string, most int) []string {
 	return ends
 }
 
+// over returns how the last jobs ended, the newest first: the last landing of each, or else that it was dropped or
+// done.
+func over(log []kiln.Event) []*kiln.Event {
+	var ends []*kiln.Event
+	// known holds the end of each job whose start is still to come, since a later job may have the same ID.
+	known := map[string]*kiln.Event{}
+	for i := len(log) - 1; i >= 0; i-- {
+		e := &log[i]
+		switch e.What {
+		case kiln.Started:
+			delete(known, e.Job)
+		case string(kiln.Landed), string(kiln.Done), kiln.Dropped:
+			switch last := known[e.Job]; {
+			case last == nil:
+				known[e.Job] = e
+				ends = append(ends, e)
+			case last.What != string(kiln.Landed) && e.What == string(kiln.Landed):
+				known[e.Job] = e
+				ends[slices.Index(ends, last)] = e
+			}
+		}
+	}
+
+	return ends[:min(len(ends), history)]
+}
+
 func rows(now kiln.Now) []row {
 	var all, works []row
 	add := func(waits bool, r row) {
@@ -253,13 +329,8 @@ func rows(now kiln.Now) []row {
 		all = append(all, row{part: drafts, key: "spec " + s, spec: s})
 	}
 
-	ends := []string{string(kiln.Landed), string(kiln.Done), kiln.Accepted, kiln.Dropped}
-	n := 0
-	for i, e := range slices.Backward(now.Log) {
-		if slices.Contains(ends, e.What) && n < history {
-			all = append(all, row{part: past, key: "past " + e.At.String(), event: &now.Log[i]})
-			n++
-		}
+	for _, e := range over(now.Log) {
+		all = append(all, row{part: past, key: "past " + e.At.String(), event: e})
 	}
 
 	return all

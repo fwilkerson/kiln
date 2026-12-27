@@ -9,77 +9,6 @@ import (
 	"testing"
 )
 
-// TestAccept checks the end of a spec. Accepting twice does not retire a spec that nobody tried, and a retirement that
-// main refuses can be tried again.
-func TestAccept(t *testing.T) {
-	t.Parallel()
-	r, id := shop(t, Config{Gate: []string{"true"}}, "")
-	spec := specs + "/checkout.md"
-	commit(t, r.Top, map[string]string{spec: "# Checkout\n"})
-	err := r.update(t.Context(), func(b *book) error {
-		b.Jobs[id].From, b.Jobs[id].Spec = "checkout", true
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	commit(t, r.Tree(id), map[string]string{".claude/settings.json": "{}\n"})
-	if _, j := finish(t, r, id, false); j.State != Ready {
-		t.Fatalf("the job is %s: %s", j.State, j.Note)
-	}
-
-	now := func() Job {
-		t.Helper()
-		j, err := r.Job(id)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		return j
-	}
-
-	ready := now()
-	if err := r.Accept(t.Context(), ready); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := r.Accept(t.Context(), ready); err == nil {
-		t.Error("the second accept of work that was ready took the spec too")
-	}
-
-	if err := r.Drop(t.Context(), ready); err == nil || !r.has(id) {
-		t.Errorf("a job that landed since the developer saw it was dropped (%v)", err)
-	}
-
-	put(t, r.Top, spec, "# Checkout, as the developer changes it\n")
-	if err := r.Accept(t.Context(), now()); err == nil {
-		t.Error("the spec was retired over a change of the developer")
-	}
-
-	run(t, r.Top, "checkout", "--quiet", "--", spec)
-	before, err := r.tip(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if err := r.Accept(t.Context(), now()); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := r.show(t.Context(), spec); err == nil {
-		t.Error("main still holds the spec")
-	}
-
-	if n, err := git(t.Context(), r.Top, "rev-list", "--count", before+".."+trunkRef); err != nil || n != "1" {
-		t.Errorf("the spec was retired in %s commits (%v)", n, err)
-	}
-
-	if _, err := os.Stat(r.Tree(id)); err == nil {
-		t.Error("the worktree of the accepted job is still there")
-	}
-}
-
 // TestBuild checks that kiln build commits the spec, and nothing else that the developer has staged. The session runs
 // at the effort of its agent. Once the developer changes the spec, the next build tells the same session of it.
 func TestBuild(t *testing.T) {
@@ -145,6 +74,28 @@ func TestDoneIsLeftAlone(t *testing.T) {
 	}
 }
 
+// TestDoneKeepsTheSpec checks that no session can end a build in a way that takes a spec from main which nobody built.
+func TestDoneKeepsTheSpec(t *testing.T) {
+	t.Parallel()
+	r, id := repoWithJob(t)
+	commit(t, r.Top, map[string]string{specs + "/checkout.md": "# Checkout\n"})
+	err := r.update(t.Context(), func(b *book) error {
+		b.Jobs[id].From, b.Jobs[id].Item, b.Jobs[id].Spec = "checkout", "", true
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := r.Done(t.Context(), id, "it works already"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := r.show(t.Context(), specs+"/checkout.md"); err != nil {
+		t.Errorf("main lacks the spec: %v", err)
+	}
+}
+
 // TestDoneKeepsWork checks that a session cannot end its job as done while its worktree holds work. A report that it
 // deleted would then stay on main, and the monitor would find it again.
 func TestDoneKeepsWork(t *testing.T) {
@@ -177,56 +128,6 @@ func TestFirst(t *testing.T) {
 		if got := j.first(c.words); got != c.want {
 			t.Errorf("the session %q, opened with %q, is told %q, want %q", c.session, c.words, got, c.want)
 		}
-	}
-}
-
-// TestHold checks that work waits for the developer where it changes kiln's settings or a spec, except for a build that
-// changes its own.
-func TestHold(t *testing.T) {
-	t.Parallel()
-	build, fix := Job{From: "checkout", Spec: true}, Job{From: "bugs"}
-	for _, c := range []struct {
-		name  string
-		job   Job
-		file  string
-		waits bool
-	}{
-		{"a build's own spec", build, specs + "/checkout.md", false},
-		{"another spec", build, specs + "/refunds.md", true},
-		{"a spec that a fix changes", fix, specs + "/checkout.md", true},
-		{"the gate", build, ".kiln/kiln.json", true},
-		{"a monitor", fix, monitors + "/bugs.md", true},
-		{"Claude Code's settings", fix, ".claude/settings.json", true},
-		{"code", fix, "internal/checkout/pay.go", false},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			r, id := repoWithJob(t)
-			c.job.ID = id
-			tree := r.Tree(id)
-			if err := os.MkdirAll(filepath.Dir(filepath.Join(tree, c.file)), 0o755); err != nil {
-				t.Fatal(err)
-			}
-
-			if err := os.WriteFile(filepath.Join(tree, c.file), []byte("changed\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-
-			run(t, tree, "add", "--all", "--force")
-			run(t, tree, "commit", "--quiet", "-m", "feat: change a file")
-			why, err := r.hold(t.Context(), &c.job, Monitor{}, "HEAD")
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			if (why != "") != c.waits {
-				t.Errorf("hold says %q, want work that waits: %t", why, c.waits)
-			}
-
-			if c.waits && !strings.Contains(why, "`"+c.file+"`") {
-				t.Errorf("hold says %q, want %s quoted in it", why, c.file)
-			}
-		})
 	}
 }
 

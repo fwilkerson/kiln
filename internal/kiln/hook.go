@@ -178,7 +178,7 @@ func (r *Repo) early(ctx context.Context, j *Job, e hookEvent, out io.Writer) er
 	switch {
 	case err != nil:
 		why = quoted("kiln could not look at your work", err) // a hook that only fails would let the review run
-	case why == "" && ahead == "" && j.Commit == "":
+	case why == "" && ahead == "" && len(j.Commits) == 0:
 		why = "Your branch holds no commit that main lacks."
 	case why == "":
 		return nil
@@ -229,7 +229,7 @@ func (r *Repo) stop(ctx context.Context, id string, e hookEvent, out io.Writer) 
 			return nil // the turn goes on once its command ends
 		}
 	} else {
-		tell, err = r.finish(ctx, id, e.Said, false)
+		tell, err = r.finish(ctx, id, e.Said)
 	}
 
 	if err != nil {
@@ -252,11 +252,9 @@ func (r *Repo) stop(ctx context.Context, id string, e hookEvent, out io.Writer) 
 
 	reply := hookReply{Message: fmt.Sprintf("kiln: %s is %s.", id, j.State)}
 	switch {
-	case j.State == Landed && j.Spec:
-		reply.Message = fmt.Sprintf("kiln: landed on main as %.12s. Try it, then run kiln accept %s, or say here what "+
-			"is wrong.", j.Commit, id)
 	case j.State == Landed:
-		reply.Message = fmt.Sprintf("kiln: landed on main as %.12s. This tab closes in a minute.", j.Commit)
+		reply.Message = fmt.Sprintf("kiln: landed on main as %.12s. This tab closes in a minute.",
+			j.Commits[len(j.Commits)-1])
 	case j.State == Ready:
 		reply.Message = fmt.Sprintf("kiln: the work passed, and lands with kiln accept %s. %s", id, j.Note)
 	case j.State == Stuck:
@@ -267,11 +265,11 @@ func (r *Repo) stop(ctx context.Context, id string, e hookEvent, out io.Writer) 
 		return err
 	}
 
-	if j.State == Working || j.Spec {
+	if j.State == Working {
 		return nil
 	}
 
-	return r.soon(j.From)
+	return r.soon(j)
 }
 
 // unborn says why a session did not start, from what its tab shows.

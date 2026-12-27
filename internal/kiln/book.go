@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -20,14 +21,13 @@ import (
 
 // The words of an [Event] that is no job's state.
 const (
-	Started  = "started"
-	Healthy  = "healthy" // a check that found nothing
-	Found    = "found"   // a check that found work
-	Broken   = "broken"  // a check that could not run, or found work that no session could start on
-	Passed   = "passed"  // a gate
-	Refused  = "refused" // a gate, or another step before landing
-	Accepted = "accepted"
-	Dropped  = "dropped"
+	Started = "started"
+	Healthy = "healthy" // a check that found nothing
+	Found   = "found"   // a check that found work
+	Broken  = "broken"  // a check that could not run, or found work that no session could start on
+	Passed  = "passed"  // a gate
+	Refused = "refused" // a gate, or another step before landing
+	Dropped = "dropped"
 )
 
 // Event is one thing that happened, and a line of log.jsonl.
@@ -39,8 +39,8 @@ type Event struct {
 	Job  string `json:"job,omitempty"`
 	From string `json:"from,omitempty"`
 	Note string `json:"note,omitempty"`
-	// Commit is main's new tip, where work landed.
-	Commit string `json:"commit,omitempty"`
+	// Commits are all that the job landed so far, the oldest first.
+	Commits []string `json:"commits,omitempty"`
 	// Seconds is how long a gate took.
 	Seconds float64 `json:"seconds,omitempty"`
 }
@@ -80,9 +80,22 @@ type Job struct {
 	Rounds   int  `json:"rounds,omitempty"`
 	// Told is what kiln last sent back, and the commit it was about.
 	Told string `json:"told,omitempty"`
-	// Passed is the commit that last passed the gate, and Commit the one that landed.
+	// Read is the version of the spec that the session was last told to build, as [Repo.version] gives it.
+	Read string `json:"read,omitempty"`
+	// Passed is the commit that last passed the gate. It stands on Base, which main held then. Work is the session's
+	// last commit in it, which only kiln's own deletions may follow.
+	Base   string `json:"base,omitempty"`
+	Work   string `json:"work,omitempty"`
 	Passed string `json:"passed,omitempty"`
-	Commit string `json:"commit,omitempty"`
+	// Struck is the commit by which kiln last deleted what the work settles. It stands on the session's branch only
+	// while kiln tries to land the work.
+	Struck string `json:"struck,omitempty"`
+	// Held is the sum of the change that the developer is to see before it lands, and Accepted of the one that they
+	// accepted. See guarded.
+	Held     string `json:"held,omitempty"`
+	Accepted string `json:"accepted,omitempty"`
+	// Commits are those that landed, the oldest first.
+	Commits []string `json:"commits,omitempty"`
 	// Reopened counts how often kiln went on with a session whose tab was gone, since a person spoke.
 	Reopened int `json:"reopened,omitempty"`
 }
@@ -95,7 +108,7 @@ const (
 	Asks    State = "asks"    // its session ended its turn with nothing to land, so it told the developer something
 	Stuck   State = "stuck"   // kiln cannot go on with it, such as after it refused its work too often
 	Ready   State = "ready"   // its work passed, and lands once the developer accepts it
-	Landed  State = "landed"  // its work is on main. A spec's job then waits for the developer to try it
+	Landed  State = "landed"  // its work is on main
 	Done    State = "done"    // its session found nothing to land, and said why
 )
 
@@ -139,11 +152,23 @@ type journal struct {
 }
 
 // Over is whether nothing more happens to the job.
-func (j *Job) Over() bool { return j.State == Done || j.State == Landed && !j.Spec }
+func (j *Job) Over() bool { return j.State == Done || j.State == Landed }
 
 // Report is why the job stands where it does, for the board and the log. What kiln writes in the session's own tab is
 // only Note, since the tab shows what the session said.
 func (j *Job) Report() string { return strings.TrimSpace(j.Note + "\n\n" + j.Said) }
+
+// Source is the file that the job is for: a spec, or the report of a bug. It is "" for other work of a monitor.
+func (j *Job) Source() string {
+	switch {
+	case j.Spec:
+		return path.Join(specs, j.From+".md")
+	case report.FindString(j.Item) == j.Item:
+		return j.Item
+	}
+
+	return ""
+}
 
 // Log returns what happened, the oldest first. The file grows for as long as the project does, and each line in it
 // stays as it is. So Log reads only those that are new since its last call.
@@ -290,7 +315,21 @@ func (b *book) log(e Event) {
 // to moves a job to a state, and logs it. note is kiln's word on why, and said the session's.
 func (b *book) to(j *Job, s State, note, said string) {
 	j.State, j.Note, j.Said, j.Changed = s, note, said, time.Now()
-	b.log(Event{What: string(s), Job: j.ID, From: j.From, Note: j.Report(), Commit: j.Commit})
+	b.log(Event{What: string(s), Job: j.ID, From: j.From, Note: j.Report(), Commits: j.Commits})
+}
+
+// unchanged returns a job, or an error where it is no longer as the developer saw it. A later job may have the same ID.
+func (b *book) unchanged(seen Job) (*Job, error) {
+	j, err := b.job(seen.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	if !j.Started.Equal(seen.Started) || !j.Changed.Equal(seen.Changed) {
+		return nil, fmt.Errorf("nothing was done, since %s changed, and is %s by now: look again", j.ID, j.State)
+	}
+
+	return j, nil
 }
 
 func (b *book) watch(monitor string) *Watch {

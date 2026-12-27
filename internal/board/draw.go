@@ -20,8 +20,8 @@ const (
 	headRows = 2
 	// footRows is the rule above the foot, and its first line. The words that the person writes stand below that.
 	footRows = 2
-	// beside is the width from which the details stand beside the list, and not below it.
-	beside = 150
+	// wide is the width from which the details stand beside the list, and not below it.
+	wide = 150
 	// strip is how many looks of a monitor the board shows.
 	strip = 12
 )
@@ -38,9 +38,11 @@ const (
 	helpStart = "Each job is a Claude Code session in a tab of its own, with a branch and a worktree of its own. A " +
 		"session that you started in this repository yourself is here too, while it works or asks something. kiln " +
 		"never closes it, and lands nothing for it."
-	helpEnd = "A job waits on you when its session asks something, when its work was refused too often, when it " +
-		"changes what you decide, or when a spec has landed and you have not tried it. To answer, go to its tab and " +
-		"talk to it."
+	helpEnd = "A job waits on you when its session asks something, when its work was refused too often, or when it " +
+		"changes a file that you want to see first: those that \"ask\" in .kiln/kiln.json names, and all in " +
+		".kiln/ and .claude/. To answer, go to its tab and talk to it. All other work lands by itself, and its spec " +
+		"or report goes with it. If it turns out wrong, file a bug with /kiln:bug in Claude Code. For another " +
+		"wish, write a spec with /kiln:shape."
 )
 
 var helpKeys = [][2]string{
@@ -51,7 +53,8 @@ var helpKeys = [][2]string{
 	{"1-9", "answer the question that the session asks, or let it do what it asks to do"},
 	{"← →", "go to another part of the question, such as on from one that takes several choices"},
 	{"c", "confirm what the question marks with ❯, as ⏎ does in its tab"},
-	{"a", "accept: land work that waits for you, or retire a spec whose work you tried"},
+	{"d s", "read the diff of work that waits for you to accept it, or its spec or bug. ↑ ↓ scroll there, and esc goes back"},
+	{"a", "accept: land work that waits for you, and close its tab"},
 	{"x", "drop a job: close its tab, and delete its work"},
 	{"r", "have a monitor look for work now"},
 	{"o", "turn a monitor off or on"},
@@ -74,6 +77,29 @@ func (m model) View() tea.View {
 	return v
 }
 
+// beside puts the list before the details: to their left, or above them.
+func (m model) beside(details []string, rule string) []string {
+	w, h := m.listSize()
+	body := make([]string, h)
+	for i := range body {
+		body[i] = strings.Repeat(" ", w)
+	}
+
+	for i, l := range m.list(h) {
+		body[i] = m.listLine(l, w)
+	}
+
+	if m.w < wide {
+		return append(append(body, rule), details...)[:m.bodyRows()]
+	}
+
+	for i, l := range details {
+		body[i] += m.frame.Render("│") + l
+	}
+
+	return body
+}
+
 // bodyRows is the room between the head and the foot. The words that the person writes may take all of it.
 func (m model) bodyRows() int {
 	h := m.h - headRows - footRows
@@ -90,8 +116,12 @@ func (m model) columns(w int, mark, name, says, when string) string {
 }
 
 func (m model) detailSize() (w, h int) {
+	if m.sheet != reportSheet {
+		return m.w, m.bodyRows()
+	}
+
 	listW, listH := m.listSize()
-	if m.w >= beside {
+	if m.w >= wide {
 		return m.w - listW - 2, listH
 	}
 
@@ -126,23 +156,10 @@ func (m model) draw() string {
 		return "The board needs 40 columns and 12 rows."
 	}
 
-	w, h := m.listSize()
-	body := make([]string, h)
-	for i := range body {
-		body[i] = strings.Repeat(" ", w)
-	}
-
-	for i, l := range m.list(h) {
-		body[i] = m.listLine(l, w)
-	}
-
 	rule := m.frame.Render(strings.Repeat("─", m.w))
-	if m.w >= beside {
-		for i, l := range m.details() {
-			body[i] += m.frame.Render("│") + l
-		}
-	} else {
-		body = append(append(body, rule), m.details()...)[:m.bodyRows()]
+	body := m.details()
+	if m.sheet == reportSheet {
+		body = m.beside(body, rule)
 	}
 
 	if m.to != nil { // the foot holds the words
@@ -233,7 +250,7 @@ func (m model) lines(w int) []string {
 	case !ok:
 		return m.page("Nothing here yet. Write a spec with `/kiln:shape` in Claude Code, or file a "+
 			"bug with `/kiln:bug`.", false, w-1)
-	case m.shown.key != m.key:
+	case m.shown.key != m.key || m.shown.sheet != m.sheet:
 		return nil
 	}
 
@@ -289,7 +306,7 @@ func (m model) listLine(l line, w int) string {
 // listSize is the room for the list.
 func (m model) listSize() (w, h int) {
 	h = m.bodyRows()
-	if m.w >= beside {
+	if m.w >= wide {
 		return m.listWidth(), h
 	}
 
@@ -298,7 +315,7 @@ func (m model) listSize() (w, h int) {
 }
 
 func (m model) listWidth() int {
-	if m.w >= beside {
+	if m.w >= wide {
 		return m.w * 2 / 5
 	}
 
@@ -323,8 +340,6 @@ func (m model) mark(j *kiln.JobNow) string {
 		return m.spinning()
 	case j.State == kiln.Stuck || j.Live.State == rex.Failed && j.State == kiln.Working:
 		return m.theme.bad.Render("!")
-	case j.State == kiln.Landed:
-		return m.good.Render("✓")
 	case j.State == kiln.Ready:
 		return m.you.Render("◆")
 	}
@@ -363,7 +378,7 @@ func (m model) monitor(w int, r *kiln.MonitorNow) string {
 // overList is whether a place on the screen is in the list.
 func (m model) overList(x, y int) bool {
 	w, h := m.listSize()
-	return x < w && y >= headRows && y < headRows+h
+	return m.sheet == reportSheet && x < w && y >= headRows && y < headRows+h
 }
 
 // row draws a row in w columns: a mark, a name, what there is to say, and when.
@@ -396,10 +411,6 @@ func (m model) row(r row, w int) string {
 	mark, note := m.good.Render("✓"), r.event.Note
 	if r.event.What == kiln.Dropped {
 		mark = m.dim.Render("✗")
-	}
-
-	if r.event.What == kiln.Accepted {
-		note = "accepted"
 	}
 
 	return m.columns(w, mark, r.event.Job, m.theme.line(note, m.dim), brief(m.now.At.Sub(r.event.At)))

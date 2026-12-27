@@ -13,7 +13,7 @@ count against your Claude plan, like any others.
 
 Turn on Remote Control in Rex's Settings, under General. Without it, the board cannot take you to a session's tab.
 
-![The board of a project named shop. A job asks how much a refund may return, and shows its question and answers. Another job is at work, a spec has landed and waits to be tried, and three monitors show their last looks.](docs/board.svg)
+![The board of a project named shop. A job asks how much a refund may return, and shows its question and answers. The work on a spec waits to be accepted, since it changes a sensitive file. Another job is at work, and three monitors show their last looks.](docs/board.svg)
 
 This is the board, which `kiln` shows. The top lists what waits on you, what is at work, how your monitors do and what
 landed. The rest shows what you select, such as a session's tab as it is now. The foot names the keys that act on it. A
@@ -93,19 +93,34 @@ Builds of specs land by themselves, and so does the work of every monitor, such 
 checks that the work is committed and that its review ran, rebases it on `main`, runs the gate, and, for a fix, runs the
 monitor's check again. What fails goes back to the session. No session's word stands in for any of these.
 
-Landing moves your local `main`, and updates its files if you have it checked out. kiln never pushes.
+Landing moves your local `main`, and updates its files if you have it checked out. kiln never pushes. The spec or the
+bug's report goes from `main` with the work, and the job is over.
+
+Name the folders and files that you want to see before they change, in `.kiln/kiln.json`:
+
+```json
+{
+  "gate": ["go vet ./...", "go test ./..."],
+  "ask": ["billing/", "internal/auth/token.go"]
+}
+```
+
+Work that touches one of them waits. The board shows why, and what the session reports. There, `d` shows the diff, with
+the sensitive files first, `s` the spec or the bug, and `a` accepts. If something is wrong, `m` tells the session. One
+accept lands the work, also where its session first has to repair it because `main` moved. You are asked again only if
+the change to those files became another by that.
 
 These wait under WAITS ON YOU. The board and `kiln status` show each job's name, which stands for `<job>` here:
 
 | What waits                                                                                               | What you do                                                                           |
 |----------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------|
+| Work that changes a file that `"ask"` names                                                              | `kiln accept <job>` lands it                                                          |
 | Work that changes `.kiln/` or `.claude/`, such as the gate or a monitor. A build may change its own spec | `kiln accept <job>` lands it                                                          |
 | Work of a monitor that you gave `ask: true`                                                              | `kiln accept <job>` lands it                                                          |
 | Work that changes a file in which you have uncommitted changes on `main`                                 | commit or undo those changes, then `kiln accept <job>`                                |
 | A session that asks you something, or that ended its turn with nothing to land                           | answer it on the board, or in its tab                                                 |
 | A session that was closed, or that never started                                                         | press return on it on the board, or `kiln say <job> <words>`: both open its tab again |
 | Work that kiln sent back as often as `"rounds": 5` allows, or that failed again with no new commit       | tell the session in its tab how to go on                                              |
-| A spec whose work **has landed**, for you to try                                                         | `kiln accept <job>` deletes the spec, or say in the tab what is wrong                 |
 
 `kiln drop <job>` closes a job's tab, and deletes its work.
 
@@ -121,11 +136,11 @@ These wait under WAITS ON YOU. The board and `kiln status` show each job's name,
 
 A spec says what you want, and how anyone can tell that it works. In Claude Code, `/kiln:shape` writes one with you in
 `.kiln/specs/`. Once you approve, it runs `kiln build <spec>`, which commits the spec and starts a session on it. The
-build writes a test for each acceptance test of the spec, and lands by itself.
+build writes a test for each acceptance test of the spec. If it cannot do all that the spec says, it asks you.
 
-Then try the work. If it is wrong, say so in the job's tab, which stays open. If the spec was wrong, change it, and
-`kiln build <spec>` tells the same session. Once the work is right, `kiln accept <job>` deletes the spec, and its tests
-stay.
+While it is at work, you can change the spec, and `kiln build <spec>` tells the session. Once the work passes, it lands
+by itself, and the spec goes. Its tests stay, and the commit that deletes it says how to print it. Work that does not do
+what its spec said is a bug, for `/kiln:bug`. Another wish is a new spec, for `/kiln:shape`.
 
 ## Monitors
 
@@ -204,6 +219,7 @@ kiln reads `.kiln/kiln.json` as `main` holds it, so commit a change to have it c
 |---------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `"gate": ["go vet ./...", "go test ./..."]` | the commands that must pass before work lands. They run in the job's worktree, which starts with only what git holds, so have them install what they need                                                                              |
 | `"review": "/code-review medium"`           | the skill that must have reviewed the work, with its arguments. `kiln init` sets this one. Without it, nothing is reviewed                                                                                                             |
+| `"ask": ["billing/"]`                       | the folders and files, from the top of the repository, that you want to see before they change. Work that touches one waits for you. The board says so if a name matches nothing on `main`                                             |
 | `"rounds": 5`                               | how often kiln sends work back before the job waits for you                                                                                                                                                                            |
 | `"session": "exec ./my-claude.sh"`          | the shell command that starts a session, in place of Claude Code in auto mode. It gets `KILN_PROMPT`, `KILN_TITLE`, `KILN_AGENT`, `KILN_EFFORT`, its tab in Rex as `KILN_BLOCK` and, to go on with a session, its ID in `KILN_SESSION` |
 

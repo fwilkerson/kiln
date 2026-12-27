@@ -6,7 +6,24 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/fwilkerson/kiln/plugin"
 )
+
+// TestBuilderAsksBeforePartialWorkLands checks that the session of a spec is told to ask the developer where it cannot
+// build all of it. Its work would land otherwise, since kiln cannot tell.
+func TestBuilderAsksBeforePartialWorkLands(t *testing.T) {
+	t.Parallel()
+	text, err := plugin.Files.ReadFile("agents/builder.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if told := strings.Join(strings.Fields(string(text)), " "); !strings.Contains(told,
+		"ask the developer with the AskUserQuestion tool before you end your turn") {
+		t.Errorf("the builder is told %q", told)
+	}
+}
 
 // TestDepsGo checks that deps-go names each module with a newer release that is a week old, though younger ones follow
 // it. A look that cannot ask for the releases is broken.

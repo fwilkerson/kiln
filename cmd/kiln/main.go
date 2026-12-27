@@ -33,7 +33,7 @@ const usage = `kiln builds specs and maintains a codebase, with Claude Code sess
   kiln status             print the board once
   kiln build <spec>       commit .kiln/specs/<spec>.md, and have a session build it, or build what changed in it
   kiln run <monitor>      have a monitor look for work now, and start sessions on what it finds
-  kiln accept <job>       land work that waits for you, or retire a spec whose work you tried
+  kiln accept <job>       land work that waits for you, and close its tab
   kiln drop <job>         close a job's tab, and delete its work
   kiln say <job> <words>  tell a job's session something, or the session of a tab that kiln status lists
   kiln on [<monitor>]     run what is due every 5 minutes, by launchd; or let one monitor look again

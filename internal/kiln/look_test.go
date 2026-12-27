@@ -90,7 +90,7 @@ func TestALostLookIsAnError(t *testing.T) {
 // TestLooksStartNoProcess checks that git and rex do not start again for each look of an open board. The board still
 // sees what changed since the last one.
 func TestLooksStartNoProcess(t *testing.T) {
-	r, id := shop(t, Config{Gate: []string{"true"}}, "")
+	r, id := shop(t, Config{Gate: []string{"true"}, Ask: []string{"bugs/"}}, "")
 	commit(t, r.Top, map[string]string{monitors + "/lint.md": "---\ncheck: true\n---\nFix it.\n"})
 	err := r.update(t.Context(), func(b *book) error {
 		b.Jobs[id].Block, b.Place = "block:1", "session:made"

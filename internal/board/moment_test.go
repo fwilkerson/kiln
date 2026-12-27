@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -17,6 +18,26 @@ type desk struct {
 	model
 
 	calls *[]string
+}
+
+// TestADiffIsReadOnce checks that git does not start each second for a diff that stays open. Once the job changed, the
+// board reads the diff again, since that is what the developer accepts.
+func TestADiffIsReadOnce(t *testing.T) {
+	t.Parallel()
+	job := kiln.JobNow{Job: kiln.Job{ID: "checkout", State: kiln.Ready, Changed: time.Unix(1, 0)}}
+	m := newModel(t.Context(), nil)
+	next, _ := m.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{job}}})
+	m = next.(model).turn(diffSheet)
+	next, _ = m.Update(detailed{key: m.key, sheet: diffSheet, text: "+tax", changed: job.Changed})
+	if next, _ = next.Update(again{}); next.(model).reading {
+		t.Error("the board reads the same diff again")
+	}
+
+	job.Changed = time.Unix(2, 0)
+	next, _ = next.(model).took(looked{now: kiln.Now{Jobs: []kiln.JobNow{job}}, extra: true})
+	if next, _ = next.Update(again{}); !next.(model).reading {
+		t.Error("the board goes on to show the diff of a job that changed")
+	}
 }
 
 // TestAKeyActsOnlyOnWhatIsShown checks that a key does nothing where the board changed under it. The selected row may
@@ -145,7 +166,8 @@ func TestNoReadWhileAKeyIsOnItsWay(t *testing.T) {
 func TestThePastIsReadOnce(t *testing.T) {
 	t.Parallel()
 	m := newModel(t.Context(), nil)
-	next, read := m.took(looked{now: kiln.Now{Log: []kiln.Event{{What: string(kiln.Landed), Commit: "abc"}}}})
+	landed := kiln.Event{What: string(kiln.Landed), Commits: []string{"abc"}}
+	next, read := m.took(looked{now: kiln.Now{Log: []kiln.Event{landed}}})
 	if m = next.(model); read == nil || !m.reading {
 		t.Fatal("the board does not read what landed")
 	}

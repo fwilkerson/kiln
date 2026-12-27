@@ -52,14 +52,14 @@ func sample(t *testing.T) model {
 	asks := kiln.JobNow{Open: true, Live: rex.Status{State: rex.Blocked, Kind: "question",
 		Says: "How much of an order may a refund return?"}}
 	asks.Job = kiln.Job{ID: "refunds", State: kiln.Working, Spec: true, Started: ago(12 * time.Minute)}
-	landed := kiln.JobNow{Open: true}
-	landed.Job = kiln.Job{ID: "guest-checkout", State: kiln.Landed, Spec: true, Commit: "4be19c07",
-		Started: ago(3 * time.Hour)}
+	ready := kiln.JobNow{Open: true}
+	ready.Job = kiln.Job{ID: "guest-checkout", State: kiln.Ready, Spec: true, Started: ago(3 * time.Hour),
+		Note: "Changes `billing/tax.go`, which you want to see first."}
 	works := kiln.JobNow{Open: true, Live: rex.Status{State: rex.Working, Steps: []string{"go test ./..."}}}
 	works.Job = kiln.Job{ID: "bugs-last-page-is-lost", State: kiln.Working, Started: ago(4 * time.Minute)}
 
-	now := kiln.Now{At: at, Name: "shop", Tip: "4be19c0 feat: check out as a guest", Scheduled: true,
-		Jobs: []kiln.JobNow{asks, landed, works}, Specs: []string{"gift-cards"}}
+	now := kiln.Now{At: at, Name: "shop", Tip: "4be19c0 fix: round tax once", Scheduled: true,
+		Jobs: []kiln.JobNow{asks, ready, works}, Specs: []string{"gift-cards"}}
 	for _, m := range []struct {
 		name, note string
 		every      time.Duration

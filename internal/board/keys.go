@@ -67,6 +67,29 @@ func (m model) hints(r row) [][2]string {
 	var keys [][2]string
 	add := func(key, what string) { keys = append(keys, [2]string{key, what}) }
 	switch kind, goes := r.asks(), "go to its tab"; {
+	case r.ready(): // all fits into 80 columns
+		if m.sheet != reportSheet {
+			add("↑ ↓", "scroll")
+			add("esc", "back")
+		}
+
+		add("a", "accept")
+		for _, p := range r.sheets() {
+			if p.is != m.sheet {
+				add(p.key, p.name)
+			}
+		}
+
+		if m.drafts[r.key].words != "" {
+			add("m", "your words")
+		} else {
+			add("m", "message")
+		}
+
+		if m.sheet == reportSheet {
+			add("⏎", "its tab")
+			add("x", "drop")
+		}
 	case r.job != nil || r.tab != nil:
 		if kind == rex.Question {
 			goes = "its tab" // so that all fits into 80 columns
@@ -100,14 +123,6 @@ func (m model) hints(r row) [][2]string {
 		add("⏎", goes)
 		if r.job == nil {
 			break
-		}
-
-		if r.job.State == kiln.Ready {
-			add("a", "accept: land it")
-		}
-
-		if r.job.State == kiln.Landed {
-			add("a", "accept: it works")
 		}
 
 		add("x", "drop")
@@ -156,6 +171,24 @@ func (m model) leads(r row) *kiln.JobNow {
 	return found
 }
 
+// paging takes a key that moves a text which has all the room, or leaves it. ok is false for any other key.
+func (m model) paging(key string) (next model, ok bool) {
+	switch key {
+	case "esc":
+		return m.turn(reportSheet), true
+	case "down", "j":
+		return m.scroll(1), true
+	case "up", "k":
+		return m.scroll(-1), true
+	case "g", "home":
+		return m.scroll(-m.from), true
+	case "G", "end":
+		return m.scroll(len(m.lines(m.w))), true
+	}
+
+	return m, false
+}
+
 func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
 	switch {
@@ -199,6 +232,12 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	if m.sheet != reportSheet {
+		if next, ok := m.paging(key); ok {
+			return next.refresh()
+		}
+	}
+
 	switch key {
 	case "q", "esc":
 		return m, tea.Quit
@@ -224,6 +263,12 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m.tellLeft(r), nil
 		}
 
+		for _, p := range r.sheets() {
+			if p.key == key {
+				return m.turn(p.is).refresh()
+			}
+		}
+
 		switch id, _ := r.session(); {
 		case r.job != nil && (key == "a" || key == "x"):
 			return m.pressJob(key, r.job)
@@ -240,7 +285,7 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // pressJob takes a key that ends a job.
 func (m model) pressJob(key string, j *kiln.JobNow) (tea.Model, tea.Cmd) {
 	switch {
-	case key == "a" && (j.State == kiln.Ready || j.State == kiln.Landed):
+	case key == "a" && j.State == kiln.Ready:
 		return m.act("accepted "+j.ID, func() error { return m.repo.Accept(m.ctx, j.Job) })
 	case key == "x":
 		m.sure = &question{

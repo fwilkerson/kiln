@@ -52,9 +52,13 @@ func (m Monitor) pick(items, skip []string, jobs map[string]*Job) (next []string
 
 // Follow does what is left once a job of a monitor is no longer at work. The monitor goes on with what its last look
 // could not start, and a minute later the tab of a job that is over closes. It starts nothing else, since the developer
-// may not have the monitors on.
+// may not have the monitors on. monitor is "" for the job of a spec, where only the tab is left.
 func (r *Repo) Follow(ctx context.Context, monitor string) error {
-	err := r.next(ctx, monitor)
+	var err error
+	if monitor != "" {
+		err = r.next(ctx, monitor)
+	}
+
 	select {
 	case <-ctx.Done():
 		return errors.Join(err, ctx.Err())
@@ -321,8 +325,13 @@ func (r *Repo) next(ctx context.Context, monitor string) error {
 	return err
 }
 
-// soon has [Repo.Follow] run in a process of its own, since the session waits for this one.
-func (r *Repo) soon(monitor string) error {
+// soon has [Repo.Follow] run for a job in a process of its own, since the session waits for this one.
+func (r *Repo) soon(j *Job) error {
+	monitor := j.From
+	if j.Spec {
+		monitor = "" // though one may have the spec's name
+	}
+
 	self, err := os.Executable()
 	if err != nil {
 		return err

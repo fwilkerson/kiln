@@ -34,8 +34,10 @@ const readTime = 10 * time.Second
 // Repo is what the board shows and changes. A [kiln.Repo] is one.
 type Repo interface {
 	Now(ctx context.Context) (kiln.Now, error)
-	Commit(ctx context.Context, commit string) (string, error)
+	Commits(ctx context.Context, commits []string) (string, error)
+	Diff(ctx context.Context, j kiln.Job) (string, error)
 	Screen(ctx context.Context, block string) (string, error)
+	Source(ctx context.Context, j kiln.Job) (string, error)
 	Spec(ctx context.Context, name string) (string, error)
 
 	Accept(ctx context.Context, seen kiln.Job) error
@@ -67,9 +69,12 @@ type (
 		key, text string
 		screen    bool // whether text is what a tab shows, and no Markdown
 		failed    bool // whether text is why the read failed
+		sheet     sheet
 		// asked is what the row's session said as the read began, and sent how much had gone to it.
 		asked rex.Status
 		sent  int
+		// changed is when the row's job last did, as the read began.
+		changed time.Time
 	}
 	did struct {
 		what string
@@ -133,6 +138,8 @@ type question struct {
 // selection is the selected row, and how far its text is scrolled. They are set as one, so each text opens at its top.
 type selection struct {
 	key string
+	// sheet is what the person reads of work that is ready. Any but the report takes all the room of the list too.
+	sheet sheet
 	// from is the first line shown of a text that is longer than its part of the screen. A tab's screen shows its end
 	// instead, where the tab goes on, until the person scrolled up. Then held is true.
 	from int
@@ -162,8 +169,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.theme = newTheme(msg.IsDark())
 	case again:
 		var read tea.Cmd
-		// What is past stays as it was.
-		if r, _ := m.selected(); r.event == nil || m.shown.key != r.key || m.shown.failed {
+		if !m.settled() {
 			m, read = m.detail()
 		}
 
@@ -172,7 +178,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.took(msg)
 	case detailed:
 		m.reading = false
-		if msg.key == m.key {
+		if msg.key == m.key && msg.sheet == m.sheet {
 			was := m.shown
 			if msg.screen != was.screen || msg.screen && kiln.Question(msg.text) != kiln.Question(was.text) {
 				m.from, m.held = 0, false // the person has not seen this yet
@@ -283,7 +289,7 @@ func (m model) detail() (model, tea.Cmd) {
 	return m, func() tea.Msg {
 		ctx, cancel := context.WithTimeout(m.ctx, readTime)
 		defer cancel()
-		text, err := r.detail(ctx, m.repo)
+		text, err := r.detail(ctx, m.repo, m.sheet)
 		screen := r.screen() != ""
 		if err != nil {
 			text = err.Error()
@@ -296,8 +302,8 @@ func (m model) detail() (model, tea.Cmd) {
 			text = kiln.Unstyled(text) // only a tab has colors that mean something here
 		}
 
-		return detailed{key: r.key, text: text, screen: screen, failed: err != nil, asked: r.live(),
-			sent: m.sent[r.key]}
+		return detailed{key: r.key, sheet: m.sheet, text: text, screen: screen, failed: err != nil, asked: r.live(),
+			sent: m.sent[r.key], changed: r.changed()}
 	}
 }
 
@@ -432,11 +438,20 @@ func (m model) send(s sending) (model, tea.Cmd) {
 	return m, m.first(s.to.key)
 }
 
+// settled is whether what is shown stays as it is: what is past, and the diff or the spec of work that is ready. git
+// would otherwise start each second to read it again.
+func (m model) settled() bool {
+	r, _ := m.selected()
+	return (r.event != nil || m.sheet != reportSheet) && m.shown.key == r.key && m.shown.sheet == m.sheet &&
+		!m.shown.failed && m.shown.changed.Equal(r.changed())
+}
+
 // stands is whether the text is of the selected row as it is now. A key may answer only then. The row's session has to
 // say what it said as the read of the text began, and nothing may have gone to a session since.
 func (m model) stands() bool {
 	r, ok := m.selected()
-	return ok && m.shown.key == r.key && m.shown.asked.Same(r.live()) && m.shown.sent == m.sent[r.key] && !m.busy(r.key)
+	return ok && m.shown.key == r.key && m.shown.sheet == m.sheet && m.shown.asked.Same(r.live()) &&
+		m.shown.sent == m.sent[r.key] && !m.busy(r.key)
 }
 
 // status is what the board tells Rex of itself, so its tab shows that something waits.
@@ -491,8 +506,18 @@ func (m model) took(msg looked) (tea.Model, tea.Cmd) {
 		}
 	}
 
+	if r, _ := m.selected(); m.sheet != reportSheet && !r.ready() {
+		m = m.turn(reportSheet) // its session went back to work
+	}
+
 	m, read := m.refresh()
 	return m, tea.Batch(next, read)
+}
+
+// turn has the person read another sheet of the selected row, from its top.
+func (m model) turn(to sheet) model {
+	m.sheet, m.from, m.held = to, 0, false
+	return m
 }
 
 // wheel moves what is under the pointer by one line. A trackpad sends an event for each line that the fingers move by,

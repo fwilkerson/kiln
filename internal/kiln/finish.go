@@ -18,8 +18,13 @@ type verdict struct {
 	note  string // kiln's word on why
 	said  string // the session's, where that tells why
 	// tell is what the session has to do before its work can land. "" lets its turn end.
-	tell   string
-	commit string
+	tell string
+	// read is the version of the spec that tell has the session build, where it tells of one.
+	read string
+	// landed are the commits that main has got from the job just now, the oldest first.
+	landed []string
+	// held and accepted are the job's Held and Accepted from now on, where its work is ready.
+	held, accepted string
 }
 
 // owesReview is whether a job's work still needs the project's review before it can land.
@@ -49,6 +54,12 @@ func (r *Repo) astray(ctx context.Context, id string) (tell string, err error) {
 		"that holds all of your work, and run `git checkout -B kiln/%s`.", id, id), nil
 }
 
+// between names the commits after one up to another, the oldest first.
+func (r *Repo) between(ctx context.Context, after, to string) ([]string, error) {
+	out, err := git(ctx, r.Top, "rev-list", "--reverse", after+".."+to)
+	return strings.Fields(out), err
+}
+
 // committed is the first step of the way to main, and a review waits for it too. ahead lists the commits that main
 // lacks. The verdict tells the session what to do where they are not all of its work.
 func (r *Repo) committed(ctx context.Context, id string) (ahead string, v verdict, err error) {
@@ -67,24 +78,30 @@ func (r *Repo) committed(ctx context.Context, id string) (ahead string, v verdic
 }
 
 // empty is the verdict on a job whose branch holds nothing that main lacks.
-func (r *Repo) empty(ctx context.Context, j *Job, said string) verdict {
-	if j.Commit != "" {
-		return verdict{state: Landed, said: said, commit: j.Commit}
-	}
-
+func (r *Repo) empty(ctx context.Context, j *Job, said string) (verdict, error) {
 	// A kiln that was killed right after it moved main could not say so. The developer may have merged the work too.
-	if j.Passed != "" {
+	if j.Passed != "" && !slices.Contains(j.Commits, j.Passed) {
 		if _, err := git(ctx, r.Top, "merge-base", "--is-ancestor", j.Passed, trunkRef); err == nil {
-			return verdict{state: Landed, said: said, commit: j.Passed}
+			landed, err := r.between(ctx, j.Base, j.Passed)
+			return verdict{state: Landed, said: said, landed: landed}, err
+		}
+
+		if _, err := git(ctx, r.Top, "merge-base", "--is-ancestor", j.Work, trunkRef); err == nil {
+			landed, err := r.merged(ctx, j)
+			return verdict{state: Landed, said: said, landed: landed}, err
 		}
 	}
 
-	return verdict{state: Asks, said: said}
+	if len(j.Commits) > 0 {
+		return verdict{state: Landed, said: said}, nil
+	}
+
+	return verdict{state: Asks, said: said}, nil
 }
 
 // finish decides what becomes of a job whose session ended its turn with the words said. It returns what the session
-// must do next, or "" where its turn may end. accepted is true once the developer accepted the work.
-func (r *Repo) finish(ctx context.Context, id, said string, accepted bool) (tell string, err error) {
+// must do next, or "" where its turn may end.
+func (r *Repo) finish(ctx context.Context, id, said string) (tell string, err error) {
 	c, err := r.Config(ctx)
 	if err != nil {
 		return "", err
@@ -108,7 +125,7 @@ func (r *Repo) finish(ctx context.Context, id, said string, accepted bool) (tell
 	}
 
 	prompts := j.Prompts
-	v, err := r.judge(ctx, j, said, accepted)
+	v, err := r.judge(ctx, j, said)
 	if err != nil {
 		v = verdict{state: Stuck, note: quoted("kiln could not go on with its work", err)}
 	}
@@ -129,23 +146,30 @@ func (r *Repo) finish(ctx context.Context, id, said string, accepted bool) (tell
 		if v.tell != "" && j.Rounds < c.Rounds && j.Told != told {
 			tell, j.Told = v.tell, told
 			j.Rounds++
+			if v.read != "" {
+				j.Read = v.read
+			}
+
 			b.log(Event{What: Refused, Job: id, From: j.From, Note: v.note})
 			return nil
 		}
 
-		landed := v.commit != "" && v.commit != j.Commit
-		if landed {
-			// What the session does after this is new work, and needs a review of its own.
-			j.Commit, j.Reviewed = v.commit, false
+		if len(v.landed) > 0 {
+			// What the session does after this is new work, and needs a review and an accept of its own.
+			j.Commits, j.Reviewed = append(j.Commits, v.landed...), false
+			j.Held, j.Accepted = "", ""
 		}
 
 		switch {
-		case j.Prompts != prompts && landed:
+		case j.Prompts != prompts && len(v.landed) > 0:
 			// The developer gave the session more to do while its work landed. The job goes on.
-			b.log(Event{What: string(Landed), Job: id, From: j.From, Note: v.said, Commit: v.commit})
+			b.log(Event{What: string(Landed), Job: id, From: j.From, Note: v.said, Commits: j.Commits})
 		case j.Prompts != prompts:
-		case v.state == Landed && !landed:
+		case v.state == Landed && len(v.landed) == 0:
 			j.State, j.Note, j.Said, j.Changed = Landed, v.note, v.said, time.Now() // it landed before, and is no news
+		case v.state == Ready:
+			j.Held, j.Accepted = v.held, v.accepted
+			fallthrough
 		default:
 			b.to(j, v.state, v.note, v.said)
 		}
@@ -209,44 +233,15 @@ func (r *Repo) gate(ctx context.Context, c Config, j *Job) (failure string, err 
 	})
 }
 
-// hold says why the commit head, which passed, waits for the developer, or "". A build may change its own spec, since
-// the developer sees that as they try the work.
-func (r *Repo) hold(ctx context.Context, j *Job, m Monitor, head string) (string, error) {
-	diff := []string{"diff", "--name-only", trunkRef + "..." + head, "--", ".kiln", ".claude"}
-	if j.Spec {
-		diff = append(diff, ":!"+specs+"/"+j.From+".md")
-	}
-
-	rules, err := git(ctx, r.Tree(j.ID), diff...)
-	if err != nil {
-		return "", err
-	}
-
-	if rules != "" {
-		files := strings.Split(rules, "\n")
-		for i := range files {
-			files[i] = span(files[i])
-		}
-
-		return "It changes what the developer decides: " + strings.Join(files, ", ") + ".", nil
-	}
-
-	if m.Ask {
-		return "Work of this monitor lands once the developer accepts it.", nil
-	}
-
-	return "", nil
-}
-
 // judge takes a job's work as far towards main as it gets. Each step that fails says what the session has to do.
-func (r *Repo) judge(ctx context.Context, j *Job, said string, accepted bool) (verdict, error) {
+func (r *Repo) judge(ctx context.Context, j *Job, said string) (verdict, error) {
 	ahead, v, err := r.committed(ctx, j.ID)
 	if err != nil || v.tell != "" {
 		return v, err
 	}
 
 	if ahead == "" {
-		return r.empty(ctx, j, said), nil
+		return r.empty(ctx, j, said)
 	}
 
 	c, m, err := r.rules(ctx, j)
@@ -266,30 +261,32 @@ func (r *Repo) judge(ctx context.Context, j *Job, said string, accepted bool) (v
 
 	defer unlock()
 
-	for {
-		// Main may hold other rules by now, since both the wait for the lock and a gate take their time.
-		if c, m, err = r.rules(ctx, j); err != nil {
-			return verdict{}, err
-		}
+	// Another kiln may have landed the work meanwhile, as where the developer accepts it twice.
+	b, err := r.read()
+	if err != nil {
+		return verdict{}, err
+	}
 
-		head, v, err := r.pass(ctx, c, j, m)
-		if err != nil || v.tell != "" {
+	if j, err = b.job(j.ID); err != nil {
+		return verdict{}, err
+	}
+
+	if err := r.unstrike(ctx, j); err != nil {
+		return verdict{}, err // a kiln that was killed left it there
+	}
+
+	if _, ahead, err := r.unlanded(ctx, j.ID); err != nil {
+		return verdict{}, err
+	} else if ahead == "" && len(j.Commits) > 0 {
+		return verdict{state: Landed, said: said}, nil
+	}
+
+	// The developer may commit to main while the work passes, and then it has to pass once more.
+	for {
+		if v, err := r.try(ctx, j); err != nil || v.state != "" {
+			v.said = said
 			return v, err
 		}
-
-		if hold, err := r.hold(ctx, j, m, head); err != nil || hold != "" && !accepted {
-			return verdict{state: Ready, note: hold, said: said}, err
-		}
-
-		landed, refused, err := r.land(ctx, head)
-		if err != nil || refused != "" {
-			return verdict{state: Ready, note: refused, said: said}, err
-		}
-
-		if landed {
-			return verdict{state: Landed, said: said, commit: head}, nil
-		}
-		// The developer committed to main since the work was rebased, so it has to pass once more.
 	}
 }
 
@@ -318,57 +315,52 @@ func (r *Repo) left(ctx context.Context, id string) (string, error) {
 	return git(ctx, r.Tree(id), "status", "--porcelain", "--untracked-files=normal")
 }
 
-// pass rebases a job's work on main, and runs the gate and the monitor's check on it. head is the commit that passed.
-func (r *Repo) pass(ctx context.Context, c Config, j *Job, m Monitor) (head string, v verdict, err error) {
-	tree := r.Tree(j.ID)
-	var files string
-	err = patiently(ctx, func() error {
-		_, err := gitNow(ctx, tree, "rebase", "--quiet", "--no-autostash", trunkRef)
-		if err == nil {
-			return nil
-		}
+// merged sees to work that the developer merged themselves. It deletes the spec or the report that kiln would have
+// deleted with it, unless that changed since. It returns what main has got.
+func (r *Repo) merged(ctx context.Context, j *Job) ([]string, error) {
+	landed, err := r.between(ctx, j.Base, j.Work)
+	if err != nil || j.Source() == "" {
+		return landed, err
+	}
 
-		// A lock may stop a rebase halfway too, and the next try has to find the worktree as this one did.
-		files, _ = git(ctx, tree, "diff", "--name-only", "--diff-filter=U")
-		_, back := git(ctx, tree, "rebase", "--abort")
-		if back == nil {
-			// Where the branch is locked, the abort does well and leaves the worktree off it. A rebase starts only
-			// without changes, so this overwrites none.
-			_, back = git(ctx, tree, "checkout", "--quiet", "--force", "kiln/"+j.ID, "--")
-		}
-
-		if back != nil {
-			files = "" // the session cannot start a rebase of its own
-		}
-
-		return errors.Join(err, back)
-	})
+	unlock, err := r.claim(ctx, "land.lock", "the landing of "+j.ID)
 	if err != nil {
-		if files == "" {
-			return "", v, err // such as a commit that could not be signed
+		return nil, err
+	}
+
+	defer unlock()
+
+	var is []string
+	for _, commit := range []string{trunkRef, j.Base, j.Work, j.Passed} {
+		version, err := r.version(ctx, commit, j.Source())
+		if err != nil {
+			return nil, err
 		}
 
-		return "", verdict{state: Stuck, note: "its work conflicts with main", tell: "Main moved, and your work " +
-			"conflicts with it. Run `git rebase main`, and resolve the conflicts so that both changes keep their " +
-			"purpose. The files: " + strings.ReplaceAll(files, "\n", ", ")}, nil
+		is = append(is, version)
 	}
 
-	if err := r.strike(ctx, tree); err != nil {
-		return "", v, err
+	if is[0] == "" || is[3] != "" || !slices.Contains(is[1:3], is[0]) {
+		return landed, nil
 	}
 
-	head, err = git(ctx, tree, "rev-parse", "HEAD")
-	if err != nil || head == j.Passed {
-		return head, v, err
+	if err := r.discard(ctx, j, j.Source(), "docs: delete what is done"); err != nil {
+		return nil, err
 	}
 
+	head, err := git(ctx, r.Tree(j.ID), "rev-parse", "HEAD")
+	return append(landed, head), err
+}
+
+// pass runs the gate and the monitor's check on a job's work. It returns what the session has to do, or "".
+func (r *Repo) pass(ctx context.Context, c Config, m Monitor, j *Job) (tell string, err error) {
 	failure, err := r.gate(ctx, c, j)
 	if err != nil {
-		return "", v, err
+		return "", err
 	}
 
 	if left, err := r.left(ctx, j.ID); err != nil {
-		return "", v, err
+		return "", err
 	} else if failure == "" && left != "" {
 		failure = "The gate passed, and left changes that are not committed. Main would lack them. Commit those that " +
 			"belong to your work, and have git ignore the rest.\n\n" + left
@@ -379,19 +371,46 @@ func (r *Repo) pass(ctx context.Context, c Config, j *Job, m Monitor) (head stri
 	}
 
 	if failure != "" {
-		note, _, _ := strings.Cut(failure, "\n")
-		return "", verdict{state: Stuck, note: note, tell: failure + "\n\nSee to that, commit, and finish again."}, nil
+		failure += "\n\nSee to that, commit, and finish again."
 	}
 
-	j.Passed = head
-	return head, v, r.update(ctx, func(b *book) error {
-		kept, err := b.job(j.ID)
+	return failure, nil
+}
+
+// rebase puts a job's work on a commit of main. It returns the files in which the two conflict.
+func (r *Repo) rebase(ctx context.Context, id, on string) (conflicts string, err error) {
+	tree := r.Tree(id)
+	var files string
+	err = patiently(ctx, func() error {
+		_, err := gitNow(ctx, tree, "rebase", "--quiet", "--no-autostash", on)
 		if err == nil {
-			kept.Passed = head
+			return nil
 		}
 
-		return err
+		// A lock may stop a rebase halfway too, and the next try has to find the worktree as this one did.
+		files, _ = git(ctx, tree, "diff", "--name-only", "--diff-filter=U")
+		_, back := git(ctx, tree, "rebase", "--abort")
+		if back == nil {
+			// Where the branch is locked, the abort does well and leaves the worktree off it. A rebase starts only
+			// without changes, so this overwrites none.
+			_, back = git(ctx, tree, "checkout", "--quiet", "--force", "kiln/"+id, "--")
+		}
+
+		if back != nil {
+			files = "" // the session cannot start a rebase of its own
+		}
+
+		return errors.Join(err, back)
 	})
+	if err != nil && files == "" {
+		return "", err // such as a commit that could not be signed
+	}
+
+	if err != nil {
+		return strings.ReplaceAll(files, "\n", ", "), nil
+	}
+
+	return "", nil
 }
 
 // recheck says what the monitor's check still finds in a job's work, or "".
@@ -423,24 +442,139 @@ func (r *Repo) rules(ctx context.Context, j *Job) (c Config, m Monitor, err erro
 	return c, m, err
 }
 
-// strike deletes each report that the commits in a worktree name as fixed. So main never holds a report beside its fix.
-func (r *Repo) strike(ctx context.Context, tree string) error {
-	said, err := git(ctx, tree, "log", "--format=%B", trunkRef+"..HEAD")
-	if err != nil {
-		return err
+// strike deletes what a job's work settles: each report that its commits name as fixed, and the spec that it built. So
+// main never holds one beside the finished work. work is the session's last commit, and base the one of main below it.
+// It returns the commit that main is to get.
+func (r *Repo) strike(ctx context.Context, j *Job, base, work string) (head string, err error) {
+	tree := r.Tree(j.ID)
+	if work == j.Work {
+		// The same work has passed already, as when the developer accepts it, and need not pass again.
+		if _, err := git(ctx, tree, "reset", "--quiet", "--keep", j.Passed); err == nil {
+			return j.Passed, nil
+		}
 	}
 
+	said, err := git(ctx, tree, "log", "--format=%B", base+"..HEAD")
+	if err != nil {
+		return "", err
+	}
+
+	why := "docs(bugs): delete what is fixed"
 	named := report.FindAllString(strings.Join(fixes.FindAllString(said, -1), "\n"), -1)
+	if j.Spec {
+		why = "docs(" + j.From + "): delete the spec, whose work is done"
+		named = append(named, j.Source())
+	}
+
 	if len(named) == 0 {
-		return nil
+		return work, nil
 	}
 
 	there, err := git(ctx, tree, append([]string{"--literal-pathspecs", "ls-files", "--"}, named...)...)
 	if err != nil || there == "" {
-		return err
+		return work, err
 	}
 
-	return r.without(ctx, tree, strings.Split(there, "\n"), "docs(bugs): delete what is fixed")
+	if err := r.without(ctx, tree, strings.Split(there, "\n"), why); err != nil {
+		return "", err
+	}
+
+	if j.Struck, err = git(ctx, tree, "rev-parse", "HEAD"); err != nil {
+		return "", err
+	}
+
+	return j.Struck, r.update(ctx, func(b *book) error {
+		kept, err := b.job(j.ID)
+		if err == nil {
+			kept.Struck = j.Struck
+		}
+
+		return err
+	})
+}
+
+// try has a job's work pass on main as it is now, and lands it. The verdict has no state where main moved meanwhile.
+func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
+	// Main may hold other rules by now, since both the wait for the lock and a gate take their time.
+	c, m, err := r.rules(ctx, j)
+	if err != nil {
+		return v, err
+	}
+
+	covered, err := r.covered(ctx, c, m, j)
+	if err != nil {
+		return v, err
+	}
+
+	tree := r.Tree(j.ID)
+	base, err := r.tip(ctx)
+	if err != nil {
+		return v, err
+	}
+
+	if v, err := r.unread(ctx, j, base); err != nil || v.tell != "" {
+		return v, err
+	}
+
+	if files, err := r.rebase(ctx, j.ID, base); err != nil || files != "" {
+		return verdict{state: Stuck, note: "its work conflicts with main", tell: "Main moved, and your work " +
+			"conflicts with it. Run `git rebase main`, and resolve the conflicts so that both changes keep their " +
+			"purpose. The files: " + files}, err
+	}
+
+	work, err := git(ctx, tree, "rev-parse", "HEAD")
+	if err != nil {
+		return v, err
+	}
+
+	head, err := r.strike(ctx, j, base, work)
+	if err != nil {
+		return v, err
+	}
+
+	defer func() { err = errors.Join(err, r.unstrike(ctx, j)) }()
+
+	if head != j.Passed {
+		if tell, err := r.pass(ctx, c, m, j); err != nil || tell != "" {
+			note, _, _ := strings.Cut(tell, "\n")
+			return verdict{state: Stuck, note: note, tell: tell}, err
+		}
+	}
+
+	j.Base, j.Work, j.Passed = base, work, head
+	err = r.update(ctx, func(b *book) error {
+		kept, err := b.job(j.ID)
+		if err == nil {
+			kept.Base, kept.Work, kept.Passed = base, work, head
+		}
+
+		return err
+	})
+	if err != nil {
+		return v, err
+	}
+
+	g, err := r.guard(ctx, c, m, j)
+	if err != nil {
+		return v, err
+	}
+
+	if g.sum != "" && !covered && g.sum != j.Accepted {
+		return verdict{state: Ready, note: g.why(j.Accepted != ""), held: g.sum}, nil
+	}
+
+	j.Accepted = g.sum // main may still move or refuse the work, and the developer has said enough
+	landed, refused, err := r.land(ctx, head)
+	if err != nil || refused != "" {
+		return verdict{state: Ready, note: refused, held: g.sum, accepted: g.sum}, err
+	}
+
+	if !landed {
+		return v, nil
+	}
+
+	commits, err := r.between(ctx, base, head)
+	return verdict{state: Landed, landed: commits}, err
 }
 
 // unlanded is what would go with a job's worktree and its branch: changes that are not committed, and commits that main
@@ -452,6 +586,51 @@ func (r *Repo) unlanded(ctx context.Context, id string) (left, ahead string, err
 
 	ahead, err = git(ctx, r.Tree(id), "rev-list", "HEAD", ref(id), "^"+trunkRef)
 	return left, ahead, err
+}
+
+// unread has the session read its spec where main holds another than it was told to build, or where its branch lacks
+// that one. Without that, kiln would delete a spec that nobody built.
+func (r *Repo) unread(ctx context.Context, j *Job, tip string) (verdict, error) {
+	if !j.Spec {
+		return verdict{}, nil
+	}
+
+	now, err := r.version(ctx, tip, j.Source())
+	if err != nil || now == "" {
+		return verdict{}, err
+	}
+
+	from, err := git(ctx, r.Tree(j.ID), "merge-base", "HEAD", tip)
+	if err != nil {
+		return verdict{}, err
+	}
+
+	was, err := r.version(ctx, from, j.Source())
+	if err != nil || now == was && now == j.Read {
+		return verdict{}, err
+	}
+
+	return verdict{state: Stuck, note: "the developer changed its spec", read: now, tell: j.reread()}, nil
+}
+
+// unstrike gives the session's branch back as the session left it, unless its work landed. The session may still need
+// the spec. A commit that it made meanwhile stays.
+func (r *Repo) unstrike(ctx context.Context, j *Job) error {
+	if j.Struck == "" {
+		return nil
+	}
+
+	ctx, tree := context.WithoutCancel(ctx), r.Tree(j.ID)
+	if on, err := git(ctx, tree, "rev-parse", "HEAD"); err != nil || on != j.Struck {
+		return err
+	}
+
+	if _, err := git(ctx, tree, "merge-base", "--is-ancestor", j.Struck, trunkRef); err == nil {
+		return nil
+	}
+
+	_, err := git(ctx, tree, "reset", "--quiet", "--keep", j.Struck+"^")
+	return err
 }
 
 // without commits the end of some files in a worktree. The commit says why, and how to print them.
@@ -472,6 +651,11 @@ func (r *Repo) without(ctx context.Context, tree string, files []string, why str
 	}
 
 	// --no-verify, since the project's hooks check code, and this only deletes Markdown.
-	_, err = git(ctx, tree, "commit", "--quiet", "--no-verify", "-m", why)
-	return err
+	if _, err = git(ctx, tree, "commit", "--quiet", "--no-verify", "-m", why); err != nil {
+		_, back := git(context.WithoutCancel(ctx), tree,
+			append([]string{"--literal-pathspecs", "checkout", "--quiet", "HEAD", "--"}, files...)...)
+		return errors.Join(err, back)
+	}
+
+	return nil
 }

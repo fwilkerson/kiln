@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -40,7 +41,7 @@ func TestDetailsKeepWhatWasPrinted(t *testing.T) {
 		},
 		{
 			"a commit with a block of code",
-			kiln.Now{Log: []kiln.Event{{What: string(kiln.Landed), Job: "a", Note: "It works.", Commit: "abc"}}},
+			kiln.Now{Log: []kiln.Event{{What: string(kiln.Landed), Job: "a", Note: "It works.", Commits: []string{"abc"}}}},
 			[]string{"abc fix: it", "```", "__init__.py | 2 +-"},
 		},
 		{
@@ -79,6 +80,27 @@ func TestDetailsKeepWhatWasPrinted(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestLatelyListsAJobOnce checks that LATELY tells of a job's last landing, and of a drop only where nothing landed. A
+// later job with the same name has a line of its own.
+func TestLatelyListsAJobOnce(t *testing.T) {
+	var log []kiln.Event
+	for i, e := range []kiln.Event{{What: kiln.Started}, {What: string(kiln.Landed), Note: "first"},
+		{What: string(kiln.Landed), Note: "second"}, {What: kiln.Dropped, Note: "third"}, {What: kiln.Started},
+		{What: kiln.Dropped, Note: "fourth"}} {
+		e.Job, e.At = "a", time.Unix(int64(i), 0)
+		log = append(log, e)
+	}
+
+	var got []string
+	for _, r := range rows(kiln.Now{Log: log}) {
+		got = append(got, r.event.Note)
+	}
+
+	if want := []string{"fourth", "second"}; !slices.Equal(got, want) {
+		t.Errorf("LATELY lists %q, want %q", got, want)
 	}
 }
 
@@ -125,7 +147,7 @@ func TestReturnGoesToATab(t *testing.T) {
 			Jobs: []kiln.JobNow{job("bugs-a", "bugs", kiln.Ready)}}, "bugs-a", []string{"bugs-a"}},
 		{"a monitor with nothing at work", "monitor bugs", kiln.Now{Monitors: []kiln.MonitorNow{bugs},
 			Jobs: []kiln.JobNow{build, job("bugs-done", "bugs", kiln.Done)}}, "", []string{"bugs has no session", "r "}},
-		{"a landed spec that is not accepted", "past " + landed("bugs").At.String(),
+		{"a spec that has just landed", "past " + landed("bugs").At.String(),
 			kiln.Now{Jobs: []kiln.JobNow{build}, Log: []kiln.Event{landed("bugs")}}, "bugs", []string{"bugs"}},
 		{"a job that is over", "past " + landed("bugs-a").At.String(),
 			kiln.Now{Jobs: []kiln.JobNow{again}, Log: []kiln.Event{landed("bugs-a")}}, "",
@@ -162,7 +184,7 @@ func TestReturnGoesToATab(t *testing.T) {
 	}
 }
 
-func (s shelf) Commit(context.Context, string) (string, error) { return s.commit, nil }
+func (s shelf) Commits(context.Context, []string) (string, error) { return s.commit, nil }
 
 func (s shelf) Focus(_ context.Context, session string) error {
 	*s.went = session
