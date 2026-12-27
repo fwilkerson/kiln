@@ -1198,10 +1198,12 @@ func remove(dir string) error {
 	return os.RemoveAll(dir)
 }
 
-// reread tells a session of specs and reports that main holds in a version it has not read.
+// reread tells a session of specs and reports that main holds in a version it has not read. The session may have
+// deleted them in its worktree.
 func reread(files ...string) string {
 	return "Main holds a version of " + strings.Join(files, ", ") + " that you have not read, and it goes from " +
-		"main once you are done. Run `git rebase main`, read it, and see to what is new."
+		"main once you are done. Run `git rebase main`, read what `git show 'main:" +
+		strings.Join(files, "' 'main:") + "'` prints, and see to what is new."
 }
 
 // slug makes a job's ID of a monitor's name and what it found. It keeps all of that, since only the check knows which
