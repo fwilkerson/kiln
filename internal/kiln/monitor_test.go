@@ -73,8 +73,10 @@ func TestFoundKeepsItsText(t *testing.T) {
 		t.Errorf("the book holds %q (%v), and the check found %q", kept, err, items)
 	}
 
-	if items := (Monitor{}).found("\x1b[31ma.md\x1b[0m\n"); !slices.Equal(items, []string{"a.md"}) {
-		t.Errorf("with colors, the check found %q, want a.md", items)
+	// The second sequence has no end.
+	items = Monitor{Lines: true}.found("\x1b[31ma.md\x1b[0m\nb.md\x1b]0;title\nc.md\n")
+	if !slices.Equal(items, []string{"a.md", "b.md", "c.md"}) {
+		t.Errorf("with escape sequences, the check found %q, want three files", items)
 	}
 }
 

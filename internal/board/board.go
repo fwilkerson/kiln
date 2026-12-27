@@ -173,9 +173,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case detailed:
 		m.reading = false
 		if msg.key == m.key {
-			asks := msg.asked.State == rex.Blocked && !msg.asked.Same(m.shown.asked)
-			if asks || msg.screen != m.shown.screen { // the person has not seen this yet
-				m.from, m.held = 0, false
+			was := m.shown
+			if msg.screen != was.screen || msg.screen && kiln.Question(msg.text) != kiln.Question(was.text) {
+				m.from, m.held = 0, false // the person has not seen this yet
 			}
 
 			m.shown, m.submits = msg, kiln.Submits(ansi.Strip(msg.text))
@@ -293,7 +293,7 @@ func (m model) detail() (model, tea.Cmd) {
 		}
 
 		if !screen {
-			text = ansi.Strip(text) // only a tab has colors that mean something here
+			text = kiln.Unstyled(text) // only a tab has colors that mean something here
 		}
 
 		return detailed{key: r.key, text: text, screen: screen, failed: err != nil, asked: r.live(),
@@ -421,13 +421,8 @@ func (m model) selected() (row, bool) {
 	return m.rows[m.index()], true
 }
 
-// send sends something to a session, once all that was sent there before has arrived. The person then sees what it does
-// there.
+// send sends something to a session, once all that was sent there before has arrived.
 func (m model) send(s sending) (model, tea.Cmd) {
-	if s.to.key == m.key {
-		m.held = false
-	}
-
 	busy := m.busy(s.to.key)
 	m.sending = append(slices.Clone(m.sending), s)
 	if busy {

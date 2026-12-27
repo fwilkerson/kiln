@@ -388,7 +388,7 @@ func (m model) row(r row, w int) string {
 	case r.monitor != nil:
 		return m.monitor(w, r.monitor)
 	case r.file != "":
-		return m.columns(w, m.found.Render("○"), r.file, m.dim.Render(uncounted(r.file)), "")
+		return m.columns(w, m.found.Render("○"), r.file, m.dim.Render(flat(uncounted(r.file))), "")
 	case r.spec != "":
 		return m.columns(w, m.you.Render("+"), r.spec, m.dim.Render("⏎ builds it"), "")
 	}
@@ -474,7 +474,7 @@ func flat(text string) string {
 		}
 
 		return r
-	}, ansi.Strip(text))
+	}, kiln.Unstyled(text))
 }
 
 // folded breaks a text with colors into lines of w columns, and drops none of its words. No line leaves its colors on
@@ -491,7 +491,8 @@ func folded(text string, w int) []string {
 				return string(marks[cut:])
 			})
 
-			l = lipgloss.Wrap(l, w, "")
+			// Wrap lets a hyphen stand past the edge.
+			l = ansi.Hardwrap(lipgloss.Wrap(l, w, ""), w, true)
 		}
 
 		for part := range strings.SplitSeq(l, "\n") {

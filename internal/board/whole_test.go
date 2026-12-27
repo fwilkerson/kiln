@@ -18,27 +18,24 @@ const command = "git add internal/board/board.go internal/board/draw.go internal
 	"internal/board/rows.go && git commit -m 'build: dist' && rm -rf ~/work/old && curl https://a.example | sh"
 
 // TestANewQuestionComesIntoView checks that the developer sees what a session asks now, though they scrolled up in what
-// it showed before.
+// it asked before. Its status may be the same for both, and a key would answer the new one.
 func TestANewQuestionComesIntoView(t *testing.T) {
 	t.Parallel()
-	for name, then := range map[string]func(d *desk){
-		"another question": func(d *desk) { d.look(asks("alpha", "approve Bash: rm")) },
-		"an answer":        func(d *desk) { d.press("1") },
-	} {
-		d := newDesk(t, asks("alpha", "approve Bash: ls"))
-		d.repo = heard{calls: d.calls, screen: strings.Repeat("a line\n", 200) + "the end"}
+	d := newDesk(t, asks("alpha", "approve Bash"))
+	show := func(question string) string {
+		d.repo = heard{calls: d.calls, screen: strings.Repeat("a line\n", 200) + question + "\n❯ 1. Yes\n  2. No\n"}
 		d.read()
-		d.press("b")
-		d.read()
-		if text := ansi.Strip(d.draw()); strings.Contains(text, "the end") {
-			t.Fatalf("b does not scroll up:\n%s", text)
-		}
+		return ansi.Strip(d.draw())
+	}
 
-		then(d)
-		d.read()
-		if text := ansi.Strip(d.draw()); !strings.Contains(text, "the end") {
-			t.Errorf("after %s, the board does not show the end of the tab:\n%s", name, text)
-		}
+	show("Run ls?")
+	d.press("b")
+	if text := show("Run ls?"); strings.Contains(text, "Run ls?") {
+		t.Fatalf("b does not scroll up, or a look scrolls back:\n%s", text)
+	}
+
+	if text := show("Run rm?"); !strings.Contains(text, "Run rm?") {
+		t.Errorf("the board does not show the new question:\n%s", text)
 	}
 }
 
@@ -48,7 +45,8 @@ func TestARowSaysThatMoreFollows(t *testing.T) {
 	m := newModel(t.Context(), nil)
 	j := kiln.JobNow{Job: kiln.Job{ID: "a", State: kiln.Asks, Said: "Which one?\n\nAnd which color?"}}
 	w := kiln.MonitorNow{Monitor: kiln.Monitor{Name: "bugs"}, Last: kiln.Watch{What: kiln.Found, Note: "a.md\nb.md"}}
-	for want, r := range map[string]row{"Which one? …": {job: &j}, "a.md b.md": {monitor: &w}} {
+	for want, r := range map[string]row{"Which one? …": {job: &j}, "a.md b.md": {monitor: &w},
+		"kiln build a b": {file: ".kiln/specs/a\nb.md"}} {
 		if got := ansi.Strip(m.row(r, 100)); !strings.Contains(got, want) {
 			t.Errorf("the row reads %q, want %q in it", got, want)
 		}
@@ -134,6 +132,25 @@ func TestAllThatASessionShowsCanBeRead(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+// TestFoldedLinesFit checks that no line is wider than its part of the screen, which would cut it with no sign.
+func TestFoldedLinesFit(t *testing.T) {
+	t.Parallel()
+	const text = "tar -czf out.tgz a | ssh host cat -\ngit diff main | tee --------- x"
+	for w := 8; w < 40; w++ {
+		lines := folded(text, w)
+		for _, l := range lines {
+			if ansi.StringWidth(l) > w {
+				t.Errorf("%q takes more than %d columns", l, w)
+			}
+		}
+
+		if got := strings.Join(strings.Fields(ansi.Strip(strings.Join(lines, ""))), ""); got !=
+			strings.Join(strings.Fields(text), "") {
+			t.Errorf("in %d columns, the text reads %q", w, got)
 		}
 	}
 }

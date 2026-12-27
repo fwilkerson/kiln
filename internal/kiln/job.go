@@ -14,8 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
-
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
@@ -283,8 +281,8 @@ func (r *Repo) Press(ctx context.Context, block, key string, asked rex.Status, s
 		return err
 	}
 
-	shown := question(saw)
-	if p.State != rex.Blocked || !p.Same(asked) || shown == "" || question(screen) != shown {
+	shown := Question(saw)
+	if p.State != rex.Blocked || !p.Same(asked) || shown == "" || Question(screen) != shown {
 		return errors.New("the session no longer asks what the board showed, so the key was not sent")
 	}
 
@@ -293,7 +291,7 @@ func (r *Repo) Press(ctx context.Context, block, key string, asked rex.Status, s
 	}
 
 	// The key has arrived, so a look that fails is no error. The next key looks again.
-	for start := time.Now(); err == nil && question(screen) == shown && time.Since(start) < drawn; {
+	for start := time.Now(); err == nil && Question(screen) == shown && time.Since(start) < drawn; {
 		time.Sleep(50 * time.Millisecond)
 		screen, err = r.rex.Screen(ctx, block)
 	}
@@ -1031,6 +1029,21 @@ func (f field) took(words string, was field) bool {
 	return strings.Contains(squeezed(f.text), squeezed(first))
 }
 
+// Question is the part of a session's screen that asks, without colors, or "" where it shows no numbered answers. What
+// stands above it, such as how long a command has run, changes while the question stays.
+func Question(screen string) string {
+	text := strings.TrimSpace(plain(screen))
+	if rules := ruler.FindAllStringIndex(text, -1); len(rules) > 0 {
+		text = text[rules[len(rules)-1][1]:]
+	}
+
+	if !firstChoice.MatchString(text) {
+		return ""
+	}
+
+	return text
+}
+
 // Submits is whether a session's screen, without colors, ends with the last step of a question. That step only submits
 // the answers or cancels, so it drops words. The session's status names the question's first part throughout, so only
 // the screen tells.
@@ -1127,27 +1140,12 @@ func named(name string) error {
 
 // plain is a screen without colors, and without the spaces that end its lines.
 func plain(screen string) string {
-	lines := strings.Split(ansi.Strip(screen), "\n")
+	lines := strings.Split(Unstyled(screen), "\n")
 	for i := range lines {
 		lines[i] = strings.TrimRight(lines[i], " \t\r")
 	}
 
 	return strings.Join(lines, "\n")
-}
-
-// question is the part of a session's screen that asks, without colors, or "" where it shows no numbered answers. What
-// stands above it, such as how long a command has run, changes while the question stays.
-func question(screen string) string {
-	text := strings.TrimSpace(plain(screen))
-	if rules := ruler.FindAllStringIndex(text, -1); len(rules) > 0 {
-		text = text[rules[len(rules)-1][1]:]
-	}
-
-	if !firstChoice.MatchString(text) {
-		return ""
-	}
-
-	return text
 }
 
 // ref is the full name of a job's branch, which no tag can stand in for.
