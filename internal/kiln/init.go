@@ -1,6 +1,7 @@
 package kiln
 
 import (
+	"context"
 	"embed"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/fwilkerson/kiln/internal/ask"
 	"github.com/fwilkerson/kiln/plugin"
 )
 
@@ -39,12 +41,18 @@ func (r *Repo) Add(monitor string) (file string, err error) {
 	}
 
 	file = path.Join(monitors, monitor+".md")
-	return file, r.put(file, text)
+	if err := r.put(file, text); errors.Is(err, fs.ErrExist) {
+		return "", fmt.Errorf("%s is there already. To have it as kiln ships it, delete it first", file)
+	} else if err != nil {
+		return "", err
+	}
+
+	return file, nil
 }
 
 // Init writes what a repository needs into its working tree, for the developer to commit: a first kiln.json, the
-// monitor bugs, and kiln's plugin. A file of theirs stays as it is. The plugin is kiln's own, so Init writes it anew
-// each time.
+// monitor bugs, and kiln's plugin. A file of theirs stays as it is, and a project that has its kiln.json gets no
+// monitor. The plugin is kiln's own, so Init writes it anew each time.
 func (r *Repo) Init() (wrote []string, err error) {
 	for _, program := range []string{"claude", "rex"} {
 		if _, err := exec.LookPath(program); err != nil {
@@ -72,15 +80,28 @@ func (r *Repo) Init() (wrote []string, err error) {
 		return nil, err
 	}
 
-	switch err := r.put(settings, []byte(r.firstConfig())); {
-	case errors.Is(err, fs.ErrExist):
-		return []string{pluginDir}, nil
-	case err != nil:
+	wrote = []string{pluginDir}
+	bugs, err := shipped.ReadFile("monitors/bugs.md")
+	if err != nil {
 		return nil, err
 	}
 
-	file, err := r.Add("bugs")
-	return []string{pluginDir, settings, file}, err
+	for _, first := range []struct{ file, text string }{
+		{settings, r.firstConfig()},
+		{monitors + "/bugs.md", string(bugs)},
+	} {
+		err := r.put(first.file, []byte(first.text))
+		switch {
+		case err == nil:
+			wrote = append(wrote, first.file)
+		case !errors.Is(err, fs.ErrExist):
+			return nil, err
+		case first.file == settings:
+			return wrote, nil
+		}
+	}
+
+	return wrote, nil
 }
 
 func (r *Repo) firstConfig() string {
@@ -92,6 +113,33 @@ func (r *Repo) firstConfig() string {
 	}
 
 	return "{\n  \"gate\": [" + gate + "],\n  \"review\": \"/code-review medium\"\n}\n"
+}
+
+// outdated says so where main holds another plugin than this kiln writes, as after an upgrade. A project's
+// formatter may have changed the spaces and line breaks.
+func (r *Repo) outdated(ctx context.Context) error {
+	return fs.WalkDir(plugin.Files, ".", func(file string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+
+		ours, err := plugin.Files.ReadFile(file)
+		if err != nil {
+			return err
+		}
+
+		held, err := r.show(ctx, path.Join(pluginDir, file))
+		if err != nil && !errors.Is(err, ask.ErrMissing) {
+			return err
+		}
+
+		if squeezed(held) != squeezed(string(ours)) {
+			return fmt.Errorf("main holds the plugin of another kiln than this one. After an upgrade, run kiln init, "+
+				"and commit it on main: %s", Commit(pluginDir))
+		}
+
+		return nil
+	})
 }
 
 // put writes a new file into the working tree.
@@ -109,6 +157,10 @@ func (r *Repo) put(file string, text []byte) error {
 	_, err = f.Write(text)
 	return errors.Join(err, f.Close())
 }
+
+// Commit is the command that adds files of kiln's to a commit. Many projects have git ignore .claude/, and git takes a
+// file from there only by force.
+func Commit(files ...string) string { return "git add --force " + strings.Join(files, " ") }
 
 // Shipped names the monitors that kiln ships.
 func Shipped() []string {

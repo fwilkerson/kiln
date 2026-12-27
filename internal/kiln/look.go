@@ -174,6 +174,10 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 	})
 
 	_, wrong := r.Config(ctx)
+	if wrong == nil {
+		wrong = r.outdated(ctx)
+	}
+
 	all, err := r.Monitors(ctx)
 	lacking, unseen := r.lacking(ctx)
 	now.Lacking, now.Wrong = lacking, errors.Join(wrong, err, unseen)
@@ -214,10 +218,6 @@ func (r *Repo) changed(ctx context.Context) (left, ahead []string, err error) {
 	out, err := git(ctx, r.Top, append([]string{"status", "--porcelain", "-z", "--no-renames", "--untracked-files=all",
 		"--ignored", "--"}, kilns...)...)
 	if err != nil {
-		if in, _ := git(ctx, r.Top, "rev-parse", "--is-inside-work-tree"); in == "false" {
-			return nil, nil, nil // a bare repository has no main checkout
-		}
-
 		return nil, nil, err
 	}
 

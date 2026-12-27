@@ -111,12 +111,21 @@ func (c Config) reviewer() (skill, args string) {
 	return skill, args
 }
 
-// Config reads .kiln/kiln.json at main's tip.
+// Config reads .kiln/kiln.json at main's tip. It fails too where main lacks kiln's plugin, since a session's worktree
+// holds only what main does, and no session works without the plugin.
 func (r *Repo) Config(ctx context.Context) (Config, error) {
 	c := Config{Rounds: 5, Session: defaultSession}
+	for _, needed := range []string{settings, pluginDir} {
+		if _, _, err := r.object(ctx, trunkRef+":"+needed); errors.Is(err, ask.ErrMissing) {
+			return c, fmt.Errorf("main holds no %s. Run kiln init, and commit it on main: %s", needed, Commit(needed))
+		} else if err != nil {
+			return c, err
+		}
+	}
+
 	text, err := r.show(ctx, settings)
 	if err != nil {
-		return c, fmt.Errorf("main holds no .kiln/kiln.json: run kiln init, and commit what it writes: %w", err)
+		return c, err
 	}
 
 	read := json.NewDecoder(strings.NewReader(text))
@@ -257,19 +266,35 @@ func (r *Repo) tryClaim(ctx context.Context, name, what string) (unlock func(), 
 	return unlock, nil
 }
 
-// Open finds the repository that holds dir, which may be in one of its worktrees.
+// Open finds the repository that holds dir, which may be in one of its worktrees. It fails where kiln cannot work.
+// The repository needs a main checkout that holds its .git, since the worktrees of jobs go there. It needs a commit on
+// main too.
 func Open(ctx context.Context, dir string) (*Repo, error) {
 	common, err := gitDir(ctx, dir)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("kiln works in a git repository, and found none: %w", err)
 	}
 
-	r := &Repo{Top: filepath.Dir(common), dir: filepath.Join(common, "kiln"), rex: rex.NewServer()}
+	top := filepath.Dir(common)
+	about, err := git(ctx, top, "rev-parse", "--path-format=absolute", "--git-common-dir", "--is-inside-work-tree")
+	if err != nil || about != common+"\ntrue" {
+		return nil, fmt.Errorf("kiln works in a clone with a checkout of its own, and not in a submodule or beside a "+
+			"bare repository. This one is %s", common)
+	}
+
+	r := &Repo{Top: top, dir: filepath.Join(common, "kiln"), rex: rex.NewServer()}
 	r.objects = ask.New(func() *exec.Cmd {
 		cmd := exec.Command("git", "cat-file", "--batch")
 		cmd.Dir, cmd.Env = r.Top, gitEnv()
 		return cmd
 	})
+
+	if _, err := r.tip(ctx); errors.Is(err, ask.ErrMissing) {
+		return nil, errors.New("kiln lands work on the branch main, and this repository has no commit there. Make a " +
+			"first commit, or give your main branch that name: git branch -m <its name> main")
+	} else if err != nil {
+		return nil, err
+	}
 
 	return r, os.MkdirAll(r.dir, 0o755)
 }

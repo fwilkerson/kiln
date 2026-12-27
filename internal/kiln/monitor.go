@@ -138,6 +138,10 @@ func (m Monitor) look(ctx context.Context, dir, since string) ([]string, error) 
 
 func (m *Monitor) set(key, value string) error {
 	var err error
+	if value == "" {
+		err = errors.New("it has no value, so leave out the key")
+	}
+
 	switch key {
 	case "check":
 		m.Check = value
@@ -145,10 +149,16 @@ func (m *Monitor) set(key, value string) error {
 		m.Agent = value
 	case "every":
 		m.Every, err = time.ParseDuration(value)
+		if err == nil && m.Every <= 0 {
+			err = errors.New("it must be more than 0")
+		}
 	case "between":
-		_, err = fmt.Sscanf(value, "%d-%d", &m.From, &m.To)
-		if err == nil && (min(m.From, m.To) < 0 || max(m.From, m.To) > 24) {
-			err = errors.New("an hour is from 0 to 24")
+		from, to, _ := strings.Cut(value, "-")
+		var bad error
+		m.From, err = strconv.Atoi(from)
+		m.To, bad = strconv.Atoi(to)
+		if err != nil || bad != nil || min(m.From, m.To) < 0 || max(m.From, m.To) > 24 || m.From == m.To {
+			err = errors.New("it must be two hours from 0 to 24, such as 1-6")
 		}
 	case "each":
 		m.Lines = value == "line"
@@ -199,7 +209,7 @@ func (r *Repo) Monitors(ctx context.Context) ([]Monitor, error) {
 		}
 
 		m, err := parseMonitor(name, text)
-		if err != nil {
+		if err = cmp.Or(named(name), err); err != nil {
 			bad = append(bad, fmt.Errorf("%s: %w", file, err))
 			continue
 		}
@@ -222,21 +232,32 @@ func (r *Repo) monitor(ctx context.Context, name string) (Monitor, error) {
 
 func parseMonitor(name, text string) (Monitor, error) {
 	m := Monitor{Name: name, Every: 24 * time.Hour, Sessions: 1, Recheck: true, Review: true}
-	head, body, ok := strings.Cut(strings.TrimPrefix(text, "---\n"), "\n---")
-	if !ok || !strings.HasPrefix(text, "---\n") {
-		return m, errors.New("it must start with its settings, between two lines of ---")
-	}
-
-	for line := range strings.Lines(head) {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	rule := func(line string) bool { return strings.TrimSpace(line) == "---" }
+	key, value, _ := strings.Cut(lines[0], ":")
+	switch {
+	case rule(lines[0]):
+		end := slices.IndexFunc(lines[1:], rule) + 1
+		if end == 0 {
+			return m, errors.New("a second line of --- must end its settings")
 		}
 
-		key, value, _ := strings.Cut(line, ":")
-		if err := m.set(key, strings.TrimSpace(value)); err != nil {
-			return m, err
+		for _, line := range lines[1:end] {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+
+			key, value, _ := strings.Cut(line, ":")
+			if err := m.set(key, strings.TrimSpace(value)); err != nil {
+				return m, err
+			}
 		}
+
+		lines = lines[end+1:]
+	case new(Monitor).set(key, strings.TrimSpace(value)) == nil:
+		// Taken for a prompt, it would start a session at each look.
+		return m, errors.New("its settings must stand between two lines of ---")
 	}
 
 	if m.Sessions > 1 && !m.Lines {
@@ -244,9 +265,9 @@ func parseMonitor(name, text string) (Monitor, error) {
 			m.Sessions)
 	}
 
-	m.Prompt = strings.TrimSpace(body)
+	m.Prompt = strings.TrimSpace(strings.Join(lines, "\n"))
 	if m.Prompt == "" {
-		return m, errors.New("it holds no prompt below its settings")
+		return m, errors.New("it holds no prompt")
 	}
 
 	return m, nil

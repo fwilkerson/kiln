@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/fwilkerson/kiln/internal/kiln"
+	"github.com/fwilkerson/kiln/plugin"
 )
 
 // TestStatusListsSessionsThatAreNoJob checks that a session which the developer started is listed while it asks or
@@ -115,7 +116,7 @@ func TestWhatMainLacksIsShown(t *testing.T) {
 			".kiln/monitors/bugs.md .kiln/monitors/z.md"},
 		{"a name with a space", "mkdir .kiln/specs; echo new > '.kiln/specs/gift cards.md'", ".kiln/specs/gift cards.md"},
 		{"an agent", "mkdir .claude/agents; echo new > .claude/agents/own.md", ".claude/agents/own.md"},
-		{"another version of the plugin", "echo >> .claude/skills/kiln/a; echo new > .claude/skills/kiln/b",
+		{"another version of the plugin", "echo >> .claude/skills/kiln/agents/fixer.md; echo new > .claude/skills/kiln/b",
 			".claude/skills/kiln"},
 		{"a commit on another branch", "git checkout -q -b other; " + own + "git add .; git commit -q -m own",
 			".kiln/monitors/own.md"},
@@ -139,18 +140,20 @@ func TestWhatMainLacksIsShown(t *testing.T) {
 			"echo >> .kiln/kiln.json; git commit -q -a -m merge", ".kiln/kiln.json"},
 		{"a branch that shares nothing with main", "git checkout -q --orphan pages; git rm -q -r -f .", ""},
 		{"a monitor that git ignores", "echo .kiln/ > .git/info/exclude; " + own, ".kiln/monitors/own.md"},
-		{"no checkout", "git config core.bare true", ""},
 		{"a branch that is behind main", own + "git add .; git commit -q -m own; git checkout -q -b other HEAD^", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			top := t.TempDir()
+			if err := os.CopyFS(filepath.Join(top, ".claude/skills/kiln"), plugin.Files); err != nil {
+				t.Fatal(err)
+			}
+
 			cmd := exec.CommandContext(t.Context(), "sh", "-ec", `git init -q -b main
 git config user.name a; git config user.email a@b; git config commit.gpgsign false
-mkdir -p .kiln/monitors .claude/skills/kiln
+mkdir -p .kiln/monitors
 echo '{"gate": ["true"]}' > .kiln/kiln.json
 printf -- '---\ncheck: ls\n---\nFix it.\n' > .kiln/monitors/bugs.md
-echo old > .claude/skills/kiln/a
 git add .; git commit -q -m first
 `+c.script)
 			cmd.Dir = top

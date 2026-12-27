@@ -277,8 +277,9 @@ func (r *Repo) stop(ctx context.Context, id string, e hookEvent, out io.Writer) 
 // unborn says why a session did not start, from what its tab shows.
 func (r *Repo) unborn(said string) string {
 	if strings.Contains(said, "--agent") && strings.Contains(said, "not found") {
-		return "its session did not start, since Claude Code does not trust this folder yet. Run `claude` in " +
-			span(r.Top) + " once and trust it, then press ⏎ here.\n\nClaude Code said:\n\n" +
+		return "its session did not start, since Claude Code does not trust this folder yet, or main lacks the " +
+			"agent. Run `claude` in " + span(r.Top) + " once and trust it, or commit your own agent on main. " +
+			"Then press ⏎ here.\n\nClaude Code said:\n\n" +
 			Fence("text", tail(said, 10))
 	}
 

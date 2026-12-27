@@ -76,6 +76,9 @@ var submitStep = regexp.MustCompile(
 
 var unsafe = regexp.MustCompile(`[^a-z0-9]+`)
 
+// nameable matches the name of a monitor or a spec that git takes for a branch, since a job may have it for its ID.
+var nameable = regexp.MustCompile(`^[\pL\pM\pN_-]+(\.[\pL\pM\pN_-]+)*$`)
+
 // field is where a session takes words: its input, or the marked choice of a question.
 type field struct {
 	text  string
@@ -122,6 +125,10 @@ func (r *Repo) Accept(ctx context.Context, seen Job) error {
 // holds of it. Where the spec has a job already, the session of that one hears that the spec changed.
 func (r *Repo) Build(ctx context.Context, spec string) (*Job, error) {
 	file := path.Join(specs, spec+".md")
+	if err := named(spec); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+
 	changed, err := r.approve(ctx, spec, file)
 	if err != nil {
 		return nil, err
@@ -1106,6 +1113,15 @@ func howItLands(j Job) string {
 	}
 
 	return text
+}
+
+// named says what is wrong with the name of a monitor or a spec.
+func named(name string) error {
+	if !nameable.MatchString(name) {
+		return errors.New("its name may hold only letters, digits, -, _ and single dots between them")
+	}
+
+	return nil
 }
 
 // plain is a screen without colors, and without the spaces that end its lines.

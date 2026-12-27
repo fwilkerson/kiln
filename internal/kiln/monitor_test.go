@@ -60,19 +60,6 @@ func TestEachLine(t *testing.T) {
 	}
 }
 
-// TestEachLineRefuses checks that kiln names the mistake in keys that would do nothing.
-func TestEachLineRefuses(t *testing.T) {
-	for _, c := range []struct{ keys, want string }{
-		{"each: file", `each: "file": it can only be line`},
-		{"sessions: 2", "sessions: 2 needs each: line. Without it, one session gets all that the check prints"},
-	} {
-		_, err := parseMonitor("bugs", "---\n"+c.keys+"\n---\nFix {{found}}.\n")
-		if err == nil || err.Error() != c.want {
-			t.Errorf("%s: got %v, want %s", c.keys, err, c.want)
-		}
-	}
-}
-
 // TestFoundKeepsItsText checks that the book gives back what a check found, or kiln would take it for new at each look.
 func TestFoundKeepsItsText(t *testing.T) {
 	items := Monitor{Lines: true}.found("caf\xe9.go\n")
@@ -94,5 +81,48 @@ func TestLookReadsStandardOutput(t *testing.T) {
 	m := Monitor{Name: "bugs", Check: `echo "warning: slow" >&2; echo "a.md$KILN_JOB"`, Lines: true}
 	if items, err := m.look(t.Context(), t.TempDir(), ""); err != nil || !slices.Equal(items, []string{"a.md"}) {
 		t.Errorf("the check finds %q (%v), want a.md alone", items, err)
+	}
+}
+
+// TestMonitorName checks that a name is refused where git would take it for no branch.
+func TestMonitorName(t *testing.T) {
+	for name, ok := range map[string]bool{
+		"café": true, "go-1.27": true, "my monitor": false, "a..b": false, "a:b": false,
+	} {
+		if err := named(name); (err == nil) != ok {
+			t.Errorf("the name %q gives %v, want it taken: %t", name, err, ok)
+		}
+	}
+}
+
+// TestMonitorRefuses checks that kiln names the mistake in settings that would not do what they seem to.
+func TestMonitorRefuses(t *testing.T) {
+	for _, c := range []struct{ keys, want string }{
+		{"each: file", `each: "file": it can only be line`},
+		{"sessions: 2", "sessions: 2 needs each: line. Without it, one session gets all that the check prints"},
+		{"every: 0", `every: "0": it must be more than 0`},
+		{"every: -1h", `every: "-1h": it must be more than 0`},
+		{"between: 1-6pm", `between: "1-6pm": it must be two hours from 0 to 24, such as 1-6`},
+		{"check:", `check: "": it has no value, so leave out the key`},
+	} {
+		_, err := parseMonitor("bugs", "---\n"+c.keys+"\n---\nFix {{found}}.\n")
+		if err == nil || err.Error() != c.want {
+			t.Errorf("%s: got %v, want %s", c.keys, err, c.want)
+		}
+	}
+}
+
+// TestMonitorWithoutSettings checks that a prompt alone is a monitor, and that settings are not taken for a prompt.
+func TestMonitorWithoutSettings(t *testing.T) {
+	for _, text := range []string{"Tidy up.\n", "---\n---\nTidy up.\n", "\n---\r\n# None.\r\n---\r\nTidy up.\r\n"} {
+		if m, err := parseMonitor("tidy", text); err != nil || m.Prompt != "Tidy up." || m.Every != 24*time.Hour {
+			t.Errorf("%q gives %+v (%v), want the prompt alone, once a day", text, m, err)
+		}
+	}
+
+	for _, text := range []string{"check: ls\n---\nTidy up.\n", "---\ncheck: ls\nTidy up.\n"} {
+		if m, err := parseMonitor("tidy", text); err == nil {
+			t.Errorf("%q gives %+v, want an error", text, m)
+		}
 	}
 }

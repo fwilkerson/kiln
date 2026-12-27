@@ -131,6 +131,9 @@ func TestFalseDocsAreFound(t *testing.T) {
 func TestReadmeLandsAFix(t *testing.T) {
 	t.Parallel()
 	top, env := project(t, fakeClaude)
+	// Many projects have git ignore Claude Code's folder.
+	put(t, filepath.Join(top, ".gitignore"), ".claude/\n", 0o644)
+	sh(t, top, env, "git add --all; git commit --quiet -m 'chore: ignore .claude'")
 	var ran int
 	for _, s := range snippets(t, "README.md") {
 		if !s.under(t, "## Set up your project") && !s.under(t, "## Your first fix") {

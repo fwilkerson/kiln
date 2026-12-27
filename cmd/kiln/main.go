@@ -18,6 +18,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"syscall"
@@ -49,8 +50,8 @@ A session and launchd run these:
 
 var errUsage = errors.New("run kiln help for what each command takes")
 
-// helps are the words that print the usage.
-var helps = []string{"help", "-h", "--help"}
+// helps are the words that print the usage, with kiln's version.
+var helps = []string{"help", "-h", "--help", "version", "--version"}
 
 var commands = map[string]command{
 	"": {0, 0, func(ctx context.Context, r *kiln.Repo, _ []string) error {
@@ -176,7 +177,13 @@ func parse(args []string) (c command, rest []string, err error) {
 
 func run(ctx context.Context, args []string, out io.Writer) error {
 	if slices.Contains(helps, first(args)) {
-		fmt.Fprint(out, usage)
+		// Go stamps a build with the tag or the commit that it was made at.
+		version := "of an unknown version"
+		if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
+			version = info.Main.Version
+		}
+
+		fmt.Fprintf(out, "%s\nThis is kiln %s.\n", usage, version)
 		return nil
 	}
 
@@ -210,7 +217,8 @@ func start(ctx context.Context, r *kiln.Repo, _ []string) error {
 		return err
 	}
 
-	fmt.Printf("wrote %s\n\nRead them, and commit them on main. Then:\n", strings.Join(wrote, ", "))
+	fmt.Printf("wrote %s\n\nRead them, and commit them on main:\n  %s\n\nThen:\n", strings.Join(wrote, ", "),
+		kiln.Commit(wrote...))
 	fmt.Println("  claude, once, to trust this folder. Claude Code uses no plugin of a folder before that")
 	fmt.Println("  /kiln:shape in Claude Code writes a spec with you, and /kiln:bug files a bug")
 	fmt.Println("  kiln on has the monitors look for work, and kiln add lists more of them")

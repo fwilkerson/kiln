@@ -8,7 +8,8 @@ a schedule. Each piece of work is a Claude Code session, and lands on main once 
 
 **kiln runs on macOS, in the terminal [Rex](https://www.superlogical.com/rex).** Each session runs in a tab of Rex,
 where you can watch it, answer it and take it over. You also need [Claude Code](https://code.claude.com/docs), logged
-in, and a git repository whose main branch is named `main`. Sessions count against your Claude plan, like any others.
+in, and an ordinary clone of a git repository, neither bare nor a submodule, whose main branch is named `main`. Sessions
+count against your Claude plan, like any others.
 
 Turn on Remote Control in Rex's Settings, under General. Without it, the board cannot take you to a session's tab.
 
@@ -44,6 +45,9 @@ zsh -lc 'command -v claude rex git'
 
 If one is missing, add its directory to the PATH in `~/.zprofile`, as above for Go.
 
+To upgrade, install kiln again. Where a project then holds the plugin of another version, its board says so: run
+`kiln init` there, and commit what it writes. `kiln help` ends with your version.
+
 ## Set up your project
 
 In your repository, with `main` checked out:
@@ -56,7 +60,7 @@ Open `.kiln/kiln.json` and check your gate: the commands that must pass before a
 from your files. Once they are right, commit what it wrote:
 
 ```sh
-git add .kiln .claude
+git add --force .kiln/kiln.json .kiln/monitors .claude/skills/kiln   # also where git ignores .claude/
 git commit -m "chore: set up kiln"
 ```
 
