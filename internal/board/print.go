@@ -48,6 +48,10 @@ func Print(out io.Writer, now kiln.Now) {
 		fmt.Fprintf(out, "monitor %s: %s %s\n", m.Name, state, m.Last.Note)
 	}
 
+	for _, file := range now.Lacking {
+		fmt.Fprintf(out, "file %s: %s\n", file, uncounted(file))
+	}
+
 	if now.Wrong != nil {
 		fmt.Fprintf(out, "wrong: %v\n", now.Wrong)
 	}

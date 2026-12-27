@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -18,6 +20,9 @@ const App = "kiln"
 
 // untitled is what Claude Code calls its tab before it knows what the session is about.
 const untitled = "Claude Code"
+
+// kilns are the places of all that kiln reads from main.
+var kilns = []string{settings, monitors, specs, agents, pluginDir}
 
 // JobNow is a job with what its tab says at the moment.
 type JobNow struct {
@@ -51,7 +56,9 @@ type Now struct {
 	Open []string
 	// Specs are those in main that no job is for.
 	Specs []string
-	Log   []Event
+	// Lacking are the files of kiln's that main does not hold as the main checkout does, so they do not count yet.
+	Lacking []string
+	Log     []Event
 	// Scheduled is whether launchd runs kiln tick.
 	Scheduled bool
 	// Wrong is what keeps kiln from working, such as a monitor it cannot read.
@@ -157,7 +164,8 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 
 	_, wrong := r.Config(ctx)
 	all, err := r.Monitors(ctx)
-	now.Wrong = errors.Join(wrong, err)
+	lacking, unseen := r.lacking(ctx)
+	now.Lacking, now.Wrong = lacking, errors.Join(wrong, err, unseen)
 	for _, m := range all {
 		last := *b.watch(m.Name)
 		now.Monitors = append(now.Monitors, MonitorNow{Monitor: m, Last: last, Off: b.Off[m.Name],
@@ -184,6 +192,102 @@ func (r *Repo) Screen(ctx context.Context, block string) (string, error) {
 // Spec returns a spec as main holds it.
 func (r *Repo) Spec(ctx context.Context, name string) (string, error) {
 	return r.show(ctx, path.Join(specs, name+".md"))
+}
+
+// changed names the files of kiln's that the main checkout changed, whether main took the change or not. left are those
+// that are not committed, and ahead those that its branch committed since it left main.
+func (r *Repo) changed(ctx context.Context) (left, ahead []string, err error) {
+	out, err := git(ctx, r.Top, append([]string{"status", "--porcelain", "-z", "--no-renames", "--untracked-files=all",
+		"--ignored", "--"}, kilns...)...)
+	if err != nil {
+		if in, _ := git(ctx, r.Top, "rev-parse", "--is-inside-work-tree"); in == "false" {
+			return nil, nil, nil // a bare repository has no main checkout
+		}
+
+		return nil, nil, err
+	}
+
+	for entry := range strings.SplitSeq(out, "\x00") {
+		if entry != "" && reads(entry[len("?? "):]) {
+			left = append(left, entry[len("?? "):])
+		}
+	}
+
+	base, err := git(ctx, r.Top, "merge-base", trunkRef, "HEAD")
+	if err != nil {
+		return left, nil, nil // the branch shares nothing with main, or has no commit yet
+	}
+
+	out, err = git(ctx, r.Top, append([]string{"diff-tree", "-r", "--name-only", "-z", "--no-renames", base, "HEAD",
+		"--"}, kilns...)...)
+	for file := range strings.SplitSeq(out, "\x00") {
+		if reads(file) && !slices.Contains(left, file) {
+			ahead = append(ahead, file)
+		}
+	}
+
+	return left, ahead, err
+}
+
+// held maps each file of kiln's to git's ID of what a commit holds of it.
+func (r *Repo) held(ctx context.Context, commit string) (map[string]string, error) {
+	out, err := git(ctx, r.Top, append([]string{"ls-tree", "-r", "-z", commit, "--"}, kilns...)...)
+	ids := map[string]string{}
+	for entry := range strings.SplitSeq(out, "\x00") {
+		about, file, _ := strings.Cut(entry, "\t")
+		if fields := strings.Fields(about); len(fields) == 3 {
+			ids[file] = fields[2]
+		}
+	}
+
+	return ids, err
+}
+
+// lacking names each file that kiln reads from main, and that the main checkout changed to something else. The change
+// may not be committed, or be on another branch, or git may ignore the file. The plugin counts as one file. kiln goes
+// by main alone, so without this list nothing would say why a change does not count.
+func (r *Repo) lacking(ctx context.Context) ([]string, error) {
+	left, ahead, err := r.changed(ctx)
+	if err != nil || len(left)+len(ahead) == 0 {
+		return nil, err
+	}
+
+	held, err := r.held(ctx, trunkRef)
+	if err != nil {
+		return nil, err
+	}
+
+	here := map[string]string{}
+	if len(ahead) > 0 {
+		if here, err = r.held(ctx, "HEAD"); err != nil {
+			return nil, err
+		}
+	}
+
+	for _, file := range left {
+		here[file] = "" // it is deleted, unless it is there
+		if is, err := os.Stat(filepath.Join(r.Top, file)); err == nil && is.Mode().IsRegular() {
+			if here[file], err = git(ctx, r.Top, "hash-object", "--", file); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	var files []string
+	for _, file := range slices.Concat(left, ahead) {
+		if here[file] == held[file] {
+			continue // main has the change too
+		}
+
+		if strings.HasPrefix(file, pluginDir+"/") {
+			file = pluginDir
+		}
+
+		files = append(files, file)
+	}
+
+	slices.Sort(files)
+	return slices.Compact(files), nil
 }
 
 // tabs picks the sessions of this repository that work or wait from the programs that are no job. Those that wait come
@@ -244,4 +348,18 @@ func doing(s rex.Status) string {
 	}
 
 	return cmp.Or(s.Says, "at work")
+}
+
+// reads is whether kiln reads a file from main, or a session does as a part of the plugin.
+func reads(file string) bool {
+	dir, name := path.Split(file)
+	text := path.Ext(name) == ".md"
+	switch {
+	case dir == monitors+"/", dir == specs+"/", strings.HasPrefix(dir, agents+"/"):
+		return text
+	case strings.HasPrefix(dir, pluginDir+"/"):
+		return !strings.HasPrefix(name, ".") // such as .DS_Store
+	}
+
+	return file == settings
 }

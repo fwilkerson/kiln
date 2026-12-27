@@ -50,6 +50,8 @@ func (m model) enter() (tea.Model, tea.Cmd) {
 		m.line, m.bad = r.monitor.Name+" has no session at work. r has it look for work now", true
 	case r.event != nil:
 		m.line, m.bad = "the tab of "+r.event.Job+" is closed. space scrolls through what it did", true
+	case r.file != "":
+		m.line, m.bad = r.file+": "+uncounted(r.file), true
 	case r.spec != "":
 		return m.act("started a session on "+r.spec, func() error {
 			_, err := m.repo.Build(m.ctx, r.spec)

@@ -19,11 +19,12 @@ const (
 	waiting = "WAITS ON YOU"
 	working = "AT WORK"
 	watches = "MONITORS"
+	lacking = "NOT ON MAIN"
 	drafts  = "SPECS TO BUILD"
 	past    = "LATELY"
 )
 
-// row is a line of the board that can be selected. One of its last five fields is set.
+// row is a line of the board that can be selected. One of its last six fields is set.
 type row struct {
 	part string
 	// key names the row from one look to the next.
@@ -32,6 +33,7 @@ type row struct {
 	job     *kiln.JobNow
 	tab     *kiln.TabNow
 	monitor *kiln.MonitorNow
+	file    string // one that main lacks
 	spec    string
 	event   *kiln.Event
 }
@@ -71,6 +73,8 @@ func (r row) detail(ctx context.Context, repo Repo) (string, error) {
 		return repo.Screen(ctx, r.job.Block)
 	case r.job != nil:
 		return r.job.Report(), nil
+	case r.file != "":
+		return "kiln goes by `main`, which does not hold this file as it is here: " + uncounted(r.file) + ".", nil
 	case r.spec != "":
 		return repo.Spec(ctx, r.spec)
 	case r.event != nil && r.event.Commit != "":
@@ -100,6 +104,8 @@ func (r row) name() string {
 	switch {
 	case r.monitor != nil:
 		return r.monitor.Name
+	case r.file != "":
+		return r.file
 	case r.event != nil:
 		return r.event.Job
 	case r.job != nil:
@@ -231,6 +237,10 @@ func rows(now kiln.Now) []row {
 		all = append(all, row{part: watches, key: "monitor " + now.Monitors[i].Name, monitor: &now.Monitors[i]})
 	}
 
+	for _, file := range now.Lacking {
+		all = append(all, row{part: lacking, key: "file " + file, file: file})
+	}
+
 	for _, s := range now.Specs {
 		all = append(all, row{part: drafts, key: "spec " + s, spec: s})
 	}
@@ -245,4 +255,13 @@ func rows(now kiln.Now) []row {
 	}
 
 	return all
+}
+
+// uncounted says what has a file count that main lacks. A spec's session hears of a change only from kiln build.
+func uncounted(file string) string {
+	if spec, ok := strings.CutPrefix(file, ".kiln/specs/"); ok {
+		return "kiln build " + strings.TrimSuffix(spec, ".md") + " commits it, and has it built"
+	}
+
+	return "commit it on main to have it count"
 }

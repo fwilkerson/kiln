@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/fwilkerson/kiln/internal/kiln"
 )
 
@@ -87,5 +89,119 @@ func TestStatusListsSessionsThatAreNoJob(t *testing.T) {
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("kiln status lists the tabs\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// TestWhatMainLacksIsShown checks that the board and kiln status name each file of kiln's that main does not hold as
+// the checkout does. A script stands in for rex.
+func TestWhatMainLacksIsShown(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "rex"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	const own = "cp .kiln/monitors/bugs.md .kiln/monitors/own.md; "
+	for _, c := range []struct{ name, script, want string }{
+		{"nothing", "echo new > page.go; echo new > .claude/settings.json; echo new > .kiln/notes", ""},
+		{"a new monitor", own, ".kiln/monitors/own.md"},
+		{"one that is staged", own + "git add .", ".kiln/monitors/own.md"},
+		{"changed settings", "echo >> .kiln/kiln.json", ".kiln/kiln.json"},
+		{"a monitor that is deleted", "rm .kiln/monitors/bugs.md", ".kiln/monitors/bugs.md"},
+		{"a monitor with another name", "git mv .kiln/monitors/bugs.md .kiln/monitors/z.md",
+			".kiln/monitors/bugs.md .kiln/monitors/z.md"},
+		{"a name with a space", "mkdir .kiln/specs; echo new > '.kiln/specs/gift cards.md'", ".kiln/specs/gift cards.md"},
+		{"an agent", "mkdir .claude/agents; echo new > .claude/agents/own.md", ".claude/agents/own.md"},
+		{"another version of the plugin", "echo >> .claude/skills/kiln/a; echo new > .claude/skills/kiln/b",
+			".claude/skills/kiln"},
+		{"a commit on another branch", "git checkout -q -b other; " + own + "git add .; git commit -q -m own",
+			".kiln/monitors/own.md"},
+		{"commits that main has too", "git checkout -q -b other; " + own + "git add .; git commit -q -m own; " +
+			"git checkout -q main; git commit -q --allow-empty -m more; git cherry-pick other; git checkout -q other", ""},
+		{"main's version on an older branch", "echo >> .kiln/kiln.json; git commit -q -a -m more; " +
+			"git checkout -q -b other HEAD^; git checkout main -- .kiln/kiln.json", ""},
+		{"a monitor that another branch deleted", "git checkout -q -b other; git rm -q .kiln/monitors/bugs.md; " +
+			"git commit -q -m less", ".kiln/monitors/bugs.md"},
+		{"a monitor that main gave another name", "git branch other; git mv .kiln/monitors/bugs.md .kiln/monitors/z.md; " +
+			"git commit -q -m name; git checkout -q other", ""},
+		{"a sparse checkout", "git sparse-checkout set --no-cone /sub/", ""},
+		{"a link to agents", "mkdir more; echo a > more/a.md; ln -s ../more .claude/agents; git add .; git commit -q -m a",
+			""},
+		{"settings that are put back", "echo >> .kiln/kiln.json; git commit -q -a -m more; " +
+			"git show HEAD^:.kiln/kiln.json > .kiln/kiln.json", ".kiln/kiln.json"},
+		{"the same file, not committed on an older branch", own + "git add .; git commit -q -m own; " +
+			"git checkout -q -b other HEAD^; " + own, ""},
+		{"a change in a merge", "git checkout -q -b other; git commit -q --allow-empty -m a; git checkout -q main; " +
+			"git commit -q --allow-empty -m b; git checkout -q other; git merge -q --no-commit main; " +
+			"echo >> .kiln/kiln.json; git commit -q -a -m merge", ".kiln/kiln.json"},
+		{"a branch that shares nothing with main", "git checkout -q --orphan pages; git rm -q -r -f .", ""},
+		{"a monitor that git ignores", "echo .kiln/ > .git/info/exclude; " + own, ".kiln/monitors/own.md"},
+		{"no checkout", "git config core.bare true", ""},
+		{"a branch that is behind main", own + "git add .; git commit -q -m own; git checkout -q -b other HEAD^", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			top := t.TempDir()
+			cmd := exec.CommandContext(t.Context(), "sh", "-ec", `git init -q -b main
+git config user.name a; git config user.email a@b; git config commit.gpgsign false
+mkdir -p .kiln/monitors .claude/skills/kiln
+echo '{"gate": ["true"]}' > .kiln/kiln.json
+printf -- '---\ncheck: ls\n---\nFix it.\n' > .kiln/monitors/bugs.md
+echo old > .claude/skills/kiln/a
+git add .; git commit -q -m first
+`+c.script)
+			cmd.Dir = top
+			cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("%v: %s", err, out)
+			}
+
+			repo, err := kiln.Open(t.Context(), top)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			now, err := repo.Now(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if now.Wrong != nil {
+				t.Error(now.Wrong)
+			}
+
+			var out strings.Builder
+			Print(&out, now)
+			var got []string
+			for l := range strings.Lines(out.String()) {
+				if rest, ok := strings.CutPrefix(l, "file "); ok {
+					name, _, _ := strings.Cut(rest, ":")
+					got = append(got, name)
+				}
+			}
+
+			if strings.Join(got, " ") != c.want {
+				t.Errorf("kiln status names %q, want %q:\n%s", got, c.want, out.String())
+			}
+
+			spec := strings.Contains(c.want, "specs/")
+			if strings.Contains(out.String(), "kiln build gift cards") != spec {
+				t.Errorf("kiln status names kiln build: %t, want %t:\n%s", !spec, spec, out.String())
+			}
+
+			m := newModel(t.Context(), nil)
+			m.w, m.h = 100, 40
+			next, _ := m.took(looked{now: now})
+			text := ansi.Strip(next.(model).draw())
+			for _, name := range got {
+				if !strings.Contains(text, name) {
+					t.Errorf("the board does not show %s:\n%s", name, text)
+				}
+			}
+
+			if strings.Contains(text, "NOT ON MAIN") != (c.want != "") {
+				t.Errorf("the board does not tell whether main lacks something:\n%s", text)
+			}
+		})
 	}
 }

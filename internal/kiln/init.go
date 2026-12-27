@@ -72,8 +72,7 @@ func (r *Repo) Init() (wrote []string, err error) {
 		return nil, err
 	}
 
-	config := ".kiln/kiln.json"
-	switch err := r.put(config, []byte(r.firstConfig())); {
+	switch err := r.put(settings, []byte(r.firstConfig())); {
 	case errors.Is(err, fs.ErrExist):
 		return []string{pluginDir}, nil
 	case err != nil:
@@ -81,7 +80,7 @@ func (r *Repo) Init() (wrote []string, err error) {
 	}
 
 	file, err := r.Add("bugs")
-	return []string{pluginDir, config, file}, err
+	return []string{pluginDir, settings, file}, err
 }
 
 func (r *Repo) firstConfig() string {

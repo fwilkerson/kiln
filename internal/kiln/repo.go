@@ -45,6 +45,10 @@ import (
 const (
 	trunk    = "main"
 	trunkRef = "refs/heads/" + trunk
+	// agents holds the developer's own agents.
+	agents = ".claude/agents"
+	// settings holds the [Config].
+	settings = ".kiln/kiln.json"
 )
 
 // defaultSession starts Claude Code, or goes on with a session of its own.
@@ -93,7 +97,7 @@ func (c Config) reviewer() (skill, args string) {
 // Config reads .kiln/kiln.json at main's tip.
 func (r *Repo) Config(ctx context.Context) (Config, error) {
 	c := Config{Rounds: 5, Session: defaultSession}
-	text, err := r.show(ctx, ".kiln/kiln.json")
+	text, err := r.show(ctx, settings)
 	if err != nil {
 		return c, fmt.Errorf("main holds no .kiln/kiln.json: run kiln init, and commit what it writes: %w", err)
 	}
@@ -145,7 +149,7 @@ func (r *Repo) does(name, what string) error {
 // effort is what an agent's file at main's tip sets, or "" for the developer's own. Claude Code reads that setting for
 // a subagent, and not for a whole session: https://code.claude.com/docs/en/sub-agents
 func (r *Repo) effort(ctx context.Context, agent string) string {
-	file := ".claude/agents/" + agent + ".md"
+	file := agents + "/" + agent + ".md"
 	if name, ours := strings.CutPrefix(agent, "kiln:"); ours {
 		file = pluginDir + "/agents/" + name + ".md"
 	}
@@ -224,6 +228,8 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, &out, &failed
 	// A git hook that runs kiln sets GIT_DIR, which would win over dir.
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
+	// The board looks all the time, and must not hold the index while the developer commits.
+	cmd.Env = append(cmd.Env, "GIT_OPTIONAL_LOCKS=0")
 	cmd.Cancel = func() error { return cmd.Process.Signal(unix.SIGTERM) }
 	cmd.WaitDelay = 5 * time.Second
 	// A git that did well may leave a hook's program running, which holds on to the output.

@@ -154,9 +154,9 @@ Do what this TODO comment asks, and delete the comment:
 {{found}}
 ```
 
-Commit it on `main`, since kiln reads monitors only there. `kiln run todos` has it look now, and `kiln on` has it look
-once a day. In the prompt, `{{found}}` stands for what the check found. kiln adds that the session has to
-commit its work, and how that lands.
+Commit it on `main`, since kiln reads monitors only there. Until you do, the board lists the file as not on main.
+`kiln run todos` has it look now, and `kiln on` has it look once a day. In the prompt, `{{found}}` stands for what the
+check found. kiln adds that the session has to commit its work, and how that lands.
 
 The check decides what is work:
 

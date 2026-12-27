@@ -383,6 +383,8 @@ func (m model) row(r row, w int) string {
 		return m.columns(w, mark, r.tab.Name, r.tab.Says(), "")
 	case r.monitor != nil:
 		return m.monitor(w, r.monitor)
+	case r.file != "":
+		return m.columns(w, m.found.Render("○"), r.file, m.dim.Render(uncounted(r.file)), "")
 	case r.spec != "":
 		return m.columns(w, m.you.Render("+"), r.spec, m.dim.Render("⏎ builds it"), "")
 	}
