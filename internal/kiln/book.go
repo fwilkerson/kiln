@@ -78,7 +78,7 @@ type Job struct {
 	// Reviewed is true once the review ran, and Rounds counts how often kiln sent the work back since a person spoke.
 	Reviewed bool `json:"reviewed,omitempty"`
 	Rounds   int  `json:"rounds,omitempty"`
-	// Told is what kiln last sent back, and the commit it was about.
+	// Told is what kiln last sent back, with the versions to read, and the commit it was about.
 	Told string `json:"told,omitempty"`
 	// Read holds the version of each spec and report that the session last read, as [Repo.versions] gives them. It
 	// starts as what main holds then, and gets each that the session is told to read. kiln deletes no other version.

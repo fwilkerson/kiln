@@ -121,6 +121,11 @@ func TestAReportThatChangedIsReadBeforeItGoes(t *testing.T) {
 				t.Errorf("the report went unread, or the session is told %q", said)
 			}
 
+			s.change("docs: yet more is broken", map[string]string{c.report: "# A page is lost\n\nAnd a third.\n"})
+			if said := s.turn(); !strings.Contains(said, c.report) {
+				t.Errorf("once the report changed again, the session is told %q", said)
+			}
+
 			s.in(s.tree(), "rebase", "--quiet", "main")
 			s.turn()
 			if !s.holds("main", "cart.go", "") || s.holds("main", c.report, "") {

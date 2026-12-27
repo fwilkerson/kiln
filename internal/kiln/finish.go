@@ -145,7 +145,7 @@ func (r *Repo) finish(ctx context.Context, id, said string) (tell string, err er
 		}
 
 		// A session that heard this before, and committed nothing since, will not do it. The developer has to step in.
-		told := v.note + " at " + head
+		told := fmt.Sprintf("%s %v at %s", v.note, v.read, head)
 		if v.tell != "" && j.Rounds < c.Rounds && j.Told != told {
 			tell, j.Told = v.tell, told
 			j.Rounds++
