@@ -34,7 +34,7 @@ func TestADiffIsReadOnce(t *testing.T) {
 	}
 
 	job.Changed = time.Unix(2, 0)
-	next, _ = next.(model).took(looked{now: kiln.Now{Jobs: []kiln.JobNow{job}}, extra: true})
+	next, _ = next.(model).took(looked{now: kiln.Now{Jobs: []kiln.JobNow{job}}})
 	if next, _ = next.Update(again{}); !next.(model).reading {
 		t.Error("the board goes on to show the diff of a job that changed")
 	}

@@ -28,8 +28,12 @@ import (
 // every is the time between two looks at the repository.
 const every = time.Second
 
-// readTime is the most that a read of one row may take, since the next one waits for it.
-const readTime = 10 * time.Second
+// late is how old what the board shows may be before the board says so. A look takes far less.
+const late = 5 * time.Second
+
+// readTime is the most that a read of one row may take, since the next one waits for it. Rex gives up sooner by itself,
+// and says so.
+const readTime = 30 * time.Second
 
 // Repo is what the board shows and changes. A [kiln.Repo] is one.
 type Repo interface {
@@ -62,8 +66,6 @@ type (
 	looked struct {
 		now kiln.Now
 		err error
-		// extra is for a look after a change. The next look follows the one before it already.
-		extra bool
 	}
 	detailed struct {
 		key, text string
@@ -86,6 +88,7 @@ type (
 
 		key string
 	}
+	// again comes each second, also while a look or a read hangs, so that the board can say how old it is.
 	again struct{}
 	// waits says what something that the person asked for waits for.
 	waits string
@@ -95,8 +98,15 @@ type model struct {
 	ctx  context.Context
 	repo Repo
 
-	now  kiln.Now
-	rows []row
+	// now is what the last look that went well found. seen is when that was, or when the board opened, and known is
+	// whether there was one. lost is why the last look failed, or nil. See unseen.
+	now   kiln.Now
+	seen  time.Time
+	known bool
+	lost  error
+	// looking is whether a look is under way. The next one waits for it.
+	looking bool
+	rows    []row
 	selection
 	// shown is what is selected, in full, as the last read found it. See stands.
 	shown detailed
@@ -120,7 +130,8 @@ type model struct {
 	sending []sending
 	// sent is how much went to each session so far, by the key of its row.
 	sent map[string]int
-	// line is shown at the foot: an error, or what was done.
+	// line is shown at the foot until the next key: what was done, or why it failed. What is wrong for longer stands
+	// below the head.
 	line string
 	bad  bool
 	help bool
@@ -157,7 +168,9 @@ type sending struct {
 }
 
 // Init implements [tea.Model].
-func (m model) Init() tea.Cmd { return tea.Batch(tea.RequestBackgroundColor, m.look) }
+func (m model) Init() tea.Cmd {
+	return tea.Batch(tea.RequestBackgroundColor, func() tea.Msg { return again{} })
+}
 
 // Update implements [tea.Model].
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -173,7 +186,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m, read = m.detail()
 		}
 
-		return m, tea.Batch(m.look, read)
+		m, look := m.look()
+		return m, tea.Batch(tea.Tick(every, func(time.Time) tea.Msg { return again{} }), look, read)
 	case looked:
 		return m.took(msg)
 	case detailed:
@@ -196,10 +210,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.line = msg.err.Error()
 		}
 
-		return m, func() tea.Msg {
-			now, err := m.repo.Now(m.ctx)
-			return looked{now: now, err: err, extra: true}
-		}
+		return m.look()
 	case waits:
 		m.line, m.bad = string(msg), false
 	case tea.MouseClickMsg:
@@ -369,11 +380,19 @@ func (m model) kept() []row {
 	return all
 }
 
-func (m model) look() tea.Msg {
-	// A job that is over leaves the board by itself. An error here comes back in the next look, or did no harm.
-	_ = m.repo.Settle(m.ctx)
-	now, err := m.repo.Now(m.ctx)
-	return looked{now: now, err: err}
+// look looks at the repository, unless a look is under way.
+func (m model) look() (model, tea.Cmd) {
+	if m.looking {
+		return m, nil
+	}
+
+	m.looking = true
+	return m, func() tea.Msg {
+		// A job that is over leaves the board by itself. An error here comes back in the next look, or did no harm.
+		_ = m.repo.Settle(m.ctx)
+		now, err := m.repo.Now(m.ctx)
+		return looked{now: now, err: err}
+	}
 }
 
 // move selects another row.
@@ -456,6 +475,10 @@ func (m model) stands() bool {
 
 // status is what the board tells Rex of itself, so its tab shows that something waits.
 func (m model) status() *tea.ProgramStatus {
+	if time.Since(m.seen) > late {
+		return &tea.ProgramStatus{State: tea.ProgramStateError, App: kiln.App, Message: m.unseen()}
+	}
+
 	var waits []string
 	for _, j := range m.now.Jobs {
 		if j.Waits() {
@@ -477,19 +500,14 @@ func (m model) status() *tea.ProgramStatus {
 		Message: fmt.Sprintf("%d waiting: %s", len(waits), waits[0])}
 }
 
-// took shows what a look found, and has the next one follow.
+// took shows what a look found. After one that failed, the board keeps what it knew.
 func (m model) took(msg looked) (tea.Model, tea.Cmd) {
-	var next tea.Cmd
-	if !msg.extra {
-		next = tea.Tick(every, func(time.Time) tea.Msg { return again{} })
-	}
-
+	m.looking, m.lost = false, msg.err
 	if msg.err != nil {
-		m.line, m.bad = msg.err.Error(), true
-		return m, next
+		return m, nil
 	}
 
-	m.now, m.spin = msg.now, m.spin+1
+	m.now, m.seen, m.known, m.spin = msg.now, time.Now(), true, m.spin+1
 	at := m.index()
 	was, had := m.selected()
 	m.rows = m.kept()
@@ -510,14 +528,31 @@ func (m model) took(msg looked) (tea.Model, tea.Cmd) {
 		m = m.turn(reportSheet) // its session went back to work
 	}
 
-	m, read := m.refresh()
-	return m, tea.Batch(next, read)
+	return m.refresh()
 }
 
 // turn has the person read another sheet of the selected row, from its top.
 func (m model) turn(to sheet) model {
 	m.sheet, m.from, m.held = to, 0, false
 	return m
+}
+
+// unseen says that the board shows what it last knew, and not what is so now, or "" where the two are the same.
+func (m model) unseen() string {
+	old := time.Since(m.seen)
+	why := "the next look has not ended yet"
+	switch {
+	case m.lost != nil:
+		why = m.lost.Error()
+	case old <= late:
+		return ""
+	}
+
+	if !m.known {
+		return "kiln has seen nothing yet: " + why
+	}
+
+	return fmt.Sprintf("all this is %s old: %s", brief(old), why)
 }
 
 // wheel moves what is under the pointer by one line. A trackpad sends an event for each line that the fingers move by,
@@ -557,6 +592,6 @@ func newModel(ctx context.Context, repo Repo) model {
 	input.Prompt, input.ShowLineNumbers, input.DynamicHeight = " ", false, true
 	input.SetStyles(textarea.Styles{Cursor: input.Styles().Cursor,
 		Focused: textarea.StyleState{Selection: lipgloss.NewStyle().Reverse(true)}})
-	return model{ctx: ctx, repo: repo, input: input, theme: newTheme(true),
+	return model{ctx: ctx, repo: repo, input: input, theme: newTheme(true), seen: time.Now(),
 		drafts: map[string]draft{}, sent: map[string]int{}}
 }

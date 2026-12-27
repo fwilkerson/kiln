@@ -191,6 +191,10 @@ func (m model) paging(key string) (next model, ok bool) {
 
 func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
+	if m.to == nil {
+		m.line, m.bad = "", false // the person had the time to read it
+	}
+
 	switch {
 	case key == "ctrl+c":
 		return m, tea.Quit
@@ -209,7 +213,7 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case m.sure != nil:
 		do := m.sure.yes
-		m.sure, m.line, m.bad = nil, "", false
+		m.sure = nil
 		if key == "y" {
 			m.line = "…"
 			return m, do
@@ -331,7 +335,6 @@ func (m model) pressSession(key string, r row) (tea.Model, tea.Cmd) {
 	}
 
 	// The session's screen shows what the key did. The foot goes on naming the keys, since more parts may follow.
-	m.line = ""
 	return m.send(sending{draft: draft{to: r}, do: func() did {
 		return did{err: m.repo.Press(m.ctx, id, answer, m.shown.asked, m.shown.text)}
 	}})
@@ -399,7 +402,7 @@ func (m model) type_(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 // write has the person write words to the session of a row. It starts from those that were not sent there.
 func (m model) write(r row) (tea.Model, tea.Cmd) {
-	m.to, m.sure, m.help, m.line = &r, nil, false, ""
+	m.to, m.sure, m.help = &r, nil, false
 	m.input.SetValue(m.drafts[r.key].words)
 	m.drafts = maps.Clone(m.drafts)
 	delete(m.drafts, r.key)

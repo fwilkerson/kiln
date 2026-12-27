@@ -24,16 +24,6 @@ type heard struct {
 	screen string // what each session shows
 }
 
-// TestAChangeStartsNoSecondRoundOfLooks checks that the look after a change has no other follow it. Each change would
-// otherwise make the board look more often for as long as it is open.
-func TestAChangeStartsNoSecondRoundOfLooks(t *testing.T) {
-	m := newModel(t.Context(), heard{})
-	next, look := m.Update(did{what: "answered 1"})
-	if _, again := next.Update(look()); again != nil {
-		t.Error("the look after a change has another one follow")
-	}
-}
-
 // TestKeysReachASession checks what each key does to a session, and that no key ends one that kiln did not start.
 func TestKeysReachASession(t *testing.T) {
 	question := rex.Status{State: rex.Blocked, Kind: rex.Question, Says: "answer: Which size?"}

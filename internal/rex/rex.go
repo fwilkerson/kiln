@@ -145,6 +145,10 @@ const (
 // notFound is how rex exits for a session or a block that is not there.
 const notFound = 3
 
+// limit is the most that Rex may take to answer. All that kiln does with Rex would otherwise hang with it. A test
+// shortens it.
+var limit = 10 * time.Second
+
 // These stand around text that is pasted, for a program that asked for bracketed paste.
 const (
 	pasteStart = "\x1b[200~"
@@ -217,7 +221,7 @@ func NewServer() *Server {
 
 // All returns what runs in each tab of each session.
 func (s *Server) All(ctx context.Context) ([]Program, error) {
-	_, out, err := s.asked.Ask(ctx, "all")
+	out, err := s.ask(ctx, "all")
 	if err != nil || len(out) == 0 {
 		return nil, err
 	}
@@ -255,18 +259,27 @@ func (s *Server) All(ctx context.Context) ([]Program, error) {
 // Clear ends a Rex session that has no tab left, and reports whether the session is gone. Rex itself keeps a session
 // whose last tab closed.
 func (s *Server) Clear(ctx context.Context, place string) (gone bool, err error) {
-	_, out, err := s.asked.Ask(ctx, "clear "+place)
+	out, err := s.ask(ctx, "clear "+place)
 	return string(out) == "true", err
 }
 
 // Screen returns what the tab shows, with its colors as escape sequences.
 func (s *Server) Screen(ctx context.Context, block string) (string, error) {
-	_, out, err := s.asked.Ask(ctx, "screen "+block)
+	out, err := s.ask(ctx, "screen "+block)
 	if errors.Is(err, ask.ErrMissing) {
 		return "", ErrGone
 	}
 
 	return spaced(string(out)), err
+}
+
+func (s *Server) ask(ctx context.Context, request string) (out []byte, err error) {
+	err = within(ctx, func(ctx context.Context) error {
+		_, out, err = s.asked.Ask(ctx, request)
+		return err
+	})
+
+	return out, err
 }
 
 // Same is whether both say the same. The steps within the program are left out.
@@ -415,9 +428,17 @@ func read(records []record) (app string, s Status) {
 
 func run(ctx context.Context, args ...string) ([]byte, error) {
 	var out, failed bytes.Buffer
-	cmd := exec.CommandContext(ctx, "rex", args...)
-	cmd.Stdout, cmd.Stderr = &out, &failed
-	err := cmd.Run()
+	err := within(ctx, func(ctx context.Context) error {
+		cmd := exec.CommandContext(ctx, "rex", args...)
+		cmd.Stdout, cmd.Stderr = &out, &failed
+		cmd.WaitDelay = time.Second
+		if err := cmd.Run(); !errors.Is(err, exec.ErrWaitDelay) {
+			return err
+		}
+
+		return nil // it did well, and left a program running that holds on to its output, such as Rex's server
+	})
+
 	if exit := new(exec.ExitError); errors.As(err, &exit) && exit.ExitCode() == notFound {
 		return nil, ErrGone
 	} else if err != nil {
@@ -471,4 +492,16 @@ func window(ctx context.Context, block string) (string, error) {
 
 	err = json.Unmarshal(out, &b)
 	return b.Block.Window, err
+}
+
+// within has Rex do something, and gives up once that takes longer than limit.
+func within(ctx context.Context, do func(context.Context) error) error {
+	soon, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	err := do(soon)
+	if err != nil && soon.Err() != nil && ctx.Err() == nil {
+		return fmt.Errorf("Rex gave no answer within %s", limit)
+	}
+
+	return err
 }

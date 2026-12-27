@@ -170,7 +170,7 @@ func (m model) draw() string {
 		}
 	}
 
-	return strings.Join(slices.Concat([]string{m.head(), ""}, body, []string{rule, m.foot()}), "\n")
+	return strings.Join(slices.Concat([]string{m.head(), m.wrong()}, body, []string{rule, m.foot()}), "\n")
 }
 
 func (m model) foot() string {
@@ -208,14 +208,12 @@ func (m model) head() string {
 		right = append(right, m.dim.Render("gate "+last.String()+" ")+m.agent.Render(chart(took)))
 	}
 
-	if m.now.Scheduled {
+	switch {
+	case !m.known:
+	case m.now.Scheduled:
 		right = append(right, m.good.Render("●")+m.dim.Render(" monitors on"))
-	} else {
+	default:
 		right = append(right, m.found.Render("○")+m.dim.Render(" monitors off: kiln on"))
-	}
-
-	if m.now.Wrong != nil {
-		right = []string{m.theme.bad.Render(flat(m.now.Wrong.Error()))}
 	}
 
 	end := ansi.Truncate("  "+strings.Join(right, "   ")+" ", m.w*2/3, "…")
@@ -247,6 +245,11 @@ func (m model) lines(w int) []string {
 	switch {
 	case m.help:
 		return m.helpLines(w - 1)
+	case !ok && m.lost != nil:
+		return m.page("kiln cannot see what goes on, and tries again each second.\n\n"+
+			kiln.Fence("text", m.lost.Error()), false, w-1)
+	case !ok && !m.known:
+		return m.page("kiln looks at what goes on.", false, w-1)
 	case !ok:
 		return m.page("Nothing here yet. Write a spec with `/kiln:shape` in Claude Code, or file a "+
 			"bug with `/kiln:bug`.", false, w-1)
@@ -444,6 +447,17 @@ func (m model) spinning() string { return m.agent.Render(spinner[m.spin%len(spin
 // trouble is what went wrong, on one line.
 func (m model) trouble(what string) string {
 	return m.theme.bad.Render(ansi.Truncate(" "+flat(what), m.w, "…"))
+}
+
+// wrong is the line below the head. It says what is wrong, such as a look that failed, for as long as that lasts.
+func (m model) wrong() string {
+	if why := m.unseen(); why != "" {
+		return m.trouble(why)
+	} else if m.now.Wrong != nil {
+		return m.trouble(m.now.Wrong.Error())
+	}
+
+	return ""
 }
 
 // chart draws numbers as bars, the largest at full height.
