@@ -49,8 +49,8 @@ func TestAGestureReadsOneRowAtATime(t *testing.T) {
 	}
 
 	update(reads[1]())
-	if m.shown.key != m.key || m.shown.text != "note 5" {
-		t.Errorf("the board shows %q of %q, want the note of %q", m.shown.text, m.shown.key, m.key)
+	if m.shown.of.key != m.key || m.shown.text != "note 5" {
+		t.Errorf("the board shows %q of %q, want the note of %q", m.shown.text, m.shown.of.key, m.key)
 	}
 
 	if len(reads) != 2 {
@@ -103,7 +103,7 @@ func TestTextFollowsItsSizeAndColors(t *testing.T) {
 	for name, msg := range map[string]tea.Msg{
 		"size":   tea.WindowSizeMsg{Width: 60, Height: 50},
 		"colors": tea.BackgroundColorMsg{Color: ansi.White},
-		"text":   detailed{key: m.key, text: "- another"},
+		"text":   detailed{of: m.rows[0], text: "- another"},
 	} {
 		next, _ := m.Update(msg)
 		changed := next.(model)
@@ -154,6 +154,6 @@ func withText(t *testing.T, w, lines int) model {
 	m.w, m.h = w, 50
 	next, _ := m.took(looked{now: now})
 	m = next.(model)
-	next, _ = m.Update(detailed{key: m.key, text: strings.Join(slices.Repeat([]string{"- a `line`"}, lines), "\n")})
+	next, _ = m.Update(detailed{of: m.rows[0], text: strings.Join(slices.Repeat([]string{"- a `line`"}, lines), "\n")})
 	return next.(model)
 }

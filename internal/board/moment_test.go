@@ -28,7 +28,7 @@ func TestADiffIsReadOnce(t *testing.T) {
 	m := newModel(t.Context(), nil)
 	next, _ := m.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{job}}})
 	m = next.(model).turn(diffSheet)
-	next, _ = m.Update(detailed{key: m.key, sheet: diffSheet, text: "+tax", changed: job.Changed})
+	next, _ = m.Update(detailed{of: m.rows[0], sheet: diffSheet, text: "+tax"})
 	if next, _ = next.Update(again{}); next.(model).reading {
 		t.Error("the board reads the same diff again")
 	}
@@ -173,7 +173,7 @@ func TestThePastIsReadOnce(t *testing.T) {
 	}
 
 	for _, failed := range []bool{true, false} {
-		next, _ = m.Update(detailed{key: m.key, text: "fix: keep the last page", failed: failed})
+		next, _ = m.Update(detailed{of: m.rows[0], text: "fix: keep the last page", failed: failed})
 		next, _ = next.Update(again{})
 		if next.(model).reading != failed {
 			t.Errorf("after a read that failed: %t, the board reads it again: %t", failed, !failed)

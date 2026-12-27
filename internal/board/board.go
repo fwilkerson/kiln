@@ -69,15 +69,14 @@ type (
 		err error
 	}
 	detailed struct {
-		key, text string
-		screen    bool // whether text is what a tab shows, and no Markdown
-		failed    bool // whether text is why the read failed
-		sheet     sheet
-		// asked is what the row's session said as the read began, and sent how much had gone to it.
-		asked rex.Status
-		sent  int
-		// changed is when the row's job last did, as the read began.
-		changed time.Time
+		// of is the row as the read began, and sent how much had gone to its session. A key that acts on what the
+		// person read takes the row from here, since the list may hold a newer one.
+		of     row
+		sent   int
+		sheet  sheet
+		text   string
+		screen bool // whether text is what a tab shows, and no Markdown
+		failed bool // whether text is why the read failed
 	}
 	did struct {
 		what string
@@ -201,9 +200,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.took(msg)
 	case detailed:
 		m.reading = false
-		if msg.key == m.key && msg.sheet == m.sheet {
+		if msg.of.key == m.key && msg.sheet == m.sheet {
 			was := m.shown
-			if msg.screen != was.screen || msg.screen && kiln.Question(msg.text) != kiln.Question(was.text) {
+			if msg.screen != was.screen || msg.screen && kiln.Question(msg.text) != kiln.Question(was.text) ||
+				!msg.of.changed().Equal(was.of.changed()) {
 				m.from, m.held = 0, false // the person has not seen this yet
 			}
 
@@ -336,8 +336,7 @@ func (m model) detail() (model, tea.Cmd) {
 			text = kiln.Unstyled(text) // only a tab has colors that mean something here
 		}
 
-		return detailed{key: r.key, sheet: m.sheet, text: text, screen: screen, failed: err != nil, asked: r.live(),
-			sent: m.sent[r.key], changed: r.changed()}
+		return detailed{of: r, sent: m.sent[r.key], sheet: m.sheet, text: text, screen: screen, failed: err != nil}
 	}
 }
 
@@ -482,15 +481,18 @@ func (m model) send(s sending) (model, tea.Cmd) {
 // would otherwise start each second to read it again.
 func (m model) settled() bool {
 	r, _ := m.selected()
-	return (r.event != nil || m.sheet != reportSheet) && m.shown.key == r.key && m.shown.sheet == m.sheet &&
-		!m.shown.failed && m.shown.changed.Equal(r.changed())
+	return (r.event != nil || m.sheet != reportSheet) && !m.shown.failed && m.stands()
 }
 
-// stands is whether the text is of the selected row as it is now. A key may answer only then. The row's session has to
-// say what it said as the read of the text began, and nothing may have gone to a session since.
+// shows is whether the text of the selected row is on the screen, be it as the row is now or as it was.
+func (m model) shows() bool { return m.shown.of.key == m.key && m.shown.sheet == m.sheet }
+
+// stands is whether the text on the screen is of the selected row as it is now. A key may answer only then. Since the
+// read of the text began, the row's job must not have changed. Its session has to say what it said then, and nothing
+// may have gone there.
 func (m model) stands() bool {
 	r, ok := m.selected()
-	return ok && m.shown.key == r.key && m.shown.sheet == m.sheet && m.shown.asked.Same(r.live()) &&
+	return ok && m.shows() && m.shown.of.changed().Equal(r.changed()) && m.shown.of.live().Same(r.live()) &&
 		m.shown.sent == m.sent[r.key] && !m.busy(r.key)
 }
 

@@ -44,7 +44,7 @@ func TestHelpReadsToItsEnd(t *testing.T) {
 	space, help := tea.Key{Code: tea.KeySpace, Text: " "}, tea.Key{Code: '?', Text: "?"}
 	next, _ := m.took(looked{now: kiln.Now{Specs: []string{"long"}}})
 	m = next.(model)
-	m.shown = detailed{key: m.key, text: strings.Repeat("- a line\n", 60)}
+	m.shown = detailed{of: m.rows[0], text: strings.Repeat("- a line\n", 60)}
 	behind := press(space)
 
 	for range 2 {
@@ -106,7 +106,7 @@ func TestLongTextScrolls(t *testing.T) {
 	m.w, m.h = 80, 24
 	next, _ := m.took(looked{now: kiln.Now{Specs: []string{"long"}}})
 	m = next.(model)
-	m.shown = detailed{key: m.key, text: strings.Repeat("- a line\n", 60) + "- the end\n"}
+	m.shown = detailed{of: m.rows[0], text: strings.Repeat("- a line\n", 60) + "- the end\n"}
 	if text := ansi.Strip(m.draw()); !strings.Contains(text, "more: space") {
 		t.Fatalf("nothing says that there is more:\n%s", text)
 	}
@@ -128,7 +128,9 @@ func TestQuestionFits(t *testing.T) {
 	m.w, m.h = 80, 24
 	job := kiln.Job{ID: "deps-go-github-com-charmbracelet-x-ansi", State: kiln.Ready}
 	next, _ := m.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{{Job: job}}}})
-	next, _ = next.(model).Update(tea.KeyPressMsg(tea.Key{Code: 'x', Text: "x"}))
+	m = next.(model)
+	m.shown = detailed{of: m.rows[0]}
+	next, _ = m.Update(tea.KeyPressMsg(tea.Key{Code: 'x', Text: "x"}))
 	foot := ansi.Strip(next.(model).foot())
 	if !strings.HasSuffix(foot, "x-ansi, and delete its work? y/n") || ansi.StringWidth(foot) > m.w {
 		t.Errorf("the last line reads %q", foot)
@@ -142,6 +144,7 @@ func TestQuestionStaysUntilAnswered(t *testing.T) {
 	next, _ := m.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{{Job: kiln.Job{ID: "one", State: kiln.Ready}},
 		{Job: kiln.Job{ID: "two", State: kiln.Ready}}}}})
 	m = next.(model)
+	m.shown = detailed{of: m.rows[0]}
 	const question = "Close the tab of one, and delete its work? y/n"
 	for _, msg := range []tea.Msg{
 		tea.KeyPressMsg(tea.Key{Code: 'x', Text: "x"}),
@@ -186,7 +189,7 @@ func TestSelectionStays(t *testing.T) {
 		t.Fatalf("the board starts at %q, want the first row", m.key)
 	}
 
-	m.shown = detailed{key: m.key, text: strings.Repeat("- a line\n", 60)}
+	m.shown = detailed{of: m.rows[0], text: strings.Repeat("- a line\n", 60)}
 	m.w, m.h = 80, 24
 	if m = m.scroll(10); m.from == 0 {
 		t.Fatal("the first job's text does not scroll")

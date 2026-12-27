@@ -259,7 +259,7 @@ func (m model) lines(w int) []string {
 	case !ok:
 		return m.page("Nothing here yet. Write a spec with `/kiln:shape` in Claude Code, or file a "+
 			"bug with `/kiln:bug`.", false, w-1)
-	case m.shown.key != m.key || m.shown.sheet != m.sheet:
+	case !m.shows():
 		return nil
 	}
 

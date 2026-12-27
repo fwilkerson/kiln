@@ -275,7 +275,7 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 		switch id, _ := r.session(); {
 		case r.job != nil && (key == "a" || key == "x"):
-			return m.pressJob(key, r.job)
+			return m.pressJob(key, r)
 		case id != "":
 			return m.pressSession(key, r)
 		case r.monitor != nil:
@@ -286,12 +286,22 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// pressJob takes a key that ends a job.
-func (m model) pressJob(key string, j *kiln.JobNow) (tea.Model, tea.Cmd) {
-	switch {
-	case key == "a" && j.State == kiln.Ready:
+// pressJob takes a key that ends the job of the selected row. It ends the job as the text on the screen shows it, and
+// the [Repo] refuses where that one changed since.
+func (m model) pressJob(key string, r row) (tea.Model, tea.Cmd) {
+	if key == "a" && !r.ready() {
+		return m, nil
+	}
+
+	if !m.shows() {
+		m.line, m.bad = "nothing was done, since the text of "+r.name()+" is not on the screen yet: look again", true
+		return m, nil
+	}
+
+	switch j := m.shown.of.job; key {
+	case "a":
 		return m.act("accepted "+j.ID, func() error { return m.repo.Accept(m.ctx, j.Job) })
-	case key == "x":
+	case "x":
 		m.sure = &question{
 			text: fmt.Sprintf("Close the tab of %s, and delete its work? y/n", j.ID),
 			yes:  func() tea.Msg { return did{what: "dropped " + j.ID, err: m.repo.Drop(m.ctx, j.Job)} },
@@ -336,7 +346,7 @@ func (m model) pressSession(key string, r row) (tea.Model, tea.Cmd) {
 	// The session's screen shows what the key did. The foot goes on naming the keys, since more parts may follow.
 	m.line = ""
 	return m.send(sending{draft: draft{to: r}, do: func() did {
-		return did{err: m.repo.Press(m.ctx, id, answer, m.shown.asked, m.shown.text)}
+		return did{err: m.repo.Press(m.ctx, id, answer, m.shown.of.live(), m.shown.text)}
 	}})
 }
 

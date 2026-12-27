@@ -95,7 +95,7 @@ func sample(t *testing.T) model {
 	m.w, m.h = 100, 40
 	next, _ := m.took(looked{now: now})
 	m = next.(model)
-	m.shown.key, m.shown.screen = m.key, true
+	m.shown.of, m.shown.screen = m.rows[0], true
 	m.shown.text = m.you.Render(" ☐ Refunds ") + "\n\n" +
 		m.bold.Render("How much of an order may a refund return?") + "\n\n" +
 		m.you.Render("❯ 1. What was paid, less earlier refunds") + "\n" +

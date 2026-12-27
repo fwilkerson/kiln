@@ -123,7 +123,7 @@ func TestTheSubmitStepTakesNoWords(t *testing.T) {
 	m.w, m.h = 80, 40
 	next, _ := m.took(looked{now: kiln.Now{Tabs: []kiln.TabNow{{Block: "block:1",
 		Live: rex.Status{State: rex.Blocked, Kind: rex.Question}}}}})
-	next, _ = next.Update(detailed{key: next.(model).key, asked: rex.Status{State: rex.Blocked, Kind: rex.Question},
+	next, _ = next.Update(detailed{of: next.(model).rows[0],
 		text: "  \x1b[1m❯ 1. Submit answers\x1b[0m\n    2. Cancel\n\n  enter to select · esc to cancel\n\n\n" +
 			"────────── bugs-gone ─\n"})
 	m = next.(model)
@@ -166,7 +166,7 @@ func TestWordsBehindAFailedKey(t *testing.T) {
 	m := newModel(t.Context(), heard{calls: &calls, fails: errors.New("no longer asked")})
 	next, _ := m.took(looked{now: kiln.Now{Tabs: []kiln.TabNow{{Block: "block:1",
 		Live: rex.Status{State: rex.Blocked, Kind: rex.Question}}}}})
-	next, _ = next.Update(detailed{key: next.(model).key, asked: rex.Status{State: rex.Blocked, Kind: rex.Question}})
+	next, _ = next.Update(detailed{of: next.(model).rows[0]})
 	next, do := next.Update(tea.KeyPressMsg{Code: '1', Text: "1"})
 	for _, k := range []tea.Key{{Code: 'm', Text: "m"}, {Code: 'x', Text: "x"}, {Code: tea.KeyEnter}} {
 		next, _ = next.Update(tea.KeyPressMsg(k))

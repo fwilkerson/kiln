@@ -155,6 +155,45 @@ func TestASpecThatChangedIsReadBeforeItGoes(t *testing.T) {
 	}
 }
 
+// TestAnAcceptLandsOnlyWhatIsShown checks that a lands nothing where the session finished another version than the one
+// on the screen. The board says so, and shows the new version from its top. That one lands with the next a.
+func TestAnAcceptLandsOnlyWhatIsShown(t *testing.T) {
+	t.Parallel()
+	for name, sheet := range map[string]string{"the diff": "d", "the report": "esc"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := build(t)
+			s.commit("feat: tax", map[string]string{"billing/tax.go": tax("7")})
+			s.turn()
+			s.look()
+			s.press("d")
+			s.press(sheet)
+			s.from = 1
+			s.commit("feat: tax more", map[string]string{"billing/tax.go": tax("99")})
+			s.turn()
+			m, look := s.model.look()
+			next, _ := m.Update(look()) // the new text is still on its way
+			next, do := next.Update(tea.KeyPressMsg{Text: "a"})
+			next, _ = next.Update(do())
+			s.model = next.(model)
+			if s.holds("main", "billing/tax.go", "99") {
+				t.Fatal("the accept landed a version that was not on the screen")
+			}
+
+			s.shows("nothing was done, since checkout changed")
+			s.look()
+			if s.from != 0 || sheet == "d" && !strings.Contains(s.shown.text, "Rate = 99") {
+				t.Errorf("the board does not show the new version from its top:\n%s", s.text())
+			}
+
+			s.press("a")
+			if !s.holds("main", "billing/tax.go", "99") {
+				t.Error("the version on the screen did not land")
+			}
+		})
+	}
+}
+
 // TestAnAcceptOutlivesARebase checks that the developer accepts a change once, though a commit on main changed a line
 // right beside it, where the work still passes.
 func TestAnAcceptOutlivesARebase(t *testing.T) {
@@ -272,6 +311,22 @@ func TestMain(m *testing.M) {
 	}
 
 	os.Exit(withRex(m.Run))
+}
+
+// TestNothingIsDoneToWorkThatIsNotShown checks that no key ends a job before the text of its row is there.
+func TestNothingIsDoneToWorkThatIsNotShown(t *testing.T) {
+	t.Parallel()
+	s := build(t)
+	s.commit("feat: tax", map[string]string{"billing/tax.go": tax("7")})
+	s.turn()
+	s.look()
+	next, _ := s.Update(tea.KeyPressMsg{Text: "d"})
+	for _, key := range []string{"a", "x"} {
+		next, do := next.Update(tea.KeyPressMsg{Text: key})
+		if m := next.(model); do != nil || m.sure != nil || !strings.Contains(m.line, "not on the screen yet") {
+			t.Errorf("before the diff is there, %s does something, or the foot does not say why not: %q", key, m.line)
+		}
+	}
 }
 
 // TestOneAcceptEndsAJob checks that an accept, on the board or with kiln accept, is all that a job asks for.
