@@ -442,7 +442,7 @@ func TestNoAcceptOutlivesItsLanding(t *testing.T) {
 }
 
 // TestNoSettingHidesAChange checks that work on a sensitive path waits, and that the developer can read all of it,
-// whatever git is set to hide. A file that is binary in truth does not fill the diff.
+// whatever git is set to hide. A zero byte in the text hides nothing either. A true binary does not fill the diff.
 func TestNoSettingHidesAChange(t *testing.T) {
 	t.Parallel()
 	info := func(s *shop, line string) { write(s.T, filepath.Join(s.repo.Top, ".git/info/attributes"), line+"\n") }
@@ -480,7 +480,8 @@ func TestNoSettingHidesAChange(t *testing.T) {
 			s.in(s.tree(), "commit", "--quiet", "-m", "feat: newer lib")
 			want := []string{"+Subproject commit " + lib}
 			if name != "a submodule to ignore" {
-				s.put(s.tree(), map[string]string{"billing/tax.go": tax("7"), "billing/logo.png": "PNG\x00\x01"})
+				s.put(s.tree(), map[string]string{"billing/tax.go": tax("7") + "// \x00\n",
+					"billing/logo.png": "\x89PNG\x00"})
 				s.in(s.tree(), "add", "billing/tax.go", "billing/logo.png")
 				s.in(s.tree(), "commit", "--quiet", "-m", "feat: tax")
 				want = append(want, "const Rate = 7", "Binary files")
@@ -504,7 +505,7 @@ func TestNoSettingHidesAChange(t *testing.T) {
 				}
 			}
 
-			if strings.Contains(diff, "␀") {
+			if strings.Contains(diff, "PNG") {
 				t.Errorf("the diff prints a binary file:\n%s", diff)
 			}
 		})

@@ -1,25 +1,19 @@
 package kiln
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
-
-	"github.com/fwilkerson/kiln/internal/ask"
+	"unicode/utf8"
 )
 
 // rulesDirs hold the gate and what sessions are told. So a change there waits for the developer in each project.
 var rulesDirs = []string{".kiln", ".claude"}
-
-// indexLine finds the versions of a file that a diff compares.
-var indexLine = regexp.MustCompile(`(?m)^index ([0-9a-f]+)\.\.([0-9a-f]+)`)
 
 // wholeModules has git tell of each submodule that moved, also where .gitmodules has it ignore that.
 const wholeModules = "--ignore-submodules=none"
@@ -66,8 +60,7 @@ func (r *Repo) Diff(ctx context.Context, j Job) (string, error) {
 		text = strings.TrimSpace(head + "\n" + text)
 	}
 
-	text, err = r.legible(ctx, text)
-	return printable(text), err
+	return printable(legible(text)), nil
 }
 
 // Source returns the spec or the bug's report that a job is for, as main held it when the job's work passed.
@@ -161,33 +154,6 @@ func (r *Repo) idle(ctx context.Context, c Config) error {
 	return errors.Join(idle...)
 }
 
-// legible leaves out of a diff what a binary file holds. The diff has the lines of each file, since [changes] has git
-// take none for binary. This goes by the content alone, as git does where no setting tells it otherwise.
-func (r *Repo) legible(ctx context.Context, diff string) (string, error) {
-	const start = "\ndiff --git " // each line that a file holds has a sign before it
-	files := strings.Split("\n"+diff, start)
-	for i, file := range files {
-		head, _, _ := strings.Cut(file, "\n--- ")
-		index := indexLine.FindStringSubmatch(head)
-		if index == nil || !strings.Contains(file, "\x00") {
-			continue
-		}
-
-		for _, id := range index[1:] {
-			_, body, err := r.object(ctx, id)
-			if err != nil && !errors.Is(err, ask.ErrMissing) { // a new file has no old version
-				return "", err
-			}
-
-			if bytes.IndexByte(body[:min(len(body), 8000)], 0) >= 0 {
-				files[i] = head + "\nBinary files differ"
-			}
-		}
-	}
-
-	return strings.TrimPrefix(strings.Join(files, start), "\n"), nil
-}
-
 // why says what a job's work waits for.
 func (g guarded) why(accepted bool) string {
 	var files []string
@@ -216,6 +182,21 @@ func changes(from, to string, how ...string) []string {
 
 // inTop writes a name from the setting "ask" as git writes a path. It is "" for the whole repository.
 func inTop(name string) string { return path.Clean("/" + name)[1:] }
+
+// legible leaves out of a diff what a binary file holds, since [changes] has git print that too. A zero byte alone
+// makes no file binary, or one in a comment would hide the rest of the file from the developer.
+func legible(diff string) string {
+	const start = "\ndiff --git " // each line that a file holds has a sign before it
+	files := strings.Split("\n"+diff, start)
+	for i, file := range files {
+		if strings.Contains(file, "\x00") && !utf8.ValidString(file) {
+			head, _, _ := strings.Cut(file, "\n--- ")
+			files[i] = head + "\nBinary files differ"
+		}
+	}
+
+	return strings.TrimPrefix(strings.Join(files, start), "\n")
+}
 
 // printable shows each character that a terminal would act on, or not show, as a sign. A file could otherwise hide from
 // the developer what it holds.
