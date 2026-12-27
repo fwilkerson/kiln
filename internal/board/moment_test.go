@@ -40,6 +40,37 @@ func TestADiffIsReadOnce(t *testing.T) {
 	}
 }
 
+// TestAJobThatIsBackIsNotDroppedUnseen checks that x waits for the text of a job that was over and went back to work.
+// Until then the screen shows the tab that stood in for the job, since the person has words for it.
+func TestAJobThatIsBackIsNotDroppedUnseen(t *testing.T) {
+	t.Parallel()
+	d := newDesk(t)
+	job := kiln.JobNow{Open: true, Job: kiln.Job{ID: "alpha", Block: "alpha", State: kiln.Working}}
+	look := func(jobs ...kiln.JobNow) {
+		next, _ := d.took(looked{now: kiln.Now{Jobs: jobs, Open: []string{"alpha"}}})
+		d.model = next.(model)
+	}
+
+	look(job)
+	for _, key := range []string{"m", "y", "esc"} {
+		d.press(key)
+	}
+
+	look()
+	d.read()
+	look(job)
+	d.press("x")
+	if d.sure != nil || !strings.Contains(d.line, "not on the screen yet") {
+		t.Errorf("x does not wait for the text of the job: %q", d.line)
+	}
+
+	d.read()
+	d.press("x")
+	if d.sure == nil {
+		t.Error("x does nothing once the text is there")
+	}
+}
+
 // TestAKeyActsOnlyOnWhatIsShown checks that a key does nothing where the board changed under it. The selected row may
 // have left, or its session may ask what its text does not show yet. The key would allow what nobody read.
 func TestAKeyActsOnlyOnWhatIsShown(t *testing.T) {

@@ -293,12 +293,13 @@ func (m model) pressJob(key string, r row) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	if !m.shows() {
+	j := m.shown.of.job // nil where a tab stood in for the job, as in kept
+	if j == nil || !m.shows() {
 		m.line, m.bad = "nothing was done, since the text of "+r.name()+" is not on the screen yet: look again", true
 		return m, nil
 	}
 
-	switch j := m.shown.of.job; key {
+	switch key {
 	case "a":
 		return m.act("accepted "+j.ID, func() error { return m.repo.Accept(m.ctx, j.Job) })
 	case "x":
