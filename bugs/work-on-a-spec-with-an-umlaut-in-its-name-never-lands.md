@@ -9,8 +9,8 @@ kiln could not go on with its work: git --literal-pathspecs: exit status 128: fa
 '".kiln/specs/gr\303\266\303\237e.md"' did not match any files
 ```
 
-An accept does not help, and neither does another turn of the session. The path in the message is the one that git quotes
-in its output, with its quote marks. The kiln before 8eb601d landed such a spec.
+An accept does not help, and neither does another turn of the session. The path in the message is the one that git
+quotes in its output, with its quote marks. The kiln before 8eb601d landed such a spec.
 
 This test in `internal/board` shows it, with the helpers of `land_test.go`:
 
@@ -30,5 +30,5 @@ func TestSpecWithAnyNameLands(t *testing.T) {
 }
 ```
 
-The work on a spec or a bug report should land whatever letters its file's name has. The same may be true of other places
-that read paths from git, such as the names in `"ask"` and the files of a diff. That was not tried.
+The work on a spec or a bug report should land whatever letters its file's name has. The same may be true of other
+places that read paths from git, such as the names in `"ask"` and the files of a diff. That was not tried.

@@ -12,8 +12,8 @@ github.com/fwilkerson/kiln/internal/kiln.(*Repo).stop
 	internal/kiln/hook.go:257
 ```
 
-The hook exits with 2, so Claude Code hands the stack trace to the session as its next message, and again after each turn
-that follows. LATELY never lists the job. No work is lost.
+The hook exits with 2, so Claude Code hands the stack trace to the session as its next message, and again after each
+turn that follows. LATELY never lists the job. No work is lost.
 
 This test in `internal/board` shows it, with the helpers of `land_test.go`:
 
@@ -29,5 +29,5 @@ func TestWorkThatMainHasAlready(t *testing.T) {
 }
 ```
 
-Such a job should be over like any other whose work is on main, and LATELY should list it. A build, whose spec is gone from
-main in the same way, should end so too.
+Such a job should be over like any other whose work is on main, and LATELY should list it. A build, whose spec is gone
+from main in the same way, should end so too.

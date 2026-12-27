@@ -27,6 +27,6 @@ func TestWorkWaitsAfterARefusedAccept(t *testing.T) {
 }
 ```
 
-After an accept that landed nothing, sensitive work should land only once the developer accepts again. The README says so
-too: "commit or undo those changes, then `kiln accept <job>`". By the code, a board that is closed during an accept may
-leave a job in the same state. That was not tried.
+After an accept that landed nothing, sensitive work should land only once the developer accepts again. The README says
+so too: "commit or undo those changes, then `kiln accept <job>`". By the code, a board that is closed during an accept
+may leave a job in the same state. That was not tried.

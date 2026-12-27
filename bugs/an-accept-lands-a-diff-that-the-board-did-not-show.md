@@ -4,8 +4,8 @@ Seen on 2026-12-27 with kiln at be1bf35, on a real board and with a test.
 
 1. The developer reads the diff of work that waits. It changes a file that `"ask"` names.
 2. Its session commits a new version, and ends another turn.
-3. For up to 1.5 seconds, the board goes on showing the old diff. An `a` in that time lands the new version. It did so in
-   6 of 7 tries.
+3. For up to 1.5 seconds, the board goes on showing the old diff. An `a` in that time lands the new version. It did so
+   in 6 of 7 tries.
 
 This test in `internal/board` shows it, with the helpers of `land_test.go`:
 
