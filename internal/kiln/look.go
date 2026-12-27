@@ -324,11 +324,29 @@ func (r *Repo) held(ctx context.Context, commit string) (map[string]string, erro
 	return ids, err
 }
 
-// jobs is each job of a book with what its tab says. Where Rex does not answer, those at work say nothing of what they
-// need.
-func (r *Repo) jobs(ctx context.Context, b *book) []JobNow {
-	programs, err := r.programs(ctx, b)
-	return r.seen(ctx, b, programs, err != nil)
+// jobs is each job as it is now, with what its tab says. It asks Rex only where a job is at work in a tab. Where Rex
+// does not answer, blind says why, and the jobs at work say nothing of what they need.
+func (r *Repo) jobs(ctx context.Context) (jobs []JobNow, blind, err error) {
+	b, err := r.read()
+	if err != nil {
+		return nil, nil, err
+	}
+
+	var programs []rex.Program
+	for _, j := range b.Jobs {
+		if j.State == Working && j.Block != "" {
+			programs, blind = r.rex.All(ctx)
+			break
+		}
+	}
+
+	// As in [Repo.Now], the book is no older than what Rex says.
+	if b, err = r.read(); err != nil {
+		return nil, blind, err
+	}
+
+	jobs, _ = b.now(programs, sync.OnceValue(func() bool { return blind == nil && !r.scheduled(ctx, b) }))
+	return jobs, blind, nil
 }
 
 // lacking names each file that kiln reads from main, and that the main checkout changed to something else. The change
@@ -352,24 +370,6 @@ func (r *Repo) lacking(ctx context.Context) ([]string, error) {
 	}
 
 	return files, err
-}
-
-// programs is what Rex says of its tabs. It asks only where a job is at work in one, since no other goes by its tab.
-func (r *Repo) programs(ctx context.Context, b *book) ([]rex.Program, error) {
-	for _, j := range b.Jobs {
-		if j.State == Working && j.Block != "" {
-			return r.rex.All(ctx)
-		}
-	}
-
-	return nil, nil
-}
-
-// seen is each job of a book with what the programs say. blind is whether Rex did not answer, so that no tab passes for
-// closed.
-func (r *Repo) seen(ctx context.Context, b *book, programs []rex.Program, blind bool) []JobNow {
-	jobs, _ := b.now(programs, sync.OnceValue(func() bool { return !blind && !r.scheduled(ctx, b) }))
-	return jobs
 }
 
 // stands sums up all that [Repo.compare] goes by: what main and the checkout's branch hold, git's index, and each file

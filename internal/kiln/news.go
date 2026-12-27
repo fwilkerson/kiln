@@ -137,27 +137,18 @@ func (r *Repo) eye() *eye {
 	return &eye{repo: r, shown: map[string]shown{}}
 }
 
-// look returns each job as it is now, and the log. What the book says holds also while Rex does
-// not answer.
+// look returns each job as it is now, and the log. What the book says holds also while Rex does not answer.
 func (l *eye) look(ctx context.Context) ([]JobNow, []Event, error) {
-	b, err := l.repo.read()
+	jobs, blind, err := l.repo.jobs(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	programs, err := l.repo.programs(ctx, b)
-	if err != nil && !l.blind && ctx.Err() == nil && l.repo.Waits != nil {
-		l.repo.Waits(fmt.Sprintf("it cannot tell what sessions ask, and tries again each second: %v", err))
+	if blind != nil && !l.blind && ctx.Err() == nil && l.repo.Waits != nil {
+		l.repo.Waits(fmt.Sprintf("it cannot tell what sessions ask, and tries again each second: %v", blind))
 	}
 
-	l.blind = err != nil
-
-	// As in [Repo.Now], the book is no older than what Rex says.
-	if b, err = l.repo.read(); err != nil {
-		return nil, nil, err
-	}
-
-	jobs := l.repo.seen(ctx, b, programs, l.blind)
+	l.blind = blind != nil
 	log, err := l.repo.Log() // after the book, so that it holds the end of each job that is gone from there
 	return jobs, log, errors.Join(err, ctx.Err())
 }

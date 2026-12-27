@@ -134,7 +134,12 @@ func (r *Repo) Tick(ctx context.Context) error {
 			}
 		}
 
-		if !m.due(time.Now(), *last, r.jobs(ctx, b)) {
+		jobs, _, err := r.jobs(ctx) // a Rex that does not answer is no reason not to look
+		if err != nil {
+			return errors.Join(append(failed, err)...)
+		}
+
+		if !m.due(time.Now(), *last, jobs) {
 			continue
 		}
 
@@ -245,9 +250,20 @@ func (r *Repo) look(ctx context.Context, m Monitor) (Watch, error) {
 		now.What, now.Note = Found, cmp.Or(summary(items), m.Name)
 	}
 
-	// A job that was there before the check keeps its item, even if it ended since. The check saw main without its
+	// The check may have taken minutes, so it is the jobs of now that count.
+	jobs, _, err := r.jobs(ctx)
+	if err != nil {
+		return Watch{}, err
+	}
+
+	// A job that was there before the check keeps its item, even if it is gone since. The check saw main without its
 	// work.
-	jobs := r.jobs(ctx, b)
+	for id, j := range b.Jobs {
+		if !slices.ContainsFunc(jobs, func(now JobNow) bool { return now.ID == id }) {
+			jobs = append(jobs, JobNow{Job: *j})
+		}
+	}
+
 	var next []string
 	var left, more bool
 	err = r.update(ctx, func(b *book) error {
@@ -325,8 +341,9 @@ func (r *Repo) next(ctx context.Context, monitor string) error {
 		return err
 	}
 
-	if !m.due(time.Now(), *last, r.jobs(ctx, b)) {
-		return nil
+	jobs, _, err := r.jobs(ctx)
+	if err != nil || !m.due(time.Now(), *last, jobs) {
+		return err
 	}
 
 	_, err = r.look(ctx, m)

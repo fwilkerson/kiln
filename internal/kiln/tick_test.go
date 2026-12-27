@@ -2,6 +2,7 @@ package kiln
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -51,6 +52,27 @@ func TestJobNames(t *testing.T) {
 		if got := m.job(c.item, map[string]*Job{}).ID; got != c.want {
 			t.Errorf("the job of %s on %q is named %s, want %s", c.monitor, c.item, got, c.want)
 		}
+	}
+}
+
+// TestLandingDuringLook checks that a job whose work began to land while the monitor's check ran is not taken for one
+// that stopped. Its session is idle, and has more to do where the gate refuses the work.
+func TestLandingDuringLook(t *testing.T) {
+	r, job := shop(t, Config{Gate: []string{"true"}}, "")
+	rextest.Fake(t, "[ \"$1\" != all ] || echo '"+tabThat(`"state":"idle",`+stamped(time.Hour))+"'")
+	err := r.update(t.Context(), func(b *book) error { b.Jobs[job].Block = "block:1"; return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wait, changed := during(t, func() error {
+		return r.update(t.Context(), func(b *book) error { b.Jobs[job].Lands = "its commit"; return nil })
+	})
+
+	m := Monitor{Name: "bugs", Check: wait + "echo other", Sessions: 1, Lines: true}
+	now, err := r.look(t.Context(), m)
+	if err := errors.Join(err, <-changed); err != nil || !now.More {
+		t.Errorf("the look is %+v (%v), want it to leave the work for later", now, err)
 	}
 }
 
@@ -395,8 +417,20 @@ func TestWaitingHoldsUpNoOther(t *testing.T) {
 		{"Rex says nothing of", "exit 1", 0},
 	} {
 		rextest.Fake(t, c.rex)
-		b := &book{Jobs: map[string]*Job{"bugs-a": {From: "bugs", Item: "a.md", State: Working, Block: "block:1"}}}
-		jobs := (&Repo{rex: rex.NewServer()}).jobs(t.Context(), b)
+		r := &Repo{dir: t.TempDir(), rex: rex.NewServer()}
+		err := r.update(t.Context(), func(b *book) error {
+			b.Jobs["bugs-a"] = &Job{ID: "bugs-a", From: "bugs", Item: "a.md", State: Working, Block: "block:1"}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		jobs, _, err := r.jobs(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+
 		if next, _ := m.pick([]string{"a.md", "b.md"}, nil, jobs); len(next) != c.want {
 			t.Errorf("beside a session that %s, the monitor starts on %q, want %d", c.name, next, c.want)
 		}
