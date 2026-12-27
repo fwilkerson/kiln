@@ -94,7 +94,9 @@ type Job struct {
 	// accepted. See guarded.
 	Held     string `json:"held,omitempty"`
 	Accepted string `json:"accepted,omitempty"`
-	// Commits are those that landed, the oldest first.
+	// Landed is what Passed was when the job's work last came to main, or "" where none did. Commits are all that main
+	// got by the job, the oldest first. There may be none, as where the work was only a merge of main.
+	Landed  string   `json:"landed,omitempty"`
 	Commits []string `json:"commits,omitempty"`
 	// Reopened counts how often kiln went on with a session whose tab was gone, since a person spoke.
 	Reopened int `json:"reopened,omitempty"`

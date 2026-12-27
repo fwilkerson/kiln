@@ -21,8 +21,10 @@ type verdict struct {
 	tell string
 	// read is the version of the spec that tell has the session build, where it tells of one.
 	read string
-	// landed are the commits that main has got from the job just now, the oldest first.
-	landed []string
+	// landed is the job's Landed from now on, where its work came to main just now. commits are those that main got by
+	// it, the oldest first.
+	landed  string
+	commits []string
 	// held and accepted are the job's Held and Accepted from now on, where its work is ready.
 	held, accepted string
 }
@@ -80,19 +82,19 @@ func (r *Repo) committed(ctx context.Context, id string) (ahead string, v verdic
 // empty is the verdict on a job whose branch holds nothing that main lacks.
 func (r *Repo) empty(ctx context.Context, j *Job, said string) (verdict, error) {
 	// A kiln that was killed right after it moved main could not say so. The developer may have merged the work too.
-	if j.Passed != "" && !slices.Contains(j.Commits, j.Passed) {
+	if j.Passed != j.Landed {
 		if _, err := git(ctx, r.Top, "merge-base", "--is-ancestor", j.Passed, trunkRef); err == nil {
-			landed, err := r.between(ctx, j.Base, j.Passed)
-			return verdict{state: Landed, said: said, landed: landed}, err
+			commits, err := r.between(ctx, j.Base, j.Passed)
+			return verdict{state: Landed, said: said, landed: j.Passed, commits: commits}, err
 		}
 
 		if _, err := git(ctx, r.Top, "merge-base", "--is-ancestor", j.Work, trunkRef); err == nil {
-			landed, err := r.merged(ctx, j)
-			return verdict{state: Landed, said: said, landed: landed}, err
+			commits, err := r.merged(ctx, j)
+			return verdict{state: Landed, said: said, landed: j.Passed, commits: commits}, err
 		}
 	}
 
-	if len(j.Commits) > 0 {
+	if j.Landed != "" {
 		return verdict{state: Landed, said: said}, nil
 	}
 
@@ -154,18 +156,18 @@ func (r *Repo) finish(ctx context.Context, id, said string) (tell string, err er
 			return nil
 		}
 
-		if len(v.landed) > 0 {
+		if v.landed != "" {
 			// What the session does after this is new work, and needs a review and an accept of its own.
-			j.Commits, j.Reviewed = append(j.Commits, v.landed...), false
+			j.Landed, j.Commits, j.Reviewed = v.landed, append(j.Commits, v.commits...), false
 			j.Held, j.Accepted = "", ""
 		}
 
 		switch {
-		case j.Prompts != prompts && len(v.landed) > 0:
+		case j.Prompts != prompts && v.landed != "":
 			// The developer gave the session more to do while its work landed. The job goes on.
 			b.log(Event{What: string(Landed), Job: id, From: j.From, Note: v.said, Commits: j.Commits})
 		case j.Prompts != prompts:
-		case v.state == Landed && len(v.landed) == 0:
+		case v.state == Landed && v.landed == "":
 			j.State, j.Note, j.Said, j.Changed = Landed, v.note, v.said, time.Now() // it landed before, and is no news
 		case v.state == Ready:
 			j.Held, j.Accepted = v.held, v.accepted
@@ -277,7 +279,7 @@ func (r *Repo) judge(ctx context.Context, j *Job, said string) (verdict, error) 
 
 	if _, ahead, err := r.unlanded(ctx, j.ID); err != nil {
 		return verdict{}, err
-	} else if ahead == "" && len(j.Commits) > 0 {
+	} else if ahead == "" && j.Landed != "" {
 		return verdict{state: Landed, said: said}, nil
 	}
 
@@ -377,12 +379,13 @@ func (r *Repo) pass(ctx context.Context, c Config, m Monitor, j *Job) (tell stri
 	return failure, nil
 }
 
-// rebase puts a job's work on a commit of main. It returns the files in which the two conflict.
+// rebase puts a job's work on a commit of main. It returns the files in which the two conflict. It keeps a commit whose
+// change main has already, since that one's message still says what the work settles.
 func (r *Repo) rebase(ctx context.Context, id, on string) (conflicts string, err error) {
 	tree := r.Tree(id)
 	var files string
 	err = patiently(ctx, func() error {
-		_, err := gitNow(ctx, tree, "rebase", "--quiet", "--no-autostash", on)
+		_, err := gitNow(ctx, tree, "rebase", "--quiet", "--no-autostash", "--reapply-cherry-picks", "--empty=keep", on)
 		if err == nil {
 			return nil
 		}
@@ -574,7 +577,7 @@ func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
 	}
 
 	commits, err := r.between(ctx, base, head)
-	return verdict{state: Landed, landed: commits}, err
+	return verdict{state: Landed, landed: head, commits: commits}, err
 }
 
 // unlanded is what would go with a job's worktree and its branch: changes that are not committed, and commits that main

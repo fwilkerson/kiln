@@ -157,7 +157,7 @@ func (r *Repo) Accept(ctx context.Context, seen Job) error {
 		return nil
 	case now.State == Landed:
 		return r.settle(ctx, j.ID)
-	case len(now.Commits) == len(j.Commits):
+	case now.Landed == j.Landed:
 		return errors.New(cmp.Or(now.Note, fmt.Sprintf("%s did not land, and is %s now", j.ID, now.State)))
 	}
 

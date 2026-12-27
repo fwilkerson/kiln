@@ -244,7 +244,7 @@ func TestAnAcceptOutlivesARepair(t *testing.T) {
 				files["billing/tax.go"] = tax("8")
 			}
 
-			s.put(files)
+			s.put(s.tree(), files)
 			s.in(s.tree(), "add", "--all")
 			s.in(s.tree(), "-c", "core.editor=true", "rebase", "--continue")
 			s.turn()
@@ -529,6 +529,77 @@ func TestWordsSendReadyWorkBack(t *testing.T) {
 	}
 }
 
+// TestWorkThatMainHasAlreadyIsOver checks that a job is over too where the developer brought its work to main, and is
+// news once. Its spec or report goes, unless they deleted that themselves.
+func TestWorkThatMainHasAlreadyIsOver(t *testing.T) {
+	t.Parallel()
+	picked := func(s *shop) {
+		s.change("chore: other", map[string]string{"other.go": "package cart\n"})
+		s.git("cherry-pick", "kiln/"+s.job)
+	}
+
+	for name, c := range map[string]struct {
+		start  func(*testing.T) *shop
+		source string
+		bring  func(*shop)
+	}{
+		"a fix": {fix, theBug, picked},
+		"a fix whose report is gone": {fix, theBug, func(s *shop) {
+			picked(s)
+			s.change("chore: gone", map[string]string{theBug: ""})
+		}},
+		"a build whose spec is gone": {build, theSpec, func(s *shop) {
+			picked(s)
+			s.change("chore: gone", map[string]string{theSpec: ""})
+		}},
+		"a fix that they reverted": {fix, theBug, func(s *shop) {
+			picked(s)
+			s.git("revert", "--no-edit", "HEAD")
+			s.change("chore: ask nothing", map[string]string{".kiln/kiln.json": settings()})
+		}},
+		"a merge of main alone": {fix, "", func(s *shop) {
+			s.in(s.tree(), "reset", "--quiet", "--hard", "HEAD^")
+			s.change("fix: tax", map[string]string{"billing/tax.go": tax("7")})
+			s.in(s.tree(), "merge", "--quiet", "--no-ff", "--no-edit", "main")
+			s.change("chore: gone", map[string]string{theBug: ""})
+		}},
+		"a merge of work that waited": {build, theSpec, func(s *shop) {
+			s.turn()
+			s.git("merge", "--quiet", "kiln/"+s.job)
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := c.start(t)
+			s.commit("feat: tax a cart\n\nFixes: "+theBug, map[string]string{"billing/tax.go": tax("7")})
+			c.bring(s)
+			for range 2 { // the developer may ask the session something before its tab closes
+				if said := s.turn(); strings.Contains(said, "block") {
+					t.Errorf("the session is told %q", said)
+				}
+
+				s.look()
+				landed := 0
+				for _, e := range s.now.Log {
+					if e.What == string(kiln.Landed) {
+						landed++
+					}
+				}
+
+				if text := s.text(); landed != 1 || len(s.lately()) != 1 || strings.Contains(text, waiting) {
+					t.Errorf("the job landed %d times, LATELY does not list it once, or it waits:\n%s", landed, text)
+				}
+
+				s.prompt()
+			}
+
+			if !s.holds("main", "billing/tax.go", "7") || c.source != "" && s.holds("main", c.source, "") {
+				t.Errorf("main lacks the work, or still holds %s", c.source)
+			}
+		})
+	}
+}
+
 // TestWorkThatTheDeveloperMergedIsOver checks that a job is over too where the developer merged its branch themselves.
 func TestWorkThatTheDeveloperMergedIsOver(t *testing.T) {
 	t.Parallel()
@@ -559,9 +630,7 @@ func (s *shop) accept() error {
 // change commits files to main, as the developer does.
 func (s *shop) change(message string, files map[string]string) {
 	s.Helper()
-	for name, text := range files {
-		write(s.T, filepath.Join(s.repo.Top, name), text)
-	}
+	s.put(s.repo.Top, files)
 
 	s.git("add", "--all")
 	s.git("commit", "--quiet", "-m", message)
@@ -570,7 +639,7 @@ func (s *shop) change(message string, files map[string]string) {
 // commit commits files in the job's worktree, as its session does.
 func (s *shop) commit(message string, files map[string]string) {
 	s.Helper()
-	s.put(files)
+	s.put(s.tree(), files)
 	s.in(s.tree(), "add", "--all")
 	s.in(s.tree(), "commit", "--quiet", "-m", message)
 }
@@ -691,13 +760,13 @@ func (s *shop) prompt() {
 	s.hook(map[string]string{"hook_event_name": "UserPromptSubmit", "prompt": s.told()})
 }
 
-// put writes files in the job's worktree. It deletes those with no text.
-func (s *shop) put(files map[string]string) {
+// put writes files in a checkout. It deletes those with no text.
+func (s *shop) put(dir string, files map[string]string) {
 	s.Helper()
 	for name, text := range files {
 		if text != "" {
-			write(s.T, filepath.Join(s.tree(), name), text)
-		} else if err := os.Remove(filepath.Join(s.tree(), name)); err != nil {
+			write(s.T, filepath.Join(dir, name), text)
+		} else if err := os.Remove(filepath.Join(dir, name)); err != nil {
 			s.Fatal(err)
 		}
 	}
