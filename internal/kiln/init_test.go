@@ -11,17 +11,50 @@ import (
 	"github.com/fwilkerson/kiln/plugin"
 )
 
-// TestInitAgain checks what kiln init writes where a part of it is there. It brings back no monitor that the developer
-// deleted.
-func TestInitAgain(t *testing.T) {
-	bin := t.TempDir()
-	for _, program := range []string{"claude", "rex"} {
-		if err := os.WriteFile(filepath.Join(bin, program), []byte("#!/bin/sh\n"), 0o755); err != nil {
-			t.Fatal(err)
+// TestAnotherKilnsPlugin checks that a developer hears which is older, their kiln or the plugin on main. kiln init
+// leaves a newer plugin alone.
+func TestAnotherKilnsPlugin(t *testing.T) {
+	onPath(t, "claude", "rex")
+	const (
+		before = "v0.0.0-20261227204421-bf22bf9aaaaa"
+		after  = "v0.0.0-20261227205936-ee798a5aaaaa+dirty"
+		fixer  = pluginDir + "/agents/fixer.md"
+	)
+	r, _ := shop(t, Config{Gate: []string{"true"}}, "")
+	for _, c := range []struct{ mine, by, want string }{
+		{after, before, "run kiln init"},
+		{before, after, "upgrade kiln"},
+		{after, "", "run kiln init"},
+		{after, fromSource, "upgrade kiln"},
+	} {
+		commit(t, r.Top, map[string]string{fixer: "another\n", stamp: c.by + "\n"})
+		r.self = c.mine
+		if err := r.outdated(t.Context()); err == nil || !strings.HasPrefix(err.Error(), c.want) {
+			t.Errorf("kiln %s says %v of the plugin of kiln %s, want %q", c.mine, err, c.by, c.want)
+		}
+
+		_, err := r.Init()
+		text, _ := os.ReadFile(filepath.Join(r.Top, fixer))
+		if newer := c.want == "upgrade kiln"; newer != (err != nil) || newer != (string(text) == "another\n") {
+			t.Errorf("kiln init of %s over the plugin of %s gives %v, and leaves %.20q", c.mine, c.by, err, text)
 		}
 	}
 
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	r.self = before
+	run(t, r.Top, "rm", "--quiet", "-r", "--force", pluginDir)
+	if _, err := r.Init(); err != nil {
+		t.Fatal(err)
+	}
+
+	if by, err := os.ReadFile(filepath.Join(r.Top, stamp)); string(by) != before+"\n" {
+		t.Errorf("kiln init of %s stamps the plugin with %q (%v)", before, by, err)
+	}
+}
+
+// TestInitAgain checks what kiln init writes where a part of it is there. It brings back no monitor that the developer
+// deleted.
+func TestInitAgain(t *testing.T) {
+	onPath(t, "claude", "rex")
 	const bugs = monitors + "/bugs.md"
 	for _, c := range []struct {
 		gone string
@@ -122,6 +155,19 @@ func TestOpenRefuses(t *testing.T) {
 			})
 		})
 	}
+}
+
+// onPath puts programs that do nothing on the PATH.
+func onPath(t *testing.T, programs ...string) {
+	t.Helper()
+	bin := t.TempDir()
+	for _, program := range programs {
+		if err := os.WriteFile(filepath.Join(bin, program), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 func scriptIn(t *testing.T, dir, text string) error {

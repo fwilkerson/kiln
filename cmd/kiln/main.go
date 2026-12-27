@@ -18,7 +18,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"syscall"
@@ -178,13 +177,7 @@ func parse(args []string) (c command, rest []string, err error) {
 
 func run(ctx context.Context, args []string, out io.Writer) error {
 	if slices.Contains(helps, first(args)) {
-		// Go stamps a build with the tag or the commit that it was made at.
-		version := "of an unknown version"
-		if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
-			version = info.Main.Version
-		}
-
-		fmt.Fprintf(out, "%s\nThis is kiln %s.\n", usage, version)
+		fmt.Fprintf(out, "%s\nThis is kiln %s.\n", usage, kiln.Version())
 		return nil
 	}
 

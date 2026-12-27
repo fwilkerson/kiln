@@ -102,7 +102,8 @@ type Repo struct {
 	// Waits is told what a call waits for, where another kiln may be at that for an hour. It may be nil.
 	Waits func(what string)
 
-	dir string
+	dir  string
+	self string // the version of this kiln
 	// objects is git, which answers what an object holds, and rex is Rex's server. The board looks each second for as
 	// long as it is open, so what a look reads comes from these two, and starts no process.
 	objects *ask.Program
@@ -302,7 +303,8 @@ func Find(ctx context.Context, dir string) (*Repo, error) {
 		return nil, fmt.Errorf("kiln works in a git repository, and found none: %w", err)
 	}
 
-	r := &Repo{Top: filepath.Dir(common), dir: filepath.Join(common, "kiln"), rex: rex.NewServer()}
+	r := &Repo{Top: filepath.Dir(common), dir: filepath.Join(common, "kiln"), self: Version(),
+		rex: rex.NewServer()}
 	r.objects = ask.New(func() *exec.Cmd {
 		cmd := exec.Command("git", "cat-file", "--batch")
 		cmd.Dir, cmd.Env = r.Top, gitEnv()

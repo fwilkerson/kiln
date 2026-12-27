@@ -45,8 +45,9 @@ zsh -lc 'command -v claude rex git'
 
 If one is missing, add its directory to the PATH in `~/.zprofile`, as above for Go.
 
-To upgrade, install kiln again. Where a project then holds the plugin of another version, its board says so: run
-`kiln init` there, and commit what it writes. `kiln help` ends with your version.
+To upgrade, install kiln again. A project holds the plugin of the kiln that set it up. Where that is older than yours,
+the board says to run `kiln init` there, and to commit what it writes. Where it is newer, as after a teammate upgraded,
+the board says to upgrade yours. `kiln help` ends with your version.
 
 ## Set up your project
 

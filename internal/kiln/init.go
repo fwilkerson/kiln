@@ -10,7 +10,10 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
+
+	"golang.org/x/mod/semver"
 
 	"github.com/fwilkerson/kiln/internal/ask"
 	"github.com/fwilkerson/kiln/plugin"
@@ -18,6 +21,13 @@ import (
 
 // pluginDir is where Claude Code loads a plugin from with nothing to install.
 const pluginDir = ".claude/skills/kiln"
+
+// stamp holds the version of the kiln that wrote a plugin. kiln's own repository makes the plugin from its source, and
+// so the stamp there is fromSource. A kiln that differs from what main holds there is the older one.
+const (
+	stamp      = pluginDir + "/.version"
+	fromSource = "source"
+)
 
 //go:embed monitors/*.md
 var shipped embed.FS
@@ -49,12 +59,22 @@ func (r *Repo) Add(monitor string) (file string, err error) {
 
 // Init writes what a repository needs into its working tree, for the developer to commit: a first kiln.json, the
 // monitor bugs, and kiln's plugin. A file of theirs stays as it is, and a project that has its kiln.json gets no
-// monitor. The plugin is kiln's own, so Init writes it anew each time.
+// monitor. The plugin is kiln's own, so Init writes it anew each time, but not over that of a newer kiln.
 func (r *Repo) Init() (wrote []string, err error) {
 	for _, program := range []string{"claude", "rex"} {
 		if _, err := exec.LookPath(program); err != nil {
 			return nil, fmt.Errorf("kiln needs %s: %w", program, err)
 		}
+	}
+
+	held, err := os.ReadFile(filepath.Join(r.Top, stamp))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+
+	if by := strings.TrimSpace(string(held)); r.olderThan(by) {
+		return nil, fmt.Errorf("upgrade kiln: %s is of a newer one (%s), and this is %s. To have the plugin of this "+
+			"one all the same, delete that folder first", pluginDir, by, r.self)
 	}
 
 	if err := os.RemoveAll(filepath.Join(r.Top, pluginDir)); err != nil {
@@ -74,6 +94,10 @@ func (r *Repo) Init() (wrote []string, err error) {
 		return r.put(path.Join(pluginDir, file), text)
 	})
 	if err != nil {
+		return nil, err
+	}
+
+	if err := r.put(stamp, []byte(r.self+"\n")); err != nil {
 		return nil, err
 	}
 
@@ -107,11 +131,26 @@ func (r *Repo) ToCommit(files ...string) string {
 	return "git -C '" + strings.ReplaceAll(r.Top, "'", `'\''`) + "' add --force " + strings.Join(files, " ")
 }
 
-// outdated says so where main holds another plugin than this kiln writes, as after an upgrade. A project's
+// olderThan is whether this kiln is older than the one that wrote a plugin with that stamp.
+func (r *Repo) olderThan(by string) bool {
+	return by == fromSource || semver.Compare(r.self, by) < 0
+}
+
+// outdated says so where main holds another plugin than this kiln writes, and which of the two to upgrade. A project's
 // formatter may have changed its spaces, quotes and other signs.
 func (r *Repo) outdated(ctx context.Context) error {
-	other := fmt.Errorf("run kiln init after an upgrade: main holds another kiln's plugin. Then commit it on main: %s",
+	by, err := r.show(ctx, stamp)
+	if err != nil && !errors.Is(err, ask.ErrMissing) {
+		return err
+	}
+
+	by = strings.TrimSpace(by)
+	other := fmt.Errorf("run kiln init: main holds the plugin of an older kiln. Then commit it on main: %s",
 		r.ToCommit(pluginDir))
+	if r.olderThan(by) {
+		other = fmt.Errorf("upgrade kiln: main holds the plugin of a newer one (%s), and this is %s", by, r.self)
+	}
+
 	return fs.WalkDir(plugin.Files, ".", func(file string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -177,6 +216,15 @@ func Shipped() []string {
 	}
 
 	return names
+}
+
+// Version is the tag or the commit that this kiln was built at, as Go stamps a build with it.
+func Version() string {
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
+		return info.Main.Version
+	}
+
+	return "of an unknown version"
 }
 
 // worded is text without all but its ASCII letters and digits, which a formatter leaves alone.
