@@ -83,7 +83,7 @@ func TestHelpReadsToItsEnd(t *testing.T) {
 
 // TestLongNamesDiffer checks that a person can tell two jobs apart whose long names differ only at their end.
 func TestLongNamesDiffer(t *testing.T) {
-	m := newModel(t.Context(), nil, "")
+	m := newModel(t.Context(), nil)
 	m.w, m.h = 100, 40
 	var jobs []kiln.JobNow
 	for _, end := range []string{"ansi", "term"} {
@@ -124,7 +124,7 @@ func TestLongTextScrolls(t *testing.T) {
 // TestQuestionFits checks that a person reads what y would delete, and that the board waits for it, however long the
 // job's name is.
 func TestQuestionFits(t *testing.T) {
-	m := newModel(t.Context(), nil, "")
+	m := newModel(t.Context(), nil)
 	m.w, m.h = 80, 24
 	job := kiln.Job{ID: "deps-go-github-com-charmbracelet-x-ansi", State: kiln.Ready}
 	next, _ := m.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{{Job: job}}}})
