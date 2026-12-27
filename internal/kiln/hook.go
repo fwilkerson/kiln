@@ -1,12 +1,14 @@
 package kiln
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -15,6 +17,9 @@ import (
 
 // died is the event that a job's tab gives kiln itself, once Claude Code failed there.
 const died = `{"hook_event_name": "Died"}`
+
+// taskEnd matches the start of the prompt that tells a session which of its background work ended, and how.
+var taskEnd = regexp.MustCompile(`^<task-notification>\s*<task-id>([^<]+)</task-id>(?s:.*?)<status>([^<]+)</status>`)
 
 // hookEvent holds what kiln reads of an event that Claude Code gives a hook:
 // https://code.claude.com/docs/en/hooks
@@ -25,10 +30,17 @@ type hookEvent struct {
 	Prompt  string `json:"prompt"`
 	Reason  string `json:"reason"`
 	Error   string `json:"error"`
+	Agent   string `json:"agent_id"` // the agent that the event is of, and "" for the session itself
 	Tool    string `json:"tool_name"`
 	Input   struct {
 		Skill string `json:"skill"`
 	} `json:"tool_input"`
+	Result struct {
+		Status     string `json:"status"`
+		Background bool   `json:"background"`
+		Agent      string `json:"agentId"`
+		Workflow   string `json:"taskId"`
+	} `json:"tool_response"`
 	Said  string `json:"last_assistant_message"`
 	Tasks []task `json:"background_tasks"`
 }
@@ -59,8 +71,12 @@ type toolReply struct {
 }
 
 // hears is whether an event is of the job's own session. A session may start another Claude Code in its tab, such as to
-// try a plugin. That one gives kiln its events for the same job.
+// try a plugin. That one gives kiln its events for the same job, and so does each agent of the session.
 func (j *Job) hears(e hookEvent) bool {
+	if e.Agent != "" {
+		return false
+	}
+
 	if e.Name == "SessionStart" {
 		return j.Starts || j.Session == "" || e.Source != "startup"
 	}
@@ -97,27 +113,20 @@ func (r *Repo) Hook(ctx context.Context, id string, in io.Reader, out io.Writer)
 
 	switch e.Name {
 	case "Stop":
-		return r.stop(ctx, id, e, out)
+		return r.stop(ctx, b.Jobs[id], e, out)
 	case "PreToolUse":
 		return r.early(ctx, b.Jobs[id], e, out)
 	}
 
-	c, err := r.Config(ctx)
+	review, err := r.reviewed(ctx, id, e)
 	if err != nil {
 		return err
-	}
-
-	if e.Name == "PostToolUse" {
-		// Once a job's work landed, its session may review that again. This says nothing of the work that follows.
-		if ahead, err := git(ctx, r.Top, "rev-list", "-1", trunkRef+".."+ref(id)); err != nil || ahead == "" {
-			return err
-		}
 	}
 
 	return r.update(ctx, func(b *book) error {
 		j, err := b.job(id)
 		if err == nil {
-			b.heard(j, e, c)
+			b.heard(j, e, review)
 		}
 
 		if err == nil && e.Name == "SessionStart" && block != "" {
@@ -191,6 +200,22 @@ func (r *Repo) early(ctx context.Context, j *Job, e hookEvent, out io.Writer) er
 	return json.NewEncoder(out).Encode(reply)
 }
 
+// reviewed is whether an event is of a review of a job's work. Once that landed, the session may review it again. This
+// says nothing of the work that follows.
+func (r *Repo) reviewed(ctx context.Context, id string, e hookEvent) (bool, error) {
+	if e.Name != "PostToolUse" {
+		return false, nil
+	}
+
+	c, err := r.Config(ctx)
+	if err != nil || !e.reviews(c) {
+		return false, err
+	}
+
+	ahead, err := git(ctx, r.Top, "rev-list", "-1", trunkRef+".."+ref(id))
+	return ahead != "", err
+}
+
 // still has a session end the commands that it no longer needs, since kiln judges its work only once none runs. A
 // server never ends by itself. still says so once, as the session may well wait for a command.
 func (r *Repo) still(ctx context.Context, id string, running []task) (tell string, err error) {
@@ -216,10 +241,11 @@ func (r *Repo) still(ctx context.Context, id string, running []task) (tell strin
 }
 
 // stop answers the end of a session's turn: it lands the work, or says what is missing.
-func (r *Repo) stop(ctx context.Context, id string, e hookEvent, out io.Writer) error {
+func (r *Repo) stop(ctx context.Context, j *Job, e hookEvent, out io.Writer) error {
+	id := j.ID
 	running := slices.DeleteFunc(e.Tasks, func(t task) bool { return t.Status != "running" })
-	if slices.ContainsFunc(running, func(t task) bool { return t.Type != "shell" }) {
-		return nil // the turn goes on once its workflow ends
+	if len(j.Unheard) > 0 || slices.ContainsFunc(running, func(t task) bool { return t.Type != "shell" }) {
+		return nil // the turn goes on once the session hears that its workflow ended
 	}
 
 	var tell string
@@ -245,8 +271,7 @@ func (r *Repo) stop(ctx context.Context, id string, e hookEvent, out io.Writer) 
 		return err
 	}
 
-	j, err := b.job(id)
-	if err != nil {
+	if j, err = b.job(id); err != nil {
 		return err
 	}
 
@@ -283,14 +308,22 @@ func (r *Repo) unborn(said string) string {
 	return "its session did not start. Its tab showed:\n\n" + Fence("text", tail(said, 20))
 }
 
-// heard notes what a session's event says of its job.
-func (b *book) heard(j *Job, e hookEvent, c Config) {
+// heard notes what a session's event says of its job. review is whether the event is of a review of the job's work.
+func (b *book) heard(j *Job, e hookEvent, review bool) {
 	switch e.Name {
 	case "SessionStart":
 		j.Session, j.Starts = e.Session, false
+		if e.Source != "compact" {
+			j.Unheard = nil // what ran in the background is gone, and nobody will hear of it
+		}
 	case "UserPromptSubmit":
 		// Claude Code tells a session by a prompt too that its background work ended.
 		if strings.HasPrefix(e.Prompt, "<task-notification>") {
+			if end := taskEnd.FindStringSubmatch(e.Prompt); end != nil {
+				j.Reviewed = j.Reviewed || j.Unheard[end[1]] && end[2] == "completed"
+				delete(j.Unheard, end[1])
+			}
+
 			return
 		}
 
@@ -303,9 +336,16 @@ func (b *book) heard(j *Job, e hookEvent, c Config) {
 			b.to(j, Working, "", "")
 		}
 	case "PostToolUse":
-		if e.reviews(c) {
-			j.Reviewed = true
+		if !e.Result.Background && e.Result.Status != "async_launched" {
+			j.Reviewed = j.Reviewed || review
+			return
 		}
+
+		if j.Unheard == nil {
+			j.Unheard = map[string]bool{}
+		}
+
+		j.Unheard[cmp.Or(e.Result.Workflow, e.Result.Agent)] = review
 	case "StopFailure":
 		j.Note = "Claude Code: " + span(e.Error)
 	case "SessionEnd":

@@ -555,7 +555,7 @@ func put(t *testing.T, dir, name, text string) {
 	}
 }
 
-// review notes that the project's review ran on a job's work.
+// review notes that a job's session has what the project's review found.
 func review(t *testing.T, r *Repo, job string) {
 	t.Helper()
 	if err := r.update(t.Context(), func(b *book) error { b.Jobs[job].Reviewed = true; return nil }); err != nil {

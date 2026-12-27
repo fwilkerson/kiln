@@ -150,6 +150,73 @@ func TestHookRefusesAnEarlyReview(t *testing.T) {
 	}
 }
 
+// TestHookWaitsUntilTheSessionHears checks that work is judged only once its session has heard from each agent and
+// workflow that it started. A review counts only once the session has what it found. Claude Code no longer names an
+// agent that ended, also where the session has yet to hear so.
+func TestHookWaitsUntilTheSessionHears(t *testing.T) {
+	t.Parallel()
+	const (
+		stop   = `"Stop"`
+		skill  = `"PostToolUse","tool_name":"Skill","tool_input":{"skill":"code-review"}`
+		review = skill + `,"tool_response":{"status":"forked","background":true,"agentId":"a1"}`
+		agent  = `"PostToolUse","tool_name":"Agent","tool_response":{"status":"async_launched","agentId":"a2"}`
+		flow   = `"PostToolUse","tool_name":"Workflow","tool_response":{"status":"async_launched","taskId":"w3"}`
+	)
+	ended := func(id, status string) string {
+		return `"UserPromptSubmit","prompt":"<task-notification>\n<task-id>` + id + `</task-id>\n<status>` + status +
+			`</status>\n<result>Two <status>completed</status> tasks.</result>\n</task-notification>"`
+	}
+
+	for _, c := range []struct {
+		name   string
+		events []string
+		lands  bool
+		tells  bool // whether the session is told that it owes a review
+	}{
+		{"a review here", []string{skill, stop}, true, false},
+		{"another skill", []string{strings.Replace(skill, "code-review", "simplify", 1), stop}, false, true},
+		{"a review that the session has not heard from", []string{review, stop}, false, false},
+		{"one that it has", []string{review, stop, ended("a1", "completed"), stop}, true, false},
+		{"one that was stopped", []string{review, ended("a1", "killed"), stop}, false, true},
+		{"one that a closed tab ended", []string{review, `"SessionStart","source":"resume"`, stop}, false, true},
+		{"one that goes on as the session is compacted", []string{review, `"SessionStart","source":"compact"`, stop},
+			false, false},
+		{"one that an agent of the session ran", []string{skill + `,"agent_id":"a4"`, stop}, false, true},
+		{"an agent", []string{skill, agent, stop}, false, false},
+		{"an agent of an agent", []string{skill, agent + `,"agent_id":"a4"`, stop}, true, false},
+		{"an agent that is done", []string{skill, agent, ended("a2", "completed"), stop}, true, false},
+		{"a workflow beside an agent that is done", []string{skill, agent, flow, ended("a2", "completed"), stop}, false,
+			false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r, id := shop(t, Config{Gate: []string{"true"}, Review: "/code-review"}, "")
+			commit(t, r.Tree(id), fixed)
+			var out bytes.Buffer
+			for _, event := range c.events {
+				out.Reset()
+				in := strings.NewReader(`{"hook_event_name":` + event + "}")
+				if err := r.Hook(t.Context(), id, in, &out); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			j, err := r.Job(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if lands := j.State == Landed; lands != c.lands || !lands && j.State != Working {
+				t.Errorf("the job is %s, want it to land: %t", j.State, c.lands)
+			}
+
+			if tells := strings.Contains(out.String(), `"decision":"block"`); tells != c.tells {
+				t.Errorf("kiln answers %q, want it to ask for the review: %t", out.String(), c.tells)
+			}
+		})
+	}
+}
+
 // TestMain is kiln where kiln has itself started, since here that is this test. It ticks as launchd has it do, and ends
 // at once where it would close a tab later.
 func TestMain(m *testing.M) {

@@ -131,7 +131,7 @@ func TestFirst(t *testing.T) {
 	}
 }
 
-// TestReview checks that a session is asked for the review that kiln.json names, and that kiln knows it once it ran.
+// TestReview checks that a session is asked for the review that kiln.json names.
 func TestReview(t *testing.T) {
 	c := Config{Review: "/code-review medium"}
 	build, fix := Job{From: "checkout", Spec: true}, Job{From: "bugs"}
@@ -142,19 +142,6 @@ func TestReview(t *testing.T) {
 
 	if got, want := askReview(c, "abc", build), specs+"/checkout.md"; !strings.Contains(got, want) {
 		t.Errorf("a build is told %q, want its spec %s in it", got, want)
-	}
-
-	for _, c2 := range []struct {
-		tool, skill string
-		reviewed    bool
-	}{{"Skill", "code-review", true}, {"Skill", "simplify", false}, {"Bash", "", false}} {
-		e := hookEvent{Name: "PostToolUse", Tool: c2.tool}
-		e.Input.Skill = c2.skill
-		job := new(Job)
-		new(book).heard(job, e, c)
-		if job.Reviewed != c2.reviewed {
-			t.Errorf("after %s %s, reviewed is %t, want %t", c2.tool, c2.skill, job.Reviewed, c2.reviewed)
-		}
 	}
 }
 

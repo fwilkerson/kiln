@@ -277,8 +277,8 @@ func (r *Repo) judge(ctx context.Context, j *Job, said string) (verdict, error) 
 	}
 
 	if j.owesReview(c, m) {
-		return verdict{state: Stuck, note: "no review of its work ran", tell: "This work has not landed, since `" +
-			c.Review + "` has not run on it. The developer asks for that review in .kiln/kiln.json."}, nil
+		return verdict{state: Stuck, note: "it has no review of its work", tell: "This work has not landed, since you have " +
+			"no findings of `" + c.Review + "` on it. The developer asks for that review in .kiln/kiln.json."}, nil
 	}
 
 	unlock, err := r.claim(ctx, "land.lock", "the landing of "+j.ID)

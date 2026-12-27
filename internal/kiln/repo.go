@@ -9,7 +9,8 @@
 //
 // Claude Code runs [Repo.Hook] at that moment, since kiln's plugin holds a Stop hook. The session still has all it
 // learned, so it takes up a failure where it stands. It asks the developer in its own tab, and waits there. A review
-// that the session starts before its work is committed is refused at once, by a PreToolUse hook.
+// that the session starts before its work is committed is refused at once, by a PreToolUse hook. While the session has
+// yet to hear from an agent or a workflow of its own, such as that review, its turn is not over.
 //
 //	repo, err := kiln.Open(ctx, ".")
 //	job, err := repo.Build(ctx, "checkout") // a session starts on .kiln/specs/checkout.md
