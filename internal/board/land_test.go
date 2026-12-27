@@ -19,27 +19,29 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/fwilkerson/kiln/internal/claude"
+	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/plugin"
 )
 
 // playRex stands in for rex. Each tab has a folder, which holds open while the tab is. It holds works while the tab's
 // session does, what stands in its input, and what it was told last. Nothing can be sent there while it holds deaf.
-const playRex = `#!/bin/sh
+var playRex = `#!/bin/sh
 cd "$(dirname "$0")" || exit 1
-rule=────────────────────
 all() {
 	sep=[
 	for tab in block:*; do
 		[ -e "$tab/open" ] || continue
 		state=idle
 		[ ! -e "$tab/works" ] || state=working
-		printf '%s{"block": "%s", "records": [{"app": "claude-code", "state": "%s"}]}' "$sep" "$tab" "$state"
+		printf '%s{"block": "%s", "records": [{"app": "` + claude.App + `", "state": "%s"}]}' "$sep" "$tab" "$state"
 		sep=,
 	done
 	[ "$sep" = [ ] || echo ]
 }
-screen() { printf 'the screen of the session\n%s\n❯ %s\n%s\n' $rule "$(cat "$1/input" 2>/dev/null)" $rule; }
+screen() { printf 'the screen of the session
+` + claudetest.Input("%s") + `' "$(cat "$1/input" 2>/dev/null)"; }
 clear() { echo false; }
 case "$1" in
 new) mkdir -p "block:$2"; : >"block:$2/open"; : >"block:$2/works"; echo "{\"block_ids\": [\"block:$2\"]}" ;;
@@ -150,7 +152,7 @@ func TestAQuestionAfterALandingWaits(t *testing.T) {
 	t.Parallel()
 	for name, more := range map[string]func(*shop){
 		"words in its tab": func(s *shop) {
-			s.hook(map[string]string{"hook_event_name": "UserPromptSubmit", "prompt": "Also wrap gifts."})
+			s.hook(claudetest.Tells("Also wrap gifts."))
 		},
 		"a changed spec": func(s *shop) {
 			s.change("docs: ask for gifts", map[string]string{theSpec: "# Checkout, with gifts\n"})
@@ -167,7 +169,7 @@ func TestAQuestionAfterALandingWaits(t *testing.T) {
 			s.commit("feat: list carts", map[string]string{"cart.go": "package cart\n"})
 			s.turn()
 			more(s)
-			s.hook(map[string]string{"hook_event_name": "Stop", "last_assistant_message": "Paper or ribbon?"})
+			s.hook(claudetest.Stops("Paper or ribbon?"))
 			s.later()
 			s.look()
 			if err := s.repo.Settle(t.Context()); err != nil {
@@ -543,7 +545,7 @@ func TestMain(m *testing.M) {
 func TestNoAcceptOutlivesItsLanding(t *testing.T) {
 	t.Parallel()
 	wait := func(s *shop) {
-		s.hook(map[string]string{"hook_event_name": "UserPromptSubmit", "prompt": "kiln: do not land this"})
+		s.hook(claudetest.Tells("kiln: do not land this"))
 	}
 
 	refused := func(s *shop) {
@@ -1096,15 +1098,10 @@ func (s *shop) holds(commit, file, text string) bool {
 	return strings.Contains(s.git("show", commit+":"+file), text)
 }
 
-func (s *shop) hook(event map[string]string) string {
+func (s *shop) hook(event claudetest.Event) string {
 	s.Helper()
-	text, err := json.Marshal(event)
-	if err != nil {
-		s.Fatal(err)
-	}
-
 	var out bytes.Buffer
-	if err := s.repo.Hook(s.Context(), s.job, bytes.NewReader(text), &out); err != nil {
+	if err := s.repo.Hook(s.Context(), s.job, strings.NewReader(event.String()), &out); err != nil {
 		s.Fatal(err)
 	}
 
@@ -1194,7 +1191,7 @@ func (s *shop) press(key string) {
 // prompt has the session take what it was told.
 func (s *shop) prompt() {
 	s.Helper()
-	s.hook(map[string]string{"hook_event_name": "UserPromptSubmit", "prompt": s.told()})
+	s.hook(claudetest.Tells(s.told()))
 }
 
 // put writes files in a checkout. It deletes those with no text.
@@ -1247,7 +1244,7 @@ func (s *shop) turn() string {
 		s.Fatal(err)
 	}
 
-	return s.hook(map[string]string{"hook_event_name": "Stop", "last_assistant_message": "Carts are listed."})
+	return s.hook(claudetest.Stops("Carts are listed."))
 }
 
 // build is a shop where a session builds a spec.

@@ -32,9 +32,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/ask"
 )
 
-// ClaudeCode is the App of a tab where Claude Code runs.
-const ClaudeCode = "claude-code"
-
 // serve is a script that answers the requests of [Server], as package ask has it. Where Rex refuses or does not answer,
 // the script ends with Rex's error, and the next request starts it again.
 const serve = `
@@ -184,7 +181,7 @@ type Program struct {
 	Block string
 	// Place is the ID of the Rex session that the tab is in.
 	Place string
-	// App names a program that reports its status, such as [ClaudeCode].
+	// App names a program that reports its status, such as "claude-code".
 	App string
 	// Dir is the folder that the program works in, or "" where Rex cannot tell.
 	Dir string
@@ -381,20 +378,11 @@ func Open(ctx context.Context, tab Tab) (block string, err error) {
 	return block, err
 }
 
-// Paste pastes text into the tab, as the developer would, and returns once a return can follow. Claude Code takes some
-// keys that are typed, such as a digit, for an answer to what it asks. What is pasted stays text.
+// Paste pastes text into the tab, as the developer would. A program may take a key that is typed, such as a digit, for
+// an answer to what it asks. What is pasted stays text.
 func Paste(ctx context.Context, block, text string) error {
-	if _, err := run(ctx, "send", "-s", block, "-b", block, pasteStart+text+pasteEnd); err != nil {
-		return err
-	}
-
-	// Claude Code takes a return that arrives with the text for a line break in it.
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(200 * time.Millisecond):
-		return nil
-	}
+	_, err := run(ctx, "send", "-s", block, "-b", block, pasteStart+text+pasteEnd)
+	return err
 }
 
 // Text returns all that the tab showed, without colors.
@@ -488,7 +476,7 @@ func session(ctx context.Context, target string) (place, error) {
 	return s, err
 }
 
-// spaced writes spaces where a program moved the cursor over them, as Claude Code does. Text that is cut or put beside
+// spaced writes spaces where a program moved the cursor over them. Text that is cut or put beside
 // other text would lose them.
 func spaced(text string) string {
 	return forward.ReplaceAllStringFunc(text, func(move string) string {

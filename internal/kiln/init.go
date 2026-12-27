@@ -16,11 +16,12 @@ import (
 	"golang.org/x/mod/semver"
 
 	"github.com/fwilkerson/kiln/internal/ask"
+	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/plugin"
 )
 
-// pluginDir is where Claude Code loads a plugin from with nothing to install.
-const pluginDir = ".claude/skills/kiln"
+// pluginDir holds kiln's plugin for Claude Code.
+const pluginDir = claude.Skills + "/kiln"
 
 // stamp holds the version of the kiln that wrote a plugin. kiln's own repository makes the plugin from its source, and
 // so the stamp there is fromSource. A kiln that differs from what main holds there is the older one.

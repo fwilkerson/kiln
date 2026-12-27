@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
@@ -28,56 +29,20 @@ const (
 	// settles is how long a landed job's tab stays open, for whoever is reading it. A job that is just starting has no
 	// tab for a moment either.
 	settles = time.Minute
+	// goesOn is how long a session may take to tell kiln of words that it got.
+	goesOn = 5 * time.Second
+	// starts is goesOn for a session that has to start first.
+	starts = 20 * time.Second
 	// voice starts each message that kiln itself writes to a session. All others are a person's words, so it is nothing
 	// that a person would type, as they may "kiln: do not land this".
 	voice  = "This is kiln, and not the developer: "
 	cutOff = voice + "You were cut off. Go on from where you stopped."
-	// submits is the choice of a question's last step that sends off the answers.
-	submits = "Submit answers"
 	// saidMore is why accepted work did not land, until the session ends its turn.
 	saidMore = "you told its session more, so what you accepted did not land"
 )
 
-// drawn is the most that Claude Code may take to show what a key or a paste did. A test shortens it.
-var drawn = time.Second
-
-// ruler matches the line across the whole tab that Claude Code draws above a question, and below it around the input.
-// Rules within a question are indented. inputTop matches the one above the input, which may also hold how many lines
-// are scrolled out of it, and the name of the session. That one stays on the screen below a question too.
-var (
-	ruler    = regexp.MustCompile(`(?m)^[─▔]{10,}$`)
-	inputTop = regexp.MustCompile(`^(?:─{10,}|─{3,} .* ─+)$`)
-)
-
-// suggested matches what Claude Code itself suggests in an input that is empty, which it draws dim. scrolled matches
-// the line above an input that shows only the end of its text, and folded what stands there for a long paste.
-var (
-	suggested = regexp.MustCompile(`\x1b\[2m[^\n]*?\x1b\[0m`)
-	scrolled  = regexp.MustCompile(`^─{3,} ↑ \d+ more `)
-	folded    = regexp.MustCompile(`\[Pasted text #\d+`)
-)
-
-// mark matches a line that Claude Code marks, as the choice of a question that a return would take. choice matches what
-// stands between the mark and the text of a numbered answer.
-var (
-	mark   = regexp.MustCompile(`(?m)^[ \t]*❯`)
-	choice = regexp.MustCompile(`^ \d+\. (?:\[.\] )?`)
-)
-
-// next matches the line that goes on from a part with several choices, where a return would take it.
-var next = regexp.MustCompile(`(?m)^ *❯ +Next$`)
-
 // report matches the path of a report.
 var report = regexp.MustCompile(`^` + reports + `/[^/\n]+\.md$`)
-
-// firstChoice matches the first of a question's numbered answers.
-var firstChoice = regexp.MustCompile(`(?m)^[ ❯]*1\. `)
-
-// submitStep matches the last step of a question in Claude Code, where the screen ends with it. One paragraph on the
-// keys follows it, and the line with the name of a session that has one.
-var submitStep = regexp.MustCompile(
-	`^1\. Submit answers[ \t\r]*\n[ \t❯]*2\. Cancel[ \t\r]*\n[ \t\r]*\n(?:[ \t\r]*[^\s][^\n]*\n?)*` +
-		`\s*(?:─{10,} .* ─+\s*)?$`)
 
 var unsafe = regexp.MustCompile(`[^a-z0-9]+`)
 
@@ -86,13 +51,6 @@ var nameable = regexp.MustCompile(`^[\pL\pM\pN_-]+(\.[\pL\pM\pN_-]+)*$`)
 
 // errUnread is why kiln does not delete a file that main holds in another version than the session read.
 var errUnread = errors.New("its session has not read what main holds")
-
-// field is where a session takes words: its input, or the marked choice of a question.
-type field struct {
-	text  string
-	input bool
-	cut   bool // whether text does not show all that the input holds
-}
 
 // first is what a session is told as its tab opens: the job, where the session never started, and otherwise words.
 func (j *Job) first(words string) string {
@@ -351,46 +309,18 @@ func (r *Repo) Job(id string) (Job, error) {
 	return *j, nil
 }
 
-// Press presses a key in a session's tab, such as "2" for the second answer to a question. It returns once the tab
-// shows what the key did.
-//
-// asked is what the session asked when the developer chose the key, and saw is what [Repo.Screen] returned then. The
-// key must not answer anything else that the session asks by now. Its status says so before its screen does, but does
-// not tell two parts of a question apart. So both have to be as they were.
+// Press presses a key in a session's tab, as [claude.Press] does. saw is what [Repo.Screen] returned as the developer
+// chose the key.
 func (r *Repo) Press(ctx context.Context, block, key string, asked rex.Status, saw string) error {
-	p, err := r.claude(ctx, block)
-	if err != nil {
-		return err
-	}
-
-	screen, err := r.rex.Screen(ctx, block)
-	if err != nil {
-		return err
-	}
-
-	shown := Question(saw)
-	if p.State != rex.Blocked || !p.Same(asked) || shown == "" || Question(screen) != shown {
-		return errors.New("the session no longer asks what the board showed, so the key was not sent")
-	}
-
-	if err := rex.Key(ctx, block, key); err != nil {
-		return err
-	}
-
-	r.moves(ctx, block, shown)
-	return nil
+	return claude.Press(ctx, r.rex, block, key, asked, saw)
 }
 
 // Say sends the developer's words to the session of a job, and opens its tab again if it was closed. id may be a
 // session's tab too. A session that asks a question takes the words for the answer. Say fails where the session shows
 // something that takes no words, such as a permission to give.
 func (r *Repo) Say(ctx context.Context, id, words string) error {
-	if strings.TrimSpace(words) == "" {
-		return errors.New("there are no words to send") // return alone would pick a choice
-	}
-
 	if rex.IsBlock(id) {
-		return r.tell(ctx, id, words)
+		return claude.Say(ctx, r.rex, id, words)
 	}
 
 	b, err := r.read()
@@ -403,10 +333,10 @@ func (r *Repo) Say(ctx context.Context, id, words string) error {
 		return err
 	}
 
-	limit := 5 * drawn
-	err = r.tell(ctx, j.Block, words)
+	limit := goesOn
+	err = claude.Say(ctx, r.rex, j.Block, words)
 	if errors.Is(err, rex.ErrGone) {
-		limit = 20 * drawn // Claude Code has to start first
+		limit = starts
 		err = r.open(ctx, j, words)
 	}
 
@@ -455,21 +385,6 @@ func (r *Repo) Settle(ctx context.Context) error {
 
 // Tree is the job's worktree.
 func (r *Repo) Tree(id string) string { return filepath.Join(r.Top, work, id) }
-
-// answer presses return on a question, and returns once the tab shows what that did, or soon after.
-func (r *Repo) answer(ctx context.Context, block string) error {
-	screen, err := r.rex.Screen(ctx, block)
-	if err != nil {
-		return err
-	}
-
-	if err := rex.Key(ctx, block, "enter"); err != nil {
-		return err
-	}
-
-	r.moves(ctx, block, Question(screen))
-	return nil
-}
 
 // approve commits a spec as the main checkout holds it, unless main holds that.
 func (r *Repo) approve(ctx context.Context, spec, file string) error {
@@ -539,26 +454,6 @@ func (r *Repo) checkout(ctx context.Context, id string) error {
 
 	_, err := git(ctx, r.Top, "worktree", "add", "--force", "-B", "kiln/"+id, r.Tree(id), at)
 	return err
-}
-
-// claude returns what Claude Code says in a tab. Once it has ended there, a shell may be left, which would run what
-// kiln types.
-func (r *Repo) claude(ctx context.Context, block string) (rex.Program, error) {
-	programs, err := r.rex.All(ctx)
-	if err != nil {
-		return rex.Program{}, err
-	}
-
-	at := slices.IndexFunc(programs, func(p rex.Program) bool { return p.Block == block })
-	if at < 0 {
-		return rex.Program{}, rex.ErrGone
-	}
-
-	if programs[at].App != rex.ClaudeCode {
-		return rex.Program{}, errors.New("no Claude Code runs in that tab")
-	}
-
-	return programs[at], nil
 }
 
 // clear deletes the worktree of a job, or what is left of it, and has git forget it.
@@ -745,17 +640,6 @@ func (r *Repo) landWithout(ctx context.Context, tree, file, why string) (landed 
 	return landed, err
 }
 
-// moves returns once a tab no longer shows a question, or soon after. The key that leads on from it has arrived by
-// then, so a look that fails is no error.
-func (r *Repo) moves(ctx context.Context, block, shown string) {
-	for start := time.Now(); time.Since(start) < drawn; {
-		time.Sleep(50 * time.Millisecond)
-		if screen, err := r.rex.Screen(ctx, block); err != nil || Question(screen) != shown {
-			return
-		}
-	}
-}
-
 // open opens a tab for a job, and starts its session there or goes on with it. Another kiln may have opened it since
 // the caller looked. Then the session there gets the words.
 func (r *Repo) open(ctx context.Context, j *Job, words string) error {
@@ -789,7 +673,7 @@ func (r *Repo) open(ctx context.Context, j *Job, words string) error {
 			return nil
 		}
 
-		return r.tell(ctx, j.Block, words)
+		return claude.Say(ctx, r.rex, j.Block, words)
 	}
 
 	if err := r.checkout(ctx, j.ID); err != nil {
@@ -820,12 +704,8 @@ func (r *Repo) open(ctx context.Context, j *Job, words string) error {
 		return err
 	}
 
-	// By REX_BLOCK, a hook of Rex tells each Claude Code session to rename the Rex session, and rex finds the one to
-	// rename. That one is the developer's, or is shared with other jobs. So Claude Code does not get to know its tab.
-	// [Repo.Hook] tells the session's own shell, where rex would otherwise act on a tab of the developer's.
 	tab := rex.Tab{Place: place, Label: j.ID, Dir: r.Tree(j.ID),
-		Command: `PATH="${KILN%/*}:$PATH"; KILN_BLOCK="$REX_BLOCK"; export PATH KILN_BLOCK; unset REX_BLOCK; (` +
-			c.Session + "\n) || echo '" + died + `' | "$KILN" hook`,
+		Command: claude.InTab(c.Session),
 		Env: map[string]string{"KILN": self, "KILN_REPO": r.Top, "KILN_JOB": j.ID, "KILN_TITLE": j.ID,
 			"KILN_AGENT": j.Agent, "KILN_EFFORT": r.effort(ctx, j.Agent), "KILN_SESSION": j.Session, "KILN_PROMPT": j.first(words)}}
 	// Once Rex has opened the tab, the book has to say so, even where the developer stops this kiln.
@@ -1030,109 +910,6 @@ func (r *Repo) start(ctx context.Context, j Job, review bool) (*Job, error) {
 	return &j, nil
 }
 
-// step presses what leads on from a part of a question, where words name just that. It is Next below several choices,
-// or Submit answers on the last step. Whoever answered each part by words could not send the answers off otherwise.
-func (r *Repo) step(ctx context.Context, block, words string) (pressed bool, err error) {
-	key := ""
-	var shows func(question string) bool
-	switch words = strings.TrimSpace(words); {
-	case strings.EqualFold(words, submits):
-		key, shows = "1", Submits
-	case strings.EqualFold(words, "Next"):
-		key, shows = "enter", next.MatchString
-	default:
-		return false, nil
-	}
-
-	p, err := r.claude(ctx, block)
-	if err != nil {
-		return false, err
-	}
-
-	screen, err := r.rex.Screen(ctx, block)
-	if err != nil || p.State != rex.Blocked || p.Kind != rex.Question || !shows(Question(screen)) {
-		return false, err
-	}
-
-	return true, r.Press(ctx, block, key, p.Status, screen)
-}
-
-// takes returns the field of a session, and whether it takes words. The status says that a session asks before the
-// screen does, so the two have to agree.
-func (r *Repo) takes(ctx context.Context, block string) (f field, ok bool, err error) {
-	p, err := r.claude(ctx, block)
-	if err != nil {
-		return field{}, false, err
-	}
-
-	screen, err := r.rex.Screen(ctx, block)
-	if err != nil {
-		return field{}, false, err
-	}
-
-	f, ok = fieldOf(suggested.ReplaceAllString(screen, ""))
-	if p.State == rex.Blocked {
-		return f, ok && p.Kind == rex.Question && !f.input, nil
-	}
-
-	return f, ok && f.input, nil
-}
-
-// tell sends words to a session's tab. A return may also allow a command, submit the answers to a question or pick from
-// a menu. So tell presses it only once the screen shows that it sends the words.
-func (r *Repo) tell(ctx context.Context, block, words string) error {
-	if pressed, err := r.step(ctx, block, words); err != nil || pressed {
-		return err
-	}
-
-	was, ok, err := r.takes(ctx, block)
-	if err != nil {
-		return err
-	}
-
-	if !ok {
-		return errors.New("the session shows something that takes no words, such as a permission to give: " +
-			"see to that first. The last step of a question takes only these: " + submits)
-	}
-
-	if was.cut {
-		return errors.New("the session's input holds a long text already: send or clear that in its tab first")
-	}
-
-	if was.input && strings.HasPrefix(strings.TrimSpace(words), "!") {
-		return errors.New("Claude Code would run words that start with ! as a command: do that in its tab")
-	}
-
-	left := words
-	if was.input {
-		left = unsaid(words, was.text)
-	}
-
-	if left != "" {
-		if err := rex.Paste(ctx, block, left); err != nil {
-			return err
-		}
-	}
-
-	for start := time.Now(); time.Since(start) < drawn; time.Sleep(50 * time.Millisecond) {
-		now, ok, err := r.takes(ctx, block)
-		if err != nil {
-			return err
-		}
-
-		if ok && now.input == was.input && (left == "" || now.took(words, was)) {
-			if was.input {
-				return rex.Key(ctx, block, "enter")
-			}
-
-			return r.answer(ctx, block)
-		}
-	}
-
-	return errors.New("the session shows something that takes no words, so return was not pressed. " +
-		"Go to its tab, where your words may stand")
-}
-
 // vacate ends the Rex session that kiln made, once no tab is left in it. The caller holds tabs.lock, so that no tab is
 // about to open there.
 func (r *Repo) vacate(ctx context.Context) error {
@@ -1146,40 +923,6 @@ func (r *Repo) vacate(ctx context.Context) error {
 	}
 
 	return r.update(ctx, func(b *book) error { b.Place = ""; return nil })
-}
-
-// took is whether the field, which was another before a paste, holds the words now. The input may show only a part of
-// them, or a note in their place. A paste marks the choice that takes words, and that shows them whole.
-func (f field) took(words string, was field) bool {
-	if f.text == was.text || f.input {
-		return f.text != was.text
-	}
-
-	first, _, _ := strings.Cut(strings.TrimSpace(plain(words)), "\n\n")
-	return strings.Contains(squeezed(f.text), squeezed(first))
-}
-
-// Question is the part of a session's screen that asks, without colors, or "" where it shows no numbered answers. What
-// stands above it, such as how long a command has run, changes while the question stays.
-func Question(screen string) string {
-	text := strings.TrimSpace(plain(screen))
-	if rules := ruler.FindAllStringIndex(text, -1); len(rules) > 0 {
-		text = text[rules[len(rules)-1][1]:]
-	}
-
-	if !firstChoice.MatchString(text) {
-		return ""
-	}
-
-	return text
-}
-
-// Submits is whether a session's screen, without colors, ends with the last step of a question. That step only submits
-// the answers or cancels, so it drops words. The session's status names the question's first part throughout, so only
-// the screen tells.
-func Submits(screen string) bool {
-	at := strings.LastIndex(screen, "1. "+submits)
-	return at >= 0 && submitStep.MatchString(screen[at:])
 }
 
 // accepting is the lock that a kiln holds while it waits for the accepted work of a job to land.
@@ -1198,44 +941,6 @@ func askReview(c Config, base string, j Job) string {
 	return fmt.Sprintf("Once your work is committed, run the skill `%s` on it with the args `%s`. The developer asks "+
 		"for this review in .kiln/kiln.json. Fix what it finds, unless you know that a finding is wrong or not "+
 		"worth a change, and commit.", skill, args)
-}
-
-// fieldOf finds where a return would go on a session's screen. ok is false where that is no place for words, such as a
-// menu.
-func fieldOf(screen string) (f field, ok bool) {
-	lines := strings.Split(plain(screen), "\n")
-	end := len(lines) - 1
-	for end >= 0 && !ruler.MatchString(lines[end]) {
-		end--
-	}
-
-	top := end - 1
-	for top >= 0 && !inputTop.MatchString(lines[top]) {
-		top--
-	}
-
-	below := strings.Join(lines[end+1:], "\n")
-	marks := mark.FindAllStringIndex(below, -1)
-	// Below the input stands the developer's status line, which may start with the same sign.
-	if top >= 0 && !firstChoice.MatchString(below) {
-		text, open := strings.CutPrefix(strings.Join(lines[top+1:end], "\n"), "❯")
-		tail := scrolled.MatchString(lines[top])
-		if open || tail {
-			return field{text: strings.TrimSpace(text), input: true, cut: tail || folded.MatchString(text)}, true
-		}
-	}
-
-	if len(marks) == 0 || Submits(below) {
-		return field{}, false
-	}
-
-	marked := below[marks[len(marks)-1][1]:]
-	if at := choice.FindStringIndex(marked); at != nil {
-		marked, _, _ = strings.Cut(marked[at[1]:], "\n\n")
-		return field{text: marked}, true
-	}
-
-	return field{}, true // a line of a question without a number, such as the one that goes on
 }
 
 // howItLands is the part of a session's first message that tells what kiln does with its work, whatever agent it runs.
@@ -1271,16 +976,6 @@ func named(name string) error {
 	return nil
 }
 
-// plain is a screen without colors, and without the spaces that end its lines.
-func plain(screen string) string {
-	lines := strings.Split(Unstyled(screen), "\n")
-	for i := range lines {
-		lines[i] = strings.TrimRight(lines[i], " \t\r")
-	}
-
-	return strings.Join(lines, "\n")
-}
-
 // ref is the full name of a job's branch, which no tag can stand in for.
 func ref(id string) string { return "refs/heads/kiln/" + id }
 
@@ -1311,10 +1006,10 @@ func reread(rebase string, files ...string) string {
 }
 
 // slug makes a job's ID of a monitor's name and what it found. It keeps all of that, since only the check knows which
-// part tells one item from the next. An ID of more than 48 characters loses its middle, since Claude Code draws it into
-// a line that [submitStep] has to know. taken are the IDs in use.
+// part tells one item from the next. An ID that is longer than [claude.MaxName] loses its middle. taken are the IDs in
+// use.
 func slug(monitor, item string, taken func(id string) bool) string {
-	const half = 24
+	const half = claude.MaxName / 2
 	name := unsafe.ReplaceAllString(strings.ToLower(strings.TrimSuffix(item, ".md")), "-")
 	// The monitor bugs finds bugs/a-report.md, and one bugs in the name is enough.
 	name = strings.TrimPrefix(strings.Trim(name, "-"), monitor+"-")
@@ -1332,24 +1027,4 @@ func slug(monitor, item string, taken func(id string) bool) string {
 			return next
 		}
 	}
-}
-
-// squeezed is text without its spaces and line breaks, since Claude Code wraps what it shows.
-func squeezed(text string) string { return strings.Join(strings.Fields(text), "") }
-
-// unsaid is what is left of words after those that the input holds, where an earlier try pasted them and pressed no
-// return. Where the input holds anything else, that is all of them.
-func unsaid(words, held string) string {
-	held = squeezed(held)
-	for i := range words {
-		if squeezed(words[:i]) == held {
-			return words[i:]
-		}
-	}
-
-	if squeezed(words) == held {
-		return ""
-	}
-
-	return words
 }

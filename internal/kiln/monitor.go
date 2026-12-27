@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/fwilkerson/kiln/internal/plain"
 )
 
 const (
@@ -84,7 +86,7 @@ func (m Monitor) due(now time.Time, last Watch, jobs map[string]*Job) bool {
 // found splits what the check printed into pieces of work. It leaves out colors, and makes the rest valid UTF-8, which
 // the book can give back as it is.
 func (m Monitor) found(out string) []string {
-	out = strings.TrimSpace(Unstyled(strings.ToValidUTF8(out, string(utf8.RuneError))))
+	out = strings.TrimSpace(plain.Text(strings.ToValidUTF8(out, string(utf8.RuneError))))
 	if out == "" {
 		return nil
 	}
@@ -283,7 +285,7 @@ func parseMonitor(name, text string) (Monitor, error) {
 
 // tail returns the last lines of what a program printed, without colors, and at most 8,000 bytes of them.
 func tail(text string, lines int) string {
-	text = strings.TrimSpace(Unstyled(text))
+	text = strings.TrimSpace(plain.Text(text))
 	all := strings.Split(text, "\n")
 	text = strings.Join(all[max(0, len(all)-lines):], "\n")
 	return strings.ToValidUTF8(text[max(0, len(text)-8000):], "")

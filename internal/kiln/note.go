@@ -3,8 +3,6 @@ package kiln
 import (
 	"regexp"
 	"strings"
-
-	"github.com/charmbracelet/x/ansi"
 )
 
 // ticks matches the backticks that begin and end code in Markdown.
@@ -21,23 +19,6 @@ func Fence(language, text string) string {
 	}
 
 	return mark + language + "\n" + text + "\n" + mark
-}
-
-// Unstyled is what a program printed, without colors and other escape sequences. A sequence that has no end would hide
-// what follows it, so its line keeps all but the escape characters.
-func Unstyled(text string) string {
-	lines := strings.Split(text, "\n")
-	for i, l := range lines {
-		const end = "|"
-		bare, whole := strings.CutSuffix(ansi.Strip(l+end), end)
-		if !whole {
-			bare = strings.ReplaceAll(l, "\x1b", " ")
-		}
-
-		lines[i] = bare
-	}
-
-	return strings.Join(lines, "\n")
 }
 
 // quoted is a note that says what went wrong and quotes the error. Its first line holds the error's first line, since a

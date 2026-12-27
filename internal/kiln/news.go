@@ -8,10 +8,10 @@ import (
 	"maps"
 	"regexp"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
@@ -25,13 +25,6 @@ const (
 
 // digits differ from one failure of a check to the next for the same reason, as in a time or the number of a process.
 var digits = regexp.MustCompile(`[0-9]+`)
-
-// keysLine matches the last line of a question, on the keys that Claude Code takes there, and the name of the session
-// below it.
-var keysLine = regexp.MustCompile(`\n[^\n]*\besc to cancel\s*(?:─+ .* ─+\s*)?$`)
-
-// ticked matches what changes on the screen of a question while a person chooses.
-var ticked = regexp.MustCompile(`[✔☐☒❯←→]`)
 
 // eye looks at jobs once and again, for one who waits for news of them.
 type eye struct {
@@ -66,15 +59,13 @@ type shown struct {
 	part   string
 }
 
-// topic is what tells one need of a job from the next. For a question, it leaves out the answers, since those change
-// while the developer chooses.
+// topic is what tells one need of a job from the next.
 func (e Event) topic() string {
-	about := e.Note
-	if at := firstChoice.FindStringIndex(about); e.What == string(Asks) && at != nil {
-		about = about[:at[0]]
+	if e.What == string(Asks) {
+		return e.What + " " + claude.Topic(e.Note)
 	}
 
-	return e.What + " " + squeezed(ticked.ReplaceAllString(about, ""))
+	return e.What + " " + e.Note
 }
 
 // Events tells of each job that ends or needs the developer, and of each monitor that broke, until ctx ends. all has it
@@ -212,7 +203,7 @@ func (l *eye) read(ctx context.Context, j JobNow) shown {
 	last := l.shown[j.ID]
 	if last.part == "" || !last.status.Same(j.Live) || time.Since(last.at) >= steady {
 		screen, _ := l.repo.rex.Screen(ctx, j.Block) // the tab may have closed since
-		last = shown{at: time.Now(), status: j.Live, part: asked(screen)}
+		last = shown{at: time.Now(), status: j.Live, part: claude.Part(screen)}
 		l.shown[j.ID] = last
 	}
 
@@ -320,12 +311,6 @@ func after(log []Event, since time.Time) []Event {
 	}
 
 	return log[at:]
-}
-
-// asked is the part of a question that a session's screen shows, with its answers and without the keys. It is "" for a
-// screen that shows none.
-func asked(screen string) string {
-	return strings.TrimSpace(keysLine.ReplaceAllString(Question(screen), ""))
 }
 
 func newNews(since time.Time, all bool) *news {

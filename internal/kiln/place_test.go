@@ -4,6 +4,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/fwilkerson/kiln/internal/rex/rextest"
 )
 
 // TestNothingIsLeftInRex checks that kiln has the Rex session that it made end after the last tab in it closed, and
@@ -16,7 +18,7 @@ func TestNothingIsLeftInRex(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, id := repoWithJob(t)
-			log := fakeRex(t, `[ "$1" != clear ] || printf `+c.gone)
+			log := rextest.Fake(t, `[ "$1" != clear ] || printf `+c.gone)
 			err := r.update(t.Context(), func(b *book) error {
 				b.Jobs[id].Block, b.Place = "block:1", c.made
 				return nil
@@ -77,7 +79,7 @@ func TestPlace(t *testing.T) {
 		{"an empty session of kiln's", []string{far}, "session:made", "run -s session:made "},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			log := fakeRex(t, `case "$1 $3" in
+			log := rextest.Fake(t, `case "$1 $3" in
 "all "*) echo '[`+strings.Join(c.tabs, ",")+`]' ;;
 "session session:made") echo '{"session_id":"session:made"}' ;;
 session*) exit 3 ;;

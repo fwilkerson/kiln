@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 )
 
 // fixed is what a session does that fixes the bug of [repoWithJob].
@@ -170,11 +172,10 @@ func TestFinishLands(t *testing.T) {
 	}
 
 	// The developer has the session review what landed. That is no review of what it does next.
-	for _, name := range []string{"PreToolUse", "PostToolUse"} {
+	for _, event := range []claudetest.Event{claudetest.Tries("code-review"), claudetest.Uses("code-review")} {
 		var out bytes.Buffer
-		event := `{"hook_event_name":"` + name + `","tool_name":"Skill","tool_input":{"skill":"code-review"}}`
-		if err := r.Hook(t.Context(), job, strings.NewReader(event), &out); err != nil || out.Len() > 0 {
-			t.Errorf("kiln answers %s of a review of landed work with %q (%v)", name, out.String(), err)
+		if err := r.Hook(t.Context(), job, strings.NewReader(event.String()), &out); err != nil || out.Len() > 0 {
+			t.Errorf("kiln answers %s of a review of landed work with %q (%v)", event, out.String(), err)
 		}
 	}
 

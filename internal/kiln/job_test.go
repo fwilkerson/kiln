@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/fwilkerson/kiln/internal/rex/rextest"
 )
 
 // TestBuild checks that kiln build commits the spec, and nothing else that the developer has staged. The session runs
@@ -14,7 +16,7 @@ import (
 func TestBuild(t *testing.T) {
 	r, _ := shop(t, Config{Gate: []string{"true"}}, "")
 	commit(t, r.Top, map[string]string{pluginDir + "/agents/builder.md": "---\neffort: high\n---\nBuild it.\n"})
-	log := fakeRex(t, `case "$1" in session|send) exit 3 ;; run|new) echo '{"block_ids":["block:2"]}' ;; esac`)
+	log := rextest.Fake(t, `case "$1" in session|send) exit 3 ;; run|new) echo '{"block_ids":["block:2"]}' ;; esac`)
 	spec := specs + "/checkout.md"
 	put(t, r.Top, "mine.go", "package mine\n")
 	run(t, r.Top, "add", "mine.go")
@@ -163,7 +165,7 @@ func TestRevive(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			fakeRex(t, `case "$1" in session) `+c.inspect+` ;; run|new) echo '{"block_ids":["block:2"]}' ;; esac`)
+			rextest.Fake(t, `case "$1" in session) `+c.inspect+` ;; run|new) echo '{"block_ids":["block:2"]}' ;; esac`)
 			if err := r.revive(t.Context()); (err != nil) != (c.inspect == "exit 1") {
 				t.Errorf("revive returns %v", err)
 			}

@@ -10,10 +10,12 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/fwilkerson/kiln/internal/claude"
 )
 
 // rulesDirs hold the gate and what sessions are told. So a change there waits for the developer in each project.
-var rulesDirs = []string{".kiln", ".claude"}
+var rulesDirs = []string{".kiln", claude.Folder}
 
 // wholeModules has git tell of each submodule that moved, also where .gitmodules has it ignore that.
 const wholeModules = "--ignore-submodules=none"

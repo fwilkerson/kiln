@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
@@ -118,14 +119,12 @@ func TestSessionsStandWithTheJobs(t *testing.T) {
 // instead. A key may have led elsewhere since the board read the screen, so m works again after one.
 func TestTheSubmitStepTakesNoWords(t *testing.T) {
 	var calls []string
-	const step = "  ❯ 1. Submit answers\n    2. Cancel\n\n  enter to select · esc to cancel\n"
-	m := newModel(t.Context(), heard{calls: &calls, screen: step})
+	m := newModel(t.Context(), heard{calls: &calls, screen: claudetest.SubmitStep})
 	m.w, m.h = 80, 40
 	next, _ := m.took(looked{now: kiln.Now{Tabs: []kiln.TabNow{{Block: "block:1",
 		Live: rex.Status{State: rex.Blocked, Kind: rex.Question}}}}})
 	next, _ = next.Update(detailed{of: next.(model).rows[0],
-		text: "  \x1b[1m❯ 1. Submit answers\x1b[0m\n    2. Cancel\n\n  enter to select · esc to cancel\n\n\n" +
-			"────────── bugs-gone ─\n"})
+		text: claudetest.SubmitStep + "\n\n" + claudetest.Name("bugs-gone")})
 	m = next.(model)
 	if foot := ansi.Strip(m.foot()); strings.Contains(foot, "m words") || !strings.Contains(foot, "1 submit") ||
 		!strings.Contains(foot, "q quit") {

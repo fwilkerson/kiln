@@ -1,85 +1,33 @@
 package kiln
 
 import (
-	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
-// died is the event that a job's tab gives kiln itself, once Claude Code failed there.
-const died = `{"hook_event_name": "Died"}`
-
-// taskEnd matches the start of the prompt that tells a session which of its background work ended, and how.
-var taskEnd = regexp.MustCompile(`^<task-notification>\s*<task-id>([^<]+)</task-id>(?s:.*?)<status>([^<]+)</status>`)
-
-// hookEvent holds what kiln reads of an event that Claude Code gives a hook:
-// https://code.claude.com/docs/en/hooks
-type hookEvent struct {
-	Name    string `json:"hook_event_name"`
-	Session string `json:"session_id"`
-	Source  string `json:"source"` // what a session started from: startup, resume, clear, compact or fork
-	Prompt  string `json:"prompt"`
-	Reason  string `json:"reason"`
-	Error   string `json:"error"`
-	Agent   string `json:"agent_id"` // the agent that the event is of, and "" for the session itself
-	Tool    string `json:"tool_name"`
-	Input   struct {
-		Skill string `json:"skill"`
-	} `json:"tool_input"`
-	Result struct {
-		Status     string `json:"status"`
-		Background bool   `json:"background"`
-		Agent      string `json:"agentId"`
-		Resumed    string `json:"resumedAgentId"` // the agent that had ended, and goes on by a message
-		Workflow   string `json:"taskId"`
-	} `json:"tool_response"`
-	Said  string `json:"last_assistant_message"`
-	Tasks []task `json:"background_tasks"`
-}
-
-// hookReply is what kiln answers a Stop event. Block makes the session go on, with Reason as its next message. Message
-// is for the developer.
-type hookReply struct {
-	Decision string `json:"decision,omitempty"`
-	Reason   string `json:"reason,omitempty"`
-	Message  string `json:"systemMessage,omitempty"`
-}
-
-// task is work that a session has in the background, such as a workflow. A command is of the type shell.
-type task struct {
-	ID     string `json:"id"`
-	Type   string `json:"type"`
-	Status string `json:"status"`
-	About  string `json:"description"`
-}
-
-// toolReply is what kiln answers a PreToolUse event to refuse the tool. The session gets Reason as the tool's result.
-type toolReply struct {
-	Output struct {
-		Name     string `json:"hookEventName"`
-		Decision string `json:"permissionDecision"`
-		Reason   string `json:"permissionDecisionReason"`
-	} `json:"hookSpecificOutput"`
+// reviews is whether a skill is the project's review.
+func (c Config) reviews(skill string) bool {
+	review, _ := c.reviewer()
+	return skill != "" && skill == review
 }
 
 // hears is whether an event is of the job's own session. A session may start another Claude Code in its tab, such as to
 // try a plugin. That one gives kiln its events for the same job, and so does each agent of the session.
-func (j *Job) hears(e hookEvent) bool {
-	if e.Agent != "" {
+func (j *Job) hears(e claude.Event) bool {
+	if e.Agent {
 		return false
 	}
 
-	if e.Name == "SessionStart" {
-		return j.Starts || j.Session == "" || e.Source != "startup"
+	if e.Kind == claude.Started {
+		return j.Starts || j.Session == "" || !e.New
 	}
 
 	return j.Session == "" || e.Session == "" || e.Session == j.Session
@@ -87,55 +35,13 @@ func (j *Job) hears(e hookEvent) bool {
 
 // Hook takes an event of the session of a job, in the JSON that Claude Code gives a hook, and writes the answer to out.
 func (r *Repo) Hook(ctx context.Context, id string, in io.Reader, out io.Writer) error {
-	var e hookEvent
-	if err := json.NewDecoder(in).Decode(&e); err != nil {
+	e, err := claude.Hear(in)
+	if err != nil {
 		return fmt.Errorf("the hook's event: %w", err)
 	}
 
-	block := os.Getenv("KILN_BLOCK")
-	if e.Name == "Died" {
-		return r.died(ctx, id, block)
-	}
-
-	if e.Name == "SessionStart" {
-		if err := nameTab(os.Getenv("CLAUDE_ENV_FILE"), block); err != nil {
-			return err
-		}
-	}
-
-	b, err := r.read()
-	if err != nil {
-		return err
-	}
-
-	if j, err := b.job(id); err != nil || !j.hears(e) {
-		return err
-	}
-
-	switch e.Name {
-	case "Stop":
-		return r.stop(ctx, b.Jobs[id], e, out)
-	case "PreToolUse":
-		return r.early(ctx, b.Jobs[id], e, out)
-	}
-
-	review, err := r.reviewed(ctx, b.Jobs[id], e)
-	if err != nil {
-		return err
-	}
-
-	return r.update(ctx, func(b *book) error {
-		j, err := b.job(id)
-		if err == nil {
-			b.heard(j, e, review)
-		}
-
-		if err == nil && e.Name == "SessionStart" && block != "" {
-			j.Block = block
-		}
-
-		return err
-	})
+	answer, err := r.hear(ctx, id, e)
+	return errors.Join(err, answer.Write(out))
 }
 
 // died sees to a job whose tab outlived its session. One that did not start waits for the developer, with what Claude
@@ -168,14 +74,14 @@ func (r *Repo) died(ctx context.Context, id, block string) error {
 
 // early refuses the review that a job owes until its work is committed, since the review would miss the rest. A job
 // whose work landed owes none until its session does more.
-func (r *Repo) early(ctx context.Context, j *Job, e hookEvent, out io.Writer) error {
+func (r *Repo) early(ctx context.Context, j *Job, e claude.Event) (claude.Answer, error) {
 	c, m, err := r.rules(ctx, j)
-	if !e.reviews(c) {
-		return err
+	if !c.reviews(e.Skill) {
+		return claude.Answer{}, err
 	}
 
 	if err == nil && !j.owesReview(c, m) {
-		return nil
+		return claude.Answer{}, nil
 	}
 
 	var ahead string
@@ -191,25 +97,70 @@ func (r *Repo) early(ctx context.Context, j *Job, e hookEvent, out io.Writer) er
 	case why == "" && ahead == "" && j.Landed == "":
 		why = "Your branch holds no commit that main lacks."
 	case why == "":
-		return nil
+		return claude.Answer{}, nil
 	}
 
-	var reply toolReply
-	reply.Output.Name, reply.Output.Decision = e.Name, "deny"
-	reply.Output.Reason = "kiln: the review did not start, since it looks only at what is committed. Start it again " +
-		"once all of your work is. " + why
-	return json.NewEncoder(out).Encode(reply)
+	return claude.Answer{Refuses: "kiln: the review did not start, since it looks only at what is committed. Start it " +
+		"again once all of your work is. " + why}, nil
+}
+
+// hear sees to an event of a job's session, and returns what the session or the developer is to hear.
+func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answer, error) {
+	block := os.Getenv("KILN_BLOCK")
+	if e.Kind == claude.Died {
+		return claude.Answer{}, r.died(ctx, id, block)
+	}
+
+	if e.Kind == claude.Started {
+		if err := claude.NameTab(os.Getenv(claude.EnvFile), block); err != nil {
+			return claude.Answer{}, err
+		}
+	}
+
+	b, err := r.read()
+	if err != nil {
+		return claude.Answer{}, err
+	}
+
+	if j, err := b.job(id); err != nil || !j.hears(e) {
+		return claude.Answer{}, err
+	}
+
+	switch e.Kind {
+	case claude.Stopped:
+		return r.stop(ctx, b.Jobs[id], e)
+	case claude.Tries:
+		return r.early(ctx, b.Jobs[id], e)
+	}
+
+	review, err := r.reviewed(ctx, b.Jobs[id], e)
+	if err != nil {
+		return claude.Answer{}, err
+	}
+
+	return claude.Answer{}, r.update(ctx, func(b *book) error {
+		j, err := b.job(id)
+		if err == nil {
+			b.heard(j, e, review)
+		}
+
+		if err == nil && e.Kind == claude.Started && block != "" {
+			j.Block = block
+		}
+
+		return err
+	})
 }
 
 // reviewed is whether an event is of a review of a job's work. Once that landed, the session may review it again. This
 // says nothing of the work that follows.
-func (r *Repo) reviewed(ctx context.Context, j *Job, e hookEvent) (bool, error) {
-	if e.Name != "PostToolUse" {
+func (r *Repo) reviewed(ctx context.Context, j *Job, e claude.Event) (bool, error) {
+	if e.Kind != claude.Used {
 		return false, nil
 	}
 
 	c, err := r.Config(ctx)
-	if err != nil || !e.reviews(c) {
+	if err != nil || !c.reviews(e.Skill) {
 		return false, err
 	}
 
@@ -218,7 +169,7 @@ func (r *Repo) reviewed(ctx context.Context, j *Job, e hookEvent) (bool, error) 
 
 // still has a session end the commands that it no longer needs, since kiln judges its work only once none runs. A
 // server never ends by itself. still says so once, as the session may well wait for a command.
-func (r *Repo) still(ctx context.Context, id string, running []task) (tell string, err error) {
+func (r *Repo) still(ctx context.Context, id string, running []claude.Task) (tell string, err error) {
 	told, list := "running", ""
 	for _, t := range running {
 		told += " " + t.ID
@@ -241,64 +192,57 @@ func (r *Repo) still(ctx context.Context, id string, running []task) (tell strin
 }
 
 // stop answers the end of a session's turn: it lands the work, or says what is missing.
-func (r *Repo) stop(ctx context.Context, j *Job, e hookEvent, out io.Writer) error {
+func (r *Repo) stop(ctx context.Context, j *Job, e claude.Event) (claude.Answer, error) {
 	id := j.ID
-	running := slices.DeleteFunc(e.Tasks, func(t task) bool { return t.Status != "running" })
-	if len(j.Unheard) > 0 || slices.ContainsFunc(running, func(t task) bool { return t.Type != "shell" }) {
-		return nil // the turn goes on once the session hears that its workflow ended
+	if len(j.Unheard) > 0 || slices.ContainsFunc(e.Running, func(t claude.Task) bool { return !t.Command }) {
+		return claude.Answer{}, nil // the turn goes on once the session hears that its workflow ended
 	}
 
 	var tell string
 	var err error
-	if len(running) > 0 {
-		if tell, err = r.still(ctx, id, running); err == nil && tell == "" {
-			return nil // the turn goes on once its command ends
+	if len(e.Running) > 0 {
+		if tell, err = r.still(ctx, id, e.Running); err == nil && tell == "" {
+			return claude.Answer{}, nil // the turn goes on once its command ends
 		}
 	} else {
 		tell, err = r.finish(ctx, id, e.Said)
 	}
 
 	if err != nil {
-		return err
+		return claude.Answer{}, err
 	}
 
 	if tell != "" {
-		return json.NewEncoder(out).Encode(hookReply{Decision: "block", Reason: voice + tell})
+		return claude.Answer{Next: voice + tell}, nil
 	}
 
 	b, err := r.read()
 	if err != nil {
-		return err
+		return claude.Answer{}, err
 	}
 
 	if j, err = b.job(id); err != nil {
-		return err
+		return claude.Answer{}, err
 	}
 
-	reply := hookReply{Message: fmt.Sprintf("kiln: %s is %s.", id, j.State)}
+	answer := claude.Answer{Shows: fmt.Sprintf("kiln: %s is %s.", id, j.State)}
 	switch {
+	case j.State == Working:
+		return answer, nil
 	case j.State == Landed:
-		reply.Message = "kiln: the work is on main. This tab closes in a minute."
+		answer.Shows = "kiln: the work is on main. This tab closes in a minute."
 	case j.State == Ready:
-		reply.Message = fmt.Sprintf("kiln: the work passed, and lands with kiln accept %s. %s", id, j.Note)
+		answer.Shows = fmt.Sprintf("kiln: the work passed, and lands with kiln accept %s. %s", id, j.Note)
 	case j.State == Stuck:
-		reply.Message = "kiln: this needs you: " + j.Note
+		answer.Shows = "kiln: this needs you: " + j.Note
 	}
 
-	if err := json.NewEncoder(out).Encode(reply); err != nil {
-		return err
-	}
-
-	if j.State == Working {
-		return nil
-	}
-
-	return r.soon(j)
+	return answer, r.soon(j)
 }
 
 // unborn says why a session did not start, from what its tab shows.
 func (r *Repo) unborn(said string) string {
-	if strings.Contains(said, "--agent") && strings.Contains(said, "not found") {
+	if claude.LacksAgent(said) {
 		return "its session did not start, since Claude Code does not trust this folder yet, or main lacks the " +
 			"agent. Run `claude` in " + span(r.Top) + " once and trust it, or commit your own agent on main. " +
 			"Then press ⏎ here.\n\nClaude Code said:\n\n" +
@@ -309,27 +253,20 @@ func (r *Repo) unborn(said string) string {
 }
 
 // heard notes what a session's event says of its job. review is whether the event is of a review of the job's work.
-func (b *book) heard(j *Job, e hookEvent, review bool) {
-	switch e.Name {
-	case "SessionStart":
+func (b *book) heard(j *Job, e claude.Event, review bool) {
+	switch e.Kind {
+	case claude.Started:
 		j.Session, j.Starts = e.Session, false
-		if e.Source != "compact" {
+		if !e.Keeps {
 			j.Unheard = nil // what ran in the background is gone, and nobody will hear of it
 		}
-	case "UserPromptSubmit":
-		// Claude Code tells a session by a prompt too that its background work ended.
-		if strings.HasPrefix(e.Prompt, "<task-notification>") {
-			if end := taskEnd.FindStringSubmatch(e.Prompt); end != nil {
-				j.Reviewed = j.Reviewed || j.Unheard[end[1]] && end[2] == "completed"
-				delete(j.Unheard, end[1])
-			}
-
-			return
-		}
-
+	case claude.Heard:
+		j.Reviewed = j.Reviewed || j.Unheard[e.Task] && e.Completed
+		delete(j.Unheard, e.Task)
+	case claude.Told:
 		j.Prompts++
 		ended := false
-		if !strings.HasPrefix(e.Prompt, voice) {
+		if !strings.HasPrefix(e.Words, voice) {
 			// Work that they did not have to accept does not land either: they may have stopped its session to say so.
 			ended = j.Lands != "" && j.Accepted != ""
 			j.Lands = ""
@@ -344,13 +281,8 @@ func (b *book) heard(j *Job, e hookEvent, review bool) {
 			j.Note = saidMore
 			b.log(j.event(Refused, j.Note))
 		}
-	case "PostToolUse":
-		id := e.Result.Resumed
-		if e.Result.Background || e.Result.Status == "async_launched" {
-			id = cmp.Or(e.Result.Workflow, e.Result.Agent)
-		}
-
-		if id == "" {
+	case claude.Used:
+		if e.Task == "" {
 			j.Reviewed = j.Reviewed || review
 			return
 		}
@@ -359,35 +291,12 @@ func (b *book) heard(j *Job, e hookEvent, review bool) {
 			j.Unheard = map[string]bool{}
 		}
 
-		j.Unheard[id] = j.Unheard[id] || review
-	case "StopFailure":
+		j.Unheard[e.Task] = j.Unheard[e.Task] || review
+	case claude.Failed:
 		j.Note = "Claude Code: " + span(e.Error)
-	case "SessionEnd":
-		// Any other reason may be a closed tab or a restart, after which kiln goes on with the session.
-		if e.Reason == "prompt_input_exit" && j.State == Working && j.Lands == "" {
+	case claude.Closed:
+		if j.State == Working && j.Lands == "" {
 			b.to(j, Stuck, "its session was closed", "")
 		}
 	}
-}
-
-// reviews is whether an event is of the project's review.
-func (e hookEvent) reviews(c Config) bool {
-	skill, _ := c.reviewer()
-	return e.Tool == "Skill" && strings.TrimPrefix(e.Input.Skill, "/") == skill
-}
-
-// nameTab has the commands that a session runs find its tab in REX_BLOCK, as in any other tab. Claude Code runs them
-// after what is in its file env.
-func nameTab(env, block string) error {
-	if env == "" || block == "" {
-		return nil
-	}
-
-	f, err := os.OpenFile(env, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-
-	_, err = fmt.Fprintf(f, "export REX_BLOCK='%s'\n", block)
-	return errors.Join(err, f.Close())
 }

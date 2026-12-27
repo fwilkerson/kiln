@@ -11,6 +11,8 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/fwilkerson/kiln/internal/claude"
+	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/plugin"
 )
@@ -39,14 +41,14 @@ func TestStatusListsSessionsThatAreNoJob(t *testing.T) {
 		}
 	}
 
-	const app = `"app":"claude-code"`
+	const app = `"app":"` + claude.App + `"`
 	tabs := []string{
 		`{"block":"block:1","title":"Round a discount","dir":"` + shop + `","records":[{"state":"blocked",` +
-			`"kind":"question","msg":"answer: Half up? (Yes · No)",` + app + `}]}`,
-		`{"block":"block:2","title":"Claude Code","window":"window:0a10febea7","label":"Window 10febea7",` +
+			`"kind":"question","msg":"` + claudetest.Asks("Half up? (Yes · No)") + `",` + app + `}]}`,
+		`{"block":"block:2","title":"` + claude.Untitled + `","window":"window:0a10febea7","label":"Window 10febea7",` +
 			`"session":"cart","dir":"` + tree + `","records":[{"state":"idle",` + app + `},` +
 			`{"id":"a","state":"working","title":"Run the tests",` + app + `},{"id":"b","state":"working"}]}`,
-		`{"block":"block:3","title":"Claude Code","label":"mine","dir":"` + tree + `","records":[` +
+		`{"block":"block:3","title":"` + claude.Untitled + `","label":"mine","dir":"` + tree + `","records":[` +
 			`{"state":"working",` + app + `}]}`,
 		`{"block":"block:4","title":"idle","dir":"` + shop + `","records":[{"state":"idle",` + app + `}]}`,
 		`{"block":"block:5","title":"elsewhere","dir":"` + other + `","records":[{"state":"blocked",` + app + `}]}`,

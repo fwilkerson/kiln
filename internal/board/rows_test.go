@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
@@ -109,7 +110,7 @@ func TestQuestionIsShownAsAsked(t *testing.T) {
 	const ask = "Run `rm` src/**/a/**/*.tmp?"
 	m := newModel(t.Context(), nil)
 	j := kiln.JobNow{Job: kiln.Job{ID: "a", State: kiln.Working}, Open: true,
-		Live: rex.Status{State: rex.Blocked, Says: "answer: " + ask + "\nor\tnot"}}
+		Live: rex.Status{State: rex.Blocked, Says: claudetest.Asks(ask + "\nor\tnot")}}
 	if got := ansi.Strip(m.row(row{job: &j}, 100)); !strings.Contains(got, ask+" or not") {
 		t.Errorf("the row reads %q, want %q in it", got, ask)
 	}

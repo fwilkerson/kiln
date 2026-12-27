@@ -15,14 +15,12 @@ import (
 	"time"
 
 	"github.com/fwilkerson/kiln/internal/ask"
+	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
 // App is the name by which the board reports its status to Rex.
 const App = "kiln"
-
-// untitled is what Claude Code calls its tab before it knows what the session is about.
-const untitled = "Claude Code"
 
 // kilns are the places of all that kiln reads from main.
 var kilns = []string{settings, monitors, specs, agents, pluginDir}
@@ -158,7 +156,7 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 	}
 
 	for _, p := range programs {
-		if p.App == rex.ClaudeCode {
+		if p.App == claude.App {
 			now.Open = append(now.Open, p.Block)
 		}
 	}
@@ -353,16 +351,16 @@ func (r *Repo) tabs(ctx context.Context, programs []rex.Program) []TabNow {
 	var waits, works []TabNow
 	for _, p := range programs {
 		busy := p.State == rex.Blocked || p.State == rex.Working || len(p.Steps) > 0
-		if p.App != rex.ClaudeCode || !busy || !r.holds(ctx, p.Dir) {
+		if p.App != claude.App || !busy || !r.holds(ctx, p.Dir) {
 			continue
 		}
 
 		title := p.Title
-		if title == untitled {
+		if title == claude.Untitled {
 			title = ""
 		}
 
-		t := TabNow{Block: p.Block, Name: cmp.Or(title, p.Label, p.Session, untitled), Live: p.Status}
+		t := TabNow{Block: p.Block, Name: cmp.Or(title, p.Label, p.Session, claude.Untitled), Live: p.Status}
 		if t.Waits() {
 			waits = append(waits, t)
 		} else {
@@ -425,7 +423,7 @@ func (b *book) now(programs []rex.Program, alone func() bool) (jobs []JobNow, ot
 // doing is one line on what a session does, or on what it asks.
 func doing(s rex.Status) string {
 	if s.State == rex.Blocked {
-		return strings.TrimPrefix(s.Says, "answer: ")
+		return claude.Asked(s.Says)
 	}
 
 	for _, step := range slices.Backward(s.Steps) {

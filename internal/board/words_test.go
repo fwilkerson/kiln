@@ -13,6 +13,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
@@ -53,7 +54,7 @@ func TestAfterMOrSlashNoLetterIsAKey(t *testing.T) {
 		"the help": func(d *desk) { d.press("?") },
 		"a last step": func(d *desk) {
 			d.look(kiln.TabNow{Block: "alpha", Name: "alpha", Live: rex.Status{State: rex.Blocked, Kind: rex.Question}})
-			d.repo = heard{calls: d.calls, screen: "  ❯ 1. Submit answers\n    2. Cancel\n\n  enter to select\n"}
+			d.repo = heard{calls: d.calls, screen: claudetest.SubmitStep}
 		},
 		"a monitor": func(d *desk) {
 			next, _ := d.took(looked{now: kiln.Now{Monitors: []kiln.MonitorNow{{Monitor: kiln.Monitor{Name: "bugs"}}}}})

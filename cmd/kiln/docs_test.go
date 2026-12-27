@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/plugin"
 )
@@ -40,7 +41,7 @@ echo '{"block_ids": ["tab"]}'
 `
 
 // fakeClaude plays Claude Code: it files the bug it is told of, or fixes the one that kiln starts it on.
-const fakeClaude = `#!/bin/sh
+var fakeClaude = `#!/bin/sh
 set -e
 case "$1" in
 /kiln:bug*)
@@ -53,13 +54,13 @@ case "$1" in
 esac
 case "$KILN_PROMPT" in *bugs/last-page.md*) ;; *) exit 1 ;; esac
 hook() { echo "$1" | "$KILN" hook; }
-hook '{"hook_event_name": "SessionStart", "session_id": "one"}'
+hook '` + claudetest.Starts(claudetest.New).In("one").String() + `'
 echo '// Fixed is what the session wrote.
 const Fixed = true' >>page.go
 rm bugs/last-page.md
 git commit --quiet --all -m "fix: keep the last page"
-hook '{"hook_event_name": "PostToolUse", "tool_name": "Skill", "tool_input": {"skill": "code-review"}}'
-hook '{"hook_event_name": "Stop", "last_assistant_message": "The last page is there."}'
+hook '` + claudetest.Uses("code-review").String() + `'
+hook '` + claudetest.Stops("The last page is there.").String() + `'
 `
 
 // promptClaude plays a session that only notes what it was told. Rex's own hook tells it to rename the Rex session,

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/fwilkerson/kiln/internal/rex/rextest"
 )
 
 // TestOnMakesItLook checks that a monitor which the developer turns on looks by itself, that no other then does, and
@@ -20,7 +22,7 @@ func TestOnMakesItLook(t *testing.T) {
 
 	r, _ := shop(t, Config{Gate: []string{"true"}}, "")
 	commit(t, r.Top, map[string]string{monitors + "/lint.md": "---\ncheck: true\n---\nFix it.\n"})
-	fakeRex(t, "echo '[]'")
+	rextest.Fake(t, "echo '[]'")
 	home := t.TempDir() // which lacks Library/LaunchAgents, as that of a new account may
 	loaded := filepath.Join(home, "loaded")
 	put(t, home, "launchctl", `#!/bin/sh

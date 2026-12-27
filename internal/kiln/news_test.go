@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fwilkerson/kiln/internal/rex"
+	"github.com/fwilkerson/kiln/internal/claude"
+	"github.com/fwilkerson/kiln/internal/claude/claudetest"
+	"github.com/fwilkerson/kiln/internal/rex/rextest"
 )
 
 // TestEventsTellWhatIsNew checks that a watch begins with what holds and what ended lately, and then tells of each
@@ -24,7 +26,9 @@ func TestEventsTellWhatIsNew(t *testing.T) {
 		ago(time.Hour, Working, "old", ""), ago(time.Hour, Broken, "", "no go"), ago(time.Hour, Started, "a", ""), ago(time.Hour, Started, "b", ""),
 		ago(4*time.Minute, Started, "new", ""), ago(3*time.Minute, Landed, "new", ""),
 		ago(2*time.Minute, Dropped, "new", ""), ago(time.Minute, Dropped, "old", "")}
+	part := claudetest.Question("How many?", "One", "Two", "Type something else")
 	part2 := strings.Replace(part, "How many", "How large", 1)
+	typed := strings.Replace(claudetest.Choose(part, 3), "Type something else", "five", 1)
 	for _, all := range []bool{false, true} {
 		n := newNews(now.Add(-10*time.Minute), all)
 		log := slices.Clone(log)
@@ -38,7 +42,7 @@ func TestEventsTellWhatIsNew(t *testing.T) {
 			{[]Event{ago(0, Landed, "a", ""), ago(0, Refused, "b", "")}, []JobNow{job("a", Landed, ""), job("b", Asks, part)},
 				"landed a, asks b", "refused b"},
 			{[]Event{ago(0, Dropped, "a", "")}, []JobNow{job("b", Asks, part)}, "", ""}, // which only closed its tab
-			{nil, []JobNow{job("b", Asks, strings.NewReplacer("❯ 1", "  1", "  3. Type something else", "❯ 3. five").Replace(part))}, "", ""},
+			{nil, []JobNow{job("b", Asks, typed)}, "", ""},
 			{nil, []JobNow{job("b", Asks, part2)}, "asks b", ""},
 			{nil, []JobNow{job("b", Working, "")}, "", ""},
 			{nil, []JobNow{job("b", Asks, part2)}, "asks b", ""},
@@ -80,15 +84,16 @@ func TestEventsTellWhatIsNew(t *testing.T) {
 // TestNeedsAreCertain checks what a waiting agent hears of a session. That is the part of the question that its tab
 // shows, and nothing while the session only seems to have stopped.
 func TestNeedsAreCertain(t *testing.T) {
-	const asks = `"state":"blocked","kind":"question","msg":"answer: First?"`
+	asks := `"state":"blocked","kind":"question","msg":"` + claudetest.Asks("First?") + `"`
+	answers := claudetest.Answers("One", "Two")
 	for _, c := range []struct {
 		name, rex string
 		since     time.Duration // for how long the job looked like that already
 		want      string
 	}{
-		{"a part of a question", "all) echo '" + tabThat(asks) + "' ;; screen) cat <<'EOF'\n" + part +
-			"────────── bugs-gone ─\nEOF\n;;", 0, "asks Ask Count Toppings Submit How many? ❯ 1. One A single " +
-			"one. 2. Two Two of them. 3. Type something else"},
+		{"a part of a question", "all) echo '" + tabThat(asks) + "' ;; screen) cat <<'EOF'\n" +
+			claudetest.Question("How many?", "One", "Two") + claudetest.Name("bugs-gone") + "EOF\n;;", 0,
+			"asks How many? " + strings.Join(strings.Fields(answers), " ")},
 		{"one that the tab does not show yet", "all) echo '" + tabThat(asks) + "' ;;", 0, ""},
 		{"a permission", "all) echo '" + tabThat(`"state":"blocked","kind":"permission","msg":"approve Bash: ls"`) + "' ;;",
 			0, "permission approve Bash: ls"},
@@ -104,7 +109,7 @@ func TestNeedsAreCertain(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			fakeRex(t, "case \"$1\" in\n"+c.rex+"\nesac")
+			rextest.Fake(t, "case \"$1\" in\n"+c.rex+"\nesac")
 			eye := r.eye()
 			if c.since > 0 {
 				eye.since[id] = time.Now().Add(-c.since)
@@ -142,10 +147,9 @@ func TestSayReturnsOnceTheJobGoesOn(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rule := strings.Repeat("─", 80)
-	log := fakeRex(t, `case "$1" in
+	log := rextest.Fake(t, `case "$1" in
 all) echo '`+tabThat(`"state":"idle"`)+`' ;;
-screen) printf '%s\n❯ %s\n%s\n' '`+rule+`' "$(cat "$0.typed" 2>/dev/null)" '`+rule+`' ;;
+screen) printf '`+claudetest.Input("%s")+`' "$(cat "$0.typed" 2>/dev/null)" ;;
 send) echo euros > "$0.typed" ;;
 esac`)
 	heard := make(chan error, 1)
@@ -158,7 +162,7 @@ esac`)
 
 		time.Sleep(100 * time.Millisecond)
 		heard <- r.update(t.Context(), func(b *book) error {
-			b.heard(b.Jobs[id], hookEvent{Name: "UserPromptSubmit", Prompt: "euros"}, false)
+			b.heard(b.Jobs[id], claude.Event{Kind: claude.Told, Words: "euros"}, false)
 			return nil
 		})
 	}()
@@ -177,7 +181,7 @@ esac`)
 // something before its session got more to do.
 func TestWaitGoesByWhatItWaitedFor(t *testing.T) {
 	r, id := repoWithJob(t)
-	fakeRex(t, "exit 1")
+	rextest.Fake(t, "exit 1")
 	err := r.update(t.Context(), func(b *book) error {
 		b.events = append(b.events, Event{At: time.Now().Add(-time.Hour), What: string(Landed), Job: id})
 		b.to(b.Jobs[id], Working, "", "")
@@ -210,5 +214,5 @@ func TestWaitGoesByWhatItWaitedFor(t *testing.T) {
 
 // tabThat is what Rex answers of the one tab block:1, where Claude Code says a status.
 func tabThat(status string) string {
-	return `[{"block":"block:1","records":[{"app":"` + rex.ClaudeCode + `",` + status + `}]}]`
+	return `[{"block":"block:1","records":[{"app":"` + claude.App + `",` + status + `}]}]`
 }

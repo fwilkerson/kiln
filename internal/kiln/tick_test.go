@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/rex"
+	"github.com/fwilkerson/kiln/internal/rex/rextest"
 )
 
 // TestAskingHoldsUpNoOther checks that a monitor goes on with other work while a session of it asks the developer
@@ -17,7 +19,7 @@ import (
 func TestAskingHoldsUpNoOther(t *testing.T) {
 	m := Monitor{Name: "bugs", Sessions: 1, Lines: true}
 	for state, want := range map[string]int{rex.Blocked: 1, rex.Working: 0} {
-		fakeRex(t, `echo '[{"block":"block:1","records":[{"app":"claude-code","state":"`+state+`"}]}]'`)
+		rextest.Fake(t, `echo '[{"block":"block:1","records":[{"app":"`+claude.App+`","state":"`+state+`"}]}]'`)
 		jobs := map[string]*Job{"bugs-a": {From: "bugs", Item: "a.md", State: Working, Block: "block:1"}}
 		(&Repo{rex: rex.NewServer()}).asking(t.Context(), m, jobs)
 		if next, _ := m.pick([]string{"a.md", "b.md"}, nil, jobs); len(next) != want {
@@ -29,7 +31,7 @@ func TestAskingHoldsUpNoOther(t *testing.T) {
 // TestDoneDuringLook checks that a monitor leaves alone what a session found nothing to do for while its check ran.
 func TestDoneDuringLook(t *testing.T) {
 	r, job := shop(t, Config{Gate: []string{"true"}}, "")
-	fakeRex(t, "exit 1")
+	rextest.Fake(t, "exit 1")
 	wait, changed := during(t, func() error { return r.Done(t.Context(), job, "it works as meant") })
 	m := Monitor{Name: "bugs", Check: wait + "echo bugs/gone.md", Sessions: 1, Lines: true}
 	if _, err := r.look(t.Context(), m); err != nil {
@@ -137,7 +139,7 @@ func TestLookCutOffAtAStart(t *testing.T) {
 	r, _ := shop(t, Config{Gate: []string{"true"}}, "")
 	ctx, cancel := context.WithCancel(t.Context())
 	wait, _ := during(t, func() error { cancel(); return nil })
-	fakeRex(t, wait+"exit 1")
+	rextest.Fake(t, wait+"exit 1")
 	if _, err := r.look(ctx, Monitor{Name: "lint", Check: "echo a.go", Sessions: 1}); err == nil {
 		t.Error("the look that was cut off gives no error")
 	}

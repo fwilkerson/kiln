@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/kiln"
 )
 
@@ -52,16 +53,10 @@ func TestScriptsDoWhatKilnTellsThem(t *testing.T) {
 }
 
 // hook gives kiln an event of the session, and returns the answer.
-func (p player) hook(event map[string]any) string {
+func (p player) hook(event claudetest.Event) string {
 	p.Helper()
-	event["session_id"] = "one"
-	text, err := json.Marshal(event)
-	if err != nil {
-		p.Fatal(err)
-	}
-
 	var answer bytes.Buffer
-	if err := p.repo.Hook(p.Context(), p.job, bytes.NewReader(text), &answer); err != nil {
+	if err := p.repo.Hook(p.Context(), p.job, strings.NewReader(event.In("one").String()), &answer); err != nil {
 		p.Fatal(err)
 	}
 
@@ -77,7 +72,7 @@ func (p player) play(s script) {
 		said = append(said, message{Role: "user", Content: text})
 	}
 
-	p.hook(map[string]any{"hook_event_name": "SessionStart"})
+	p.hook(claudetest.Starts(claudetest.New))
 	hears(p.told())
 	last := s[len(s)-1].turns
 	for range 20 {
@@ -97,7 +92,7 @@ func (p player) play(s script) {
 			p.use(does)
 			hears("done")
 		default:
-			answer := p.hook(map[string]any{"hook_event_name": "Stop", "last_assistant_message": does.says})
+			answer := p.hook(claudetest.Stops(does.says))
 			if j, err := p.repo.Job(p.job); err != nil || j.State != kiln.Landed {
 				p.Errorf("the job is %s (%v), want it %s. The session is told %s", j.State, err, kiln.Landed, answer)
 			}
@@ -139,7 +134,7 @@ func (p player) use(does turn) {
 	case "Write":
 		put(p.T, filepath.Join(tree, does.input["file_path"]), does.input["content"])
 	case "Skill":
-		p.hook(map[string]any{"hook_event_name": "PostToolUse", "tool_name": does.tool, "tool_input": does.input})
+		p.hook(claudetest.Uses(does.input["skill"]))
 	default:
 		p.Fatalf("this test cannot use the tool %s", does.tool)
 	}

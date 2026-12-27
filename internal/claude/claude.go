@@ -1,0 +1,94 @@
+// Package claude starts Claude Code in a tab of Rex, speaks to its sessions, and puts what they tell and show into
+// words of kiln's. It is the one place where kiln knows Claude Code, so a new release of it changes only this package.
+//
+//	event, err := claude.Hear(os.Stdin) // what a session tells the hook of kiln's plugin
+//	err = claude.Say(ctx, server, block, "Round half up.")
+//	asks := claude.Question(screen)
+//
+// Its folder claudetest plays Claude Code, so the tests of other packages know nothing of it either. The plugin names
+// the events and the tools that Claude Code tells kiln of, in plugin/hooks/hooks.json.
+package claude
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+)
+
+const (
+	// App is the name by which Claude Code reports its status, as [rex.Program] has it.
+	App = "claude-code"
+	// Untitled is what Claude Code calls its tab before it knows what the session is about.
+	Untitled = "Claude Code"
+	// MaxName is how long the name of a session may be. Claude Code draws it into a line below a question, and
+	// [Submits] has to know that line.
+	MaxName = 48
+)
+
+// The folders of a project from which Claude Code loads what the project gives it. A plugin in Skills needs no install.
+const (
+	Folder = ".claude"
+	Agents = Folder + "/agents"
+	Skills = Folder + "/skills"
+)
+
+// Session is the shell command that starts a session, or goes on with one. The variables are those of the setting
+// "session" in kiln.json.
+const Session = `exec claude --permission-mode auto --name "$KILN_TITLE" ` +
+	`${KILN_AGENT:+--agent "$KILN_AGENT"} ${KILN_EFFORT:+--effort "$KILN_EFFORT"} ` +
+	`${KILN_SESSION:+--resume "$KILN_SESSION"} ` +
+	`${KILN_PROMPT:+"$KILN_PROMPT"}`
+
+// EnvFile is the variable that names a file to the hooks of a session. Claude Code runs each command of the session
+// after what is in there.
+const EnvFile = "CLAUDE_ENV_FILE"
+
+// Asked is what a session asks, of the line that its status has on it.
+func Asked(says string) string { return strings.TrimPrefix(says, "answer: ") }
+
+// Effort is what an agent's file sets for how hard it thinks, or "". Claude Code reads that setting for a subagent, and
+// not for a whole session: https://code.claude.com/docs/en/sub-agents
+func Effort(agent string) string {
+	head, _, _ := strings.Cut(strings.TrimPrefix(agent, "---\n"), "\n---")
+	for line := range strings.Lines(head) {
+		if value, ok := strings.CutPrefix(line, "effort:"); ok {
+			return strings.TrimSpace(value)
+		}
+	}
+
+	return ""
+}
+
+// InTab is the shell command of a tab in which a session runs. session is the command that starts it, such as
+// [Session]. KILN names kiln, which hears [Died] once that command fails.
+//
+// By REX_BLOCK, a hook of Rex tells each Claude Code session to rename the Rex session, and rex finds the one to
+// rename. That one is the developer's, or is shared with other jobs. So Claude Code does not get to know its tab, which
+// is in KILN_BLOCK. [NameTab] tells the session's own shell, where rex would otherwise act on a tab of the developer's.
+func InTab(session string) string {
+	return `PATH="${KILN%/*}:$PATH"; KILN_BLOCK="$REX_BLOCK"; export PATH KILN_BLOCK; unset REX_BLOCK; (` +
+		session + "\n) || echo '" + died + `' | "$KILN" hook`
+}
+
+// LacksAgent is whether Claude Code did not start because it knows no agent by the name it got, from what its tab
+// shows. That is so too in a folder that it does not trust yet.
+func LacksAgent(said string) bool {
+	return strings.Contains(said, "--agent") && strings.Contains(said, "not found")
+}
+
+// NameTab has the commands that a session runs find its tab in REX_BLOCK, as in any other tab. env is the file that
+// [EnvFile] names.
+func NameTab(env, block string) error {
+	if env == "" || block == "" {
+		return nil
+	}
+
+	f, err := os.OpenFile(env, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+
+	_, err = fmt.Fprintf(f, "export REX_BLOCK='%s'\n", block)
+	return errors.Join(err, f.Close())
+}

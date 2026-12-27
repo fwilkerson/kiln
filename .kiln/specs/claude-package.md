@@ -26,7 +26,9 @@
 
 - **Given**: a release of Claude Code with another input box, another question or another text in an event.
 - **When**: someone adapts kiln to it.
-- **Then**: they change that one package and its tests.
+- **Then**: they change that one package and its tests. Its folder `claudetest` plays Claude Code for the tests of the
+  other packages, so those stay as they are. Only an event or a tool with another name also changes
+  `plugin/hooks/hooks.json`, from which Claude Code itself reads what to tell kiln.
 
 ## Constraints
 

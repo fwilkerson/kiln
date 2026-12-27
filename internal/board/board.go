@@ -22,7 +22,9 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/kiln"
+	"github.com/fwilkerson/kiln/internal/plain"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
@@ -210,7 +212,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.reading = false
 		if msg.of.key == m.key && msg.sheet == m.sheet {
 			was := m.shown
-			if msg.screen != was.screen || msg.screen && kiln.Question(msg.text) != kiln.Question(was.text) ||
+			if msg.screen != was.screen || msg.screen && claude.Question(msg.text) != claude.Question(was.text) ||
 				!msg.of.changed().Equal(was.of.changed()) {
 				m.from, m.held = 0, false // the person has not seen this yet
 			}
@@ -219,7 +221,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.came = time.Now()
 			}
 
-			m.shown, m.submits = msg, kiln.Submits(ansi.Strip(msg.text))
+			m.shown, m.submits = msg, claude.Submits(ansi.Strip(msg.text))
 		}
 
 		return m.refresh()
@@ -348,7 +350,7 @@ func (m model) detail() (model, tea.Cmd) {
 		}
 
 		if !screen {
-			text = kiln.Unstyled(text) // only a tab has colors that mean something here
+			text = plain.Text(text) // only a tab has colors that mean something here
 		}
 
 		return detailed{of: r, sent: m.sent[r.key], sheet: m.sheet, text: text, screen: screen, failed: err != nil}

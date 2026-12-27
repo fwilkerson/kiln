@@ -56,6 +56,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/fwilkerson/kiln/internal/ask"
+	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
@@ -63,7 +64,7 @@ const (
 	trunk    = "main"
 	trunkRef = "refs/heads/" + trunk
 	// agents holds the developer's own agents.
-	agents = ".claude/agents"
+	agents = claude.Agents
 	// settings holds the [Config].
 	settings = ".kiln/kiln.json"
 	// lockTime is how long kiln waits for another git. A commit may hold the lock while the project's hooks run.
@@ -72,12 +73,6 @@ const (
 
 // locked finds what git says where another git holds the lock of the index, of a branch or of the settings.
 var locked = regexp.MustCompile(`(\.lock'|could not lock config file .+): File exists`)
-
-// defaultSession starts Claude Code, or goes on with a session of its own.
-const defaultSession = `exec claude --permission-mode auto --name "$KILN_TITLE" ` +
-	`${KILN_AGENT:+--agent "$KILN_AGENT"} ${KILN_EFFORT:+--effort "$KILN_EFFORT"} ` +
-	`${KILN_SESSION:+--resume "$KILN_SESSION"} ` +
-	`${KILN_PROMPT:+"$KILN_PROMPT"}`
 
 // hookVars name the repository of a git hook to all that the hook runs. A gate or a check that runs git would then act
 // on that repository, and not on the one it runs in.
@@ -132,7 +127,7 @@ func (c Config) reviewer() (skill, args string) {
 // Config reads .kiln/kiln.json at main's tip. It fails too where main lacks kiln's plugin, since a session's worktree
 // holds only what main does, and no session works without the plugin.
 func (r *Repo) Config(ctx context.Context) (Config, error) {
-	c := Config{Rounds: 5, Session: defaultSession}
+	c := Config{Rounds: 5, Session: claude.Session}
 	for _, needed := range []string{settings, pluginDir} {
 		if _, _, err := r.object(ctx, trunkRef+":"+needed); errors.Is(err, ask.ErrMissing) {
 			return c, fmt.Errorf("main holds no %s. Run kiln init, and commit it on main: %s", needed,
@@ -191,8 +186,7 @@ func (r *Repo) does(name, what string) error {
 	return os.WriteFile(r.path(name), []byte(what+", which began at "+time.Now().Format("15:04")), 0o600)
 }
 
-// effort is what an agent's file at main's tip sets, or "" for the developer's own. Claude Code reads that setting for
-// a subagent, and not for a whole session: https://code.claude.com/docs/en/sub-agents
+// effort is what an agent's file at main's tip sets, or "" for the developer's own.
 func (r *Repo) effort(ctx context.Context, agent string) string {
 	file := agents + "/" + agent + ".md"
 	if name, ours := strings.CutPrefix(agent, "kiln:"); ours {
@@ -200,14 +194,7 @@ func (r *Repo) effort(ctx context.Context, agent string) string {
 	}
 
 	text, _ := r.show(ctx, file) // the agent may be the developer's own, or a plugin's
-	head, _, _ := strings.Cut(strings.TrimPrefix(text, "---\n"), "\n---")
-	for line := range strings.Lines(head) {
-		if value, ok := strings.CutPrefix(line, "effort:"); ok {
-			return strings.TrimSpace(value)
-		}
-	}
-
-	return ""
+	return claude.Effort(text)
 }
 
 // holds is whether a folder is in one of the repository's worktrees. The folder may be gone, or in no repository. git

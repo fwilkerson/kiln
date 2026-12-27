@@ -8,6 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/fwilkerson/kiln/internal/claude"
+	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 )
 
 // TestHook checks which events of a session's tab end in an answer. Another Claude Code that the session runs there
@@ -16,16 +19,21 @@ func TestHook(t *testing.T) {
 	t.Parallel()
 	r, id := shop(t, Config{Gate: []string{"true"}}, "")
 	commit(t, r.Tree(id), fixed)
-	const server = `"background_tasks":[{"id":"b1","type":"shell","status":"running","description":"npm run dev"}]`
-	for _, c := range []struct{ name, event, want string }{
-		{"the session starts", `"SessionStart","session_id":"mine","source":"startup"`, ""},
-		{"another one starts", `"SessionStart","session_id":"other","source":"startup"`, ""},
-		{"the other one ends its turn", `"Stop","session_id":"other"`, ""},
-		{"a server runs", `"Stop","session_id":"mine",` + server, "npm run dev"},
-		{"it still runs", `"Stop","session_id":"mine",` + server, ""},
+	stops := claudetest.Stops("")
+	server := stops.In("mine").Running("b1", "npm run dev")
+	for _, c := range []struct {
+		name  string
+		event claudetest.Event
+		want  string
+	}{
+		{"the session starts", claudetest.Starts(claudetest.New).In("mine"), ""},
+		{"another one starts", claudetest.Starts(claudetest.New).In("other"), ""},
+		{"the other one ends its turn", stops.In("other"), ""},
+		{"a server runs", server, "npm run dev"},
+		{"it still runs", server, ""},
 	} {
 		var out bytes.Buffer
-		if err := r.Hook(t.Context(), id, strings.NewReader(`{"hook_event_name":`+c.event+"}"), &out); err != nil {
+		if err := r.Hook(t.Context(), id, strings.NewReader(c.event.String()), &out); err != nil {
 			t.Fatal(err)
 		}
 
@@ -56,7 +64,7 @@ func TestHookLeavesTheReportToTheSession(t *testing.T) {
 	commit(t, r.Tree(id), fixed)
 	commit(t, r.Tree(id), map[string]string{".claude/settings.json": "{}\n"})
 	var out bytes.Buffer
-	event := `{"hook_event_name":"Stop","last_assistant_message":"` + said + `"}`
+	event := claudetest.Stops(said).String()
 	if err := r.Hook(t.Context(), id, strings.NewReader(event), &out); err != nil {
 		t.Fatal(err)
 	}
@@ -91,9 +99,9 @@ func TestHookLeavesTheReportToTheSession(t *testing.T) {
 func TestHookNamesTheTab(t *testing.T) {
 	r, id := shop(t, Config{Gate: []string{"true"}}, "")
 	env := filepath.Join(t.TempDir(), "env")
-	t.Setenv("CLAUDE_ENV_FILE", env)
+	t.Setenv(claude.EnvFile, env)
 	t.Setenv("KILN_BLOCK", "block:7")
-	event := strings.NewReader(`{"hook_event_name":"SessionStart","session_id":"mine","source":"startup"}`)
+	event := strings.NewReader(claudetest.Starts(claudetest.New).In("mine").String())
 	if err := r.Hook(t.Context(), id, event, new(bytes.Buffer)); err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +140,7 @@ func TestHookRefusesAnEarlyReview(t *testing.T) {
 			r, id := shop(t, settings, c.keys)
 			c.work(t, r.Tree(id))
 			var out bytes.Buffer
-			event := `{"hook_event_name":"PreToolUse","tool_name":"Skill","tool_input":{"skill":"` + c.skill + `"}}`
+			event := claudetest.Tries(c.skill).String()
 			if err := r.Hook(t.Context(), id, strings.NewReader(event), &out); err != nil {
 				t.Fatal(err)
 			}
@@ -142,7 +150,7 @@ func TestHookRefusesAnEarlyReview(t *testing.T) {
 				t.Errorf("kiln answers %q, want the skill to start", got)
 			}
 
-			denied := strings.Contains(got, `"permissionDecision":"deny"`)
+			denied := claudetest.Refused(got)
 			if c.want != "" && (!denied || !strings.Contains(got, c.want)) {
 				t.Errorf("kiln answers %q, want a refusal with %q in it", got, c.want)
 			}
@@ -155,39 +163,30 @@ func TestHookRefusesAnEarlyReview(t *testing.T) {
 // agent that ended, also where the session has yet to hear so.
 func TestHookWaitsUntilTheSessionHears(t *testing.T) {
 	t.Parallel()
-	const (
-		stop   = `"Stop"`
-		skill  = `"PostToolUse","tool_name":"Skill","tool_input":{"skill":"code-review"}`
-		review = skill + `,"tool_response":{"status":"forked","background":true,"agentId":"a1"}`
-		agent  = `"PostToolUse","tool_name":"Agent","tool_response":{"status":"async_launched","agentId":"a2"}`
-		more   = `"PostToolUse","tool_name":"SendMessage","tool_response":{"success":true,"resumedAgentId":"a2"}`
-		flow   = `"PostToolUse","tool_name":"Workflow","tool_response":{"status":"async_launched","taskId":"w3"}`
-	)
-	ended := func(id, status string) string {
-		return `"UserPromptSubmit","prompt":"<task-notification>\n<task-id>` + id + `</task-id>\n<status>` + status +
-			`</status>\n<result>Two <status>completed</status> tasks.</result>\n</task-notification>"`
-	}
-
+	stop, skill := claudetest.Stops(""), claudetest.Uses("code-review")
+	review := claudetest.LaunchesSkill("code-review", "a1")
+	agent, more, flow := claudetest.Launches("a2"), claudetest.Resumes("a2"), claudetest.LaunchesFlow("w3")
+	ended := claudetest.Hears
 	for _, c := range []struct {
 		name   string
-		events []string
+		events []claudetest.Event
 		lands  bool
 		tells  bool // whether the session is told that it owes a review
 	}{
-		{"a review here", []string{skill, stop}, true, false},
-		{"another skill", []string{strings.Replace(skill, "code-review", "simplify", 1), stop}, false, true},
-		{"a review that the session has not heard from", []string{review, stop}, false, false},
-		{"one that it has", []string{review, stop, ended("a1", "completed"), stop}, true, false},
-		{"one that was stopped", []string{review, ended("a1", "killed"), stop}, false, true},
-		{"one that a closed tab ended", []string{review, `"SessionStart","source":"resume"`, stop}, false, true},
-		{"one that goes on as the session is compacted", []string{review, `"SessionStart","source":"compact"`, stop},
+		{"a review here", []claudetest.Event{skill, stop}, true, false},
+		{"another skill", []claudetest.Event{claudetest.Uses("simplify"), stop}, false, true},
+		{"a review that the session has not heard from", []claudetest.Event{review, stop}, false, false},
+		{"one that it has", []claudetest.Event{review, stop, ended("a1", claudetest.Completed), stop}, true, false},
+		{"one that was stopped", []claudetest.Event{review, ended("a1", claudetest.Killed), stop}, false, true},
+		{"one that a closed tab ended", []claudetest.Event{review, claudetest.Starts(claudetest.Resumed), stop}, false, true},
+		{"one that goes on as the session is compacted", []claudetest.Event{review, claudetest.Starts(claudetest.Compacted), stop},
 			false, false},
-		{"one that an agent of the session ran", []string{skill + `,"agent_id":"a4"`, stop}, false, true},
-		{"an agent", []string{skill, agent, stop}, false, false},
-		{"an agent of an agent", []string{skill, agent + `,"agent_id":"a4"`, stop}, true, false},
-		{"an agent that is done", []string{skill, agent, ended("a2", "completed"), stop}, true, false},
-		{"an agent that goes on once more", []string{skill, agent, ended("a2", "completed"), more, stop}, false, false},
-		{"a workflow beside an agent that is done", []string{skill, agent, flow, ended("a2", "completed"), stop}, false,
+		{"one that an agent of the session ran", []claudetest.Event{skill.By("a4"), stop}, false, true},
+		{"an agent", []claudetest.Event{skill, agent, stop}, false, false},
+		{"an agent of an agent", []claudetest.Event{skill, agent.By("a4"), stop}, true, false},
+		{"an agent that is done", []claudetest.Event{skill, agent, ended("a2", claudetest.Completed), stop}, true, false},
+		{"an agent that goes on once more", []claudetest.Event{skill, agent, ended("a2", claudetest.Completed), more, stop}, false, false},
+		{"a workflow beside an agent that is done", []claudetest.Event{skill, agent, flow, ended("a2", claudetest.Completed), stop}, false,
 			false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -197,7 +196,7 @@ func TestHookWaitsUntilTheSessionHears(t *testing.T) {
 			var out bytes.Buffer
 			for _, event := range c.events {
 				out.Reset()
-				in := strings.NewReader(`{"hook_event_name":` + event + "}")
+				in := strings.NewReader(event.String())
 				if err := r.Hook(t.Context(), id, in, &out); err != nil {
 					t.Fatal(err)
 				}
@@ -212,7 +211,7 @@ func TestHookWaitsUntilTheSessionHears(t *testing.T) {
 				t.Errorf("the job is %s, want it to land: %t", j.State, c.lands)
 			}
 
-			if tells := strings.Contains(out.String(), `"decision":"block"`); tells != c.tells {
+			if tells := claudetest.GoesOn(out.String()); tells != c.tells {
 				t.Errorf("kiln answers %q, want it to ask for the review: %t", out.String(), c.tells)
 			}
 		})

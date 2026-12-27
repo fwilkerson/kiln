@@ -2,7 +2,6 @@ package board
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -12,7 +11,9 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/kiln"
+	"github.com/fwilkerson/kiln/internal/plain"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
@@ -29,8 +30,6 @@ const (
 var (
 	spinner = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 	bars    = []rune("▁▂▃▄▅▆▇█")
-	// ruled matches a rule, which Claude Code draws across the whole tab. It gets shorter where there is less room.
-	ruled = regexp.MustCompile("[─▔]{10,}")
 )
 
 // The help, around the list of helpKeys.
@@ -52,7 +51,7 @@ var helpKeys = [][2]string{
 	{"m", "say something to the session, from here, or answer its question in words of your own. A question's last step takes none, and neither does a permission. esc keeps what you wrote, and m brings it back"},
 	{"1-9", "answer the question that the session asks, or let it do what it asks to do"},
 	{"← →", "go to another part of the question, such as on from one that takes several choices"},
-	{"c", "confirm what the question marks with ❯, as ⏎ does in its tab"},
+	{"c", "confirm what the question marks with " + claude.Mark + ", as ⏎ does in its tab"},
 	{"d s", "read the diff of work that waits for you to accept it, or its spec or bug. ↑ ↓ scroll there, and esc goes back"},
 	{"a", "accept: land work that waits for you, and close its tab"},
 	{"x", "drop a job: close its tab, and delete its work"},
@@ -530,7 +529,7 @@ func flat(text string) string {
 		}
 
 		return r
-	}, kiln.Unstyled(text))
+	}, plain.Text(text))
 }
 
 // folded breaks a text with colors into lines of w columns, and drops none of its words. No line leaves its colors on
@@ -540,7 +539,7 @@ func folded(text string, w int) []string {
 	for l := range strings.SplitSeq(strings.TrimRight(text, " \r\n"), "\n") {
 		if ansi.StringWidth(l) > w {
 			width := ansi.StringWidth(strings.TrimRight(ansi.Strip(l), " \r"))
-			l = ruled.ReplaceAllStringFunc(ansi.Truncate(l, width, ""), func(rule string) string {
+			l = claude.Rule.ReplaceAllStringFunc(ansi.Truncate(l, width, ""), func(rule string) string {
 				marks := []rune(rule)
 				cut := min(max(0, width-w), len(marks)-1)
 				width -= cut

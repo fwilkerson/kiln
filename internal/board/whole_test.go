@@ -9,6 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
@@ -23,7 +24,8 @@ func TestANewQuestionComesIntoView(t *testing.T) {
 	t.Parallel()
 	d := newDesk(t, asks("alpha", "approve Bash"))
 	show := func(question string) string {
-		d.repo = heard{calls: d.calls, screen: strings.Repeat("a line\n", 200) + question + "\n❯ 1. Yes\n  2. No\n"}
+		d.repo = heard{calls: d.calls, screen: strings.Repeat("a line\n", 200) + question + "\n" +
+			claudetest.Answers("Yes", "No")}
 		d.read()
 		return ansi.Strip(d.draw())
 	}
@@ -63,7 +65,7 @@ func TestARowSaysThatMoreFollows(t *testing.T) {
 func TestAllThatASessionShowsCanBeRead(t *testing.T) {
 	t.Parallel()
 	asked := []string{"The first line of the tab", command, "1. Yes", "2. No"}
-	screen := "The first line of the tab\n" + strings.Repeat("─", 240) + "\n\x1b[1m  " + command + "\x1b[0m\n" +
+	screen := "The first line of the tab\n" + claudetest.Rule(240) + "\n\x1b[1m  " + command + "\x1b[0m\n" +
 		strings.Repeat("\n", 20) + "❯ 1. Yes\n  2. No\n\n"
 	var questions []string
 	for i := range 20 {

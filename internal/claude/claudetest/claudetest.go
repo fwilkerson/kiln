@@ -1,0 +1,157 @@
+// Package claudetest plays Claude Code for the tests of kiln's other packages: it says what a hook gets, and draws what
+// a tab shows. So where a release of Claude Code changes either, no other test does.
+package claudetest
+
+import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"strings"
+)
+
+// What a session starts from, for [Starts].
+const (
+	New       = "startup"
+	Resumed   = "resume"
+	Compacted = "compact"
+)
+
+// How work in the background ends, for [Hears].
+const (
+	Completed = "completed"
+	Killed    = "killed"
+)
+
+// SubmitStep is the last step of a question.
+const SubmitStep = "  \x1b[1m❯ 1. Submit answers\x1b[0m\n    2. Cancel\n\n  enter to select · esc to cancel\n"
+
+// Event is what Claude Code gives a hook.
+type Event map[string]any
+
+// By is the event as an agent of the session gives it.
+func (e Event) By(agent string) Event { return e.with("agent_id", agent) }
+
+// In is the event in the session with an ID.
+func (e Event) In(session string) Event { return e.with("session_id", session) }
+
+// Running is the event while a command goes on in the background.
+func (e Event) Running(id, about string) Event {
+	return e.with("background_tasks",
+		[]map[string]string{{"id": id, "type": "shell", "status": "running", "description": about}})
+}
+
+// String is the event in JSON. It holds no single quote unless the event does.
+func (e Event) String() string {
+	text, err := json.Marshal(e)
+	if err != nil {
+		panic(err) // it holds nothing but text
+	}
+
+	return string(text)
+}
+
+func (e Event) with(key string, value any) Event {
+	e = maps.Clone(e)
+	e[key] = value
+	return e
+}
+
+// Answers draws the answers to a question, with the first one marked.
+func Answers(texts ...string) string {
+	var all strings.Builder
+	for i, text := range texts {
+		mark := " "
+		if i == 0 {
+			mark = "❯"
+		}
+
+		fmt.Fprintf(&all, "%s %d. %s\n", mark, i+1, text)
+	}
+
+	return all.String()
+}
+
+// Asks is the status of a session that asks something.
+func Asks(question string) string { return "answer: " + question }
+
+// Choose moves the mark of a question from its first answer to another.
+func Choose(question string, n int) string {
+	return strings.NewReplacer("❯ 1.", "  1.", fmt.Sprintf("  %d.", n), fmt.Sprintf("❯ %d.", n)).Replace(question)
+}
+
+// GoesOn is whether the answer to an event has the session go on.
+func GoesOn(answer string) bool { return strings.Contains(answer, `"decision":"block"`) }
+
+// Hears is the event of a session that hears how its work in the background ended.
+func Hears(id, how string) Event {
+	return Tells("<task-notification>\n<task-id>" + id + "</task-id>\n<status>" + how +
+		"</status>\n<result>Two <status>completed</status> tasks.</result>\n</task-notification>")
+}
+
+// Input draws the input of a session, with some text in it.
+func Input(text string) string { return Rule(80) + "\n❯ " + text + "\n" + Rule(80) + "\n" }
+
+// Launches is the event of a session that started an agent in the background.
+func Launches(agent string) Event {
+	return used("Agent", map[string]any{"status": "async_launched", "agentId": agent})
+}
+
+// LaunchesFlow is the event of a session that started a workflow.
+func LaunchesFlow(id string) Event {
+	return used("Workflow", map[string]any{"status": "async_launched", "taskId": id})
+}
+
+// LaunchesSkill is the event of a session that has an agent run a skill in the background.
+func LaunchesSkill(skill, agent string) Event {
+	return Uses(skill).with("tool_response", map[string]any{"status": "forked", "background": true, "agentId": agent})
+}
+
+// Name draws the line below a question that holds the session's name.
+func Name(session string) string { return Rule(10) + " " + session + " ─\n" }
+
+// Question draws a question with its answers, and what stands below them.
+func Question(asks string, answers ...string) string {
+	return Rule(80) + "\n  " + asks + "\n" + Answers(answers...) + "\n  enter to select · esc to cancel\n"
+}
+
+// Refused is whether the answer to an event keeps the session from its tool.
+func Refused(answer string) bool { return strings.Contains(answer, `"permissionDecision":"deny"`) }
+
+// Resumes is the event of a session that has an agent go on which had ended.
+func Resumes(agent string) Event {
+	return used("SendMessage", map[string]any{"success": true, "resumedAgentId": agent})
+}
+
+// Rule draws a rule.
+func Rule(width int) string { return strings.Repeat("─", width) }
+
+// Starts is the event of a session that starts.
+func Starts(from string) Event { return Event{"hook_event_name": "SessionStart", "source": from} }
+
+// Stops is the event of a session that ends its turn with some words.
+func Stops(said string) Event {
+	return Event{"hook_event_name": "Stop", "last_assistant_message": said}
+}
+
+// Tells is the event of a session that gets words.
+func Tells(words string) Event { return Event{"hook_event_name": "UserPromptSubmit", "prompt": words} }
+
+// Tries is the event of a session that is about to use a skill.
+func Tries(skill string) Event {
+	return Uses(skill).with("hook_event_name", "PreToolUse")
+}
+
+// Uses is the event of a session that used a skill.
+func Uses(skill string) Event {
+	return used("Skill", nil).with("tool_input", map[string]string{"skill": skill})
+}
+
+// used is the event of a session that used a tool.
+func used(tool string, result map[string]any) Event {
+	e := Event{"hook_event_name": "PostToolUse", "tool_name": tool}
+	if result != nil {
+		e["tool_response"] = result
+	}
+
+	return e
+}
