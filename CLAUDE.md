@@ -12,6 +12,9 @@ You own this code and its design. The developer decides what kiln is for, and ha
 
 - **Less is better.** Rex runs the sessions and Claude Code does the work, so kiln holds only what neither has. Look
   there before you build something. When one of them gains what kiln does, delete kiln's.
+- **What kiln decides knows nothing of how Rex or Claude Code work.** When work lands, and whom it waits for, is kiln's
+  own and changes slowly. What those two send, draw and take changes with their releases. So each has one package that
+  translates it into kiln's words. That is to keep their changes out, not to make them replaceable.
 - **What must hold is code, and the rest is the session's to judge.** The gate and the landing never take a model's
   word. The text in `plugin/` tells a session what the work is for and what only kiln knows, and trusts it with the
   rest.
