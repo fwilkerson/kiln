@@ -160,7 +160,8 @@ The check decides what is work:
 
 - It prints what needs work, and nothing when all is well. If it exits with another status than 0, kiln takes it for
   broken. `git grep` does so when it finds nothing, hence the `|| true`.
-- It runs with `sh` in a clean checkout of `main`, so it sees only what you committed.
+- A pipe fails if any command in it does, in your gate too. In `git log | head -1`, `git log` may stop early.
+- It is a command for `sh`, and runs in a clean checkout of `main`, so it sees only what you committed.
 - After a session's work, it runs again. The work lands only once the check no longer finds what the session was given:
   its own line if you set `each: line`, and otherwise anything at all.
 - kiln knows a piece of work by the text that the check printed. So print nothing that changes by itself, such as a line

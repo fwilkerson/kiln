@@ -30,6 +30,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -38,6 +39,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+	"mvdan.cc/sh/v3/syntax"
 )
 
 const (
@@ -58,7 +60,7 @@ var hookVars = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMO
 
 // Config is .kiln/kiln.json, which kiln reads from main's tip. So no session can change the gate its work must pass.
 type Config struct {
-	// Gate holds the commands that must pass before work lands, each run with sh -c.
+	// Gate holds the commands that must pass before work lands, each run as a [script].
 	Gate []string `json:"gate"`
 	// Review is the command that must have run on the work, such as "/code-review medium". It is a skill, and gets the
 	// commits to review after its own arguments. "" asks for none. It has no default, since kiln tells each session
@@ -208,10 +210,22 @@ func lock(ctx context.Context, path string) (unlock func(), err error) {
 	}
 }
 
-// script runs a shell command in dir. Once ctx ends, it kills all that the command started. The command does not learn
-// which job it runs for, since a kiln that it starts, as in a test, would act on that job.
+// piped returns a node of a shell command that is a pipe.
+func piped(n syntax.Node) (*syntax.BinaryCmd, bool) {
+	pipe, ok := n.(*syntax.BinaryCmd)
+	return pipe, ok && (pipe.Op == syntax.Pipe || pipe.Op == syntax.PipeAll)
+}
+
+// script runs a shell command in dir. It is written for sh, and runs with bash, so that a pipe fails with any of its
+// commands. Once ctx ends, it kills all that the command started. The command does not learn which job it runs for,
+// since a kiln that it starts, as in a test, would act on that job.
 func script(ctx context.Context, dir, command string, out, failed io.Writer, env ...string) error {
-	cmd := exec.CommandContext(ctx, "sh", "-c", command)
+	command, err := spare(command)
+	if err != nil {
+		return err
+	}
+
+	cmd := exec.CommandContext(ctx, "bash", "--posix", "-o", "pipefail", "-c", command)
 	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, out, failed
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool {
 		name, _, _ := strings.Cut(v, "=")
@@ -222,7 +236,7 @@ func script(ctx context.Context, dir, command string, out, failed io.Writer, env
 	cmd.SysProcAttr = &unix.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return unix.Kill(-cmd.Process.Pid, unix.SIGKILL) }
 	cmd.WaitDelay = time.Second
-	err := cmd.Run()
+	err = cmd.Run()
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
@@ -231,6 +245,43 @@ func script(ctx context.Context, dir, command string, out, failed io.Writer, env
 	}
 
 	return err
+}
+
+// spare has each command that writes to a pipe do well where only SIGPIPE ended it, since the next command had read
+// enough. With pipefail alone, `if git log | grep -q fix` would be false once grep finds its line early.
+func spare(command string) (string, error) {
+	file, err := syntax.NewParser().Parse(strings.NewReader(command), "")
+	if err != nil {
+		return "", err
+	}
+
+	// The first trap is for the shell's own echo, and the second for a program, whose status is then 128+SIGPIPE. The
+	// space in front keeps $( and this from being read as arithmetic.
+	const subshell = " (trap 'exit 0' PIPE; trap '[ $? != 141 ] || exit 0' EXIT; "
+	add := map[uint]string{}
+	syntax.Walk(file, func(n syntax.Node) bool {
+		if pipe, ok := piped(n); ok {
+			from := pipe.X
+			for left, ok := piped(from.Cmd); ok; left, ok = piped(from.Cmd) {
+				from = left.Y
+			}
+
+			add[from.Pos().Offset()] += subshell
+			add[pipe.OpPos.Offset()] += ")"
+		}
+
+		return true
+	})
+
+	var text strings.Builder
+	last := uint(0)
+	for _, at := range slices.Sorted(maps.Keys(add)) {
+		text.WriteString(command[last:at])
+		text.WriteString(add[at])
+		last = at
+	}
+
+	return text.String() + command[last:], nil
 }
 
 // tryLock takes the lock file at path, or returns no unlock where another kiln holds it.

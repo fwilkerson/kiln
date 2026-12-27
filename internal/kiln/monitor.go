@@ -33,8 +33,8 @@ const (
 //	---
 //	Fix the bug reported in {{found}}.
 //
-// The check prints what needs work on its standard output, and prints nothing there when all is well. It runs with sh
-// in a clean checkout of main, where KILN_SINCE holds the commit up to which sessions were told all that it found.
+// The check prints what needs work on its standard output, and prints nothing there when all is well. It runs as a
+// [script] in a clean checkout of main. KILN_SINCE holds the commit up to which sessions were told all that it found.
 type Monitor struct {
 	Name string
 	// Check finds work. Without one, each look finds the same work: the monitor's own prompt. That is the item "".

@@ -10,6 +10,7 @@ require (
 	github.com/charmbracelet/x/ansi v0.12.1
 	github.com/yuin/goldmark v1.8.5
 	golang.org/x/sys v0.51.0
+	mvdan.cc/sh/v3 v3.15.0
 )
 
 require (
