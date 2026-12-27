@@ -97,6 +97,45 @@ func TestANameThatGuardsNothingIsTrouble(t *testing.T) {
 	}
 }
 
+// TestAQuestionAfterALandingWaits checks that a session which was given more to do once its work landed can ask about
+// that. Its tab stays open, and the board shows the question.
+func TestAQuestionAfterALandingWaits(t *testing.T) {
+	t.Parallel()
+	for name, more := range map[string]func(*shop){
+		"words in its tab": func(s *shop) {
+			s.hook(map[string]string{"hook_event_name": "UserPromptSubmit", "prompt": "Also wrap gifts."})
+		},
+		"a changed spec": func(s *shop) {
+			s.change("docs: ask for gifts", map[string]string{theSpec: "# Checkout, with gifts\n"})
+			if _, err := s.repo.Build(s.Context(), s.job); err != nil {
+				s.Fatal(err)
+			}
+
+			s.prompt()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := build(t)
+			s.commit("feat: list carts", map[string]string{"cart.go": "package cart\n"})
+			s.turn()
+			more(s)
+			s.hook(map[string]string{"hook_event_name": "Stop", "last_assistant_message": "Paper or ribbon?"})
+			s.later()
+			s.look()
+			if err := s.repo.Settle(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+
+			if !s.open() {
+				t.Error("the tab closed on the session's question")
+			}
+
+			s.shows(waiting, "Paper or ribbon?")
+		})
+	}
+}
+
 // TestAReportThatChangedIsReadBeforeItGoes checks that kiln deletes no report in a version that the session has not
 // read. A commit may name it, or kiln done may end its job.
 func TestAReportThatChangedIsReadBeforeItGoes(t *testing.T) {
@@ -772,7 +811,8 @@ func TestWorkOnAnyNameLands(t *testing.T) {
 }
 
 // TestWorkThatMainHasAlreadyIsOver checks that a job is over too where the developer brought its work to main, and is
-// news once. Its spec or report goes, unless they deleted that themselves.
+// news once. Its spec or report goes, unless they deleted that themselves. If they ask the session something before its
+// tab closes, the answer waits for them, and the landing is no news again.
 func TestWorkThatMainHasAlreadyIsOver(t *testing.T) {
 	t.Parallel()
 	picked := func(s *shop) {
@@ -815,7 +855,7 @@ func TestWorkThatMainHasAlreadyIsOver(t *testing.T) {
 			s := c.start(t)
 			s.commit("feat: tax a cart\n\nFixes: "+theBug, map[string]string{"billing/tax.go": tax("7")})
 			c.bring(s)
-			for range 2 { // the developer may ask the session something before its tab closes
+			for _, waits := range []bool{false, true} {
 				if said := s.turn(); strings.Contains(said, "block") {
 					t.Errorf("the session is told %q", said)
 				}
@@ -828,8 +868,9 @@ func TestWorkThatMainHasAlreadyIsOver(t *testing.T) {
 					}
 				}
 
-				if text := s.text(); landed != 1 || len(s.lately()) != 1 || strings.Contains(text, waiting) {
-					t.Errorf("the job landed %d times, LATELY does not list it once, or it waits:\n%s", landed, text)
+				if text := s.text(); landed != 1 || len(s.lately()) != 1 || strings.Contains(text, waiting) != waits {
+					t.Errorf("the job landed %d times, LATELY does not list it once, or that it waits is not %t:\n%s",
+						landed, waits, text)
 				}
 
 				s.prompt()

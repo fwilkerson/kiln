@@ -95,10 +95,6 @@ func (r *Repo) empty(ctx context.Context, j *Job, said string) (verdict, error) 
 		}
 	}
 
-	if j.Landed != "" {
-		return verdict{state: Landed, said: said}, nil
-	}
-
 	return verdict{state: Asks, said: said}, nil
 }
 
@@ -120,8 +116,8 @@ func (r *Repo) finish(ctx context.Context, id, said string) (tell string, err er
 		return "", err
 	}
 
-	if j.State == Done {
-		// A session that commits after kiln done has work to land after all.
+	if j.Over() {
+		// The job stays over, unless its session has work to land after all. Words to the session put it back to work.
 		if left, ahead, err := r.unlanded(ctx, id); err != nil || left+ahead == "" {
 			return "", err
 		}
@@ -166,7 +162,7 @@ func (r *Repo) finish(ctx context.Context, id, said string) (tell string, err er
 			b.log(Event{What: string(Landed), Job: id, From: j.From, Note: v.said, Commits: j.Commits})
 		case j.Prompts != prompts:
 		case v.state == Landed && v.landed == "":
-			j.State, j.Note, j.Said, j.Changed = Landed, v.note, v.said, time.Now() // it landed before, and is no news
+			j.State, j.Note, j.Said, j.Changed = Landed, v.note, v.said, time.Now() // another kiln landed it
 		default:
 			b.to(j, v.state, v.note, v.said)
 		}
