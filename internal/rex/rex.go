@@ -103,7 +103,7 @@ function answers.screen(block)
         local parts, size, id = { got.content }, #got.content, got.id
         while id do
           local part = ask(s.session_id, block, "blob_read", { id = id, offset = size, max_bytes = most })
-          if part == nil then return nil end
+          if part == nil then error("Rex no longer holds the rest of the screen", 0) end
           parts[#parts + 1], size = part.data, size + #part.data
           if part.eof then id = nil end
         end

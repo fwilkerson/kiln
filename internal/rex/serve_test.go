@@ -31,7 +31,7 @@ func TestMain(m *testing.M) {
 // TestOnlyAClosedTabIsLeftOut checks that a look leaves out a tab or a session that closes meanwhile. Anything
 // else that Rex refuses is an error, since the tab would otherwise pass for a closed one.
 func TestOnlyAClosedTabIsLeftOut(t *testing.T) {
-	for _, method := range []string{"session.view", "session.list_blocks", "block.method"} {
+	for _, method := range []string{"session.view", "session.list_blocks", "program_status"} {
 		want := []string{"block:1"}
 		if method == "session.view" {
 			want = append(want, "block:2") // the view only names the tabs
@@ -43,17 +43,17 @@ func TestOnlyAClosedTabIsLeftOut(t *testing.T) {
 		}
 
 		playRex(t, "", method+" session:2 conflict")
-		server := NewServer()
-		if got, err := blocks(t, server); err == nil || !strings.Contains(err.Error(), "code=conflict") {
+		if got, err := blocks(t, NewServer()); err == nil || !strings.Contains(err.Error(), "code=conflict") {
 			t.Errorf("where Rex refuses %s, kiln sees the tabs %q (%v), want Rex's error", method, got, err)
 		}
+	}
 
-		if method == "session.view" {
-			continue // a screen takes no view
-		}
-
-		if _, err := server.Screen(t.Context(), "block:2"); err == nil || errors.Is(err, ErrGone) {
-			t.Errorf("where Rex refuses %s, a screen fails with %v, want Rex's error", method, err)
+	// Rex keeps what is left of a long screen for some minutes, so that can be gone while the tab is open.
+	for _, refused := range []string{"session.list_blocks session:2 conflict", "format session:2 conflict",
+		"blob_read session:2 conflict", "blob_read session:2 not_found"} {
+		playRex(t, "", refused)
+		if _, err := NewServer().Screen(t.Context(), "block:2"); err == nil || errors.Is(err, ErrGone) {
+			t.Errorf("with %q, the screen of an open tab fails with %v, want another error", refused, err)
 		}
 	}
 }
@@ -114,6 +114,10 @@ func play(script string) error {
 	answer := func(method string, args map[string]any) (string, string) {
 		id, _ := args["session_id"].(string)
 		n := strings.TrimPrefix(id, "session:")
+		if of, ok := args["method"].(string); ok {
+			method = of // that of the block
+		}
+
 		code, refused := strings.CutPrefix(os.Getenv(refuse), method+" "+id+" ")
 		switch {
 		case method == "session.list":
@@ -130,8 +134,10 @@ func play(script string) error {
 		case method == "session.list_blocks":
 			return `{"blocks":[{"block_id":"block:` + n + `","window_id":"window:` + n +
 				`","creator_name":"com.superlogical.terminal"}]}`, ""
-		case args["method"] == "format":
-			return `{"content":"the screen of block:` + n + `"}`, ""
+		case method == "format":
+			return `{"content":"the screen of ","id":"rest"}`, ""
+		case method == "blob_read":
+			return `{"data":"block:` + n + `","eof":"true"}`, ""
 		}
 
 		return "{}", ""
