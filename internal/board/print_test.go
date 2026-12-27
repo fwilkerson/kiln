@@ -118,6 +118,7 @@ func TestWhatMainLacksIsShown(t *testing.T) {
 		{"an agent", "mkdir .claude/agents; echo new > .claude/agents/own.md", ".claude/agents/own.md"},
 		{"another version of the plugin", "echo >> .claude/skills/kiln/agents/fixer.md; echo new > .claude/skills/kiln/b",
 			".claude/skills/kiln"},
+		{"the version of the plugin alone", "echo v1.0.0 > .claude/skills/kiln/.version", ".claude/skills/kiln"},
 		{"a commit on another branch", "git checkout -q -b other; " + own + "git add .; git commit -q -m own",
 			".kiln/monitors/own.md"},
 		{"commits that main has too", "git checkout -q -b other; " + own + "git add .; git commit -q -m own; " +

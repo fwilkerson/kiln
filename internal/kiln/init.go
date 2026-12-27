@@ -72,36 +72,15 @@ func (r *Repo) Init() (wrote []string, err error) {
 		return nil, err
 	}
 
-	if by := strings.TrimSpace(string(held)); r.olderThan(by) {
-		return nil, fmt.Errorf("upgrade kiln: %s is of a newer one (%s), and this is %s. To have the plugin of this "+
-			"one all the same, delete that folder first", pluginDir, by, r.self)
-	}
-
-	if err := os.RemoveAll(filepath.Join(r.Top, pluginDir)); err != nil {
-		return nil, err
-	}
-
-	err = fs.WalkDir(plugin.Files, ".", func(file string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
+	by := strings.TrimSpace(string(held))
+	if !r.olderThan(by) {
+		if err := r.writePlugin(); err != nil {
+			return nil, err
 		}
 
-		text, err := plugin.Files.ReadFile(file)
-		if err != nil {
-			return err
-		}
-
-		return r.put(path.Join(pluginDir, file), text)
-	})
-	if err != nil {
-		return nil, err
+		wrote = append(wrote, pluginDir)
 	}
 
-	if err := r.put(stamp, []byte(r.self+"\n")); err != nil {
-		return nil, err
-	}
-
-	wrote = []string{pluginDir}
 	bugs, err := shipped.ReadFile("monitors/bugs.md")
 	if err != nil {
 		return nil, err
@@ -117,9 +96,16 @@ func (r *Repo) Init() (wrote []string, err error) {
 			wrote = append(wrote, first.file)
 		case !errors.Is(err, fs.ErrExist):
 			return nil, err
-		case first.file == settings:
-			return wrote, nil
 		}
+
+		if err != nil && first.file == settings {
+			break
+		}
+	}
+
+	if len(wrote) == 0 {
+		return nil, fmt.Errorf("upgrade kiln: %s is of a newer one (%s), and this is %s. To have the plugin of this "+
+			"one all the same, delete that folder first", pluginDir, by, r.self)
 	}
 
 	return wrote, nil
@@ -201,6 +187,31 @@ func (r *Repo) put(file string, text []byte) error {
 
 	_, err = f.Write(text)
 	return errors.Join(err, f.Close())
+}
+
+// writePlugin puts this kiln's plugin into the working tree, in place of what is there.
+func (r *Repo) writePlugin() error {
+	if err := os.RemoveAll(filepath.Join(r.Top, pluginDir)); err != nil {
+		return err
+	}
+
+	err := fs.WalkDir(plugin.Files, ".", func(file string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+
+		text, err := plugin.Files.ReadFile(file)
+		if err != nil {
+			return err
+		}
+
+		return r.put(path.Join(pluginDir, file), text)
+	})
+	if err != nil {
+		return err
+	}
+
+	return r.put(stamp, []byte(r.self+"\n"))
 }
 
 // Shipped names the monitors that kiln ships.

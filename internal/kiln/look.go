@@ -417,7 +417,7 @@ func reads(file string) bool {
 	case dir == monitors+"/", dir == specs+"/", strings.HasPrefix(dir, agents+"/"):
 		return text
 	case strings.HasPrefix(dir, pluginDir+"/"):
-		return !strings.HasPrefix(name, ".") // such as .DS_Store
+		return file == stamp || !strings.HasPrefix(name, ".") // such as .DS_Store
 	}
 
 	return file == settings

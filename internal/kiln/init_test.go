@@ -40,6 +40,11 @@ func TestAnotherKilnsPlugin(t *testing.T) {
 		}
 	}
 
+	run(t, r.Top, "rm", "--quiet", settings)
+	if wrote, err := r.Init(); err != nil || !slices.Equal(wrote, []string{settings}) {
+		t.Errorf("beside a newer plugin, and without settings, kiln init wrote %q (%v)", wrote, err)
+	}
+
 	r.self = before
 	run(t, r.Top, "rm", "--quiet", "-r", "--force", pluginDir)
 	if _, err := r.Init(); err != nil {
