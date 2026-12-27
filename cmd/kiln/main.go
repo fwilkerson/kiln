@@ -144,7 +144,7 @@ const (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
-	err := run(ctx, os.Args[1:], os.Stdout)
+	err := run(ctx, ".", os.Args[1:], os.Stdout)
 	var end ended
 	switch {
 	case errors.As(err, &end):
@@ -239,18 +239,13 @@ func parse(args []string) (c command, rest []string, err error) {
 	return c, rest, nil
 }
 
-func run(ctx context.Context, args []string, out io.Writer) error {
+func run(ctx context.Context, dir string, args []string, out io.Writer) error {
 	if slices.Contains(helps, first(args)) {
 		fmt.Fprintf(out, "%s\nThis is kiln %s.\n", usage, kiln.Version())
 		return nil
 	}
 
 	c, rest, err := parse(args)
-	if err != nil {
-		return err
-	}
-
-	dir, err := os.Getwd()
 	if err != nil {
 		return err
 	}

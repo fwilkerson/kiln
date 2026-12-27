@@ -12,6 +12,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/fwilkerson/kiln/docs"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
@@ -27,14 +28,11 @@ func TestPictureShowsTheBoard(t *testing.T) {
 		if err := os.WriteFile(picture, []byte(want), 0o644); err != nil {
 			t.Fatal(err)
 		}
+
+		return
 	}
 
-	got, err := os.ReadFile(picture)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if string(got) != want {
+	if docs.Board != want {
 		t.Error("docs/board.svg is not what the board draws: run go test ./internal/board -update, and look at it")
 	}
 }

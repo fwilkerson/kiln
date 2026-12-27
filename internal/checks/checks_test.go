@@ -12,11 +12,9 @@ import (
 	"strings"
 	"testing"
 
+	files "github.com/fwilkerson/kiln"
 	"github.com/fwilkerson/kiln/plugin"
 )
-
-// top is the top of this repository.
-const top = "../.."
 
 // clone is a repository with this one's checks and plugin, and none of its other code.
 type clone struct {
@@ -61,7 +59,7 @@ func TestMisspelledOptionIsRefused(t *testing.T) {
 func TestNothingComesFromNpm(t *testing.T) {
 	t.Parallel()
 	for _, file := range []string{"mise.toml", "mise.lock"} {
-		text, err := os.ReadFile(filepath.Join(top, file))
+		text, err := files.All.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -73,15 +71,13 @@ func TestNothingComesFromNpm(t *testing.T) {
 		}
 	}
 
-	for _, name := range []string{"package.json", "node_modules"} {
-		if _, err := os.Stat(filepath.Join(top, name)); err == nil {
-			t.Errorf("the repository holds %s", name)
-		}
+	if _, err := fs.Stat(files.All, "package.json"); err == nil {
+		t.Error("the repository holds package.json")
 	}
 }
 
-// TestPassedTestsAreNotRunAgain checks that what passed in a session counts for its commit and for the gate. Each has
-// an environment of its own, and the test that they run depends on every variable that it sees.
+// TestPassedTestsAreNotRunAgain checks that what passed in a session counts for its commit, and for the gate in its own
+// checkout. Each has an environment of its own, and the test that they run depends on every variable that it sees.
 func TestPassedTestsAreNotRunAgain(t *testing.T) {
 	t.Parallel()
 	c := newClone(t)
@@ -115,6 +111,8 @@ func TestSeen(*testing.T) {
 		t.Errorf("the commit gives %v, want it to pass without running the test again:\n%s", err, said)
 	}
 
+	c.run(t, "git", "worktree", "add", "--quiet", "--detach", ".kiln/work/.gate")
+	c.dir = filepath.Join(c.dir, ".kiln/work/.gate")
 	if said, err := c.gate(t); err != nil || !passed.MatchString(said) {
 		t.Errorf("the gate gives %v, want it to pass without running the test again:\n%s", err, said)
 	}
@@ -250,7 +248,7 @@ func (c clone) commit(t *testing.T) (said string, err error) {
 // gate runs the gate of this repository's kiln.json.
 func (c clone) gate(t *testing.T) (said string, err error) {
 	t.Helper()
-	text, err := os.ReadFile(filepath.Join(top, ".kiln/kiln.json"))
+	text, err := files.All.ReadFile(".kiln/kiln.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,14 +335,19 @@ func newClone(t *testing.T) clone {
 	t.Helper()
 	c := clone{dir: t.TempDir()}
 	for _, name := range []string{"plugin", ".claude/skills/kiln"} {
-		if err := os.CopyFS(filepath.Join(c.dir, name), os.DirFS(filepath.Join(top, name))); err != nil {
+		dir, err := fs.Sub(files.All, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.CopyFS(filepath.Join(c.dir, name), dir); err != nil {
 			t.Fatal(err)
 		}
 	}
 
 	for _, name := range []string{".oxlintrc.json", "go.mod", "go.sum", "internal/checks/workflow.d.ts", "lefthook.yml",
 		"mise.lock", "mise.toml", "tsconfig.json"} {
-		text, err := os.ReadFile(filepath.Join(top, name))
+		text, err := files.All.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
 		}

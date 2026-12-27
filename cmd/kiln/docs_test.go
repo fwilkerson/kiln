@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	files "github.com/fwilkerson/kiln"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/plugin"
@@ -233,7 +234,7 @@ func (s snippet) String() string { return fmt.Sprintf("%s:%d: %s", s.file, s.lin
 // under is whether the snippet stands in the section of its file with that heading.
 func (s snippet) under(t *testing.T, heading string) bool {
 	t.Helper()
-	text, err := os.ReadFile(filepath.Join("../..", s.file))
+	text, err := files.All.ReadFile(s.file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,11 +265,11 @@ func config(text string) error {
 // docs lists the Markdown files that tell a developer or a session how to use kiln.
 func docs(t *testing.T) []string {
 	t.Helper()
-	files := []string{"README.md", "CLAUDE.md"}
+	found := []string{"README.md", "CLAUDE.md"}
 	for _, dir := range []string{"docs", "plugin"} {
-		err := fs.WalkDir(os.DirFS("../.."), dir, func(file string, _ fs.DirEntry, err error) error {
+		err := fs.WalkDir(files.All, dir, func(file string, _ fs.DirEntry, err error) error {
 			if filepath.Ext(file) == ".md" {
-				files = append(files, file)
+				found = append(found, file)
 			}
 
 			return err
@@ -278,7 +279,7 @@ func docs(t *testing.T) []string {
 		}
 	}
 
-	return files
+	return found
 }
 
 // falsehoods asks kiln of each snippet whether it is real. seen counts what it asked, by kind.
@@ -436,7 +437,7 @@ func sh(t *testing.T, dir string, env []string, commands string) string {
 // snippets returns the code in a Markdown file: each block, and each piece within a sentence.
 func snippets(t *testing.T, file string) []snippet {
 	t.Helper()
-	text, err := os.ReadFile(filepath.Join("../..", file))
+	text, err := files.All.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
 	}

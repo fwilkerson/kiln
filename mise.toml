@@ -80,7 +80,7 @@ diff -r --exclude=plugin.go plugin .claude/skills/kiln || {
 
 [tasks.vet]
 description = "Run go vet on each package"
-run = "go vet ./..."
+run = "go vet -trimpath ./..."
 
 [tasks.types]
 description = "Check the types in the workflows"
@@ -93,7 +93,8 @@ run = "oxlint --deny-warnings plugin/workflows"
 [tasks.test]
 description = "Test each package"
 # Go answers from an earlier run while the variables that a test read stand. A session, a hook, a terminal and the gate
-# each have their own, so the tests see only these. They are the same wherever the tests run in a clone.
+# each have their own, so the tests see only these. They are the same wherever the tests run in a clone. And -trimpath
+# keeps the path of the checkout out of what Go builds, so a pass in one worktree counts in each other.
 run = '''
 go=$(go env GOROOT)/bin
 mise=$(command -v mise)
@@ -102,5 +103,5 @@ env -i \
   PATH="$go:${mise%/*}:/usr/bin:/bin:/usr/sbin:/sbin" \
   GOPATH="$(go env GOPATH)" GOMODCACHE="$(go env GOMODCACHE)" GOCACHE="$(go env GOCACHE)" \
   MISE_DATA_DIR="${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}" \
-  go test ./...
+  go test -trimpath ./...
 '''
