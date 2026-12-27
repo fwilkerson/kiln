@@ -251,6 +251,6 @@ func (h heard) Say(_ context.Context, session, words string) error {
 	return h.deaf
 }
 
-func (h heard) Screen(context.Context, string) (string, error) { return h.screen, nil }
+func (h heard) Screen(context.Context, string, int, int) (string, error) { return h.screen, nil }
 
 func (heard) Settle(context.Context) error { return nil }

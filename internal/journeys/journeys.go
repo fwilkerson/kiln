@@ -112,6 +112,12 @@ var journeys = []journey{
 			s.run("rex", "block", "inspect", "-s", home, "tax")
 			s.shows("cart", "I count the carts.")
 			s.shows("tax", "I add up the taxes.")
+			// The tab of tax gets the room that a larger window leaves beside the edge of the board.
+			s.run("rex", "block", "call", "-b", s.board, "resize", `{"columns": 138, "rows": 39}`)
+			s.wait("the session of tax to be as wide as the board", func(board string) bool {
+				_, screen, _ := strings.Cut(board, "\n"+strings.Repeat("─", 138)+"\n")
+				return strings.Contains(screen, "\n "+strings.Repeat("─", 137)+"\n")
+			})
 		},
 	},
 }

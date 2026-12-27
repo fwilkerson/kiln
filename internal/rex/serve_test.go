@@ -1,6 +1,7 @@
 package rex
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,8 +14,41 @@ import (
 	lua "github.com/yuin/gopher-lua"
 )
 
+// shown is the tab that an app shows.
+const shown = "block:1"
+
 // refuse names what Rex refuses to a test, as "<method> <session> <code>".
 const refuse = "REFUSE"
+
+// TestATabGetsTheRoomThereIs checks that a tab which no app shows takes the size that the board has for it. Any other
+// tab stays as it is, and none gets smaller than Rex opens it.
+func TestATabGetsTheRoomThereIs(t *testing.T) {
+	playRex(t, "", "")
+	server := NewServer()
+	for _, c := range []struct {
+		block         string
+		columns, rows int
+		want          string
+	}{
+		{"block:2", 137, 35, "137x35"},
+		{"block:2", 117, 35, "117x35"},
+		{"block:2", 39, 8, "80x24"},
+		{shown, 137, 35, "80x24"},
+	} {
+		if err := server.Fit(t.Context(), c.block, c.columns, c.rows); err != nil {
+			t.Fatal(err)
+		}
+
+		screen, err := server.Screen(t.Context(), c.block)
+		if err != nil || !strings.HasSuffix(screen, " in "+c.want) {
+			t.Errorf("with room for %dx%d, there is %q (%v), want it in %s", c.columns, c.rows, screen, err, c.want)
+		}
+	}
+
+	if err := server.Fit(t.Context(), "block:3", 137, 35); err != nil {
+		t.Errorf("a tab that closed meanwhile fails with %v", err)
+	}
+}
 
 // TestMain has the test binary play rex where [playRex] starts it.
 func TestMain(m *testing.M) {
@@ -67,7 +101,8 @@ func TestTabsOfEverySession(t *testing.T) {
 			t.Errorf("from the tab %q, kiln sees the tabs %q (%v), want one in each session", from, got, err)
 		}
 
-		if screen, err := server.Screen(t.Context(), "block:2"); err != nil || screen != "the screen of block:2" {
+		want := "the screen of block:2 in 80x24"
+		if screen, err := server.Screen(t.Context(), "block:2"); err != nil || screen != want {
 			t.Errorf("from the tab %q, the other session's tab shows %q (%v)", from, screen, err)
 		}
 
@@ -111,6 +146,7 @@ func fromLua(v lua.LValue) any {
 func play(script string) error {
 	attached := map[string]bool{"session:" + strings.TrimPrefix(os.Getenv("REX_BLOCK"), "block:"): true}
 	all := false
+	sizes := map[string]string{}
 	answer := func(method string, args map[string]any) (string, string) {
 		id, _ := args["session_id"].(string)
 		n := strings.TrimPrefix(id, "session:")
@@ -134,10 +170,20 @@ func play(script string) error {
 		case method == "session.list_blocks":
 			return `{"blocks":[{"block_id":"block:` + n + `","window_id":"window:` + n +
 				`","creator_name":"com.superlogical.terminal"}]}`, ""
+		case method == "size" && "block:"+n == shown:
+			return `{"columns":80,"rows":24,"owner":"client:1"}`, ""
+		case method == "size":
+			return cmp.Or(sizes[n], `{"columns":80,"rows":24}`), ""
+		case method == "resize":
+			to, _ := args["args"].(map[string]any)
+			sizes[n] = fmt.Sprintf(`{"columns":%s,"rows":%s}`, to["columns"], to["rows"])
+			return "{}", ""
 		case method == "format":
 			return `{"content":"the screen of ","id":"rest"}`, ""
 		case method == "blob_read":
-			return `{"data":"block:` + n + `","eof":"true"}`, ""
+			var size struct{ Columns, Rows int }
+			_ = json.Unmarshal([]byte(cmp.Or(sizes[n], `{"columns":80,"rows":24}`)), &size)
+			return fmt.Sprintf(`{"data":"block:%s in %dx%d","eof":"true"}`, n, size.Columns, size.Rows), ""
 		}
 
 		return "{}", ""
@@ -209,6 +255,8 @@ func toLua(l *lua.LState, v any) lua.LValue {
 		for key, item := range v {
 			table.RawSetString(key, toLua(l, item))
 		}
+	case float64:
+		return lua.LNumber(v)
 	default:
 		return lua.LString(fmt.Sprint(v))
 	}

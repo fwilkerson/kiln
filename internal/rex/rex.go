@@ -57,6 +57,15 @@ local function terminals(session)
   return found
 end
 
+-- The session that a tab is in, or nil for a tab that is closed.
+local function home(block)
+  for _, s in ipairs(call("session.list").sessions or {}) do
+    for _, b in ipairs(terminals(s.session_id)) do
+      if b.block_id == block then return s.session_id end
+    end
+  end
+end
+
 -- Rex answers for a session only once it is attached to it, or to all. This joins none, and brings no tab's output.
 call("session.attach_all", { event_scope = "session" })
 
@@ -89,25 +98,32 @@ function answers.all()
   return #tabs > 0 and rex.json.encode(tabs) or ""
 end
 
+-- Gives a tab some room, and returns whether that changed its size. A tab with an owner has the size that fits the Rex
+-- app which shows it.
+function answers.fit(args)
+  local block, columns, rows = args:match("^(%S+) (%d+) (%d+)$")
+  columns, rows = tonumber(columns), tonumber(rows)
+  local session = home(block)
+  local size = session and ask(session, block, "size")
+  if not size or size.owner or size.columns == columns and size.rows == rows then return "false" end
+  ask(session, block, "resize", { columns = columns, rows = rows })
+  return "true"
+end
+
 -- What a tab shows and showed, with its colors, or nil for a tab that is closed. Rex hands out a long text in parts.
 function answers.screen(block)
-  for _, s in ipairs(call("session.list").sessions or {}) do
-    for _, b in ipairs(terminals(s.session_id)) do
-      if b.block_id == block then
-        local most = 960 * 1024
-        local got = ask(s.session_id, block, "format", { format = "vt", max_bytes = most })
-        if got == nil then return nil end
-        local parts, size, id = { got.content }, #got.content, got.id
-        while id do
-          local part = ask(s.session_id, block, "blob_read", { id = id, offset = size, max_bytes = most })
-          if part == nil then error("Rex no longer holds the rest of the screen", 0) end
-          parts[#parts + 1], size = part.data, size + #part.data
-          if part.eof then id = nil end
-        end
-        return table.concat(parts)
-      end
-    end
+  local session = home(block)
+  local most = 960 * 1024
+  local got = session and ask(session, block, "format", { format = "vt", max_bytes = most })
+  if not got then return nil end
+  local parts, size, id = { got.content }, #got.content, got.id
+  while id do
+    local part = ask(session, block, "blob_read", { id = id, offset = size, max_bytes = most })
+    if part == nil then error("Rex no longer holds the rest of the screen", 0) end
+    parts[#parts + 1], size = part.data, size + #part.data
+    if part.eof then id = nil end
   end
+  return table.concat(parts)
 end
 
 -- Ends a session with no tab, and returns whether the session is gone. Nothing comes between the look and the end, so
@@ -164,6 +180,15 @@ var (
 	answerTime  = 10 * time.Second
 	commandTime = time.Minute
 )
+
+// The size of a tab that no window has shown yet.
+const (
+	startColumns = 80
+	startRows    = 24
+)
+
+// redrawTime is how long a program gets to draw itself in a new size.
+const redrawTime = 200 * time.Millisecond
 
 // These stand around text that is pasted, for a program that asked for bracketed paste.
 const (
@@ -282,6 +307,23 @@ func (s *Server) All(ctx context.Context) ([]Program, error) {
 func (s *Server) Clear(ctx context.Context, place string) (gone bool, err error) {
 	out, err := s.ask(ctx, "clear "+place)
 	return string(out) == "true", err
+}
+
+// Fit gives a tab room for some columns and rows, and returns once its program had time to draw itself anew. Rex sizes
+// a tab only by the window that shows it, so one that nobody opened stays as it started. Fit makes no tab smaller than
+// that, since a question of Claude Code's may need it. A tab that the Rex app shows keeps its size.
+func (s *Server) Fit(ctx context.Context, block string, columns, rows int) error {
+	out, err := s.ask(ctx, fmt.Sprintf("fit %s %d %d", block, max(columns, startColumns), max(rows, startRows)))
+	if err != nil || string(out) != "true" {
+		return err
+	}
+
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(redrawTime):
+		return nil
+	}
 }
 
 // Screen returns what the tab shows, with its colors as escape sequences.

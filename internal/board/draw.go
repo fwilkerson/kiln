@@ -474,6 +474,13 @@ func (m model) scrolled() (all []string, from, room int) {
 // spinning marks a session at work.
 func (m model) spinning() string { return m.agent.Render(spinner[m.spin%len(spinner)]) }
 
+// tabSize is the room that a session's tab gets. It is as wide as the details, whose lines stand behind a space. A
+// session draws itself anew in each other size, so neither the list nor the person's words change its height.
+func (m model) tabSize() (columns, rows int) {
+	w, _ := m.detailSize()
+	return w - 1, m.h - headRows - footRows
+}
+
 // trouble is what went wrong, on one line.
 func (m model) trouble(what string) string {
 	return m.theme.bad.Render(ansi.Truncate(" "+flat(what), m.w, "…"))

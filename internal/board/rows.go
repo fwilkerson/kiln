@@ -87,8 +87,8 @@ func (r row) changed() time.Time {
 	return r.job.Changed
 }
 
-// detail is all there is to show of the row: what a tab shows, and Markdown for anything else.
-func (r row) detail(ctx context.Context, repo Repo, on sheet) (string, error) {
+// detail is all there is to show of the row: what a tab of some columns and rows shows, and Markdown for anything else.
+func (r row) detail(ctx context.Context, repo Repo, on sheet, columns, rows int) (string, error) {
 	block := r.screen()
 	switch {
 	case r.ready() && on == diffSheet:
@@ -97,7 +97,7 @@ func (r row) detail(ctx context.Context, repo Repo, on sheet) (string, error) {
 	case r.ready() && on == sourceSheet:
 		return repo.Source(ctx, r.job.Job)
 	case block != "":
-		return repo.Screen(ctx, block)
+		return repo.Screen(ctx, block, columns, rows)
 	case r.job != nil:
 		return r.job.Report(), nil
 	case r.file != "":

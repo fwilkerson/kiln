@@ -43,6 +43,7 @@ all() {
 screen() { printf 'the screen of the session
 ` + claudetest.Input("%s") + `' "$(cat "$1/input" 2>/dev/null)"; }
 clear() { echo false; }
+fit() { echo false; }
 case "$1" in
 new) mkdir -p "block:$2"; : >"block:$2/open"; : >"block:$2/works"; echo "{\"block_ids\": [\"block:$2\"]}" ;;
 block) rm -f "$5/open" ;;

@@ -54,7 +54,7 @@ esac`)
 			t.Fatal(err)
 		}
 
-		if screen, err := r.Screen(t.Context(), "block:1"); err != nil || screen != "hello\n" {
+		if screen, err := r.Screen(t.Context(), "block:1", 80, 24); err != nil || screen != "hello\n" {
 			t.Fatalf("the tab shows %q (%v)", screen, err)
 		}
 

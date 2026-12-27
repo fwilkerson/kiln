@@ -46,7 +46,7 @@ type Repo interface {
 	Now(ctx context.Context) (kiln.Now, error)
 	Commits(ctx context.Context, commits []string) (string, error)
 	Diff(ctx context.Context, j kiln.Job) (string, error)
-	Screen(ctx context.Context, block string) (string, error)
+	Screen(ctx context.Context, block string, columns, rows int) (string, error)
 	Source(ctx context.Context, j kiln.Job) (string, error)
 	Spec(ctx context.Context, name string) (string, error)
 
@@ -337,10 +337,11 @@ func (m model) detail() (model, tea.Cmd) {
 	}
 
 	m.reading = true
+	columns, rows := m.tabSize()
 	return m, func() tea.Msg {
 		ctx, cancel := context.WithTimeout(m.ctx, readTime)
 		defer cancel()
-		text, err := r.detail(ctx, m.repo, m.sheet)
+		text, err := r.detail(ctx, m.repo, m.sheet, columns, rows)
 		screen := r.screen() != ""
 		if err != nil {
 			text = err.Error()
