@@ -1,7 +1,6 @@
 package kiln
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -9,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 )
 
 // TestOnMakesItLook checks that a monitor which the developer turns on looks by itself, that no other then does, and
@@ -30,7 +28,7 @@ case "$1" in
 print) [ -e '`+loaded+`' ] ;;
 bootout) [ ! -e '`+home+`/refuse' ] && rm '`+loaded+`' ;;
 bootstrap)
-	[ ! -e '`+home+`/refuse' ] && cp "$3" '`+loaded+`' || exit
+	[ ! -e '`+home+`/refuse' ] && [ ! -e '`+loaded+`' ] && cp "$3" '`+loaded+`' || exit
 	of() { plutil -extract "$1" raw '`+loaded+`'; }
 	export KILN="$(of EnvironmentVariables.KILN)"
 	cd "$(of WorkingDirectory)"
@@ -49,6 +47,9 @@ exec /bin/sh -c "$2"
 		}
 	}
 
+	was := launchTime
+	launchTime = 0 // since the script returns only once the tick ended
+	t.Cleanup(func() { launchTime = was })
 	t.Setenv("HOME", home)
 	t.Setenv("SHELL", filepath.Join(home, "shell"))
 	t.Setenv("PATH", home+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -88,28 +89,13 @@ exec /bin/sh -c "$2"
 		}
 	}
 
-	// once returns a context that ends as soon as done holds, for what would go on trying.
-	once := func(done func() bool) context.Context {
-		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-		t.Cleanup(cancel)
-		go func() {
-			for ; ctx.Err() == nil && !done(); time.Sleep(10 * time.Millisecond) {
-			}
-
-			cancel()
-		}()
-
-		return ctx
-	}
-
 	check("a refusal")
 	left("a refusal")
 	if err := os.Rename(filepath.Join(home, "refuse"), filepath.Join(home, "broken")); err != nil {
 		t.Fatal(err)
 	}
 
-	printed := func() bool { text, _ := os.ReadFile(r.path("tick.log")); return len(text) > 0 }
-	if err := r.On(once(printed), ""); err == nil || !strings.Contains(err.Error(), "no such option") {
+	if err := r.On(t.Context(), ""); err == nil || !strings.Contains(err.Error(), "no such option") {
 		t.Errorf("the shell does not run kiln, and kiln on says %v, not what the shell printed", err)
 	}
 
@@ -144,16 +130,36 @@ exec /bin/sh -c "$2"
 	}
 
 	put(t, home, "refuse", "")
-	files := filepath.Join(home, "Library", "LaunchAgents", "*")
-	gone := func() bool { at, _ := filepath.Glob(files); return len(at) == 0 }
-	if err := r.Off(once(gone), ""); err == nil {
+	t.Setenv("SHELL", "/bin/sh")
+	if err := r.On(t.Context(), "bugs"); err == nil {
+		t.Error("launchd keeps the kiln of before, and kiln on does not say so")
+	}
+
+	check("a kiln on that launchd refuses", "lint")
+	if files, _ := filepath.Glob(filepath.Join(home, "Library", "LaunchAgents", "*")); len(files) != 1 {
+		t.Errorf("launchd still runs kiln, but would not at the next login: %q", files)
+	}
+
+	t.Setenv("SHELL", filepath.Join(home, "shell"))
+	if err := r.Off(t.Context(), ""); err == nil {
 		t.Error("launchd still runs kiln, and kiln off does not say so")
 	}
 
 	left("a kiln off that launchd refuses")
-	if err := errors.Join(os.Remove(filepath.Join(home, "refuse")), r.On(t.Context(), "lint")); err != nil {
+	if err := errors.Join(os.Remove(filepath.Join(home, "refuse")), r.Off(t.Context(), "")); err != nil {
 		t.Fatal(err)
 	}
+
+	failed := make(chan error, 2)
+	for _, name := range []string{"bugs", "lint"} {
+		go func() { failed <- r.On(t.Context(), name) }()
+	}
+
+	if err := errors.Join(<-failed, <-failed); err != nil {
+		t.Errorf("two kiln on at once: %v", err)
+	}
+
+	check("two kiln on at once", "bugs", "lint")
 
 	put(t, r.dir, "book.json", "{")
 	if err := r.Off(t.Context(), ""); err == nil {

@@ -8,6 +8,7 @@ import (
 	"hash/fnv"
 	"html"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,7 +20,7 @@ import (
 const tickEvery = 300
 
 // launchTime is how long launchd may take to begin a tick, or to end the one under way. It kills one after 20 seconds.
-const launchTime = 30 * time.Second
+var launchTime = 30 * time.Second
 
 // agentFile runs kiln by a variable, since shells differ in how they quote a path and in what they call an argument.
 const agentFile = `<?xml version="1.0" encoding="UTF-8"?>
@@ -46,9 +47,18 @@ func (r *Repo) Off(ctx context.Context, monitor string) error {
 		return err
 	}
 
+	unlock, err := lock(ctx, r.path("launchd.lock"))
+	if err == nil {
+		defer unlock()
+	}
+
 	if monitor == "" {
 		none := func(b *book) error { clear(b.On); return nil }
-		return errors.Join(r.update(ctx, none), r.unschedule(ctx))
+		return errors.Join(err, r.update(ctx, none), r.unschedule(ctx))
+	}
+
+	if err != nil {
+		return err
 	}
 
 	if _, err := r.monitor(ctx, monitor); err != nil {
@@ -71,17 +81,33 @@ func (r *Repo) On(ctx context.Context, monitor string) error {
 		all, bad = []Monitor{m}, nil
 	}
 
-	if err := r.schedule(ctx); err != nil {
+	unlock, err := lock(ctx, r.path("launchd.lock")) // or one On would undo what another has launchd do
+	if err != nil {
 		return err
 	}
 
-	return errors.Join(bad, r.update(ctx, func(b *book) error {
+	defer unlock()
+
+	// The book comes first. A board that quits in the meantime then leaves them on if launchd runs kiln, and else off.
+	var was map[string]bool
+	err = r.update(ctx, func(b *book) error {
+		was = maps.Clone(b.On)
 		for _, m := range all {
 			b.On[m.Name] = true
 		}
 
 		return nil
-	}))
+	})
+	if err != nil {
+		return err
+	}
+
+	if err := r.schedule(ctx); err != nil {
+		undo := func(b *book) error { b.On = was; return nil }
+		return errors.Join(err, r.update(context.WithoutCancel(ctx), undo))
+	}
+
+	return bad
 }
 
 // agent returns launchd's file for this repository, and the label in it.
@@ -105,6 +131,10 @@ func (r *Repo) agent() (file, label string, err error) {
 // as where the login shell fails, or where macOS keeps launchd out of the repository's folder.
 func (r *Repo) launch(ctx context.Context, file, text string) error {
 	if err := r.update(ctx, func(b *book) error { b.Ticks = false; return nil }); err != nil {
+		return err
+	}
+
+	if err := os.Remove(r.path("tick.log")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 
@@ -164,8 +194,8 @@ func (r *Repo) schedule(ctx context.Context) error {
 		return nil
 	}
 
-	// launchd takes a changed file only for a job that it does not have.
-	if err := r.unschedule(ctx); err != nil {
+	// launchd takes a changed file only for a job that it does not have. Until it lets go of that, the old file stays.
+	if err := stop(ctx, label); err != nil {
 		return err
 	}
 
@@ -190,28 +220,18 @@ func (r *Repo) unschedule(ctx context.Context) error {
 		return err
 	}
 
-	if err := os.Remove(file); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-
-	if loaded(ctx, label) {
-		err := launchctl(ctx, "bootout", domain()+"/"+label)
-		for end := time.Now().Add(launchTime); loaded(ctx, label); time.Sleep(100 * time.Millisecond) {
-			if ctx.Err() != nil || time.Now().After(end) {
-				return cmp.Or(err, errors.New("launchd still runs kiln tick"))
-			}
+	var failed []error
+	for _, do := range []func() error{
+		func() error { return os.Remove(file) },
+		func() error { return stop(ctx, label) },
+		func() error { return os.Remove(r.path("tick.log")) },
+	} {
+		if err := do(); !errors.Is(err, fs.ErrNotExist) {
+			failed = append(failed, err)
 		}
 	}
 
-	if err := ctx.Err(); err != nil {
-		return err // so nothing asked launchd, which may still run it
-	}
-
-	if err := os.Remove(r.path("tick.log")); !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-
-	return nil
+	return errors.Join(failed...)
 }
 
 // domain is where launchd keeps the jobs of this user.
@@ -229,4 +249,18 @@ func launchctl(ctx context.Context, args ...string) error {
 // loaded is whether launchd has a job.
 func loaded(ctx context.Context, label string) bool {
 	return launchctl(ctx, "print", domain()+"/"+label) == nil
+}
+
+// stop has launchd let go of a job, and waits until it did.
+func stop(ctx context.Context, label string) error {
+	if loaded(ctx, label) {
+		err := launchctl(ctx, "bootout", domain()+"/"+label)
+		for end := time.Now().Add(launchTime); loaded(ctx, label); time.Sleep(100 * time.Millisecond) {
+			if ctx.Err() != nil || time.Now().After(end) {
+				return cmp.Or(err, errors.New("launchd still runs kiln tick"))
+			}
+		}
+	}
+
+	return ctx.Err() // after which nothing asked launchd, which may still run it
 }
