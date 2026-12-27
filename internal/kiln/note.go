@@ -23,12 +23,18 @@ func Fence(language, text string) string {
 	return mark + language + "\n" + text + "\n" + mark
 }
 
-// Unstyled is what a program printed, without colors and other escape sequences. A sequence that has no end hides the
-// rest of its line, and no other line.
+// Unstyled is what a program printed, without colors and other escape sequences. A sequence that has no end would hide
+// what follows it, so its line keeps all but the escape characters.
 func Unstyled(text string) string {
 	lines := strings.Split(text, "\n")
 	for i, l := range lines {
-		lines[i] = ansi.Strip(l)
+		const end = "|"
+		bare, whole := strings.CutSuffix(ansi.Strip(l+end), end)
+		if !whole {
+			bare = strings.ReplaceAll(l, "\x1b", " ")
+		}
+
+		lines[i] = bare
 	}
 
 	return strings.Join(lines, "\n")
