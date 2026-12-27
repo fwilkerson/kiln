@@ -87,19 +87,22 @@ func TestNeedsAreCertain(t *testing.T) {
 	asks := `"state":"blocked","kind":"question","msg":"` + claudetest.Asks("First?") + `",`
 	answers := claudetest.Answers("One", "Two")
 	for _, c := range []struct {
-		name, rex, want string
+		name, rex string
+		waited    bool // whether the tab showed no part at a look before, long enough ago
+		want      string
 	}{
 		{"a part of a question", "all) echo '" + tabThat(asks+stamped(0)) + "' ;; screen) cat <<'EOF'\n" +
-			claudetest.Question("How many?", "One", "Two") + claudetest.Name("bugs-gone") + "EOF\n;;",
+			claudetest.Question("How many?", "One", "Two") + claudetest.Name("bugs-gone") + "EOF\n;;", false,
 			"asks How many? " + strings.Join(strings.Fields(answers), " ")},
-		{"one that the tab does not show yet", "all) echo '" + tabThat(asks+stamped(0)) + "' ;;", ""},
-		{"one that the tab never shows", "all) echo '" + tabThat(asks+stamped(steady)) + "' ;;", "asks First?"},
+		{"one that the tab does not show yet", "all) echo '" + tabThat(asks+stamped(0)) + "' ;;", false, ""},
+		{"one that the tab shows no more", "all) echo '" + tabThat(asks+stamped(time.Hour)) + "' ;;", false, ""},
+		{"one that the tab never shows", "all) echo '" + tabThat(asks+stamped(time.Hour)) + "' ;;", true, "asks First?"},
 		{"a permission", "all) echo '" + tabThat(`"state":"blocked","kind":"permission","msg":"approve Bash: ls"`) + "' ;;",
-			"permission approve Bash: ls"},
-		{"a session that stopped", "all) echo '" + tabThat(`"state":"idle",`+stamped(steady)) + "' ;;",
+			false, "permission approve Bash: ls"},
+		{"a session that stopped", "all) echo '" + tabThat(`"state":"idle",`+stamped(steady)) + "' ;;", false,
 			"stopped its session stopped"},
-		{"one at work", "all) echo '" + tabThat(`"state":"working"`) + "' ;;", "it needs nothing"},
-		{"a Rex that does not answer", "all) exit 1 ;;", ""},
+		{"one at work", "all) echo '" + tabThat(`"state":"working"`) + "' ;;", false, "it needs nothing"},
+		{"a Rex that does not answer", "all) exit 1 ;;", false, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, id := repoWithJob(t)
@@ -113,6 +116,13 @@ func TestNeedsAreCertain(t *testing.T) {
 			jobs, _, err := eye.look(t.Context())
 			if err != nil {
 				t.Fatal(err)
+			}
+
+			if c.waited {
+				eye.needs(t.Context(), jobs[0])
+				last := eye.shown[id]
+				last.since = last.since.Add(-steady)
+				eye.shown[id] = last
 			}
 
 			got := ""
@@ -133,42 +143,46 @@ func TestNeedsAreCertain(t *testing.T) {
 // TestSayReturnsOnceTheJobGoesOn checks that whoever waits for a job right after they answered it does not get the old
 // question. The session's hook takes a moment to say that it goes on.
 func TestSayReturnsOnceTheJobGoesOn(t *testing.T) {
-	r, id := repoWithJob(t)
-	err := r.update(t.Context(), func(b *book) error {
-		b.Jobs[id].Block, b.Jobs[id].State = "block:1", Asks
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	for _, was := range []State{Asks, Working} { // one whose session stopped is at work for the book
+		t.Run(string(was), func(t *testing.T) {
+			r, id := repoWithJob(t)
+			err := r.update(t.Context(), func(b *book) error {
+				b.Jobs[id].Block, b.Jobs[id].State = "block:1", was
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
 
-	log := rextest.Fake(t, `case "$1" in
+			log := rextest.Fake(t, `case "$1" in
 all) echo '`+tabThat(`"state":"idle"`)+`' ;;
 screen) printf '`+claudetest.Input("%s")+`' "$(cat "$0.typed" 2>/dev/null)" ;;
 send) echo euros > "$0.typed" ;;
 esac`)
-	heard := make(chan error, 1)
-	go func() {
-		for ran := ""; !strings.Contains(ran, "send-key") && t.Context().Err() == nil; {
-			time.Sleep(10 * time.Millisecond)
-			text, _ := os.ReadFile(log) // rex may not have run yet
-			ran = string(text)
-		}
+			heard := make(chan error, 1)
+			go func() {
+				for ran := ""; !strings.Contains(ran, "send-key") && t.Context().Err() == nil; {
+					time.Sleep(10 * time.Millisecond)
+					text, _ := os.ReadFile(log) // rex may not have run yet
+					ran = string(text)
+				}
 
-		time.Sleep(100 * time.Millisecond)
-		heard <- r.update(t.Context(), func(b *book) error {
-			b.heard(b.Jobs[id], claude.Event{Kind: claude.Told, Words: "euros"}, false)
-			return nil
+				time.Sleep(100 * time.Millisecond)
+				heard <- r.update(t.Context(), func(b *book) error {
+					b.heard(b.Jobs[id], claude.Event{Kind: claude.Told, Words: "euros"}, false)
+					return nil
+				})
+			}()
+
+			err = r.Say(t.Context(), id, "euros")
+			if jobs, _, look := r.eye().look(t.Context()); errors.Join(err, look) != nil || jobs[0].Waits() {
+				t.Errorf("once Say returned, the job is %+v (%v), want it at work", jobs, errors.Join(err, look))
+			}
+
+			if err := <-heard; err != nil {
+				t.Fatal(err)
+			}
 		})
-	}()
-
-	err = r.Say(t.Context(), id, "euros")
-	if j, look := r.Job(id); errors.Join(err, look) != nil || j.State != Working {
-		t.Errorf("once Say returned, the job is %s (%v), want it at work", j.State, errors.Join(err, look))
-	}
-
-	if err := <-heard; err != nil {
-		t.Fatal(err)
 	}
 }
 

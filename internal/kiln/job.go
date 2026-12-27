@@ -340,6 +340,17 @@ func (r *Repo) Say(ctx context.Context, id, words string) error {
 		err = r.open(ctx, j, words)
 	}
 
+	if err == nil {
+		// One whose session stopped is at work for the book, and starts on the words in a moment.
+		_ = r.update(ctx, func(b *book) error {
+			if j := b.Jobs[id]; j != nil && j.State == Working {
+				j.Changed = time.Now()
+			}
+
+			return nil
+		})
+	}
+
 	// The session's hook puts the job back to work. Until then, whoever looks would find that it still waits. No error
 	// comes of that, since the words have arrived.
 	for start := time.Now(); err == nil && j.State != Working && time.Since(start) < limit; {

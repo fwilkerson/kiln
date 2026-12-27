@@ -16,6 +16,45 @@ import (
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
 )
 
+// TestAClosedSessionSaysWhy checks that a job tells the reason where its session is closed during a look. The session's
+// hook notes that just before the tab is gone.
+func TestAClosedSessionSaysWhy(t *testing.T) {
+	r, id := repoWithJob(t)
+	err := r.update(t.Context(), func(b *book) error { b.Jobs[id].Block = "block:1"; return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, look := range map[string]func() ([]JobNow, error){
+		"the board": func() ([]JobNow, error) { now, err := r.Now(t.Context()); return now.Jobs, err },
+		"a watch":   func() ([]JobNow, error) { jobs, _, err := r.eye().look(t.Context()); return jobs, err },
+	} {
+		t.Run(name, func(t *testing.T) {
+			was, err := os.ReadFile(r.path("book.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			rextest.Fake(t, `[ "$1" != all ] || {
+sed 's/"state": "working"/"state": "stuck"/' '`+r.path("book.json")+`' > '`+r.path("closed")+`'
+mv '`+r.path("closed")+`' '`+r.path("book.json")+`'
+}`)
+			jobs, err := look()
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if got := jobs[0].Needs(); got != string(Stuck) {
+				t.Errorf("the job needs the developer for %q, want %q", got, Stuck)
+			}
+
+			if err := os.WriteFile(r.path("book.json"), was, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 // TestALostLookIsAnError checks that a call to rex that fails does not pass for a look at closed tabs.
 func TestALostLookIsAnError(t *testing.T) {
 	r, _ := repoWithJob(t)
@@ -120,7 +159,8 @@ func TestOnlyAJobThatStoppedWaits(t *testing.T) {
 		{"at work", rex.Working, long, long, false, ""},
 		{"opens", "", 0, 0, true, ""},
 		{"never opened", "", 0, long, true, Stopped},
-		{"closed", "", 0, 0, false, Stopped},
+		{"opened just now", "", 0, 0, false, ""},
+		{"closed", "", 0, long, false, Stopped},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, id := repoWithJob(t)

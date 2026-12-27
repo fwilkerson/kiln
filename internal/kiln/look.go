@@ -137,8 +137,16 @@ func (j JobNow) Says() (words string, live bool) {
 // Waits is whether the job waits for the developer.
 func (j JobNow) Waits() bool { return j.Needs() != "" }
 
-// opens is whether the job has no tab since one is about to open. A kiln that was killed there never opens it.
-func (j JobNow) opens() bool { return !j.Open && j.Block == "" && time.Since(j.Changed) < settles }
+// opens is whether the job has no tab since one is about to open, or did after Rex was asked. A kiln that was killed
+// there never opens it.
+func (j JobNow) opens() bool {
+	limit := steady
+	if j.Block == "" {
+		limit = settles
+	}
+
+	return !j.Open && time.Since(j.Changed) < limit
+}
 
 // still is the job's Still. alone is whether no kiln looks by itself.
 func (j JobNow) still(alone func() bool) bool {
@@ -163,6 +171,12 @@ func (r *Repo) Commits(ctx context.Context, commits []string) (string, error) {
 
 // Now looks at everything once. The jobs that wait for the developer come first, then the newest.
 func (r *Repo) Now(ctx context.Context) (Now, error) {
+	programs, err := r.rex.All(ctx)
+	if err != nil {
+		return Now{}, err // without it, each tab would seem to be closed
+	}
+
+	// The book comes after Rex, so that it holds why a tab closed.
 	b, err := r.read()
 	if err != nil {
 		return Now{}, err
@@ -170,10 +184,6 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 
 	now := Now{At: time.Now(), Name: r.Name()}
 	scheduled := r.scheduled(ctx, b)
-	programs, err := r.rex.All(ctx)
-	if err != nil {
-		return Now{}, err // without it, each tab would seem to be closed
-	}
 
 	for _, p := range programs {
 		if p.App == claude.App {

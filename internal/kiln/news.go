@@ -50,6 +50,7 @@ type shown struct {
 	at     time.Time
 	status rex.Status
 	part   string
+	since  time.Time // since when the tab shows no part, where it shows none
 }
 
 // topic is what tells one need of a job from the next.
@@ -157,6 +158,11 @@ func (l *eye) look(ctx context.Context) ([]JobNow, []Event, error) {
 		l.blind = err != nil
 	}
 
+	// As in [Repo.Now], the book is no older than what Rex says.
+	if b, err = l.repo.read(); err != nil {
+		return nil, nil, err
+	}
+
 	jobs, _ := b.now(programs, sync.OnceValue(func() bool { return !l.blind && !l.repo.scheduled(ctx, b) }))
 	log, err := l.repo.Log() // after the book, so that it holds the end of each job that is gone from there
 	return jobs, log, errors.Join(err, ctx.Err())
@@ -173,12 +179,13 @@ func (l *eye) needs(ctx context.Context, j JobNow) (Event, bool) {
 	e := j.event(j.Needs(), says)
 	e.At = time.Now()
 	if e.What != string(Asks) || j.State != Working {
+		delete(l.shown, j.ID)
 		return e, e.What != ""
 	}
 
-	part := l.read(ctx, j).part
-	e.Note = cmp.Or(part, says)
-	return e, part != "" || e.At.Sub(j.Live.Since) >= steady
+	last := l.read(ctx, j)
+	e.Note = cmp.Or(last.part, says)
+	return e, last.part != "" || e.At.Sub(last.since) >= steady
 }
 
 // read is the part of a question that a job's tab shows. A tab may hold megabytes, and a question may wait all night.
@@ -187,8 +194,12 @@ func (l *eye) read(ctx context.Context, j JobNow) shown {
 	last := l.shown[j.ID]
 	if last.part == "" || !last.status.Same(j.Live) || time.Since(last.at) >= steady {
 		screen, _ := l.repo.rex.Screen(ctx, j.Block) // the tab may have closed since
-		last = shown{at: time.Now(), status: j.Live, part: claude.Part(screen)}
-		l.shown[j.ID] = last
+		now := shown{at: time.Now(), status: j.Live, part: claude.Part(screen), since: last.since}
+		if last.part != "" || last.since.IsZero() {
+			now.since = now.at
+		}
+
+		l.shown[j.ID], last = now, now
 	}
 
 	return last
