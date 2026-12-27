@@ -19,8 +19,13 @@ import (
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
-// App is the name by which the board reports its status to Rex.
-const App = "kiln"
+const (
+	// App is the name by which the board reports its status to Rex.
+	App = "kiln"
+	// steady is how long a session has to say the same before that counts, where it may pass by itself. A session is
+	// idle for a moment as it starts, and between the end of a turn and the word that its review ended.
+	steady = 5 * time.Second
+)
 
 // kilns are the places of all that kiln reads from main.
 var kilns = []string{settings, monitors, specs, agents, pluginDir}
@@ -31,9 +36,9 @@ type JobNow struct {
 
 	Open bool
 	Live rex.Status
-	// Alone is true where the tab of a job at work is closed, and no kiln looks by itself. So it stays closed until the
-	// developer opens it.
-	Alone bool
+	// Still is whether a job at work goes on only once the developer sees to it. Its session has stopped, or its tab is
+	// closed and no kiln looks by itself.
+	Still bool
 }
 
 // MonitorNow is a monitor with how its last look ended.
@@ -97,13 +102,7 @@ func (j JobNow) Needs() string {
 		return string(Asks)
 	case asks:
 		return Permission
-	case j.Lands != "":
-		return ""
-	}
-
-	// A session with a workflow at work has ended its own turn, and waits for nobody.
-	still := slices.Contains([]string{rex.Idle, rex.Done, rex.Failed}, j.Live.State) && len(j.Live.Steps) == 0
-	if !j.Open && j.Alone || j.Open && still {
+	case j.Lands == "" && j.Still:
 		return Stopped
 	}
 
@@ -120,8 +119,10 @@ func (j JobNow) Says() (words string, live bool) {
 		return "its work is landing", false
 	case j.State == Working && j.Note == saidMore:
 		return saidMore, false
-	case j.State == Working && !j.Open && j.Alone:
+	case j.State == Working && !j.Open && j.Still:
 		return "its tab is closed. ⏎ on the board goes on with it", false
+	case j.State == Working && j.opens():
+		return "its tab opens", false
 	case j.State == Working && !j.Open:
 		return "its tab is closed. kiln goes on with it at its next look", false
 	case j.State == Working && j.Waits():
@@ -135,6 +136,25 @@ func (j JobNow) Says() (words string, live bool) {
 
 // Waits is whether the job waits for the developer.
 func (j JobNow) Waits() bool { return j.Needs() != "" }
+
+// opens is whether the job has no tab since one is about to open. A kiln that was killed there never opens it.
+func (j JobNow) opens() bool { return !j.Open && j.Block == "" && time.Since(j.Changed) < settles }
+
+// still is the job's Still. alone is whether no kiln looks by itself.
+func (j JobNow) still(alone func() bool) bool {
+	switch {
+	case j.State != Working || j.opens():
+		return false
+	case !j.Open:
+		return alone()
+	case len(j.Live.Steps) > 0:
+		return false // it has ended its own turn, and a workflow of its own is at work
+	}
+
+	// A job that was just put back to work has a session that is yet to hear so.
+	return slices.Contains([]string{rex.Idle, rex.Done, rex.Failed}, j.Live.State) &&
+		min(time.Since(j.Live.Since), time.Since(j.Changed)) >= steady
+}
 
 // Commits describes commits: the message of each, and the files it changed.
 func (r *Repo) Commits(ctx context.Context, commits []string) (string, error) {
@@ -402,7 +422,7 @@ func (b *book) now(programs []rex.Program, alone func() bool) (jobs []JobNow, ot
 			programs = slices.Delete(programs, at, at+1)
 		}
 
-		live.Alone = j.State == Working && !live.Open && alone()
+		live.Still = live.still(alone)
 		jobs = append(jobs, live)
 	}
 

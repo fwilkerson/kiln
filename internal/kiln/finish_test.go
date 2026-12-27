@@ -310,6 +310,11 @@ func TestFinishSendsBack(t *testing.T) {
 					j.Rounds, tell, c.want)
 			}
 
+			// It would else seem to have stopped, until its session hears that there is more to do.
+			if ago := time.Since(j.Changed); ago > time.Minute {
+				t.Errorf("the job says that it last changed %s ago", ago)
+			}
+
 			if after, err := r.tip(t.Context()); err != nil || after != before {
 				t.Errorf("main moved from %s to %s (%v)", before, after, err)
 			}

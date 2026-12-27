@@ -82,25 +82,24 @@ func TestEventsTellWhatIsNew(t *testing.T) {
 }
 
 // TestNeedsAreCertain checks what a waiting agent hears of a session. That is the part of the question that its tab
-// shows, and nothing while the session only seems to have stopped.
+// shows, and nothing while the tab does not show it yet.
 func TestNeedsAreCertain(t *testing.T) {
-	asks := `"state":"blocked","kind":"question","msg":"` + claudetest.Asks("First?") + `"`
+	asks := `"state":"blocked","kind":"question","msg":"` + claudetest.Asks("First?") + `",`
 	answers := claudetest.Answers("One", "Two")
 	for _, c := range []struct {
-		name, rex string
-		since     time.Duration // for how long the job looked like that already
-		want      string
+		name, rex, want string
 	}{
-		{"a part of a question", "all) echo '" + tabThat(asks) + "' ;; screen) cat <<'EOF'\n" +
-			claudetest.Question("How many?", "One", "Two") + claudetest.Name("bugs-gone") + "EOF\n;;", 0,
+		{"a part of a question", "all) echo '" + tabThat(asks+stamped(0)) + "' ;; screen) cat <<'EOF'\n" +
+			claudetest.Question("How many?", "One", "Two") + claudetest.Name("bugs-gone") + "EOF\n;;",
 			"asks How many? " + strings.Join(strings.Fields(answers), " ")},
-		{"one that the tab does not show yet", "all) echo '" + tabThat(asks) + "' ;;", 0, ""},
+		{"one that the tab does not show yet", "all) echo '" + tabThat(asks+stamped(0)) + "' ;;", ""},
+		{"one that the tab never shows", "all) echo '" + tabThat(asks+stamped(steady)) + "' ;;", "asks First?"},
 		{"a permission", "all) echo '" + tabThat(`"state":"blocked","kind":"permission","msg":"approve Bash: ls"`) + "' ;;",
-			0, "permission approve Bash: ls"},
-		{"a session that starts", "all) echo '" + tabThat(`"state":"idle"`) + "' ;;", 0, ""},
-		{"one that stopped", "all) echo '" + tabThat(`"state":"idle"`) + "' ;;", steady, "stopped its session stopped"},
-		{"one at work", "all) echo '" + tabThat(`"state":"working"`) + "' ;;", 0, "it needs nothing"},
-		{"a Rex that does not answer", "all) exit 1 ;;", steady, ""},
+			"permission approve Bash: ls"},
+		{"a session that stopped", "all) echo '" + tabThat(`"state":"idle",`+stamped(steady)) + "' ;;",
+			"stopped its session stopped"},
+		{"one at work", "all) echo '" + tabThat(`"state":"working"`) + "' ;;", "it needs nothing"},
+		{"a Rex that does not answer", "all) exit 1 ;;", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, id := repoWithJob(t)
@@ -111,10 +110,6 @@ func TestNeedsAreCertain(t *testing.T) {
 
 			rextest.Fake(t, "case \"$1\" in\n"+c.rex+"\nesac")
 			eye := r.eye()
-			if c.since > 0 {
-				eye.since[id] = time.Now().Add(-c.since)
-			}
-
 			jobs, _, err := eye.look(t.Context())
 			if err != nil {
 				t.Fatal(err)
@@ -210,6 +205,11 @@ func TestWaitGoesByWhatItWaitedFor(t *testing.T) {
 	if err := <-dropped; err != nil {
 		t.Fatal(err)
 	}
+}
+
+// stamped is the part of a status that tells how long ago the program said it.
+func stamped(ago time.Duration) string {
+	return `"updated_at":"` + time.Now().Add(-ago).Format(time.RFC3339Nano) + `"`
 }
 
 // tabThat is what Rex answers of the one tab block:1, where Claude Code says a status.

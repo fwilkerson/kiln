@@ -15,13 +15,8 @@ import (
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
-const (
-	// lookEvery is the time between two looks of [Repo.Wait] and [Repo.Events], as on the board.
-	lookEvery = time.Second
-	// steady is how long a job has to look [Stopped] before anyone hears so. A session is idle for a moment as it
-	// starts, and has no tab before that.
-	steady = 5 * time.Second
-)
+// lookEvery is the time between two looks of [Repo.Wait] and [Repo.Events], as on the board.
+const lookEvery = time.Second
 
 // digits differ from one failure of a check to the next for the same reason, as in a time or the number of a process.
 var digits = regexp.MustCompile(`[0-9]+`)
@@ -31,8 +26,6 @@ type eye struct {
 	repo *Repo
 	// blind is whether the last look could not see into Rex. Jobs at work then say nothing of what they need.
 	blind bool
-	// since is when each job began to look [Stopped], or to ask what its tab does not show.
-	since map[string]time.Time
 	// shown is what the tab of each job that asks showed when it was last read.
 	shown map[string]shown
 }
@@ -142,7 +135,7 @@ func (r *Repo) Wait(ctx context.Context, id string) (Event, error) {
 }
 
 func (r *Repo) eye() *eye {
-	return &eye{repo: r, since: map[string]time.Time{}, shown: map[string]shown{}}
+	return &eye{repo: r, shown: map[string]shown{}}
 }
 
 // look returns each job as it is now, and the log. It asks Rex only where a job is at work. What the book says holds
@@ -179,22 +172,13 @@ func (l *eye) needs(ctx context.Context, j JobNow) (Event, bool) {
 	says, _ := j.Says()
 	e := j.event(j.Needs(), says)
 	e.At = time.Now()
-	certain := e.What != Stopped
-	if e.What == string(Asks) && j.State == Working {
-		now := l.read(ctx, j)
-		e.Note, certain = cmp.Or(now.part, says), now.part != ""
+	if e.What != string(Asks) || j.State != Working {
+		return e, e.What != ""
 	}
 
-	if e.What == "" || certain {
-		delete(l.since, j.ID)
-		return e, certain && e.What != ""
-	}
-
-	if l.since[j.ID].IsZero() {
-		l.since[j.ID] = e.At
-	}
-
-	return e, e.At.Sub(l.since[j.ID]) >= steady
+	part := l.read(ctx, j).part
+	e.Note = cmp.Or(part, says)
+	return e, part != "" || e.At.Sub(j.Live.Since) >= steady
 }
 
 // read is the part of a question that a job's tab shows. A tab may hold megabytes, and a question may wait all night.

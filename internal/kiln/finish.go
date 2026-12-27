@@ -145,7 +145,7 @@ func (r *Repo) decide(ctx context.Context, id string, v verdict, at string, prom
 				b.to(j, Working, "", "")
 			}
 
-			j.Note, j.Said = v.note, ""
+			j.Note, j.Said, j.Changed = v.note, "", time.Now()
 			b.log(j.event(Refused, v.note))
 			return nil
 		}

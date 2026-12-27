@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
@@ -98,6 +99,59 @@ esac`)
 
 	if !strings.HasSuffix(now.Tip, " "+want) || !slices.Equal(now.Specs, []string{"café"}) || len(now.Log) != 1 {
 		t.Errorf("the next look finds main at %q with the specs %q, and %d events", now.Tip, now.Specs, len(now.Log))
+	}
+}
+
+// TestOnlyAJobThatStoppedWaits checks that a job does not wait for the developer while its work goes on by itself. Its
+// session is idle for a moment between two turns, and has no tab before it starts.
+func TestOnlyAJobThatStoppedWaits(t *testing.T) {
+	const long = time.Hour
+	for _, c := range []struct {
+		name          string
+		state         string        // what its session says, or "" for no tab
+		says, changed time.Duration // for how long it says so, and the job is as it is
+		opens         bool
+		want          string
+	}{
+		{"between two turns", rex.Done, 0, long, false, ""},
+		{"stopped", rex.Done, long, long, false, Stopped},
+		{"failed", rex.Failed, long, long, false, Stopped},
+		{"has yet to hear that there is more to do", rex.Done, long, 0, false, ""},
+		{"at work", rex.Working, long, long, false, ""},
+		{"opens", "", 0, 0, true, ""},
+		{"never opened", "", 0, long, true, Stopped},
+		{"closed", "", 0, 0, false, Stopped},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, id := repoWithJob(t)
+			err := r.update(t.Context(), func(b *book) error {
+				j := b.Jobs[id]
+				j.Block, j.State, j.Changed = "block:1", Working, time.Now().Add(-c.changed)
+				if c.opens {
+					j.Block = ""
+				}
+
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			tabs := ""
+			if c.state != "" {
+				tabs = tabThat(`"state":"` + c.state + `",` + stamped(c.says))
+			}
+
+			rextest.Fake(t, `[ "$1" != all ] || printf %s '`+tabs+`'`)
+			now, err := r.Now(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if got := now.Jobs[0].Needs(); got != c.want {
+				t.Errorf("the job needs the developer for %q, want %q", got, c.want)
+			}
+		})
 	}
 }
 

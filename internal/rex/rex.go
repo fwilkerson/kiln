@@ -235,6 +235,8 @@ type Status struct {
 	Kind string `json:"kind"`
 	// Says is one line on what the program does or asks.
 	Says string `json:"msg"`
+	// Since is when the program said so.
+	Since time.Time `json:"updated_at"`
 	// Steps are what runs within the program, such as a tool call or a workflow.
 	Steps []string `json:"-"`
 }
@@ -355,7 +357,7 @@ func (s *Server) ask(ctx context.Context, request string) (out []byte, err error
 	return out, err
 }
 
-// Same is whether both say the same. The steps within the program are left out.
+// Same is whether both say the same, whenever they did. The steps within the program are left out.
 func (s Status) Same(as Status) bool {
 	return s.State == as.State && s.Kind == as.Kind && s.Says == as.Says
 }
@@ -481,7 +483,7 @@ func open(ctx context.Context, tab Tab, args ...string) (place, block string, er
 func read(records []record) (app string, s Status) {
 	for _, r := range records {
 		if r.ID == "" {
-			app, s.State, s.Kind, s.Says = r.App, r.State, r.Kind, r.Says
+			app, s.State, s.Kind, s.Says, s.Since = r.App, r.State, r.Kind, r.Says, r.Since
 		} else if r.State == Working {
 			s.Steps = append(s.Steps, r.Title)
 		}
