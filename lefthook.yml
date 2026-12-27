@@ -43,3 +43,18 @@ pre-commit:
     # terminal's run.
     - name: test
       run: PATH="${PATH#"${GIT_EXEC_PATH:-}:"}" mise run --locked test
+
+pre-push:
+  jobs:
+    # A release stays here while a journey fails with the kiln of its tag. git push --no-verify is the way past it. CI has
+    # neither Rex nor Claude Code, so nothing after this would tell.
+    - name: journeys
+      use_stdin: true # git gives a line for each ref: its name and commit here, and its name and commit there
+      run: |
+        while read -r _ commit ref _; do
+          case "$ref" in
+          refs/tags/v*) [ -z "${commit##*[!0]*}" ] || continue ;; # a tag that is deleted has only zeros
+          *) continue ;;
+          esac
+          mise run --locked journeys "$commit" </dev/null || exit 1
+        done

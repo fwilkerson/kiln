@@ -128,6 +128,28 @@ func TestStyleIsRepairedOnCommit(t *testing.T) {
 	}
 }
 
+// TestTagWaitsForItsJourneys checks that git pushes no release tag while a journey fails. All else goes out without
+// them.
+func TestTagWaitsForItsJourneys(t *testing.T) {
+	t.Parallel()
+	c := newClone(t)
+	real := `run = "go run ./internal/journeys"`
+	tasks := c.read(t, "mise.toml")
+	if !strings.Contains(tasks, real) {
+		t.Fatal("mise.toml holds no task for the journeys, so this test puts nothing in its place")
+	}
+
+	c.put(t, "mise.toml", strings.Replace(tasks, real, `run = "echo failed: a bug lands; false"`, 1))
+	c.run(t, "git", "init", "--quiet", "--bare", "there.git")
+	c.run(t, "git", "remote", "add", "origin", "there.git")
+	c.run(t, "git", "tag", "--no-sign", "-m", "a release", "v0.2.0")
+	c.run(t, "git", "tag", "--no-sign", "-m", "no release", "notes")
+	c.run(t, "git", "push", "origin", "main", "notes")
+	if said, err := c.try(t, "git", "push", "origin", "v0.2.0"); err == nil || !strings.Contains(said, "a bug lands") {
+		t.Errorf("the push gives %v, want it to stop and name the journey:\n%s", err, said)
+	}
+}
+
 // TestUntidyFilesAreRefused checks that the gate refuses files that a commit would have repaired, and repairs none.
 func TestUntidyFilesAreRefused(t *testing.T) {
 	t.Parallel()

@@ -1,0 +1,125 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"os/exec"
+	"os/signal"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// sweeps is the first argument of the process that cleans up.
+const sweeps = "sweep"
+
+// cleaner starts a process that ends all that runs in dir, and deletes dir, once clean is called or this process is
+// gone. So nothing is left either where this one is killed, as kiln kills a check.
+func cleaner(dir string) (clean func() error, err error) {
+	self, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+
+	cmd := exec.Command(self, sweeps, dir)
+	cmd.Dir = "/"
+	cmd.Stderr = os.Stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // what ends this one's group leaves it alone
+	alive, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+
+	return func() error { return errors.Join(alive.Close(), cmd.Wait()) }, nil
+}
+
+// inside finds the processes that work in dir or were started with a path in it, and all that those started. A session
+// and the kiln that outlives a tab work there, whatever their parent is by now. Claude Code starts git in the home
+// folder.
+func inside(dir string) ([]int, error) {
+	// lsof exits with 1 where a process ended while it looked.
+	out, err := exec.Command("lsof", "-w", "-a", "-d", "cwd", "-u", strconv.Itoa(os.Getuid()), "-F", "pn").Output()
+	if len(out) == 0 {
+		return nil, fmt.Errorf("lsof: %w", err)
+	}
+
+	var found []int
+	var pid int
+	for line := range strings.Lines(string(out)) {
+		line = strings.TrimSuffix(line, "\n")
+		switch {
+		case strings.HasPrefix(line, "p"):
+			pid, _ = strconv.Atoi(line[1:])
+		case line == "n"+dir || strings.HasPrefix(line, "n"+dir+"/"):
+			found = append(found, pid)
+		}
+	}
+
+	out, err = exec.Command("ps", "-A", "-ww", "-o", "pid=,ppid=,command=").Output()
+	if err != nil {
+		return nil, fmt.Errorf("ps: %w", err)
+	}
+
+	children := map[int][]int{}
+	for line := range bytes.Lines(out) {
+		var pid, parent int
+		if _, err := fmt.Sscan(string(line), &pid, &parent); err != nil {
+			continue
+		}
+
+		children[parent] = append(children[parent], pid)
+		if bytes.Contains(line, []byte(dir+"/")) {
+			found = append(found, pid)
+		}
+	}
+
+	all := map[int]bool{os.Getpid(): true}
+	for len(found) > 0 {
+		pid := found[0]
+		found = found[1:]
+		if !all[pid] {
+			all[pid] = true
+			found = append(found, children[pid]...)
+		}
+	}
+
+	delete(all, os.Getpid())
+	return slices.Collect(maps.Keys(all)), nil
+}
+
+// sweep is what the process of [cleaner] does.
+func sweep(dir string) {
+	signal.Ignore(os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	_, _ = io.Copy(io.Discard, os.Stdin) // until the other end closes
+
+	// One that is about to start another may do so between the look and its end, so one empty look is not enough.
+	for end, empty := time.Now().Add(20*time.Second), 0; empty < 3 && time.Now().Before(end); {
+		left, err := inside(dir)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "journeys:", err)
+		}
+
+		empty++
+		for _, pid := range left {
+			empty = 0
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	if err := os.RemoveAll(dir); err != nil {
+		fmt.Fprintln(os.Stderr, "journeys:", err)
+		os.Exit(1)
+	}
+}

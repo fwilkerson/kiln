@@ -1,0 +1,243 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+const (
+	// patience is how long a journey waits for one thing. All start at once, on a Mac that may be busy.
+	patience = time.Minute
+	// key is what Claude Code gives the model's server. It asks before it uses a key, unless its settings hold the end.
+	key = "sk-ant-the-journeys-have-no-key"
+	// home is the label of the Rex session where the board is.
+	home = "home"
+)
+
+// stage is a repository with kiln in it. Its Rex server and its Claude Code have settings of their own, and a script is
+// its model. Once something failed, err holds that, and all that follows does nothing.
+type stage struct {
+	ctx  context.Context
+	err  error
+	kiln string // the program
+	repo string
+	env  []string
+	// board is the tab of the board, or of a shell where no board is open yet.
+	board string
+}
+
+func (s *stage) command(program string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(s.ctx, program, args...)
+	cmd.Dir, cmd.Env = s.repo, append(s.env, "REX_BLOCK="+s.board)
+	return cmd
+}
+
+// commit commits all that the checkout of main holds. git may ignore what kiln init wrote.
+func (s *stage) commit(message string) {
+	s.run("git", "add", "--force", "--all")
+	s.run("git", "commit", "--quiet", "--message", message)
+}
+
+// holds is whether main holds a file.
+func (s *stage) holds(file string) bool { return s.try("git", "cat-file", "-e", "main:"+file) }
+
+// open opens a tab in a Rex session of its own, which gets the label. From then on, it stands for the board.
+func (s *stage) open(label string, words ...string) {
+	out := s.run("rex", append([]string{"new", label, "--json", "-c", s.repo}, words...)...)
+	s.board = regexp.MustCompile("block:[0-9a-f-]+").FindString(out)
+}
+
+// openBoard opens the board, and waits until it shows the repository.
+func (s *stage) openBoard(label string) {
+	s.open(label, "--", s.kiln)
+	s.wait("the board to show the shop", func(board string) bool { return strings.Contains(board, "MONITORS") })
+}
+
+// others is what the tabs beside the board show. A session that Claude Code holds up says why only there.
+func (s *stage) others() string {
+	var all strings.Builder
+	tabs, _ := s.command("rex", "block", "ls", "--all", "--quiet", "--short=false").Output()
+	for tab := range strings.FieldsSeq(string(tabs)) {
+		if tab != s.board {
+			fmt.Fprintf(&all, "Another tab showed:\n%s\n", s.screen(tab))
+		}
+	}
+
+	return all.String()
+}
+
+// pick selects a row of the board.
+func (s *stage) pick(name string) {
+	last, right := "", 0
+	s.wait("the board to select "+name, func(board string) bool {
+		var row string
+		for line := range strings.Lines(board) {
+			if strings.HasPrefix(line, "▌") {
+				row = line
+			}
+		}
+
+		switch words := strings.Fields(row); {
+		case len(words) > 2 && words[2] == name:
+			right++ // a key that is still on its way would move on from it
+		case row == last:
+			s.press("home")
+			right, last = 0, ""
+		default:
+			s.press("down")
+			right, last = 0, row
+		}
+
+		return right > 1
+	})
+}
+
+// press presses a key on the board.
+func (s *stage) press(key string) { s.run("rex", "send-key", "-b", s.board, key) }
+
+// run runs a program in the checkout of main, as a person would in the board's session, and returns what it prints.
+func (s *stage) run(program string, args ...string) string {
+	if s.err != nil {
+		return ""
+	}
+
+	cmd := s.command(program, args...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		s.err = fmt.Errorf("%s %s: %w\n%s", filepath.Base(program), args[0], err, out)
+	}
+
+	return string(out)
+}
+
+// screen is what a tab shows, or "" for one that is closed.
+func (s *stage) screen(tab string) string {
+	out, _ := s.command("rex", "capture", "--trim", "-b", tab).Output()
+	return string(out)
+}
+
+// try is whether a program does well.
+func (s *stage) try(program string, args ...string) bool {
+	return s.command(program, args...).Run() == nil
+}
+
+// wait waits until ok holds of what the board shows.
+func (s *stage) wait(what string, ok func(board string) bool) {
+	for end := time.Now().Add(patience); s.err == nil; time.Sleep(100 * time.Millisecond) {
+		board := ""
+		if s.board != "" {
+			board = s.screen(s.board)
+		}
+
+		switch {
+		case ok(board):
+			return
+		case s.err != nil:
+		case s.ctx.Err() != nil:
+			s.err = s.ctx.Err()
+		case time.Now().After(end):
+			s.err = fmt.Errorf("it waited a minute for %s\nThe board showed:\n%s%s", what, board, s.others())
+		}
+	}
+}
+
+func (s *stage) write(file, text string) {
+	if s.err != nil {
+		return
+	}
+
+	if s.err = os.MkdirAll(filepath.Dir(file), 0o755); s.err == nil {
+		s.err = os.WriteFile(file, []byte(text), 0o644)
+	}
+}
+
+// newStage sets up a stage in dir. What it starts there goes with dir, as [cleaner] has it.
+func newStage(ctx context.Context, dir, program string, scripts ...script) *stage {
+	s := &stage{ctx: ctx, kiln: program, repo: filepath.Join(dir, "shop")}
+	settings, config := filepath.Join(dir, "claude"), filepath.Join(dir, "rex.lua")
+	temporary := filepath.Join(dir, "tmp")
+	if err := os.MkdirAll(temporary, 0o755); err != nil {
+		s.err = err
+		return s
+	}
+
+	listens, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		s.err = err
+		return s
+	}
+
+	go func() { _ = http.Serve(listens, model{scripts}) }()
+	url, socket := "http://"+listens.Addr().String(), "unix://"+filepath.Join(dir, "rex")
+	for _, name := range []string{"HOME", "LANG", "LOGNAME", "PATH", "SHELL", "USER"} {
+		s.env = append(s.env, name+"="+os.Getenv(name))
+	}
+
+	// What would leave this Mac goes to the model's server, as to a proxy, and git may use no other way. Claude Code
+	// would else fetch its marketplace.
+	s.env = append(s.env, "TERM=xterm-256color", "REX_SERVER="+socket, "CLAUDE_CONFIG_DIR="+settings,
+		"ANTHROPIC_BASE_URL="+url, "ANTHROPIC_API_KEY="+key, "DISABLE_AUTOUPDATER=1",
+		"HTTPS_PROXY="+url, "HTTP_PROXY="+url, "NO_PROXY=127.0.0.1", "GIT_SSH_COMMAND=false",
+		"CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1", "TMPDIR="+temporary, "CLAUDE_CODE_TMPDIR="+temporary,
+		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_AUTHOR_NAME=Journeys", "GIT_AUTHOR_EMAIL=journeys@example.com",
+		"GIT_COMMITTER_NAME=Journeys", "GIT_COMMITTER_EMAIL=journeys@example.com")
+	// What Claude Code asks on its first start, and whether it trusts the folder.
+	answers, _ := json.Marshal(map[string]any{
+		"hasCompletedOnboarding": true,
+		"customApiKeyResponses":  map[string]any{"approved": []string{key[len(key)-20:]}},
+		"projects":               map[string]any{s.repo: map[string]any{"hasTrustDialogAccepted": true}},
+	})
+	s.write(filepath.Join(settings, ".claude.json"), string(answers))
+	// Auto mode asks a model of Anthropic's about any other command that changes something.
+	s.write(filepath.Join(settings, "settings.json"),
+		`{"permissions": {"allow": ["Bash(git add *)", "Bash(git commit *)", "Skill(code-review)"]}}`)
+	s.write(config, "")
+	s.write(filepath.Join(s.repo, "Makefile"), "test:\n\t@true\n")
+	if s.err != nil {
+		return s
+	}
+
+	// The developer's own server is another, and so is its config.
+	var said bytes.Buffer
+	rex := exec.CommandContext(ctx, "rex", "server", "run", "--listen", socket, "--state-dir",
+		filepath.Join(dir, "state"), "--restore=false", "--config", config, "--log-level", "error")
+	rex.Dir, rex.Env, rex.Stdout, rex.Stderr = dir, s.env, &said, &said
+	if s.err = rex.Start(); s.err != nil {
+		return s
+	}
+
+	ended := make(chan error, 1)
+	go func() { ended <- rex.Wait() }()
+	s.wait("Rex's server to answer", func(string) bool {
+		select {
+		case err := <-ended:
+			s.err = fmt.Errorf("Rex's server ended: %w\n%s", err, said.String())
+		default:
+		}
+
+		return s.try("rex", "ls", "--autostart=false")
+	})
+
+	s.run("git", "init", "--quiet", "--initial-branch=main")
+	s.commit("chore: start the shop")
+	s.run(program, "init")
+	s.commit("chore: set up kiln")
+	return s
+}
+
+// under is what the board lists in one of its parts, such as AT WORK.
+func under(board, part string) string {
+	_, rest, _ := strings.Cut(board, "\n "+part+"\n")
+	rows, _, _ := strings.Cut(rest, "\n\n")
+	return rows
+}

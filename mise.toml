@@ -24,6 +24,10 @@ run = [
 description = "Have git run the checks of the staged files on each commit in this clone"
 run = "lefthook install"
 
+[tasks.journeys]
+description = "Take kiln through its main journeys in the real Rex and Claude Code, or the kiln of a commit you name"
+run = "go run ./internal/journeys"
+
 [tasks.lock]
 description = "Bring mise.lock up to date with the tools above, for each platform that CI and developers use"
 run = "mise lock --platform linux-x64,macos-arm64,macos-x64"

@@ -237,9 +237,13 @@ kiln reads `.kiln/kiln.json` as `main` holds it, so commit a change to have it c
 With [mise](https://mise.jdx.dev) installed, run these in your clone:
 
 ```sh
-mise run --locked hooks   # once: each commit then checks its files, and repairs their style
-mise run --locked check   # every check on every file, as the gate and CI run them
+mise run --locked hooks      # once, and when lefthook.yml names a new hook: git then checks each commit and release tag
+mise run --locked check      # every check on every file, as the gate and CI run them
+mise run --locked journeys   # kiln in the real Rex and Claude Code, with a script for a model, so it costs no tokens
 ```
+
+The journeys take seconds, and leave your own tabs and settings alone. Name a commit to try the kiln of that one. The
+monitor `journeys` runs them each night, and a push of a release tag stops where one fails.
 
 `go doc ./internal/kiln` tells how work gets from a session to main. The tests hold this page to the code, and
 `mise exec -- go test ./internal/board -update` draws the picture of the board anew.

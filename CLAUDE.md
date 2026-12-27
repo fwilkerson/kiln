@@ -21,8 +21,10 @@ You own this code and its design. The developer decides what kiln is for, and ha
   no migration and no trace of the old form.
 - **The gate takes about 5 seconds, and stays that fast.** A test earns its place where it alone fails once something
   breaks that a user would miss: break the code, and see. Tests that run git run side by side, with `t.Parallel`.
-- **The tests start neither Rex nor Claude Code**, and CI runs them on Linux, though kiln itself is for macOS. To see a
-  change work, build kiln, run `kiln init` in a scratch repository, and start a job there. That costs real sessions.
+- **The tests start neither Rex nor Claude Code**, and CI runs them on Linux, though kiln itself is for macOS.
+  `mise run journeys` takes kiln through what its users do most in the real ones, in seconds and with no tokens. A
+  journey is added only where a break got past everything else. To see another change work, build kiln, run `kiln init`
+  in a scratch repository, and start a job there. That costs real sessions.
 - **Try the board as its user does**, through Rex. `rex run --focus=false -- kiln` opens it in a tab, `rex send-key`
   presses a key, `rex send $'\e[<65;20;25M'` turns the wheel down over column 20 and line 25, and `rex capture` reads
   the screen. Forty of those events in a row are what one gesture on a trackpad sends.
