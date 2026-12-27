@@ -72,6 +72,48 @@ type shop struct {
 	tab  string // the folder of its session's tab, as playRex keeps it
 }
 
+// TestABuildThatBuiltNothingWaits checks that a build whose commits come to no more than a change of its spec waits for
+// the developer. Its spec stays on main and its tab open, until there is something to land.
+func TestABuildThatBuiltNothingWaits(t *testing.T) {
+	t.Parallel()
+	for name, work := range map[string]func(*shop){
+		"it changed its spec": func(s *shop) {
+			s.commit("docs: a test cannot hold", map[string]string{theSpec: "# It cannot hold\n"})
+		},
+		"it deleted its spec": func(s *shop) {
+			s.commit("docs: it cannot be built", map[string]string{theSpec: ""})
+		},
+		"it took its work back": func(s *shop) {
+			s.commit("feat: list carts", map[string]string{"cart.go": "package cart\n"})
+			s.in(s.tree(), "revert", "--no-edit", "HEAD")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := build(t)
+			before := s.git("rev-parse", "main")
+			work(s)
+			s.turn()
+			s.later()
+			if err := s.repo.Settle(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+
+			if s.git("rev-parse", "main") != before || !s.open() {
+				t.Fatal("main moved, or the tab closed on what the session said")
+			}
+
+			s.look()
+			s.shows(waiting)
+			s.commit("feat: list carts anew", map[string]string{"cart.go": "package cart // new\n"})
+			s.turn()
+			if !s.holds("main", "cart.go", "new") || s.holds("main", theSpec, "") {
+				t.Error("once the spec is built, main lacks the work, or still holds the spec")
+			}
+		})
+	}
+}
+
 // TestANameThatGuardsNothingIsTrouble checks that the developer sees which name in "ask" matches nothing. A name that
 // lies in another is no trouble. Work goes on landing.
 func TestANameThatGuardsNothingIsTrouble(t *testing.T) {
@@ -701,7 +743,7 @@ func TestSensitiveWorkWaits(t *testing.T) {
 		{"a folder with a longer name", fix, map[string]string{"billing2/tax.go": "package billing2\n"}, ""},
 		{"kiln's own settings", build, map[string]string{".kiln/kiln.json": settings()}, ".kiln/kiln.json"},
 		{"Claude Code's settings", fix, map[string]string{".claude/settings.json": "{}\n"}, ".claude/settings.json"},
-		{"the build's own spec", build, map[string]string{theSpec: "# Checkout, as built\n"}, ""},
+		{"the build's own spec", build, map[string]string{theSpec: "# Checkout, as built\n", "cart.go": "package cart\n"}, ""},
 		{"a spec that a fix changes", fix, map[string]string{theSpec: "# Checkout, as fixed\n"}, theSpec},
 	} {
 		t.Run(c.name, func(t *testing.T) {

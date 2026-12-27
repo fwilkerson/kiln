@@ -63,6 +63,19 @@ func (r *Repo) between(ctx context.Context, after, to string) ([]string, error) 
 	return strings.Fields(out), err
 }
 
+// built is whether a build's branch changes more than its spec. No check tells whether a spec is built, as a monitor's
+// does for a fix, and the spec goes from main with whatever lands.
+func (r *Repo) built(ctx context.Context, j *Job) (bool, error) {
+	tree := r.Tree(j.ID)
+	from, err := git(ctx, tree, "merge-base", "HEAD", trunkRef)
+	if err != nil {
+		return false, err
+	}
+
+	files, err := gitList(ctx, tree, changes(from, "HEAD", "--name-only", "--no-renames"))
+	return slices.ContainsFunc(files, func(file string) bool { return file != j.Source() }), err
+}
+
 // committed is the first step of the way to main, and a review waits for it too. ahead lists the commits that main
 // lacks. The verdict tells the session what to do where they are not all of its work.
 func (r *Repo) committed(ctx context.Context, id string) (ahead string, v verdict, err error) {
@@ -246,6 +259,12 @@ func (r *Repo) judge(ctx context.Context, j *Job, said string) (verdict, error) 
 
 	if ahead == "" {
 		return r.empty(ctx, j, said)
+	}
+
+	if j.Spec {
+		if built, err := r.built(ctx, j); err != nil || !built {
+			return verdict{state: Asks, said: said}, err
+		}
 	}
 
 	c, m, err := r.rules(ctx, j)
