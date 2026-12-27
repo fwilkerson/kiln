@@ -10,6 +10,7 @@ import (
 func TestScriptFailsInsideAPipe(t *testing.T) {
 	t.Parallel()
 	const forever = "while :; do echo a; done" // the shell itself is cut off here, and no program
+	const trap = "{ trap 'echo b >&2' EXIT; yes a; }"
 	for _, c := range []struct {
 		command, prints string
 		fails           bool
@@ -22,8 +23,15 @@ func TestScriptFailsInsideAPipe(t *testing.T) {
 		{"found=$(no-such-tool | sort) || exit 1", "", true},
 		{"cat <<end | (exit 3) | sort\na\nend", "", true},
 		{"echo 'a", "", true},
+		{"(exit 3); { s=$?; echo a; exit $s; } | cat", "", true},
+		{"! echo a | grep -q a", "", true},
 		{"(exit 3) | sort || true; echo b", "b\n", false},
 		{"! (exit 3) | sort", "", false},
+		{"! echo a | grep -q b", "", false},
+		{"! echo a | cat | grep -q b", "", false},
+		{"time echo a | cat", "a\n", false},
+		{"set -e; if (exit 3); then :; else echo $? | cat; fi", "3\n", false},
+		{trap + " | head -1", "a\n", false},
 		{"yes a | head -1", "a\n", false},
 		{"yes a | cat | head -1", "a\n", false},
 		{forever + " | head -1", "a\n", false},

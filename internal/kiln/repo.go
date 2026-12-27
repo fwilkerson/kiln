@@ -225,7 +225,7 @@ func script(ctx context.Context, dir, command string, out, failed io.Writer, env
 		return err
 	}
 
-	cmd := exec.CommandContext(ctx, "bash", "--posix", "-o", "pipefail", "-c", command)
+	cmd := exec.CommandContext(ctx, "/bin/bash", "--posix", "-o", "pipefail", "-c", command)
 	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, out, failed
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool {
 		name, _, _ := strings.Cut(v, "=")
@@ -252,12 +252,13 @@ func script(ctx context.Context, dir, command string, out, failed io.Writer, env
 func spare(command string) (string, error) {
 	file, err := syntax.NewParser().Parse(strings.NewReader(command), "")
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("kiln cannot read the command: %w", err)
 	}
 
-	// The first trap is for the shell's own echo, and the second for a program, whose status is then 128+SIGPIPE. The
-	// space in front keeps $( and this from being read as arithmetic.
-	const subshell = " (trap 'exit 0' PIPE; trap '[ $? != 141 ] || exit 0' EXIT; "
+	// The writer runs in a subshell of its own, where it reads the $? of before, and may set a trap. Its status is
+	// 128+SIGPIPE where that ended it. A trap sees this even with set -e. The spaces keep (( from meaning arithmetic.
+	const before = " (kiln=$?; trap '[ $? != 141 ] || exit 0' EXIT; ( (exit $kiln) && :; "
+	const after = "); exit $?)"
 	add := map[uint]string{}
 	syntax.Walk(file, func(n syntax.Node) bool {
 		if pipe, ok := piped(n); ok {
@@ -266,8 +267,13 @@ func spare(command string) (string, error) {
 				from = left.Y
 			}
 
-			add[from.Pos().Offset()] += subshell
-			add[pipe.OpPos.Offset()] += ")"
+			at := from.Pos().Offset()
+			if command[at] == '!' {
+				at++ // the parser counts it to the writer, and it is for the whole pipe
+			}
+
+			add[at] += before
+			add[pipe.OpPos.Offset()] += after
 		}
 
 		return true
