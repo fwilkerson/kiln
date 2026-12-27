@@ -14,7 +14,8 @@ You own this code and its design. The developer decides what kiln is for, and ha
   there before you build something. When one of them gains what kiln does, delete kiln's.
 - **What kiln decides knows nothing of how Rex or Claude Code work.** When work lands, and whom it waits for, is kiln's
   own and changes slowly. What those two send, draw and take changes with their releases. So each has one package that
-  translates it into kiln's words.- **What must hold is code, and the rest is the session's to judge.** The gate and the
+  translates it into kiln's words.
+- **What must hold is code, and the rest is the session's to judge.** The gate and the
   landing never take a model's word. The text in `plugin/` tells a session what the work is for and what only kiln
   knows, and trusts it with the rest.
 - **`plugin/` and `internal/kiln/monitors/` ship to every project**, so they name nothing of this one. `kiln init`
