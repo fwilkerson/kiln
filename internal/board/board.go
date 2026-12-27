@@ -90,6 +90,8 @@ type (
 	}
 	// again comes each second, also while a look or a read hangs, so that the board can say how old it is.
 	again struct{}
+	// cleared comes once the jobs that are over have left.
+	cleared struct{}
 	// waits says what something that the person asked for waits for.
 	waits string
 )
@@ -104,9 +106,12 @@ type model struct {
 	seen  time.Time
 	known bool
 	lost  error
-	// looking is whether a look is under way. The next one waits for it.
-	looking bool
-	rows    []row
+	// looking is whether a look is under way. The next one waits for it. changed is whether something was done
+	// meanwhile, which that look may have missed.
+	looking, changed bool
+	// clearing is whether jobs that are over are leaving. That may take long, so no look waits for it.
+	clearing bool
+	rows     []row
 	selection
 	// shown is what is selected, in full, as the last read found it. See stands.
 	shown detailed
@@ -130,8 +135,8 @@ type model struct {
 	sending []sending
 	// sent is how much went to each session so far, by the key of its row.
 	sent map[string]int
-	// line is shown at the foot until the next key: what was done, or why it failed. What is wrong for longer stands
-	// below the head.
+	// line is shown at the foot: what was done, or why it failed, which stays until the next key. What is wrong for
+	// longer stands below the head.
 	line string
 	bad  bool
 	help bool
@@ -187,7 +192,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		m, look := m.look()
-		return m, tea.Batch(tea.Tick(every, func(time.Time) tea.Msg { return again{} }), look, read)
+		m, clear := m.clear()
+		return m, tea.Batch(tea.Tick(every, func(time.Time) tea.Msg { return again{} }), look, clear, read)
+	case cleared:
+		m.clearing = false
 	case looked:
 		return m.took(msg)
 	case detailed:
@@ -210,6 +218,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.line = msg.err.Error()
 		}
 
+		m.changed = m.looking
 		return m.look()
 	case waits:
 		m.line, m.bad = string(msg), false
@@ -286,6 +295,19 @@ func (m model) busy(key string) bool {
 func (m model) choose(key string) (tea.Model, tea.Cmd) {
 	m.selection, m.line = selection{key: key}, ""
 	return m.detail()
+}
+
+// clear has the jobs that are over leave the board, unless some are leaving.
+func (m model) clear() (model, tea.Cmd) {
+	if m.clearing {
+		return m, nil
+	}
+
+	m.clearing = true
+	return m, func() tea.Msg {
+		_ = m.repo.Settle(m.ctx) // an error comes back in a look, or did no harm
+		return cleared{}
+	}
 }
 
 // detail reads all there is to show of the selected row, unless a read is under way. Once that one ends, it has the row
@@ -388,8 +410,6 @@ func (m model) look() (model, tea.Cmd) {
 
 	m.looking = true
 	return m, func() tea.Msg {
-		// A job that is over leaves the board by itself. An error here comes back in the next look, or did no harm.
-		_ = m.repo.Settle(m.ctx)
 		now, err := m.repo.Now(m.ctx)
 		return looked{now: now, err: err}
 	}
@@ -503,11 +523,17 @@ func (m model) status() *tea.ProgramStatus {
 // took shows what a look found. After one that failed, the board keeps what it knew.
 func (m model) took(msg looked) (tea.Model, tea.Cmd) {
 	m.looking, m.lost = false, msg.err
-	if msg.err != nil {
-		return m, nil
+	var look tea.Cmd
+	if m.changed {
+		m.changed = false
+		m, look = m.look()
 	}
 
-	m.now, m.seen, m.known, m.spin = msg.now, time.Now(), true, m.spin+1
+	if msg.err != nil {
+		return m, look
+	}
+
+	m.now, m.seen, m.known, m.spin = msg.now, clock(), true, m.spin+1
 	at := m.index()
 	was, had := m.selected()
 	m.rows = m.kept()
@@ -528,7 +554,8 @@ func (m model) took(msg looked) (tea.Model, tea.Cmd) {
 		m = m.turn(reportSheet) // its session went back to work
 	}
 
-	return m.refresh()
+	m, read := m.refresh()
+	return m, tea.Batch(look, read)
 }
 
 // turn has the person read another sheet of the selected row, from its top.
@@ -587,11 +614,14 @@ func Show(ctx context.Context, repo *kiln.Repo) error {
 	return err
 }
 
+// clock is the time by the clock on the wall. time.Since would otherwise leave out how long the laptop slept.
+func clock() time.Time { return time.Now().Round(0) }
+
 func newModel(ctx context.Context, repo Repo) model {
 	input := textarea.New()
 	input.Prompt, input.ShowLineNumbers, input.DynamicHeight = " ", false, true
 	input.SetStyles(textarea.Styles{Cursor: input.Styles().Cursor,
 		Focused: textarea.StyleState{Selection: lipgloss.NewStyle().Reverse(true)}})
-	return model{ctx: ctx, repo: repo, input: input, theme: newTheme(true), seen: time.Now(),
+	return model{ctx: ctx, repo: repo, input: input, theme: newTheme(true), seen: clock(),
 		drafts: map[string]draft{}, sent: map[string]int{}}
 }

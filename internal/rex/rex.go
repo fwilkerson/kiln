@@ -145,9 +145,13 @@ const (
 // notFound is how rex exits for a session or a block that is not there.
 const notFound = 3
 
-// limit is the most that Rex may take to answer. All that kiln does with Rex would otherwise hang with it. A test
-// shortens it.
-var limit = 10 * time.Second
+// These are the most that rex may take, or all that kiln does with it would hang with it. A command that is cut off may
+// have opened a tab all the same. rex itself gives up on a request after 10 seconds, so a command gets longer, and only
+// one that hangs is cut off. A test shortens both.
+var (
+	answerTime  = 10 * time.Second
+	commandTime = time.Minute
+)
 
 // These stand around text that is pasted, for a program that asked for bracketed paste.
 const (
@@ -274,7 +278,7 @@ func (s *Server) Screen(ctx context.Context, block string) (string, error) {
 }
 
 func (s *Server) ask(ctx context.Context, request string) (out []byte, err error) {
-	err = within(ctx, func(ctx context.Context) error {
+	err = within(ctx, answerTime, func(ctx context.Context) error {
 		_, out, err = s.asked.Ask(ctx, request)
 		return err
 	})
@@ -428,7 +432,7 @@ func read(records []record) (app string, s Status) {
 
 func run(ctx context.Context, args ...string) ([]byte, error) {
 	var out, failed bytes.Buffer
-	err := within(ctx, func(ctx context.Context) error {
+	err := within(ctx, commandTime, func(ctx context.Context) error {
 		cmd := exec.CommandContext(ctx, "rex", args...)
 		cmd.Stdout, cmd.Stderr = &out, &failed
 		cmd.WaitDelay = time.Second
@@ -495,7 +499,7 @@ func window(ctx context.Context, block string) (string, error) {
 }
 
 // within has Rex do something, and gives up once that takes longer than limit.
-func within(ctx context.Context, do func(context.Context) error) error {
+func within(ctx context.Context, limit time.Duration, do func(context.Context) error) error {
 	soon, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	err := do(soon)

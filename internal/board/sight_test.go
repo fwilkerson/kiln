@@ -11,7 +11,7 @@ import (
 )
 
 // TestALookThatHangsShows checks that the board says how old it is while a look does not end, and starts no other
-// beside it. The next one starts once that one ended.
+// beside it. Once that one ended, another starts at once where something was done meanwhile.
 func TestALookThatHangsShows(t *testing.T) {
 	t.Parallel()
 	d := newDesk(t, atWork("alpha"))
@@ -30,9 +30,16 @@ func TestALookThatHangsShows(t *testing.T) {
 		t.Errorf("the board tells Rex %q, want an error", s.State)
 	}
 
+	next, _ = d.Update(did{what: "accepted beta"})
+	d.model = next.(model)
 	d.look(atWork("alpha"))
-	if _, look := d.model.look(); look == nil {
-		t.Error("no look follows the one that hung")
+	if !d.looking {
+		t.Error("no look follows at once, though the one that hung may have missed what was done")
+	}
+
+	d.look(atWork("alpha"))
+	if d.looking {
+		t.Error("a look has another one follow at once, though nothing was done")
 	}
 }
 

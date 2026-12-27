@@ -592,9 +592,11 @@ func (s *shop) later() {
 
 // look has the board look at the project, and read what is selected.
 func (s *shop) look() {
-	s.looking = false // one that began before is not run here
-	m, look := s.model.look()
-	next, _ := m.Update(look())
+	s.looking, s.clearing = false, false // those that began before are not run here
+	m, clear := s.model.clear()
+	next, _ := m.Update(clear())
+	m, look := next.(model).look()
+	next, _ = m.Update(look())
 	s.model = next.(model)
 	s.read()
 }

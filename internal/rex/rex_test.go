@@ -11,9 +11,9 @@ import (
 // TestARexThatHangsIsAnError checks that no call waits for good on a rex that does not answer. Once rex does, the next
 // call gets its answer.
 func TestARexThatHangsIsAnError(t *testing.T) {
-	was := limit
-	limit = 200 * time.Millisecond
-	t.Cleanup(func() { limit = was })
+	answer, command := answerTime, commandTime
+	answerTime, commandTime = 200*time.Millisecond, 200*time.Millisecond
+	t.Cleanup(func() { answerTime, commandTime = answer, command })
 	dir := t.TempDir()
 	put := func(script string) {
 		if err := os.WriteFile(filepath.Join(dir, "rex"), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
@@ -32,7 +32,7 @@ func TestARexThatHangsIsAnError(t *testing.T) {
 		}
 	}
 
-	limit = was
+	answerTime = answer
 	put("read -r all && printf 'all 0\\n\\n'\n")
 	if _, err := server.All(t.Context()); err != nil {
 		t.Errorf("once rex answers, the next look fails with %v", err)
