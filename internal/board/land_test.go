@@ -72,8 +72,8 @@ type shop struct {
 	tab  string // the folder of its session's tab, as playRex keeps it
 }
 
-// TestABuildThatBuiltNothingWaits checks that a build whose commits come to no more than a change of its spec waits for
-// the developer. Its spec stays on main and its tab open, until there is something to land.
+// TestABuildThatBuiltNothingWaits checks that a build whose commits come to no more than words in a spec or a report
+// waits for the developer. Its spec stays on main and its tab open, until there is something to land.
 func TestABuildThatBuiltNothingWaits(t *testing.T) {
 	t.Parallel()
 	for name, work := range map[string]func(*shop){
@@ -82,6 +82,9 @@ func TestABuildThatBuiltNothingWaits(t *testing.T) {
 		},
 		"it deleted its spec": func(s *shop) {
 			s.commit("docs: it cannot be built", map[string]string{theSpec: ""})
+		},
+		"it filed a bug": func(s *shop) {
+			s.commit("docs(bugs): report what is in the way", map[string]string{"bugs/in-the-way.md": "# No cart\n"})
 		},
 		"it took its work back": func(s *shop) {
 			s.commit("feat: list carts", map[string]string{"cart.go": "package cart\n"})

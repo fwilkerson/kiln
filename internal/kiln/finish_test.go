@@ -168,8 +168,10 @@ func TestFinishKeepsTheDevelopersChanges(t *testing.T) {
 func TestFinishLands(t *testing.T) {
 	t.Parallel()
 	r, job := shop(t, Config{Gate: []string{"test -e page.go"}, Review: "/code-review"}, "")
-	if tell, j := finish(t, r, job, false); tell != "" || j.State != Asks || j.Report() != said {
-		t.Errorf("with no work, the job is %s and reports %q, and its session is told %q", j.State, j.Report(), tell)
+	review(t, r, job)
+	if tell, j := finish(t, r, job, false); tell != "" || j.State != Asks || j.Report() != said || j.Reviewed {
+		t.Errorf("with no work, the job is %s and reports %q, its session is told %q, and a review of it counts: %t",
+			j.State, j.Report(), tell, j.Reviewed)
 	}
 
 	commit(t, r.Tree(job), fixed)

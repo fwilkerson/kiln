@@ -63,17 +63,18 @@ func (r *Repo) between(ctx context.Context, after, to string) ([]string, error) 
 	return strings.Fields(out), err
 }
 
-// built is whether a build's branch changes more than its spec. No check tells whether a spec is built, as a monitor's
-// does for a fix, and the spec goes from main with whatever lands.
-func (r *Repo) built(ctx context.Context, j *Job) (bool, error) {
-	tree := r.Tree(j.ID)
+// built is whether a build's branch changes more than specs and reports, where a session only says something. No check
+// tells whether a spec is built, as a monitor's does for a fix, and the spec goes from main with whatever lands.
+func (r *Repo) built(ctx context.Context, id string) (bool, error) {
+	tree := r.Tree(id)
 	from, err := git(ctx, tree, "merge-base", "HEAD", trunkRef)
 	if err != nil {
 		return false, err
 	}
 
 	files, err := gitList(ctx, tree, changes(from, "HEAD", "--name-only", "--no-renames"))
-	return slices.ContainsFunc(files, func(file string) bool { return file != j.Source() }), err
+	says := func(file string) bool { return under(file, specs) || under(file, reports) }
+	return slices.ContainsFunc(files, func(file string) bool { return !says(file) }), err
 }
 
 // committed is the first step of the way to main, and a review waits for it too. ahead lists the commits that main
@@ -176,8 +177,11 @@ func (r *Repo) finish(ctx context.Context, id, said string) (tell string, err er
 
 		j.Held, j.Accepted = v.held, "" // an accept lasts only while the session repairs the work
 		if v.landed != "" {
-			// What the session does after this is new work, and needs a review of its own.
-			j.Landed, j.Commits, j.Reviewed = v.landed, append(j.Commits, v.commits...), false
+			j.Landed, j.Commits = v.landed, append(j.Commits, v.commits...)
+		}
+
+		if v.landed != "" || v.state == Asks {
+			j.Reviewed = false // what the session does after this is new work, and needs a review of its own
 		}
 
 		switch {
@@ -262,7 +266,7 @@ func (r *Repo) judge(ctx context.Context, j *Job, said string) (verdict, error) 
 	}
 
 	if j.Spec {
-		if built, err := r.built(ctx, j); err != nil || !built {
+		if built, err := r.built(ctx, j.ID); err != nil || !built {
 			return verdict{state: Asks, said: said}, err
 		}
 	}
