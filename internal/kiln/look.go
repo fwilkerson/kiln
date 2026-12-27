@@ -89,6 +89,8 @@ type lacked struct {
 // tab says it, and it is shown as it is.
 func (j JobNow) Says() (words string, live bool) {
 	switch {
+	case j.Lands != nil:
+		return "its work is landing", false
 	case j.State == Working && !j.Open && j.Alone:
 		return "its tab is closed. ⏎ goes on with it", false
 	case j.State == Working && !j.Open:
@@ -106,6 +108,10 @@ func (j JobNow) Says() (words string, live bool) {
 
 // Waits is whether the job waits for the developer.
 func (j JobNow) Waits() bool {
+	if j.Lands != nil {
+		return false
+	}
+
 	switch j.State {
 	case Asks, Stuck, Ready:
 		return true

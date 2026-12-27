@@ -87,21 +87,25 @@ type Job struct {
 	// Read holds the version of each spec and report that the session last read, as [Repo.versions] gives them. It
 	// starts as what main holds then, and gets each that the session is told to read. No other version goes from main.
 	Read map[string]string `json:"read"`
-	// Passed is the commit that last passed the gate. It stands on Base, which main held then. Work is the session's
-	// last commit in it, which only kiln's deletion of the spec may follow.
-	Base   string `json:"base,omitempty"`
+	// Work is the session's last commit in the work that last passed the gate. Moved is that work on Base, which main
+	// held then. Passed is what passed, and only kiln's deletion of the spec sets it apart from Moved.
 	Work   string `json:"work,omitempty"`
+	Base   string `json:"base,omitempty"`
+	Moved  string `json:"moved,omitempty"`
 	Passed string `json:"passed,omitempty"`
-	// Struck is the commit by which kiln last deleted the spec that the work builds. It stands on the session's branch
-	// only while kiln tries to land the work.
-	Struck string `json:"struck,omitempty"`
+	// Lands is what is on its way to main now, or nil.
+	Lands *Lands `json:"lands,omitempty"`
 	// Held is the sum of the change that the developer is to see before it lands. Accepted is that of the one which
 	// they accepted, while kiln or the session is at work to land it. See guarded and [Repo.Accept].
 	Held     string `json:"held,omitempty"`
 	Accepted string `json:"accepted,omitempty"`
-	// Landed is what Passed was when the job's work last came to main, or "" where none did. Commits are all that main
-	// got by the job, the oldest first. There may be none, as where the work was only a merge of main.
+	// Landed is the commit of main by which it last got work of the job, or "" where it got none. Took is the session's
+	// last commit in that work, and Root the commit of main from which the session's own commits up to there started.
+	// Commits are all that main got by the job, the oldest first. There may be none, as where the work was only a merge
+	// of main.
 	Landed  string   `json:"landed,omitempty"`
+	Took    string   `json:"took,omitempty"`
+	Root    string   `json:"root,omitempty"`
 	Commits []string `json:"commits,omitempty"`
 	// Reopened counts how often kiln went on with a session whose tab was gone, since a person spoke.
 	Reopened int `json:"reopened,omitempty"`
@@ -260,11 +264,12 @@ func (r *Repo) update(ctx context.Context, change func(*book) error) error {
 		return err
 	}
 
-	if err := os.Rename(r.path("book.json.new"), r.path("book.json")); err != nil {
+	// The log comes first. A kiln that is killed in between logs the same again, and the board lists a job only once.
+	if err := r.write(b.events); err != nil {
 		return err
 	}
 
-	return r.write(b.events)
+	return os.Rename(r.path("book.json.new"), r.path("book.json"))
 }
 
 func (r *Repo) write(events []Event) error {

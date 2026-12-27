@@ -3,9 +3,13 @@
 // A session works in a tab of the terminal Rex, in a worktree of its own, and kiln leaves the work to it. What must
 // not depend on a model's word, kiln does itself, each time the session ends its turn:
 //
-//	turn ends ─▶ committed? ─▶ reviewed? ─▶ rebased on main ─▶ gate ─▶ monitor's check ─▶ main
-//	    ▲            │             │              │              │            │
+//	turn ends ─▶ committed? ─▶ reviewed? ─▶ put on main ─▶ gate ─▶ monitor's check ─▶ main
+//	    ▲            │             │            │            │            │
 //	    └────────────┴─────────────┴── what is missing, as the session's next message
+//
+// From the third step on, kiln goes by the session's last commit, and works in a checkout of its own. That is
+// .kiln/work/.gate, and it stays from one gate to the next, for what tools keep there. The session's worktree and
+// branch stay as the session left them, also once its work landed. What it changes after that is what lands next.
 //
 // Claude Code runs [Repo.Hook] at that moment, since kiln's plugin holds a Stop hook. The session still has all it
 // learned, so it takes up a failure where it stands. It asks the developer in its own tab, and waits there. A review
@@ -16,15 +20,16 @@
 //	job, err := repo.Build(ctx, "checkout") // a session starts on .kiln/specs/checkout.md
 //	err = repo.Tick(ctx)                    // each monitor that is due looks for work, and sessions start on it
 //
-// Work that changes what the project calls sensitive stops before main, and [Repo.Accept] lands it. A finished spec and
-// the report of a fixed bug go from main with the work, in no other version than the session read.
+// Work that changes what the project calls sensitive stops before main, and [Repo.Accept] lands it, in a process that
+// outlives the board. A finished spec and the report of a fixed bug go from main with the work, in no other version
+// than the session read.
 //
 // # What kiln keeps
 //
 // The directory .git/kiln holds book.json, where each job stands, and log.jsonl, a line for each thing that happened.
 // Every kiln process reads the book, changes it and writes it back under one lock, so no process holds state of its
-// own. A kiln that is killed leaves at worst a job whose tab is open or closed, and the next [Repo.Tick] goes on from
-// there.
+// own. A kiln that is killed leaves at worst a job whose tab is open or closed. Its [Lands] says what was on its way to
+// main. The next [Repo.Tick], or look of the board, goes on from there.
 package kiln
 
 import (
@@ -349,6 +354,16 @@ func git(ctx context.Context, dir string, args ...string) (out string, err error
 	return out, err
 }
 
+// gitCommand is git with arguments, to run in dir. Once ctx ends, it is asked to end. A git that is killed leaves its
+// lock files behind, and no other git then works there.
+func gitCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir, cmd.Env = dir, gitEnv()
+	cmd.Cancel = func() error { return cmd.Process.Signal(unix.SIGTERM) }
+	cmd.WaitDelay = 5 * time.Second
+	return cmd
+}
+
 // gitDir is the .git directory of the repository that holds dir. All worktrees of a repository share it.
 func gitDir(ctx context.Context, dir string) (string, error) {
 	return git(ctx, dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
@@ -375,21 +390,9 @@ func gitList(ctx context.Context, dir string, command []string, of ...string) ([
 	return strings.Split(strings.TrimSuffix(out, "\x00"), "\x00"), nil
 }
 
-// gitNow is git without the wait. Once ctx ends, it asks git to end. A git that is killed leaves its lock files behind,
-// and no other git then works there.
+// gitNow is git without the wait.
 func gitNow(ctx context.Context, dir string, args ...string) (string, error) {
-	var out, failed bytes.Buffer
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, &out, &failed
-	cmd.Env = gitEnv()
-	cmd.Cancel = func() error { return cmd.Process.Signal(unix.SIGTERM) }
-	cmd.WaitDelay = 5 * time.Second
-	// A git that did well may leave a hook's program running, which holds on to the output.
-	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
-		return "", fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(failed.String()+out.String()))
-	}
-
-	return strings.TrimSuffix(out.String(), "\n"), nil
+	return runGit(gitCommand(ctx, dir, args...))
 }
 
 // lock takes the lock file at path, and waits for it until ctx ends. The lock goes when the process does.
@@ -437,11 +440,28 @@ func patiently(ctx context.Context, do func() error) error {
 	}
 }
 
+// runGit runs a [gitCommand], and returns what it prints without the last line break.
+func runGit(cmd *exec.Cmd) (string, error) {
+	var out, failed bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &failed
+	// A git that did well may leave a hook's program running, which holds on to the output.
+	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
+		return "", fmt.Errorf("git %s: %w: %s", cmd.Args[1], err, strings.TrimSpace(failed.String()+out.String()))
+	}
+
+	return strings.TrimSuffix(out.String(), "\n"), nil
+}
+
 // script runs a shell command in dir as it is written. The command is for sh, and runs with bash, whose pipefail has a
-// pipe fail with any of its commands. Once ctx ends, it kills all that the command started. The command does not learn
-// which job it runs for, since a kiln that it starts, as in a test, would act on that job.
+// pipe fail with any of its commands. Once ctx ends, it kills all that the command started. Where kiln itself is
+// killed, [over] does that later. The command does not learn which job it runs for, since a kiln that it starts, as in
+// a test, would act on that job.
 func script(ctx context.Context, dir, command string, out, failed io.Writer, env ...string) error {
-	cmd := exec.CommandContext(ctx, "/bin/bash", "--posix", "-o", "pipefail", "-c", command)
+	// The shell itself notes who it is, before it becomes the command. So the note is there though kiln is killed.
+	const noted = `{ LC_ALL=C TZ=UTC /bin/ps -o pid=,lstart= -p $$ >"$1"; } 2>/dev/null; ` +
+		`exec /bin/bash --posix -o pipefail -c "$2"`
+	cmd := exec.CommandContext(ctx, "/bin/bash", "-c", noted, "bash", dir+runs, command)
+	defer os.Remove(dir + runs)
 	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, out, failed
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool {
 		name, _, _ := strings.Cut(v, "=")
@@ -450,7 +470,7 @@ func script(ctx context.Context, dir, command string, out, failed io.Writer, env
 
 	cmd.Env = append(cmd.Env, env...)
 	cmd.SysProcAttr = &unix.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return unix.Kill(-cmd.Process.Pid, unix.SIGKILL) }
+	cmd.Cancel = func() error { _, err := endAll(cmd.Process.Pid); return err }
 	cmd.WaitDelay = time.Second
 	err := cmd.Run()
 	exit := new(exec.ExitError)

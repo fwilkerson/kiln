@@ -119,7 +119,7 @@ func (r *Repo) Hook(ctx context.Context, id string, in io.Reader, out io.Writer)
 		return r.early(ctx, b.Jobs[id], e, out)
 	}
 
-	review, err := r.reviewed(ctx, id, e)
+	review, err := r.reviewed(ctx, b.Jobs[id], e)
 	if err != nil {
 		return err
 	}
@@ -181,7 +181,7 @@ func (r *Repo) early(ctx context.Context, j *Job, e hookEvent, out io.Writer) er
 	var ahead string
 	var v verdict
 	if err == nil {
-		ahead, v, err = r.committed(ctx, j.ID)
+		ahead, v, err = r.committed(ctx, j)
 	}
 
 	why := v.tell
@@ -203,7 +203,7 @@ func (r *Repo) early(ctx context.Context, j *Job, e hookEvent, out io.Writer) er
 
 // reviewed is whether an event is of a review of a job's work. Once that landed, the session may review it again. This
 // says nothing of the work that follows.
-func (r *Repo) reviewed(ctx context.Context, id string, e hookEvent) (bool, error) {
+func (r *Repo) reviewed(ctx context.Context, j *Job, e hookEvent) (bool, error) {
 	if e.Name != "PostToolUse" {
 		return false, nil
 	}
@@ -213,8 +213,7 @@ func (r *Repo) reviewed(ctx context.Context, id string, e hookEvent) (bool, erro
 		return false, err
 	}
 
-	ahead, err := git(ctx, r.Top, "rev-list", "-1", trunkRef+".."+ref(id))
-	return ahead != "", err
+	return r.news(ctx, j, ref(j.ID))
 }
 
 // still has a session end the commands that it no longer needs, since kiln judges its work only once none runs. A
@@ -329,12 +328,22 @@ func (b *book) heard(j *Job, e hookEvent, review bool) {
 		}
 
 		j.Prompts++
+		ended := false
 		if !strings.HasPrefix(e.Prompt, voice) {
+			if ended = j.Lands != nil && j.Accepted != ""; ended {
+				j.Lands = nil
+			}
+
 			j.spoken()
 		}
 
 		if j.State != Working {
 			b.to(j, Working, "", "")
+		}
+
+		if ended {
+			j.Note = "You told its session more, so what you accepted did not land."
+			b.log(Event{What: Refused, Job: j.ID, From: j.From, Note: j.Note})
 		}
 	case "PostToolUse":
 		id := e.Result.Resumed
@@ -356,7 +365,7 @@ func (b *book) heard(j *Job, e hookEvent, review bool) {
 		j.Note = "Claude Code: " + span(e.Error)
 	case "SessionEnd":
 		// Any other reason may be a closed tab or a restart, after which kiln goes on with the session.
-		if e.Reason == "prompt_input_exit" && j.State == Working {
+		if e.Reason == "prompt_input_exit" && j.State == Working && j.Lands == nil {
 			b.to(j, Stuck, "its session was closed", "")
 		}
 	}

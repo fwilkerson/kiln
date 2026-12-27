@@ -176,14 +176,20 @@ func (r *Repo) asking(ctx context.Context, m Monitor, jobs map[string]*Job) {
 	}
 }
 
-// clean returns a checkout that holds what main's tip does, for checks to run in. A kiln or a check that was killed may
-// have left it so that git no longer works there. It then makes a new one.
-func (r *Repo) clean(ctx context.Context) (dir string, err error) {
-	const id = ".main"
+// clean returns a checkout of kiln's own that holds what a commit does. id names it as the ID of a job does a worktree.
+// A kiln or a command that was killed may have left it so that git no longer works there. It then makes a new one. What
+// a killed kiln had started there is over by then.
+func (r *Repo) clean(ctx context.Context, id, commit string) (dir string, err error) {
 	dir = r.Tree(id)
+	if err := over(ctx, dir); err != nil {
+		return "", err
+	}
+
 	if r.has(id) {
-		// Only checks run there, so a lock is one that a killed git left.
-		_, err := gitNow(ctx, dir, "checkout", "--quiet", "--force", "--detach", trunkRef)
+		// Only one kiln at a time works there, so a lock is one that a killed git left. Without the first command, the
+		// second writes a file anew that only looks changed, and tools then take it for new.
+		_, _ = gitNow(ctx, dir, "update-index", "-q", "--refresh")
+		_, err := gitNow(ctx, dir, "checkout", "--quiet", "--force", "--detach", commit)
 		if err == nil {
 			// Files that git ignores stay, such as installed packages.
 			_, err = gitNow(ctx, dir, "clean", "-ffdq")
@@ -202,8 +208,28 @@ func (r *Repo) clean(ctx context.Context) (dir string, err error) {
 		return "", err
 	}
 
-	_, err = git(ctx, r.Top, "worktree", "add", "--force", "--detach", dir, trunkRef)
+	_, err = git(ctx, r.Top, "worktree", "add", "--force", "--detach", dir, commit)
 	return dir, err
+}
+
+// detach runs this kiln with other arguments, in a process that outlives this one and its terminal.
+func (r *Repo) detach(args ...string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+
+	cmd := exec.Command(self, args...)
+	cmd.Dir = r.Top
+	// It does not end with the tab that this one may run in.
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "KILN_BLOCK=") })
+	cmd.SysProcAttr = &unix.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+
+	go func() { _ = cmd.Wait() }() // the board may stay open for weeks
+	return nil
 }
 
 // look runs a monitor's check at main's tip, and starts sessions on what it finds. A look that was cut off before it
@@ -225,7 +251,7 @@ func (r *Repo) look(ctx context.Context, m Monitor) (Watch, error) {
 	}
 
 	var items []string
-	dir, failed := r.clean(ctx)
+	dir, failed := r.clean(ctx, ".main", trunkRef)
 	unchecked := failed != nil
 	if unchecked {
 		failed = fmt.Errorf("kiln could not check out main for the check: %w", failed)
@@ -341,15 +367,7 @@ func (r *Repo) soon(j *Job) error {
 		monitor = "" // though one may have the spec's name
 	}
 
-	self, err := os.Executable()
-	if err != nil {
-		return err
-	}
-
-	cmd := exec.Command(self, "tick", monitor)
-	cmd.Dir = r.Top
-	cmd.SysProcAttr = &unix.SysProcAttr{Setsid: true}
-	return cmd.Start()
+	return r.detach("tick", monitor)
 }
 
 // lookOf is what a kiln does that holds tick.lock for a monitor.

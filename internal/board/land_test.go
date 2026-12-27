@@ -2,6 +2,7 @@ package board
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -410,6 +411,47 @@ func TestAnAcceptOutlivesARepair(t *testing.T) {
 	}
 }
 
+// TestAnAcceptOutlivesTheBoard checks that accepted work lands though the board is closed at once, and that a board
+// opened meanwhile shows it. What the session commits by itself in that time stays on its branch.
+func TestAnAcceptOutlivesTheBoard(t *testing.T) {
+	t.Parallel()
+	s := build(t)
+	ends := filepath.Join(t.TempDir(), "ends")
+	text, err := json.Marshal(kiln.Config{Gate: []string{"until [ -e '" + ends + "' ]; do sleep 0.01; done"},
+		Ask: []string{"billing/"}, Rounds: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s.commit("feat: tax", map[string]string{"billing/tax.go": tax("7")})
+	s.turn()
+	s.change("chore: change the gate", map[string]string{".kiln/kiln.json": string(text)})
+	j, err := s.repo.Job(s.job)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, quit := context.WithCancel(t.Context())
+	quit()
+	if err := s.repo.Accept(ctx, j); err == nil || s.holds("main", "billing/tax.go", "7") {
+		t.Fatalf("the accept did not end with its board: %v", err)
+	}
+
+	s.look()
+	s.shows(working, "its work is landing")
+	s.commit("feat: tax rent", map[string]string{"rent.go": "package cart\n"})
+	write(t, ends, "")
+	for end := time.Now().Add(20 * time.Second); !s.holds("main", "billing/tax.go", "7"); {
+		if time.Sleep(20 * time.Millisecond); time.Now().After(end) {
+			t.Fatal("the accepted work did not land")
+		}
+	}
+
+	if s.holds("main", "rent.go", "") || !s.holds("kiln/"+s.job, "rent.go", "") {
+		t.Error("main got what nobody accepted, or the session's branch lost it")
+	}
+}
+
 // TestFinishedWorkIsOver checks that work which touches nothing sensitive asks nothing of the developer. Its spec or
 // report goes from main with it, its tab closes, and one line leads to all that landed.
 func TestFinishedWorkIsOver(t *testing.T) {
@@ -453,9 +495,22 @@ func TestFinishedWorkIsOver(t *testing.T) {
 	}
 }
 
-// TestMain ends at once where kiln starts itself to close a tab later, since here that is this test.
+// TestMain is kiln where kiln has itself started, since here that is this test. It lands what the developer accepted,
+// and ends at once where it would close a tab later.
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == "tick" {
+	switch {
+	case len(os.Args) > 1 && os.Args[1] == "tick":
+		return
+	case len(os.Args) == 3 && os.Args[1] == "land":
+		repo, err := kiln.Open(context.Background(), ".")
+		if err == nil {
+			err = repo.Land(context.Background(), os.Args[2])
+		}
+
+		if err != nil {
+			fmt.Println(err)
+		}
+
 		return
 	}
 
@@ -512,11 +567,27 @@ func TestNoAcceptOutlivesItsLanding(t *testing.T) {
 				}
 			}
 
+			s.look()
+			s.shows(working, "its work is landing")
 			wait(s)
+			s.commit("feat: tax rent", map[string]string{"rent.go": "package cart\n"})
+			s.in(s.tree(), "commit", "--quiet", "--amend", "-m", "feat: tax rents")
+			head := s.in(s.tree(), "rev-parse", "HEAD")
+			write(s.T, filepath.Join(s.tree(), "cart.go"), "package cart // half done\n")
 			write(s.T, ends, "")
-			if err := <-failed; err == nil {
-				s.Error("nothing says that the work did not land")
+			if err := <-failed; err == nil || !strings.Contains(err.Error(), "told its session more") {
+				s.Errorf("the accept says %v, want why the work did not land", err)
 			}
+
+			if now := s.in(s.tree(), "rev-parse", "HEAD"); now != head {
+				s.Errorf("the session's branch moved from %s to %s", head, now)
+			}
+
+			if left := s.in(s.tree(), "status", "--porcelain"); left != "M cart.go" {
+				s.Errorf("the session's worktree holds the changes %q, want its own", left)
+			}
+
+			s.in(s.tree(), "commit", "--quiet", "--all", "-m", "feat: list carts")
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

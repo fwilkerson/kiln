@@ -106,6 +106,9 @@ func (j *Job) spoken() { j.Rounds, j.Told, j.Reopened, j.Accepted = 0, "", 0, ""
 // Accept lands the work of a job that is [Ready], and ends the job. It covers the change as it was when the job began
 // to wait, also where the session first has to repair the work. It ends once kiln stops for any other reason, or a
 // person says more to the session. seen is the job as the developer saw it.
+//
+// A process of its own lands the work, so it lands also where Accept is cut off. Accept only waits for it, and says why
+// the work did not land.
 func (r *Repo) Accept(ctx context.Context, seen Job) error {
 	// A second accept of the same job waits here until the first has ended the job.
 	unlock, err := r.claim(ctx, "accept.lock", "the accept of "+seen.ID)
@@ -115,7 +118,7 @@ func (r *Repo) Accept(ctx context.Context, seen Job) error {
 
 	defer unlock()
 
-	var j Job
+	var was Job
 	err = r.update(ctx, func(b *book) error {
 		if b.Jobs[seen.ID] == nil {
 			return fmt.Errorf("%s is over, so there is nothing to accept", seen.ID)
@@ -131,40 +134,42 @@ func (r *Repo) Accept(ctx context.Context, seen Job) error {
 		}
 
 		kept.spoken()
-		kept.Accepted = kept.Held
-		j = *kept
+		kept.Accepted, kept.Lands = kept.Held, &Lands{Work: kept.Work, Prompts: kept.Prompts}
+		b.to(kept, Working, "", kept.Said)
+		was = *kept
 		return nil
 	})
 	if err != nil {
 		return err
 	}
 
-	tell, err := r.finish(ctx, j.ID, j.Said)
-	if err != nil {
-		return err
-	}
+	var tried time.Time
+	for ; ; time.Sleep(50 * time.Millisecond) {
+		b, err := r.read()
+		if err != nil {
+			return err
+		}
 
-	if tell != "" {
-		// Main moved since the work passed, and the two no longer fit.
-		return errors.Join(errors.New("the work no longer passes, so its session was told to see to it"),
-			r.demand(ctx, &j, tell))
-	}
+		// Until the kiln at it lets go, the session may still have to hear of it.
+		if over, err := r.arrived(b.Jobs[was.ID], &was); over || err != nil {
+			if err == nil && b.Jobs[was.ID] != nil {
+				err = r.settle(ctx, was.ID)
+			}
 
-	b, err := r.read()
-	if err != nil {
-		return err
-	}
+			return err
+		}
 
-	switch now := b.Jobs[j.ID]; {
-	case now == nil:
-		return nil
-	case now.State == Landed:
-		return r.settle(ctx, j.ID)
-	case now.Landed == j.Landed:
-		return errors.New(cmp.Or(now.Note, fmt.Sprintf("%s did not land, and is %s now", j.ID, now.State)))
-	}
+		if ctx.Err() != nil {
+			return fmt.Errorf("%s goes on landing without this: %w", was.ID, ctx.Err())
+		}
 
-	return nil
+		if time.Since(tried) > time.Second {
+			tried = time.Now()
+			if err := r.resume(b); err != nil {
+				return err
+			}
+		}
+	}
 }
 
 // Build starts a session on a spec. To build a spec is to approve it, so Build first commits what the main checkout
@@ -194,7 +199,7 @@ func (r *Repo) Build(ctx context.Context, spec string) (*Job, error) {
 	}
 
 	if j := b.Jobs[spec]; j != nil && j.Spec && j.Read[file] != now {
-		if err := r.Say(ctx, spec, reread(file)); err != nil {
+		if err := r.Say(ctx, spec, reread(r.rebase(ctx, j, ref(spec)), file)); err != nil {
 			return j, fmt.Errorf("main holds the changed spec, and its session has not heard of it: %w", err)
 		}
 
@@ -228,12 +233,12 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 		return err
 	}
 
-	left, ahead, err := r.unlanded(ctx, id)
+	left, ahead, err := r.unlanded(ctx, j)
 	if err != nil {
 		return err
 	}
 
-	if left+ahead != "" {
+	if left+ahead != "" || j.Lands != nil {
 		return errors.New("this worktree holds work to land. Commit it, and end your turn")
 	}
 
@@ -244,10 +249,10 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 		}
 
 		why := "docs(bugs): delete a report that needs no fix\n\n" + why
-		read, err := r.discard(ctx, j, j.Source(), j.Read[j.Source()], why)
+		read, err := r.discard(ctx, j.Source(), j.Read[j.Source()], why)
 		unlock()
 		if errors.Is(err, errUnread) {
-			return errors.Join(errors.New(reread(j.Source())), r.update(ctx, func(b *book) error {
+			return errors.Join(errors.New(reread("git rebase main", j.Source())), r.update(ctx, func(b *book) error {
 				j, err := b.job(id)
 				if err == nil {
 					j.Read[j.Source()] = read
@@ -312,7 +317,7 @@ func (r *Repo) Focus(ctx context.Context, id string) error {
 
 	if !here {
 		prompt := ""
-		if j.State == Working {
+		if j.State == Working && j.Lands == nil {
 			prompt = cutOff
 		}
 
@@ -405,8 +410,8 @@ func (r *Repo) Say(ctx context.Context, id, words string) error {
 }
 
 // Settle ends each job that has been over for a minute: it closes the tab and deletes the worktree. A job whose
-// worktree holds work after all waits for the developer. Once the last tab is closed, by whomever, the Rex session that
-// kiln made for them goes too.
+// worktree holds work after all waits for the developer. A landing that was cut off goes on. Once the last tab is
+// closed, by whomever, the Rex session that kiln made for them goes too.
 func (r *Repo) Settle(ctx context.Context) error {
 	b, err := r.read()
 	if err != nil {
@@ -420,6 +425,7 @@ func (r *Repo) Settle(ctx context.Context) error {
 		}
 	}
 
+	failed = append(failed, r.resume(b))
 	if b.Place != "" {
 		// The board settles before each look, and must not wait here while a job opens.
 		unlock, err := tryLock(ctx, r.path("tabs.lock"))
@@ -461,6 +467,27 @@ func (r *Repo) approve(ctx context.Context, spec, file string) error {
 		_, err = gitNow(ctx, r.Top, "commit", "--quiet", "-m", "docs("+spec+"): approve the spec", "--", file)
 		return err
 	})
+}
+
+// arrived is whether a job that the developer accepted has landed. now is the job at the moment, or nil. The error says
+// why its work did not land.
+func (r *Repo) arrived(now, was *Job) (bool, error) {
+	switch {
+	case now == nil || !now.Started.Equal(was.Started) || now.State == Landed || now.Landed != was.Landed:
+		return true, nil
+	case now.lands(was.Lands.Work):
+		return false, nil
+	case now.State != Working:
+		return false, errors.New(cmp.Or(now.Note, fmt.Sprintf("%s did not land, and is %s now", now.ID, now.State)))
+	case now.Accepted == "":
+		return false, errors.New("you told its session more, so what you accepted did not land")
+	}
+
+	if busy, err := r.busy(now.ID); err != nil || busy {
+		return false, err // its session is yet to hear what is missing
+	}
+
+	return false, fmt.Errorf("the work no longer passes, so its session was told to see to it: %s", now.Note)
 }
 
 // checkout makes the worktree of a job on its branch, from main's tip, unless it is there.
@@ -526,7 +553,7 @@ func (r *Repo) clear(ctx context.Context, id string) error {
 }
 
 // demand is [Repo.Say] for what a job has to do before its work can land. was is the job before kiln noted that. Where
-// the session does not hear it, kiln has to say it anew.
+// the session does not hear it, the board says so, and kiln has to say it anew.
 func (r *Repo) demand(ctx context.Context, was *Job, words string) error {
 	failed := r.Say(ctx, was.ID, voice+words)
 	if failed == nil {
@@ -535,20 +562,26 @@ func (r *Repo) demand(ctx context.Context, was *Job, words string) error {
 
 	return errors.Join(failed, r.update(context.WithoutCancel(ctx), func(b *book) error {
 		j, err := b.job(was.ID)
-		if err == nil {
-			j.Read, j.Told = was.Read, ""
+		if err != nil {
+			return err
 		}
 
-		return err
+		j.Read, j.Told = was.Read, ""
+		if j.State == Working && j.Lands == nil {
+			b.to(j, Stuck, quoted("its session has to see to its work, and could not be told", failed)+
+				"\n\nWhat it has to do:\n\n"+strings.TrimPrefix(words, voice), "")
+		}
+
+		return nil
 	}))
 }
 
 // discard deletes a file from main, in a commit of its own that says why. Where main holds another version than read,
-// it fails with errUnread, and returns that one. The job's worktree must hold no work, and the caller holds land.lock.
-func (r *Repo) discard(ctx context.Context, j *Job, file, read, why string) (now string, err error) {
-	tree := r.Tree(j.ID)
+// it fails with errUnread, and returns that one. The caller holds land.lock.
+func (r *Repo) discard(ctx context.Context, file, read, why string) (now string, err error) {
 	for {
-		if _, err := git(ctx, tree, "reset", "--quiet", "--hard", trunkRef); err != nil {
+		tree, err := r.clean(ctx, gateID, trunkRef)
+		if err != nil {
 			return "", err
 		}
 
@@ -567,19 +600,8 @@ func (r *Repo) discard(ctx context.Context, j *Job, file, read, why string) (now
 			return now, errUnread
 		}
 
-		landed, err := r.landWithout(ctx, tree, file, why)
-		if err != nil {
-			// The next try has to find the worktree as this one did.
-			reset := patiently(ctx, func() error {
-				_, err := gitNow(context.WithoutCancel(ctx), tree, "reset", "--quiet", "--hard", trunkRef)
-				return err
-			})
-
-			return "", errors.Join(err, reset)
-		}
-
-		if landed {
-			return "", nil
+		if landed, err := r.landWithout(ctx, tree, file, why); err != nil || landed {
+			return "", err
 		}
 	}
 }
@@ -622,9 +644,11 @@ func (r *Repo) endLocked(ctx context.Context, id, what string) error {
 		return err
 	}
 
-	// update-ref takes a branch that is gone already for deleted.
-	if _, err := gitNow(ctx, r.Top, "update-ref", "-d", ref(id)); err != nil {
-		return err
+	for _, name := range []string{ref(id), kept(id)} {
+		// update-ref takes a branch that is gone already for deleted.
+		if _, err := gitNow(ctx, r.Top, "update-ref", "-d", name); err != nil {
+			return err
+		}
 	}
 
 	err = r.update(ctx, func(b *book) error {
@@ -679,7 +703,7 @@ func (r *Repo) landWithout(ctx context.Context, tree, file, why string) (landed 
 		return false, err
 	}
 
-	landed, refused, err := r.land(ctx, head)
+	landed, refused, err := r.move(ctx, head)
 	if refused != "" {
 		return false, errors.New(refused)
 	}
@@ -724,10 +748,6 @@ func (r *Repo) open(ctx context.Context, j *Job, words string) error {
 	}
 
 	if err := r.checkout(ctx, j.ID); err != nil {
-		return err
-	}
-
-	if err := r.unstrike(ctx, kept); err != nil {
 		return err
 	}
 
@@ -842,7 +862,7 @@ func (r *Repo) revive(ctx context.Context) error {
 
 	var failed []error
 	for id, j := range b.Jobs {
-		if j.State != Working || time.Since(j.Changed) < settles {
+		if j.State != Working || j.Lands != nil || time.Since(j.Changed) < settles {
 			continue
 		}
 
@@ -896,12 +916,13 @@ func (r *Repo) settle(ctx context.Context, id string) error {
 		return err
 	}
 
-	if j := b.Jobs[id]; j == nil || !j.Over() {
+	j := b.Jobs[id]
+	if j == nil || !j.Over() {
 		return nil
 	}
 
 	if r.has(id) {
-		left, ahead, err := r.unlanded(ctx, id)
+		left, ahead, err := r.unlanded(ctx, j)
 		if err != nil {
 			return err
 		}
@@ -1139,10 +1160,10 @@ func fieldOf(screen string) (f field, ok bool) {
 // monitor's session hears of kiln done. One that is stuck must not run it, since its monitor would then leave the
 // problem alone.
 func howItLands(j Job) string {
-	text := "When you end your turn, kiln takes over: it rebases your commits on main, runs the project's gate, and " +
-		"lands them. What fails comes back to you as your next message. So commit your work, and never push or merge " +
-		"it yourself. End with a report for the developer, who did not watch you work. Its first sentence stands " +
-		"alone on their board."
+	text := "When you end your turn, kiln takes over: in a checkout of its own, it puts your commits on main, runs " +
+		"the project's gate, and lands them. What fails comes back to you as your next message. So commit your work, " +
+		"and never push or merge it yourself. End with a report for the developer, who did not watch you work. Its " +
+		"first sentence stands alone on their board."
 	if name := j.Source(); name != "" && !j.Spec {
 		text += " In your commit, delete `" + name + "`, and any other report in `" + reports +
 			"/` that your work settles."
@@ -1199,10 +1220,10 @@ func remove(dir string) error {
 }
 
 // reread tells a session of specs and reports that main holds in a version it has not read. The session may have
-// deleted them in its worktree.
-func reread(files ...string) string {
+// deleted them in its worktree. rebase is the command by which it puts its work on main.
+func reread(rebase string, files ...string) string {
 	return "Main holds a version of " + strings.Join(files, ", ") + " that you have not read, and it goes from " +
-		"main once you are done. Run `git rebase main`, read what `git show 'main:" +
+		"main once you are done. Run `" + rebase + "`, read what `git show 'main:" +
 		strings.Join(files, "' 'main:") + "'` prints, and see to what is new."
 }
 

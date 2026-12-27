@@ -101,9 +101,9 @@ the board closed, so filing a bug is all it takes. `kiln off bugs` stops it.
 ## What lands, and what waits for you
 
 Builds of specs land by themselves, and so does the work of every monitor, such as the fix of a bug. Before that, kiln
-checks that the work is committed and that its session has heard what the review found. It then rebases the work on
-`main`, runs the gate, and, for a fix, runs the monitor's check again. What fails goes back to the session. No session's
-word stands in for any of these.
+checks that the work is committed and that its session has heard what the review found. In a checkout of its own, it then
+puts the commits on `main`, runs the gate, and, for a fix, runs the monitor's check again. What fails goes back to the
+session, whose own worktree kiln never changes. No session's word stands in for any of these.
 
 Landing moves your local `main`, and updates its files if you have it checked out. kiln never pushes. The spec or the
 bug's report goes from `main` with the work, and the job is over. Its tab closes a minute later, unless you give the
@@ -122,7 +122,7 @@ Work that touches one of them waits. The board shows why, and what the session r
 the sensitive files first, `s` the spec or the bug, and `a` accepts. If something is wrong, `m` tells the session. One
 accept lands the work, also where its session first has to repair it because `main` moved. You are asked again only if
 the change to those files became another by that, if `main` refused the work, or if you told the session something
-since.
+since. You can close the board right after an accept: the work lands all the same.
 
 These wait under WAITS ON YOU. The board and `kiln status` show each job's name, which stands for `<job>` here:
 
@@ -236,7 +236,7 @@ kiln reads `.kiln/kiln.json` as `main` holds it, so commit a change to have it c
 
 | Setting                                     | What it does                                                                                                                                                                                                                           |
 |---------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `"gate": ["go vet ./...", "go test ./..."]` | the commands that must pass before work lands. They run in the job's worktree, which starts with only what git holds, so have them install what they need                                                                              |
+| `"gate": ["go vet ./...", "go test ./..."]` | the commands that must pass before work lands. They run in a checkout of kiln's own, which holds what git does and what earlier gates left in ignored files. So have them install what they need                                       |
 | `"review": "/code-review medium"`           | the skill that must have reviewed the work, with its arguments. `kiln init` sets this one. Without it, nothing is reviewed                                                                                                             |
 | `"ask": ["billing/"]`                       | the folders and files, from the top of the repository, that you want to see before they change. Work that touches one waits for you. The board says so if a name matches nothing on `main`                                             |
 | `"rounds": 5`                               | how often kiln sends work back before the job waits for you                                                                                                                                                                            |

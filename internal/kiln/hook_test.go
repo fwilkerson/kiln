@@ -219,8 +219,8 @@ func TestHookWaitsUntilTheSessionHears(t *testing.T) {
 	}
 }
 
-// TestMain is kiln where kiln has itself started, since here that is this test. It ticks as launchd has it do, and ends
-// at once where it would close a tab later.
+// TestMain is kiln where kiln has itself started, since here that is this test. It ticks as launchd has it do, lands
+// what the developer accepted, and ends at once where it would close a tab later.
 func TestMain(m *testing.M) {
 	switch {
 	case len(os.Args) == 2 && os.Args[1] == "tick":
@@ -235,6 +235,17 @@ func TestMain(m *testing.M) {
 
 		return
 	case len(os.Args) > 1 && os.Args[1] == "tick":
+		return
+	case len(os.Args) == 3 && os.Args[1] == "land":
+		r, err := Open(context.Background(), ".")
+		if err == nil {
+			err = r.Land(context.Background(), os.Args[2])
+		}
+
+		if err != nil {
+			fmt.Println(err)
+		}
+
 		return
 	}
 

@@ -44,6 +44,7 @@ A session and launchd run these:
 
   kiln done <why>         end a job that has nothing to land
   kiln hook               take an event of a session from Claude Code, on standard input
+  kiln land <job>         go on with the landing of a job, unless another kiln is at it
   kiln tick [<monitor>]   do what is due, once; or what follows as a job of a monitor ends
 `
 
@@ -94,6 +95,9 @@ var commands = map[string]command{
 	}},
 	"hook": {0, 0, func(ctx context.Context, r *kiln.Repo, _ []string) error {
 		return r.Hook(ctx, os.Getenv("KILN_JOB"), os.Stdin, os.Stdout)
+	}},
+	"land": {1, 1, func(ctx context.Context, r *kiln.Repo, args []string) error {
+		return r.Land(ctx, args[0])
 	}},
 	"tick": {0, 1, func(ctx context.Context, r *kiln.Repo, args []string) error {
 		if len(args) > 0 {

@@ -45,7 +45,7 @@ func (r *Repo) Diff(ctx context.Context, j Job) (string, error) {
 		first, rest = append(first, ":(top,literal)"+file), append(rest, ":(top,literal,exclude)"+file)
 	}
 
-	diff := append(changes(j.Base, j.Work, "-p", "-M"), "--")
+	diff := append(changes(j.Base, j.Moved, "-p", "-M"), "--")
 	text, err := git(ctx, r.Top, slices.Concat(diff, rest)...)
 	if err != nil {
 		return "", err
@@ -68,15 +68,11 @@ func (r *Repo) Source(ctx context.Context, j Job) (string, error) {
 	return git(ctx, r.Top, "show", j.Base+":"+j.Source())
 }
 
-// covered is whether the developer accepted a job's work as it stands in its worktree. Then it lands once it passes,
-// also where kiln has to rebase it, and the lines around the change become others by that.
+// covered is whether the developer accepted the very work that is on its way to main. Then it lands once it passes, and
+// need not look the same: on a newer main, other lines may stand around the change.
 func (r *Repo) covered(ctx context.Context, c Config, m Monitor, j *Job) (bool, error) {
-	if j.Accepted == "" {
+	if j.Accepted == "" || !j.lands(j.Work) {
 		return false, nil
-	}
-
-	if on, err := git(ctx, r.Tree(j.ID), "rev-parse", "HEAD"); err != nil || on != j.Work {
-		return false, err
 	}
 
 	g, err := r.guard(ctx, c, m, j)
@@ -85,7 +81,7 @@ func (r *Repo) covered(ctx context.Context, c Config, m Monitor, j *Job) (bool, 
 
 // guard finds what waits for the developer in the work of a job that last passed. A build may change its own spec.
 func (r *Repo) guard(ctx context.Context, c Config, m Monitor, j *Job) (g guarded, err error) {
-	files, err := gitList(ctx, r.Top, changes(j.Base, j.Work, "--name-only", "--no-renames"))
+	files, err := gitList(ctx, r.Top, changes(j.Base, j.Moved, "--name-only", "--no-renames"))
 	if err != nil || len(files) == 0 {
 		return g, err
 	}
@@ -101,7 +97,7 @@ func (r *Repo) guard(ctx context.Context, c Config, m Monitor, j *Job) (g guarde
 		return g, nil
 	}
 
-	diff := append([]string{"--literal-pathspecs"}, changes(j.Base, j.Work, "-p", "-U3", "--no-renames")...)
+	diff := append([]string{"--literal-pathspecs"}, changes(j.Base, j.Moved, "-p", "-U3", "--no-renames")...)
 	diff = append(diff, "--")
 	if !m.Ask {
 		diff = append(diff, g.named...)

@@ -19,48 +19,6 @@ var fixed = map[string]string{"page.go": "package shop\n", "bugs/gone.md": ""}
 // said is what a session says last.
 const said = "I fixed it."
 
-// TestFinishAfterAKillInTheGate checks that a session gets back what kiln deleted in its worktree, where kiln was
-// killed before it could undo that. The session may still need it.
-func TestFinishAfterAKillInTheGate(t *testing.T) {
-	t.Parallel()
-	const spec = specs + "/checkout.md"
-	r, id := shop(t, Config{Gate: []string{"false"}}, "")
-	commit(t, r.Top, map[string]string{spec: "# Checkout\n"})
-	run(t, r.Tree(id), "rebase", "--quiet", trunk)
-	err := r.update(t.Context(), func(b *book) (err error) {
-		j := b.Jobs[id]
-		j.From, j.Item, j.Spec = "checkout", "", true
-		j.Read, err = r.versions(t.Context(), trunkRef, specs)
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	commit(t, r.Tree(id), map[string]string{"page.go": "package shop\n"})
-	j, err := r.Job(id)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	work, err := git(t.Context(), r.Tree(id), "rev-parse", "HEAD")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := r.strike(t.Context(), &j, work); err != nil {
-		t.Fatal(err)
-	}
-
-	if tell, _ := finish(t, r, id, false); !strings.Contains(tell, "The gate failed") {
-		t.Fatalf("the session is told %q", tell)
-	}
-
-	if _, err := os.Stat(filepath.Join(r.Tree(id), spec)); err != nil {
-		t.Errorf("the session lacks the spec that it builds: %v", err)
-	}
-}
-
 // TestFinishAsMainMoves checks that work passes the gate together with what the developer committed to main while the
 // gate ran.
 func TestFinishAsMainMoves(t *testing.T) {
@@ -254,7 +212,8 @@ func TestFinishLandsAfterAKill(t *testing.T) {
 	}
 
 	err = r.update(t.Context(), func(b *book) error {
-		b.Jobs[job].Base, b.Jobs[job].Passed = before, tip
+		j := b.Jobs[job]
+		j.Base, j.Work, j.Moved, j.Passed, j.Lands = before, tip, tip, tip, &Lands{Work: tip}
 		return nil
 	})
 	if err != nil {
@@ -281,35 +240,9 @@ func TestFinishLandsOnlyWhatPassed(t *testing.T) {
 	}
 
 	config(t, r, Config{Gate: []string{"touch made.go"}})
+	commit(t, r.Tree(job), map[string]string{"page.go": "package shop // again\n"})
 	if tell, _ := finish(t, r, job, false); !strings.Contains(tell, "made.go") {
 		t.Errorf("the session is told %q, want the file that only its worktree holds", tell)
-	}
-}
-
-// TestFinishRebasesAgain checks that work lands where another git's lock stopped its rebase halfway.
-func TestFinishRebasesAgain(t *testing.T) {
-	t.Parallel()
-	for _, lock := range []string{"index", ref("bugs-gone")} {
-		t.Run(lock, func(t *testing.T) {
-			t.Parallel()
-			r, job := shop(t, Config{Gate: []string{"true"}}, "")
-			commit(t, r.Tree(job), fixed)
-			// The rebase runs this hook once it has checked out main, and before it picks the work.
-			hook := filepath.Join(r.Top, ".git", "hooks", "post-checkout")
-			put(t, r.Top, ".git/hooks/post-checkout", "#!/bin/sh\nrm \"$0\"\nlock=$(git rev-parse --git-path "+lock+
-				".lock)\ntouch \"$lock\"\n(sleep 0.5; rm \"$lock\") >/dev/null 2>&1 &\n")
-			if err := os.Chmod(hook, 0o755); err != nil {
-				t.Fatal(err)
-			}
-
-			if tell, j := finish(t, r, job, false); tell != "" || j.State != Landed {
-				t.Errorf("the job is %s (%s), and its session is told %q", j.State, j.Note, tell)
-			}
-
-			if _, err := os.Stat(hook); err == nil {
-				t.Error("the rebase met no lock")
-			}
-		})
 	}
 }
 
@@ -336,6 +269,11 @@ func TestFinishSendsBack(t *testing.T) {
 		}, "page.go"},
 		{"a gate that fails", Config{Gate: []string{"true", "echo page.go:7 is wrong; exit 3"}},
 			func(t *testing.T, _ *Repo, tree string) { commit(t, tree, fixed) }, "page.go:7 is wrong"},
+		{"a file that git ignores", Config{Gate: []string{"test -e local.env"}}, func(t *testing.T, r *Repo, tree string) {
+			commit(t, tree, fixed)
+			put(t, r.Top, ".git/info/exclude", "local.env\n")
+			put(t, tree, "local.env", "KEY=1\n")
+		}, "lacks the files that git ignores"},
 		{"work on another branch", pass, func(t *testing.T, _ *Repo, tree string) {
 			run(t, tree, "switch", "--quiet", "-c", "fix")
 			commit(t, tree, fixed)
