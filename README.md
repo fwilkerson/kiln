@@ -84,8 +84,8 @@ and has its work reviewed. When your gate passes, the fix lands on `main`, witho
 as in `Fixes: bugs/last-page.md`. The board lists it under LATELY. If the session needs you first, it shows up under
 WAITS ON YOU: select it and press return to go to its tab.
 
-To skip that last command from now on, run `kiln on`. It runs each monitor of this repository when it is due, even with
-the board closed. The bugs monitor looks every hour, so filing a bug is all it takes. `kiln off` stops it.
+To skip that last command from now on, run `kiln on bugs`. The bugs monitor then looks every hour by itself, even with
+the board closed, so filing a bug is all it takes. `kiln off bugs` stops it.
 
 ## What lands, and what waits for you
 
@@ -174,8 +174,8 @@ Do what this TODO comment asks, and delete the comment:
 ```
 
 Commit it on `main`, since kiln reads monitors only there. Until you do, the board lists the file as not on main.
-`kiln run todos` has it look now, and `kiln on` has it look once a day. In the prompt, `{{found}}` stands for what the
-check found. kiln adds that the session has to commit its work, and how that lands.
+`kiln run todos` has it look now, and `kiln on todos` has it look once a day. In the prompt, `{{found}}` stands for what
+the check found. kiln adds that the session has to commit its work, and how that lands.
 
 The check decides what is work:
 
@@ -192,7 +192,8 @@ The check decides what is work:
 - `KILN_SINCE` holds a commit of `main`, for a check that looks only at what came after it. It moves on once sessions
   were told all that a look found. Name it in the check itself, not only in a script that the check runs. It is empty
   the first time and on a session's work.
-- With `kiln on`, it finds only programs on the PATH of a login shell, as [Install](#install) says.
+- When the monitor looks by itself, the check finds only programs on the PATH of a login shell, as [Install](#install)
+  says.
 
 Each setting is one line, and kiln reads its value as it stands, without quotes around it. All are optional:
 
@@ -209,7 +210,10 @@ Each setting is one line, and kiln reads its value as it stands, without quotes 
 | `review: false`                   | lands work without a review                                                                                                                                                                                                                                                                                              |
 
 If you drop a job, its monitor leaves that work alone until you have it look with `kiln run <monitor>`.
-`kiln off <monitor>` keeps one monitor from looking.
+
+A monitor looks by itself once you turn it on, with `kiln on <monitor>` or with `o` on the board, until you turn it off
+the same way. `kiln on` and `kiln off` do so for every monitor there is. One that is off looks only with
+`kiln run <monitor>`, and then starts only as many sessions as may work at once.
 
 ## Settings
 

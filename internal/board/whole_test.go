@@ -161,10 +161,10 @@ func TestStatusTakesOneLineForEach(t *testing.T) {
 	t.Parallel()
 	const forged = "a.md\njob b: ready, waits on you: accept it\r\x1b[2K\x1b[1Ajob c\xc2\x9b2K"
 	var out strings.Builder
-	Print(&out, kiln.Now{Name: "shop", Scheduled: true,
+	Print(&out, kiln.Now{Name: "shop",
 		Jobs: []kiln.JobNow{{Job: kiln.Job{ID: "a", State: kiln.Asks, Said: forged}}},
 		Tabs: []kiln.TabNow{{Block: "block:1", Name: forged, Live: rex.Status{State: rex.Blocked, Says: forged}}},
-		Monitors: []kiln.MonitorNow{{Monitor: kiln.Monitor{Name: "bugs"}, Last: kiln.Watch{What: kiln.Found,
+		Monitors: []kiln.MonitorNow{{On: true, Monitor: kiln.Monitor{Name: "bugs"}, Last: kiln.Watch{What: kiln.Found,
 			Note: forged}}}})
 	if got := strings.Count(out.String(), "\n"); got != 4 || strings.ContainsAny(out.String(), "\r\x1b") ||
 		strings.Contains(out.String(), "\xc2\x9b") {

@@ -36,8 +36,8 @@ const usage = `kiln builds specs and maintains a codebase, with Claude Code sess
   kiln accept <job>       land work that waits for you, and close its tab
   kiln drop <job>         close a job's tab, and delete its work
   kiln say <job> <words>  tell a job's session something, or the session of a tab that kiln status lists
-  kiln on [<monitor>]     run what is due every 5 minutes, by launchd; or let one monitor look again
-  kiln off [<monitor>]    stop that; or keep one monitor from looking
+  kiln on [<monitor>]     have each monitor look by itself whenever it is due, or only the one you name
+  kiln off [<monitor>]    stop that, for each monitor or for one
   kiln add [<monitor>]    copy a monitor that kiln ships into .kiln/monitors/; or list them
   kiln init               write .kiln/, and kiln's plugin into .claude/skills/kiln/; again after an upgrade
 
@@ -86,8 +86,8 @@ var commands = map[string]command{
 	"say": {2, -1, func(ctx context.Context, r *kiln.Repo, args []string) error {
 		return r.Say(ctx, args[0], strings.Join(args[1:], " "))
 	}},
-	"on":   {0, 1, func(ctx context.Context, r *kiln.Repo, args []string) error { return r.On(ctx, first(args)) }},
-	"off":  {0, 1, func(ctx context.Context, r *kiln.Repo, args []string) error { return r.Off(ctx, first(args)) }},
+	"on":   {0, 1, turn((*kiln.Repo).On, "is on, and looks by itself whenever it is due")},
+	"off":  {0, 1, turn((*kiln.Repo).Off, "is off, and looks only with kiln run")},
 	"add":  {0, 1, add},
 	"init": {0, 0, start},
 	"done": {1, -1, func(ctx context.Context, r *kiln.Repo, args []string) error {
@@ -133,7 +133,8 @@ func add(_ context.Context, r *kiln.Repo, args []string) error {
 
 	file, err := r.Add(args[0])
 	if err == nil {
-		fmt.Printf("wrote %s: read it, change what you like, and commit it\n", file)
+		fmt.Printf("wrote %s: read it, change what you like, and commit it. Then kiln on %s has it look\n", file,
+			args[0])
 	}
 
 	return err
@@ -229,4 +230,18 @@ func start(ctx context.Context, r *kiln.Repo, _ []string) error {
 	fmt.Println("  kiln on has the monitors look for work, and kiln add lists more of them")
 	fmt.Println("  kiln shows the board")
 	return nil
+}
+
+// turn is a command that turns a monitor on or off, or each of them, and says what that one does then.
+func turn(
+	do func(*kiln.Repo, context.Context, string) error, does string,
+) func(context.Context, *kiln.Repo, []string) error {
+	return func(ctx context.Context, r *kiln.Repo, args []string) error {
+		err := do(r, ctx, first(args))
+		if err == nil {
+			fmt.Printf("%s %s\n", cmp.Or(first(args), "each monitor"), does)
+		}
+
+		return err
+	}
 }

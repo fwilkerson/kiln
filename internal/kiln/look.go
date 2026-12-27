@@ -42,8 +42,9 @@ type MonitorNow struct {
 	Monitor
 
 	Last Watch
+	// On is whether it looks by itself, and Next when, if it has looked before.
+	On   bool
 	Next time.Time
-	Off  bool
 }
 
 // Now is all there is to know of a repository at a moment.
@@ -62,8 +63,6 @@ type Now struct {
 	// Lacking are the files of kiln's that main does not hold as the main checkout does, so they do not count yet.
 	Lacking []string
 	Log     []Event
-	// Scheduled is whether launchd runs kiln tick.
-	Scheduled bool
 	// Wrong is what the developer has to put right in kiln's settings, such as a monitor it cannot read.
 	Wrong error
 }
@@ -131,7 +130,8 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 		return Now{}, err
 	}
 
-	now := Now{At: time.Now(), Name: r.Name(), Scheduled: r.scheduled()}
+	now := Now{At: time.Now(), Name: r.Name()}
+	scheduled := r.scheduled()
 	programs, err := r.rex.All(ctx)
 	if err != nil {
 		return Now{}, err // without it, each tab would seem to be closed
@@ -144,7 +144,7 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 	}
 
 	for _, j := range b.Jobs {
-		live := JobNow{Job: *j, Alone: !now.Scheduled}
+		live := JobNow{Job: *j, Alone: !scheduled}
 		at := slices.IndexFunc(programs, func(p rex.Program) bool { return p.Block == j.Block })
 		if at >= 0 {
 			live.Live, live.Open = programs[at].Status, true
@@ -179,7 +179,7 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 	now.Lacking, now.Wrong = lacking, errors.Join(wrong, err, unseen, old, r.idle(ctx, c))
 	for _, m := range all {
 		last := *b.watch(m.Name)
-		now.Monitors = append(now.Monitors, MonitorNow{Monitor: m, Last: last, Off: b.Off[m.Name],
+		now.Monitors = append(now.Monitors, MonitorNow{Monitor: m, Last: last, On: scheduled && b.On[m.Name],
 			Next: last.At.Add(m.Every)})
 	}
 

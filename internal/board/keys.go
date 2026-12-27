@@ -132,10 +132,10 @@ func (m model) hints(r row) [][2]string {
 		}
 
 		add("r", "look now")
-		if r.monitor.Off {
-			add("o", "turn on")
-		} else {
+		if r.monitor.On {
 			add("o", "turn off")
+		} else {
+			add("o", "turn on")
 		}
 	case r.spec != "":
 		add("⏎", "build it")
@@ -310,12 +310,11 @@ func (m model) pressMonitor(key string, w *kiln.MonitorNow) (tea.Model, tea.Cmd)
 			return did{what: fmt.Sprintf("%s: %s %s", w.Name, found.What, found.Note), err: err}
 		}
 	case "o":
-		what := "turned off " + w.Name
-		if w.Off {
-			what = "turned on " + w.Name
+		if w.On {
+			return m.act("turned off "+w.Name, func() error { return m.repo.Off(m.ctx, w.Name) })
 		}
 
-		return m.act(what, func() error { return m.repo.Switch(m.ctx, w.Name, w.Off) })
+		return m.act("turned on "+w.Name, func() error { return m.repo.On(m.ctx, w.Name) })
 	}
 
 	return m, nil

@@ -184,15 +184,15 @@ func TestLookWithoutACheckout(t *testing.T) {
 	}
 }
 
-// TestNext checks that the end of a job has its monitor look again only where work is left. The developer may have the
-// monitors off.
+// TestNext checks that the end of a job has its monitor look again only where work is left and the monitor is on.
 func TestNext(t *testing.T) {
 	t.Parallel()
 	r, job := shop(t, Config{Gate: []string{"true"}}, "")
-	for _, more := range []bool{false, true} {
+	for _, c := range []struct{ more, on bool }{{false, true}, {true, false}, {true, true}} {
 		err := r.update(t.Context(), func(b *book) error {
 			b.Jobs[job].State = Ready
-			b.Monitors["bugs"] = &Watch{More: more}
+			b.Monitors["bugs"] = &Watch{More: c.more}
+			b.On["bugs"] = c.on
 			return nil
 		})
 		if err != nil {
@@ -208,8 +208,8 @@ func TestNext(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if looked := !b.Monitors["bugs"].At.IsZero(); looked != more {
-			t.Errorf("with work left: %t, the monitor looked: %t", more, looked)
+		if looked := !b.Monitors["bugs"].At.IsZero(); looked != (c.more && c.on) {
+			t.Errorf("with work left: %t, and on: %t, the monitor looked: %t", c.more, c.on, looked)
 		}
 	}
 }
@@ -252,7 +252,12 @@ func TestNoCheckLooksAgain(t *testing.T) {
 func TestOffDuringTick(t *testing.T) {
 	r, job := repoWithJob(t)
 	config(t, r, Config{Gate: []string{"true"}})
-	if err := r.update(t.Context(), func(b *book) error { delete(b.Jobs, job); return nil }); err != nil {
+	err := r.update(t.Context(), func(b *book) error {
+		delete(b.Jobs, job)
+		b.On["first"], b.On["second"] = true, true
+		return nil
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 
@@ -281,6 +286,10 @@ func TestOffDuringTick(t *testing.T) {
 	b, err := r.read()
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	if b.watch("first").At.IsZero() {
+		t.Error("the monitor that is on did not look")
 	}
 
 	if at := b.watch("second").At; !at.IsZero() {

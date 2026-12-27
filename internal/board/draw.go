@@ -57,7 +57,7 @@ var helpKeys = [][2]string{
 	{"a", "accept: land work that waits for you, and close its tab"},
 	{"x", "drop a job: close its tab, and delete its work"},
 	{"r", "have a monitor look for work now"},
-	{"o", "turn a monitor off or on"},
+	{"o", "turn a monitor on or off. One that is on looks by itself whenever it is due, also while the board is closed"},
 	{"q", "quit. Sessions go on without the board"},
 }
 
@@ -208,11 +208,17 @@ func (m model) head() string {
 		right = append(right, m.dim.Render("gate "+last.String()+" ")+m.agent.Render(chart(took)))
 	}
 
-	switch {
-	case !m.known:
-	case m.now.Scheduled:
-		right = append(right, m.good.Render("●")+m.dim.Render(" monitors on"))
-	default:
+	on := 0
+	for _, w := range m.now.Monitors {
+		if w.On {
+			on++
+		}
+	}
+
+	switch all := len(m.now.Monitors); {
+	case on > 0:
+		right = append(right, m.good.Render("●")+m.dim.Render(fmt.Sprintf(" %d of %d monitors on", on, all)))
+	case all > 0:
 		right = append(right, m.found.Render("○")+m.dim.Render(" monitors off: kiln on"))
 	}
 
@@ -360,8 +366,6 @@ func (m model) monitor(w int, r *kiln.MonitorNow) string {
 
 	mark, says := m.look_(r.Last.What).Render("●"), flat(r.Last.Note)
 	switch {
-	case r.Off:
-		mark, says = m.dim.Render("○"), m.dim.Render("off")
 	case r.Last.What == "":
 		mark, says = m.dim.Render("○"), m.dim.Render("has not looked yet")
 	case r.Last.What == kiln.Healthy:
@@ -369,8 +373,11 @@ func (m model) monitor(w int, r *kiln.MonitorNow) string {
 	}
 
 	when := ""
-	if left := r.Next.Sub(m.now.At); !r.Off && m.now.Scheduled && r.Last.What != "" {
-		when = "in " + brief(max(0, left))
+	switch {
+	case !r.On:
+		mark, when = m.dim.Render("○"), "off"
+	case r.Last.What != "":
+		when = "in " + brief(max(0, r.Next.Sub(m.now.At)))
 	}
 
 	nameW := min(28, w/3)

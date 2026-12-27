@@ -50,9 +50,9 @@ func (m Monitor) pick(items, skip []string, jobs map[string]*Job) (next []string
 	return next, more
 }
 
-// Follow does what is left once a job of a monitor is no longer at work. The monitor goes on with what its last look
-// could not start, and a minute later the tab of a job that is over closes. It starts nothing else, since the developer
-// may not have the monitors on. monitor is "" for the job of a spec, where only the tab is left.
+// Follow does what is left once a job of a monitor is no longer at work. If the monitor is on, it goes on with what
+// its last look could not start. A minute later, the tab of a job that is over closes. monitor is "" for the job of a
+// spec, where only the tab is left.
 func (r *Repo) Follow(ctx context.Context, monitor string) error {
 	var err error
 	if monitor != "" {
@@ -114,7 +114,7 @@ func (r *Repo) Tick(ctx context.Context) error {
 			return errors.Join(append(failed, err)...)
 		}
 
-		if b.Off[m.Name] {
+		if !b.On[m.Name] {
 			continue
 		}
 
@@ -293,7 +293,7 @@ func (r *Repo) look(ctx context.Context, m Monitor) (Watch, error) {
 	return now, errors.Join(failed, err)
 }
 
-// next has a monitor look again where its last look found more work than it could start.
+// next has a monitor that is on look again where its last look found more work than it could start.
 func (r *Repo) next(ctx context.Context, monitor string) error {
 	unlock, err := r.claim(ctx, "tick.lock", lookOf(monitor))
 	if err != nil {
@@ -308,7 +308,7 @@ func (r *Repo) next(ctx context.Context, monitor string) error {
 	}
 
 	last := b.Monitors[monitor]
-	if last == nil || !last.More || b.Off[monitor] {
+	if last == nil || !last.More || !b.On[monitor] {
 		return nil
 	}
 

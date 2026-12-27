@@ -135,8 +135,8 @@ type Watch struct {
 type book struct {
 	Jobs     map[string]*Job   `json:"jobs"`
 	Monitors map[string]*Watch `json:"monitors"`
-	// Off holds each monitor that the developer turned off.
-	Off map[string]bool `json:"off"`
+	// On holds each monitor that the developer turned on. No other looks by itself.
+	On map[string]bool `json:"on"`
 	// Place is the ID of the Rex session that kiln made for its tabs, or "". It goes with the last tab in it.
 	Place string `json:"place"`
 
@@ -209,7 +209,7 @@ func (r *Repo) Log() ([]Event, error) {
 func (r *Repo) path(name string) string { return filepath.Join(r.dir, name) }
 
 func (r *Repo) read() (*book, error) {
-	b := &book{Jobs: map[string]*Job{}, Monitors: map[string]*Watch{}, Off: map[string]bool{}}
+	b := &book{Jobs: map[string]*Job{}, Monitors: map[string]*Watch{}, On: map[string]bool{}}
 	text, err := os.ReadFile(r.path("book.json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return b, nil

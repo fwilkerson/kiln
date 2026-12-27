@@ -58,7 +58,7 @@ func sample(t *testing.T) model {
 	works := kiln.JobNow{Open: true, Live: rex.Status{State: rex.Working, Steps: []string{"go test ./..."}}}
 	works.Job = kiln.Job{ID: "bugs-last-page-is-lost", State: kiln.Working, Started: ago(4 * time.Minute)}
 
-	now := kiln.Now{At: at, Name: "shop", Tip: "4be19c0 fix: round tax once", Scheduled: true,
+	now := kiln.Now{At: at, Name: "shop", Tip: "4be19c0 fix: round tax once",
 		Jobs: []kiln.JobNow{asks, ready, works}, Specs: []string{"gift-cards"}}
 	for _, m := range []struct {
 		name, note string
@@ -77,7 +77,7 @@ func sample(t *testing.T) model {
 		}
 
 		now.Monitors = append(now.Monitors, kiln.MonitorNow{Monitor: kiln.Monitor{Name: m.name, Every: m.every},
-			Last: kiln.Watch{What: last, Note: m.note}, Next: at.Add(m.every / 2)})
+			Last: kiln.Watch{What: last, Note: m.note}, On: true, Next: at.Add(m.every / 2)})
 	}
 
 	for i, seconds := range []float64{21, 22, 22, 24, 23, 26, 19, 20} {

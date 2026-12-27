@@ -48,11 +48,12 @@ type Repo interface {
 	Build(ctx context.Context, spec string) (*kiln.Job, error)
 	Drop(ctx context.Context, seen kiln.Job) error
 	Focus(ctx context.Context, session string) error
+	Off(ctx context.Context, monitor string) error
+	On(ctx context.Context, monitor string) error
 	Press(ctx context.Context, block, key string, asked rex.Status, saw string) error
 	Run(ctx context.Context, monitor string) (kiln.Watch, error)
 	Say(ctx context.Context, session, words string) error
 	Settle(ctx context.Context) error
-	Switch(ctx context.Context, monitor string, on bool) error
 }
 
 // draft holds words that were not sent to the session of a row.

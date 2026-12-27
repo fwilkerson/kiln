@@ -43,8 +43,8 @@ func Print(out io.Writer, now kiln.Now) {
 			state = "has not looked yet"
 		}
 
-		if m.Off {
-			state += ", off"
+		if !m.On {
+			state = "off until kiln on " + m.Name + ", " + state
 		}
 
 		line("monitor %s: %s %s", m.Name, state, m.Last.Note)
@@ -56,9 +56,5 @@ func Print(out io.Writer, now kiln.Now) {
 
 	if now.Wrong != nil {
 		line("wrong: %v", now.Wrong)
-	}
-
-	if !now.Scheduled {
-		line("No monitor looks by itself. Next: kiln on")
 	}
 }
