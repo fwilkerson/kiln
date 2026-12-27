@@ -59,8 +59,8 @@ func (m model) all() (tea.Model, tea.Cmd) {
 	return m.sift()
 }
 
-// listed is the rows that the list holds now. What waits on the person is among them whatever they look for, and so is
-// the row that they write to.
+// listed is the rows that the list holds now. Three stay whatever the person looks for: what waits on them, the row
+// that they write to, and the one that is selected. The last may have waited until they answered it.
 func (m model) listed() model {
 	m.rows, m.find.hits, m.find.older = nil, 0, 0
 	has := m.find.has()
@@ -70,7 +70,7 @@ func (m model) listed() model {
 			m.find.hits++
 		}
 
-		if found || r.part == waiting || m.to != nil && m.to.key == r.key {
+		if found || r.part == waiting || r.key == m.key || m.to != nil && m.to.key == r.key {
 			m.rows = append(m.rows, r)
 		}
 	}
@@ -105,9 +105,12 @@ func (m model) search() (tea.Model, tea.Cmd) {
 
 // sift lists what has what the person looks for. Where the selected row does not, the first that does is selected.
 func (m model) sift() (model, tea.Cmd) {
+	key := m.key
+	m.key = "" // or listed would keep that row
 	m = m.listed()
 	has := m.find.has()
-	if slices.ContainsFunc(m.rows, func(r row) bool { return r.key == m.key && has(r.names()) }) {
+	if slices.ContainsFunc(m.rows, func(r row) bool { return r.key == key && has(r.names()) }) {
+		m.key = key
 		return m.refresh()
 	}
 

@@ -1,6 +1,7 @@
 package board
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -11,6 +12,21 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/kiln"
 )
+
+// TestAnAnsweredRowStaysSelected checks that a session which the developer answered stays selected, though it waits no
+// longer and does not have what they look for. Their next key would otherwise answer another.
+func TestAnAnsweredRowStaysSelected(t *testing.T) {
+	t.Parallel()
+	d := newDesk(t, asks("alpha", "a"), asks("beta", "b"), atWork("gate"))
+	for _, key := range []string{"/", "g", "enter", "g"} {
+		d.press(key)
+	}
+
+	d.look(asks("beta", "b"), atWork("gate"), atWork("alpha"))
+	if r, _ := d.selected(); r.name() != "alpha" {
+		t.Errorf("the board selects %s, want alpha still", r.name())
+	}
+}
 
 // TestFindReachesAllThatIsPast checks what the board lists while the developer looks for something, by name and by
 // kind, and that esc brings the rest back. What waits on them is there throughout.
@@ -70,6 +86,22 @@ func TestFindReachesAllThatIsPast(t *testing.T) {
 		if d.press("esc"); len(d.rows) != all {
 			t.Errorf("after /%s, esc leaves %d rows, want %d", what, len(d.rows), all)
 		}
+	}
+}
+
+// TestTypingLeavesAFailure checks that the developer can read what failed while they typed what they look for.
+func TestTypingLeavesAFailure(t *testing.T) {
+	t.Parallel()
+	d := newDesk(t, atWork("alpha"))
+	d.press("/")
+	next, _ := d.Update(did{err: errors.New("it is not accepted")})
+	d.model = next.(model)
+	for _, key := range []string{"a", "l", "enter"} {
+		d.press(key)
+	}
+
+	if foot := ansi.Strip(d.foot()); !strings.Contains(foot, "it is not accepted") {
+		t.Errorf("the foot reads %q, want what failed", foot)
 	}
 }
 

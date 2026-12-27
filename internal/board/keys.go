@@ -207,7 +207,7 @@ func (m model) paging(key string) (next model, ok bool) {
 // press takes a key. One that was meant for a row which just left goes to no other row, and does nothing.
 func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
-	if m.to == nil && m.bad {
+	if m.to == nil && !m.find.typing && m.bad {
 		m.line, m.bad = "", false // the person had the time to read what went wrong
 	}
 
