@@ -5,13 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/fwilkerson/kiln/plugin"
 )
 
 // fixed is what a session does that fixes the bug of [repoWithJob].
@@ -432,7 +429,7 @@ func commit(t *testing.T, dir string, files map[string]string) {
 	run(t, dir, "commit", "--quiet", "-m", "chore: change files")
 }
 
-// config commits kiln.json and kiln's plugin to main.
+// config commits kiln.json to main, and a file of kiln's plugin, which stands for all of it.
 func config(t *testing.T, r *Repo, c Config) {
 	t.Helper()
 	c.Rounds = max(c.Rounds, 1)
@@ -441,12 +438,7 @@ func config(t *testing.T, r *Repo, c Config) {
 		t.Fatal(err)
 	}
 
-	if err := os.CopyFS(filepath.Join(r.Top, pluginDir), plugin.Files); err != nil && !errors.Is(err, fs.ErrExist) {
-		t.Fatal(err)
-	}
-
-	run(t, r.Top, "add", pluginDir)
-	commit(t, r.Top, map[string]string{".kiln/kiln.json": string(text)})
+	commit(t, r.Top, map[string]string{".kiln/kiln.json": string(text), pluginDir + "/a": "a\n"})
 }
 
 // finish ends a turn of the job's session.

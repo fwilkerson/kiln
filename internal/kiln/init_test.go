@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/fwilkerson/kiln/plugin"
 )
 
 // TestInitAgain checks what kiln init writes where a part of it is there. It brings back no monitor that the developer
@@ -48,13 +50,18 @@ func TestInitAgain(t *testing.T) {
 func TestMainLacksThePlugin(t *testing.T) {
 	t.Parallel()
 	r, _ := shop(t, Config{Gate: []string{"true"}}, "")
-	const fixer = pluginDir + "/agents/fixer.md"
-	text, err := r.show(t.Context(), fixer)
+	if err := os.CopyFS(filepath.Join(r.Top, pluginDir), plugin.Files); err != nil {
+		t.Fatal(err)
+	}
+
+	text, err := plugin.Files.ReadFile("agents/fixer.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	commit(t, r.Top, map[string]string{fixer: strings.ReplaceAll(text, " ", "\n")})
+	const fixer = pluginDir + "/agents/fixer.md"
+	run(t, r.Top, "add", pluginDir)
+	commit(t, r.Top, map[string]string{fixer: strings.ReplaceAll(string(text), " ", "\n")})
 	if err := r.outdated(t.Context()); err != nil {
 		t.Errorf("a plugin with other line breaks gives %v", err)
 	}
