@@ -16,7 +16,7 @@
 //	err = repo.Tick(ctx)                    // each monitor that is due looks for work, and sessions start on it
 //
 // Work that changes what the project calls sensitive stops before main, and [Repo.Accept] lands it. A finished spec and
-// the report of a fixed bug go from main with the work.
+// the report of a fixed bug go from main with the work, in no other version than the session read.
 //
 // # What kiln keeps
 //
@@ -275,7 +275,22 @@ func (r *Repo) tryClaim(ctx context.Context, name, what string) (unlock func(), 
 
 // version names what a commit holds of a file, or is "" where it holds none.
 func (r *Repo) version(ctx context.Context, commit, file string) (string, error) {
-	return git(ctx, r.Top, "--literal-pathspecs", "ls-tree", commit, "--", file)
+	is, err := r.versions(ctx, commit, file)
+	return is[file], err
+}
+
+// versions names what a commit holds of each file at or below some paths.
+func (r *Repo) versions(ctx context.Context, commit string, paths ...string) (map[string]string, error) {
+	args := append([]string{"--literal-pathspecs", "ls-tree", "-r", "-z", commit, "--"}, paths...)
+	out, err := git(ctx, r.Top, args...)
+	is := map[string]string{}
+	for entry := range strings.SplitSeq(out, "\x00") {
+		if version, file, ok := strings.Cut(entry, "\t"); ok {
+			is[file] = version
+		}
+	}
+
+	return is, err
 }
 
 // Find finds the repository that holds dir, which may be in one of its worktrees. kiln may not be able to work there,

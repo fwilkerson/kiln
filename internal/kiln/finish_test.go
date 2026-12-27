@@ -36,7 +36,7 @@ func TestFinishAfterAKillInTheGate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := r.strike(t.Context(), &j, work+"~1", work); err != nil {
+	if _, err := r.strike(t.Context(), &j, work, []string{"bugs/gone.md"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -100,6 +100,15 @@ func TestFinishDeletesReports(t *testing.T) {
 	t.Parallel()
 	r, job := shop(t, Config{Gate: []string{"true"}}, "")
 	commit(t, r.Top, map[string]string{"bugs/same.md": "# Same\n", "bugs/other.md": "# Other\n"})
+	run(t, r.Tree(job), "rebase", "--quiet", trunk)
+	err := r.update(t.Context(), func(b *book) (err error) {
+		b.Jobs[job].Read, err = r.versions(t.Context(), trunkRef, reports)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	put(t, r.Tree(job), "page.go", "package shop\n")
 	run(t, r.Tree(job), "add", "--all")
 	run(t, r.Tree(job), "commit", "--quiet", "-m",

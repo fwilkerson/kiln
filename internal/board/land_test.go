@@ -97,6 +97,53 @@ func TestANameThatGuardsNothingIsTrouble(t *testing.T) {
 	}
 }
 
+// TestAReportThatChangedIsReadBeforeItGoes checks that kiln deletes no report in a version that the session has not
+// read. A commit may name it, or kiln done may end its job.
+func TestAReportThatChangedIsReadBeforeItGoes(t *testing.T) {
+	t.Parallel()
+	const other = "bugs/other.md"
+	for name, c := range map[string]struct {
+		report string
+		rebase bool // for reasons of its own
+	}{
+		"its own": {theBug, false}, "its own, after a rebase": {theBug, true}, "one that came later": {other, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := fix(t)
+			s.commit("fix: x\n\nFixes: "+theBug+", "+other, map[string]string{"cart.go": "package cart\n"})
+			s.change("docs: more is broken", map[string]string{c.report: "# A page is lost\n\nAnd another one.\n"})
+			if c.rebase {
+				s.in(s.tree(), "rebase", "--quiet", "main")
+			}
+
+			if said := s.turn(); !strings.Contains(said, c.report) || !s.holds("main", c.report, "another one") {
+				t.Errorf("the report went unread, or the session is told %q", said)
+			}
+
+			s.in(s.tree(), "rebase", "--quiet", "main")
+			s.turn()
+			if !s.holds("main", "cart.go", "") || s.holds("main", c.report, "") {
+				t.Error("once the session read what is new, the work is not on main, or the report still is")
+			}
+		})
+	}
+
+	t.Run("kiln done", func(t *testing.T) {
+		t.Parallel()
+		s := fix(t)
+		s.change("docs: more is broken", map[string]string{theBug: "# A page is lost\n\nAnd another one.\n"})
+		err := s.repo.Done(s.Context(), s.job, "it works as meant")
+		if err == nil || !strings.Contains(err.Error(), theBug) || !s.holds("main", theBug, "another one") {
+			t.Errorf("the report went unread, or the session is told %v", err)
+		}
+
+		if err := s.repo.Done(s.Context(), s.job, "it works as meant"); err != nil || s.holds("main", theBug, "") {
+			t.Errorf("once the session read what is new, it cannot end its job: %v", err)
+		}
+	})
+}
+
 // TestASpecThatChangedIsReadBeforeItGoes checks that kiln deletes no spec that its build has not read. That holds too
 // where kiln tried to tell the session, and failed.
 func TestASpecThatChangedIsReadBeforeItGoes(t *testing.T) {
@@ -132,7 +179,7 @@ func TestASpecThatChangedIsReadBeforeItGoes(t *testing.T) {
 				s.in(s.tree(), "rebase", "--quiet", "main") // for reasons of its own
 			}
 
-			if said := s.turn(); !strings.Contains(said, "The developer changed the spec") {
+			if said := s.turn(); !strings.Contains(said, theSpec+" that you have not read") {
 				t.Errorf("the session is told %q, want that the spec changed", said)
 			}
 

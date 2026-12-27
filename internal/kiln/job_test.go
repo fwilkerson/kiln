@@ -20,7 +20,7 @@ func TestBuild(t *testing.T) {
 	run(t, r.Top, "add", "mine.go")
 	for _, c := range []struct{ text, told string }{
 		{"# Checkout", "KILN_EFFORT=high"},
-		{"# Checkout, as the developer changed it", "The developer changed the spec"},
+		{"# Checkout, as the developer changed it", "a version of .kiln/specs/checkout.md that you have not read"},
 	} {
 		put(t, r.Top, spec, c.text+"\n")
 		if ran, err := os.ReadFile(log); strings.Contains(string(ran), c.told) {
@@ -280,8 +280,13 @@ func repoWithJob(t *testing.T) (r *Repo, job string) {
 
 	job = "bugs-gone"
 	run(t, top, "worktree", "add", "--quiet", "-b", "kiln/"+job, r.Tree(job), trunk)
+	read, err := r.versions(t.Context(), trunkRef, reports)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	err = r.update(t.Context(), func(b *book) error {
-		b.Jobs[job] = &Job{ID: job, From: "bugs", Item: "bugs/gone.md", State: Working}
+		b.Jobs[job] = &Job{ID: job, From: "bugs", Item: "bugs/gone.md", State: Working, Read: read}
 		return nil
 	})
 	if err != nil {

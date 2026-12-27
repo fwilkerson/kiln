@@ -80,8 +80,9 @@ type Job struct {
 	Rounds   int  `json:"rounds,omitempty"`
 	// Told is what kiln last sent back, and the commit it was about.
 	Told string `json:"told,omitempty"`
-	// Read is the version of the spec that the session was last told to build, as [Repo.version] gives it.
-	Read string `json:"read,omitempty"`
+	// Read holds the version of each spec and report that the session last read, as [Repo.versions] gives them. It
+	// starts as what main holds then, and gets each that the session is told to read. kiln deletes no other version.
+	Read map[string]string `json:"read"`
 	// Passed is the commit that last passed the gate. It stands on Base, which main held then. Work is the session's
 	// last commit in it, which only kiln's own deletions may follow.
 	Base   string `json:"base,omitempty"`

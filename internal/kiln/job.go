@@ -80,6 +80,9 @@ var unsafe = regexp.MustCompile(`[^a-z0-9]+`)
 // nameable matches the name of a monitor or a spec that git takes for a branch, since a job may have it for its ID.
 var nameable = regexp.MustCompile(`^[\pL\pM\pN_-]+(\.[\pL\pM\pN_-]+)*$`)
 
+// errUnread is why kiln does not delete a file that main holds in another version than the session read.
+var errUnread = errors.New("its session has not read what main holds")
+
 // field is where a session takes words: its input, or the marked choice of a question.
 type field struct {
 	text  string
@@ -97,12 +100,6 @@ func (j *Job) first(words string) string {
 	}
 
 	return j.Prompt + "\n\n" + words
-}
-
-// reread tells the session of a build that its spec is another by now.
-func (j *Job) reread() string {
-	return "The developer changed the spec. Run `git rebase main`, read " + j.Source() +
-		" again, and build what is new."
 }
 
 // spoken notes that a person said something about a job. kiln may send its work back as often as at first, and what
@@ -153,7 +150,7 @@ func (r *Repo) Accept(ctx context.Context, seen Job) error {
 	if tell != "" {
 		// Main moved since the work passed, and the two no longer fit.
 		return errors.Join(errors.New("the work no longer passes, so its session was told to see to it"),
-			r.demand(ctx, j.ID, tell))
+			r.demand(ctx, &j, tell))
 	}
 
 	b, err := r.read()
@@ -199,29 +196,30 @@ func (r *Repo) Build(ctx context.Context, spec string) (*Job, error) {
 		return nil, err
 	}
 
-	if j := b.Jobs[spec]; j != nil && j.Spec && j.Read != now {
-		if err := r.Say(ctx, spec, j.reread()); err != nil {
+	if j := b.Jobs[spec]; j != nil && j.Spec && j.Read[file] != now {
+		if err := r.Say(ctx, spec, reread(file)); err != nil {
 			return j, fmt.Errorf("main holds the changed spec, and its session has not heard of it: %w", err)
 		}
 
 		return j, r.update(ctx, func(b *book) error {
 			j, err := b.job(spec)
 			if err == nil {
-				j.Read = now
+				j.Read[file] = now
 			}
 
 			return err
 		})
 	}
 
-	return r.start(ctx, Job{ID: spec, From: spec, Spec: true, Read: now, Agent: "kiln:builder",
+	return r.start(ctx, Job{ID: spec, From: spec, Spec: true, Agent: "kiln:builder",
 		Prompt: "Build the spec " + file + "."}, true)
 }
 
 // Done records that the job's session found nothing to land, and why.
 //
-// It refuses while the worktree holds work, which would be lost. A report that needs no fix goes from main. The monitor
-// leaves all else that its check found alone, as after [Repo.Drop], or it would start a session on it at each look.
+// It refuses while the worktree holds work, which would be lost. A report that needs no fix goes from main, and Done
+// refuses once where the session has not read what main holds of it. The monitor leaves all else that its check found
+// alone, as after [Repo.Drop], or it would start a session on it at each look.
 func (r *Repo) Done(ctx context.Context, id, why string) error {
 	b, err := r.read()
 	if err != nil {
@@ -248,8 +246,20 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 			return err
 		}
 
-		err = r.discard(ctx, j, j.Source(), "docs(bugs): delete a report that needs no fix\n\n"+why)
+		why := "docs(bugs): delete a report that needs no fix\n\n" + why
+		read, err := r.discard(ctx, j, j.Source(), j.Read[j.Source()], why)
 		unlock()
+		if errors.Is(err, errUnread) {
+			return errors.Join(errors.New(reread(j.Source())), r.update(ctx, func(b *book) error {
+				j, err := b.job(id)
+				if err == nil {
+					j.Read[j.Source()] = read
+				}
+
+				return err
+			}))
+		}
+
 		if err != nil {
 			return err
 		}
@@ -518,35 +528,46 @@ func (r *Repo) clear(ctx context.Context, id string) error {
 	return err
 }
 
-// demand is [Repo.Say] for what a job has to do before its work can land. Where the session does not hear it, kiln has
-// to say it anew.
-func (r *Repo) demand(ctx context.Context, id, words string) error {
-	failed := r.Say(ctx, id, voice+words)
+// demand is [Repo.Say] for what a job has to do before its work can land. was is the job before kiln noted that. Where
+// the session does not hear it, kiln has to say it anew.
+func (r *Repo) demand(ctx context.Context, was *Job, words string) error {
+	failed := r.Say(ctx, was.ID, voice+words)
 	if failed == nil {
 		return nil
 	}
 
 	return errors.Join(failed, r.update(context.WithoutCancel(ctx), func(b *book) error {
-		j, err := b.job(id)
+		j, err := b.job(was.ID)
 		if err == nil {
-			j.Read, j.Told = "", ""
+			j.Read, j.Told = was.Read, ""
 		}
 
 		return err
 	}))
 }
 
-// discard deletes a file from main, in a commit of its own that says why. The job's worktree must hold no work, and the
-// caller holds land.lock.
-func (r *Repo) discard(ctx context.Context, j *Job, file, why string) error {
+// discard deletes a file from main, in a commit of its own that says why. Where main holds another version than read,
+// it fails with errUnread, and returns that one. The job's worktree must hold no work, and the caller holds land.lock.
+func (r *Repo) discard(ctx context.Context, j *Job, file, read, why string) (now string, err error) {
 	tree := r.Tree(j.ID)
 	for {
 		if _, err := git(ctx, tree, "reset", "--quiet", "--hard", trunkRef); err != nil {
-			return err
+			return "", err
 		}
 
-		if _, err := r.show(ctx, file); err != nil {
-			return nil // it is gone already, as where kiln was cut off here
+		// What landWithout lands stands on this commit, so main cannot get another version meanwhile.
+		tip, err := git(ctx, tree, "rev-parse", "HEAD")
+		if err != nil {
+			return "", err
+		}
+
+		now, err := r.version(ctx, tip, file)
+		if err != nil || now == "" {
+			return "", err // it is gone already, as where kiln was cut off here
+		}
+
+		if now != read {
+			return now, errUnread
 		}
 
 		landed, err := r.landWithout(ctx, tree, file, why)
@@ -557,11 +578,11 @@ func (r *Repo) discard(ctx context.Context, j *Job, file, why string) error {
 				return err
 			})
 
-			return errors.Join(err, reset)
+			return "", errors.Join(err, reset)
 		}
 
 		if landed {
-			return nil
+			return "", nil
 		}
 	}
 }
@@ -910,13 +931,17 @@ func (r *Repo) start(ctx context.Context, j Job, review bool) (*Job, error) {
 		return nil, err
 	}
 
+	tip, err := r.tip(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	if j.Read, err = r.versions(ctx, tip, specs, reports); err != nil {
+		return nil, err
+	}
+
 	j.Prompt += "\n\n" + howItLands(j)
 	if review && c.Review != "" {
-		tip, err := r.tip(ctx)
-		if err != nil {
-			return nil, err
-		}
-
 		j.Prompt += "\n\n" + askReview(c, tip, j)
 	}
 
@@ -1174,6 +1199,12 @@ func remove(dir string) error {
 	})
 
 	return os.RemoveAll(dir)
+}
+
+// reread tells a session of specs and reports that main holds in a version it has not read.
+func reread(files ...string) string {
+	return "Main holds a version of " + strings.Join(files, ", ") + " that you have not read, and kiln deletes what " +
+		"your work settles. Run `git rebase main`, read it, and see to what is new."
 }
 
 // slug makes a job's ID of a monitor's name and what it found. It keeps all of that, since only the check knows which

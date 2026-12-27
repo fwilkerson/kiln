@@ -94,7 +94,8 @@ checks that the work is committed and that its review ran, rebases it on `main`,
 monitor's check again. What fails goes back to the session. No session's word stands in for any of these.
 
 Landing moves your local `main`, and updates its files if you have it checked out. kiln never pushes. The spec or the
-bug's report goes from `main` with the work, and the job is over.
+bug's report goes from `main` with the work, and the job is over. If either changed meanwhile, the session first has to
+read it again.
 
 Name the folders and files that you want to see before they change, in `.kiln/kiln.json`:
 

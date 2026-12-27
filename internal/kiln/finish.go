@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,8 +20,8 @@ type verdict struct {
 	said  string // the session's, where that tells why
 	// tell is what the session has to do before its work can land. "" lets its turn end.
 	tell string
-	// read is the version of the spec that tell has the session build, where it tells of one.
-	read string
+	// read holds the specs and reports that tell has the session read, as in the job's Read.
+	read map[string]string
 	// landed is the job's Landed from now on, where its work came to main just now. commits are those that main got by
 	// it, the oldest first.
 	landed  string
@@ -148,10 +149,7 @@ func (r *Repo) finish(ctx context.Context, id, said string) (tell string, err er
 		if v.tell != "" && j.Rounds < c.Rounds && j.Told != told {
 			tell, j.Told = v.tell, told
 			j.Rounds++
-			if v.read != "" {
-				j.Read = v.read
-			}
-
+			maps.Copy(j.Read, v.read)
 			b.log(Event{What: Refused, Job: id, From: j.From, Note: v.note})
 			return nil
 		}
@@ -343,7 +341,12 @@ func (r *Repo) merged(ctx context.Context, j *Job) ([]string, error) {
 		return landed, nil
 	}
 
-	if err := r.discard(ctx, j, j.Source(), "docs: delete what is done"); err != nil {
+	_, err = r.discard(ctx, j, j.Source(), is[0], "docs: delete what is done")
+	if errors.Is(err, errUnread) {
+		return landed, nil
+	}
+
+	if err != nil {
 		return nil, err
 	}
 
@@ -442,10 +445,26 @@ func (r *Repo) rules(ctx context.Context, j *Job) (c Config, m Monitor, err erro
 	return c, m, err
 }
 
-// strike deletes what a job's work settles: each report that its commits name as fixed, and the spec that it built. So
-// main never holds one beside the finished work. work is the session's last commit, and base the one of main below it.
-// It returns the commit that main is to get.
-func (r *Repo) strike(ctx context.Context, j *Job, base, work string) (head string, err error) {
+// settled names what a job's work settles: each report that its commits name as fixed, and the spec that it built. Main
+// may hold no such file. tip is the commit of main that the work is to stand on.
+func (r *Repo) settled(ctx context.Context, j *Job, tip string) ([]string, error) {
+	said, err := git(ctx, r.Tree(j.ID), "log", "--format=%B", tip+"..HEAD")
+	if err != nil {
+		return nil, err
+	}
+
+	files := report.FindAllString(strings.Join(fixes.FindAllString(said, -1), "\n"), -1)
+	if j.Spec {
+		files = append(files, j.Source())
+	}
+
+	slices.Sort(files)
+	return slices.Compact(files), nil
+}
+
+// strike deletes the files that a job's work settles, so that main never holds one beside the finished work. work is
+// the session's last commit. It returns the commit that main is to get.
+func (r *Repo) strike(ctx context.Context, j *Job, work string, files []string) (head string, err error) {
 	tree := r.Tree(j.ID)
 	if work == j.Work {
 		// The same work has passed already, as when the developer accepts it, and need not pass again.
@@ -454,23 +473,16 @@ func (r *Repo) strike(ctx context.Context, j *Job, base, work string) (head stri
 		}
 	}
 
-	said, err := git(ctx, tree, "log", "--format=%B", base+"..HEAD")
-	if err != nil {
-		return "", err
-	}
-
-	why := "docs(bugs): delete what is fixed"
-	named := report.FindAllString(strings.Join(fixes.FindAllString(said, -1), "\n"), -1)
-	if j.Spec {
-		why = "docs(" + j.From + "): delete the spec, whose work is done"
-		named = append(named, j.Source())
-	}
-
-	if len(named) == 0 {
+	if len(files) == 0 {
 		return work, nil
 	}
 
-	there, err := git(ctx, tree, append([]string{"--literal-pathspecs", "ls-files", "--"}, named...)...)
+	why := "docs(bugs): delete what is fixed"
+	if j.Spec {
+		why = "docs(" + j.From + "): delete the spec, whose work is done"
+	}
+
+	there, err := git(ctx, tree, append([]string{"--literal-pathspecs", "ls-files", "--"}, files...)...)
 	if err != nil || there == "" {
 		return work, err
 	}
@@ -512,14 +524,19 @@ func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
 		return v, err
 	}
 
-	if v, err := r.unread(ctx, j, base); err != nil || v.tell != "" {
+	files, err := r.settled(ctx, j, base)
+	if err != nil {
 		return v, err
 	}
 
-	if files, err := r.rebase(ctx, j.ID, base); err != nil || files != "" {
+	if v, err := r.unread(ctx, j, base, files); err != nil || v.tell != "" {
+		return v, err
+	}
+
+	if conflicts, err := r.rebase(ctx, j.ID, base); err != nil || conflicts != "" {
 		return verdict{state: Stuck, note: "its work conflicts with main", tell: "Main moved, and your work " +
 			"conflicts with it. Run `git rebase main`, and resolve the conflicts so that both changes keep their " +
-			"purpose. The files: " + files}, err
+			"purpose. The files: " + conflicts}, err
 	}
 
 	work, err := git(ctx, tree, "rev-parse", "HEAD")
@@ -527,7 +544,7 @@ func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
 		return v, err
 	}
 
-	head, err := r.strike(ctx, j, base, work)
+	head, err := r.strike(ctx, j, work, files)
 	if err != nil {
 		return v, err
 	}
@@ -591,15 +608,15 @@ func (r *Repo) unlanded(ctx context.Context, id string) (left, ahead string, err
 	return left, ahead, err
 }
 
-// unread has the session read its spec where main holds another than it was told to build, or where its branch lacks
-// that one. Without that, kiln would delete a spec that nobody built.
-func (r *Repo) unread(ctx context.Context, j *Job, tip string) (verdict, error) {
-	if !j.Spec {
+// unread has the session read each of the files that main holds in another version than it read, or than its branch
+// holds. Without that, kiln would delete a spec that nobody built, or a bug that nobody fixed.
+func (r *Repo) unread(ctx context.Context, j *Job, tip string, files []string) (verdict, error) {
+	if len(files) == 0 {
 		return verdict{}, nil
 	}
 
-	now, err := r.version(ctx, tip, j.Source())
-	if err != nil || now == "" {
+	now, err := r.versions(ctx, tip, files...)
+	if err != nil {
 		return verdict{}, err
 	}
 
@@ -608,12 +625,19 @@ func (r *Repo) unread(ctx context.Context, j *Job, tip string) (verdict, error) 
 		return verdict{}, err
 	}
 
-	was, err := r.version(ctx, from, j.Source())
-	if err != nil || now == was && now == j.Read {
+	was, err := r.versions(ctx, from, files...)
+	if err != nil {
 		return verdict{}, err
 	}
 
-	return verdict{state: Stuck, note: "the developer changed its spec", read: now, tell: j.reread()}, nil
+	maps.DeleteFunc(now, func(file, is string) bool { return is == was[file] && is == j.Read[file] })
+	if len(now) == 0 {
+		return verdict{}, nil
+	}
+
+	names := slices.Sorted(maps.Keys(now))
+	return verdict{state: Stuck, note: "it has not read what main holds of " + strings.Join(names, ", "), read: now,
+		tell: reread(names...)}, nil
 }
 
 // unstrike gives the session's branch back as the session left it, unless its work landed. The session may still need
