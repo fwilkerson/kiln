@@ -21,6 +21,9 @@ const (
 	gateTime  = time.Hour
 )
 
+// keys are the settings of a monitor.
+var keys = []string{"check", "every", "between", "each", "sessions", "agent", "ask", "recheck", "review"}
+
 // Monitor looks for work on a schedule, and starts a session on what it finds. It is one file, such as
 // .kiln/monitors/bugs.md:
 //
@@ -177,8 +180,7 @@ func (m *Monitor) set(key, value string) error {
 	case "review":
 		m.Review, err = strconv.ParseBool(value)
 	default:
-		return fmt.Errorf("no key is named %q. The keys are check, every, between, each, sessions, agent, ask, "+
-			"recheck and review", key)
+		return fmt.Errorf("no key is named %q. The keys are %s", key, strings.Join(keys, ", "))
 	}
 
 	if err != nil {
@@ -224,7 +226,8 @@ func (r *Repo) monitor(ctx context.Context, name string) (Monitor, error) {
 	all, err := r.Monitors(ctx)
 	i := slices.IndexFunc(all, func(m Monitor) bool { return m.Name == name })
 	if i < 0 {
-		return Monitor{}, cmp.Or(err, fmt.Errorf("main holds no %s/%s.md", monitors, name))
+		none := fmt.Errorf("main holds no %s/%s.md, and what is not committed there does not count", monitors, name)
+		return Monitor{}, cmp.Or(err, none)
 	}
 
 	return all[i], nil
@@ -234,9 +237,7 @@ func parseMonitor(name, text string) (Monitor, error) {
 	m := Monitor{Name: name, Every: 24 * time.Hour, Sessions: 1, Recheck: true, Review: true}
 	lines := strings.Split(strings.TrimSpace(text), "\n")
 	rule := func(line string) bool { return strings.TrimSpace(line) == "---" }
-	key, value, _ := strings.Cut(lines[0], ":")
-	switch {
-	case rule(lines[0]):
+	if rule(lines[0]) {
 		end := slices.IndexFunc(lines[1:], rule) + 1
 		if end == 0 {
 			return m, errors.New("a second line of --- must end its settings")
@@ -255,9 +256,17 @@ func parseMonitor(name, text string) (Monitor, error) {
 		}
 
 		lines = lines[end+1:]
-	case new(Monitor).set(key, strings.TrimSpace(value)) == nil:
-		// Taken for a prompt, it would start a session at each look.
-		return m, errors.New("its settings must stand between two lines of ---")
+	} else {
+		// Settings without the first --- would pass for a prompt, and start a session at each look.
+		for _, line := range lines {
+			if line = strings.TrimSpace(line); line == "" || rule(line) {
+				break
+			}
+
+			if key, _, ok := strings.Cut(line, ":"); ok && slices.Contains(keys, key) {
+				return m, fmt.Errorf("the setting %s must stand between two lines of ---", key)
+			}
+		}
 	}
 
 	if m.Sessions > 1 && !m.Lines {

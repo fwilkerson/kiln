@@ -61,7 +61,7 @@ func TestMainLacksThePlugin(t *testing.T) {
 
 	const fixer = pluginDir + "/agents/fixer.md"
 	run(t, r.Top, "add", pluginDir)
-	commit(t, r.Top, map[string]string{fixer: strings.ReplaceAll(string(text), " ", "\n")})
+	commit(t, r.Top, map[string]string{fixer: strings.ReplaceAll(string(text), " ", "\n"), pluginDir + "/a": ""})
 	if err := r.outdated(t.Context()); err != nil {
 		t.Errorf("a plugin with other line breaks gives %v", err)
 	}
@@ -71,10 +71,15 @@ func TestMainLacksThePlugin(t *testing.T) {
 		t.Errorf("the plugin of another kiln gives %v, want to hear of kiln init", err)
 	}
 
+	commit(t, r.Top, map[string]string{fixer: string(text), pluginDir + "/skills/gone/SKILL.md": "old\n"})
+	if err := r.outdated(t.Context()); err == nil {
+		t.Error("a skill that kiln no longer ships goes unseen")
+	}
+
 	run(t, r.Top, "rm", "--quiet", "-r", pluginDir)
 	run(t, r.Top, "commit", "--quiet", "-m", "chore: drop the plugin")
 	_, err = r.Run(t.Context(), "bugs")
-	if err == nil || !strings.Contains(err.Error(), Commit(pluginDir)) {
+	if err == nil || !strings.Contains(err.Error(), r.ToCommit(pluginDir)) {
 		t.Errorf("without the plugin on main, kiln run gives %v, want the command that adds it", err)
 	}
 }

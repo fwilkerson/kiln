@@ -120,7 +120,10 @@ func TestMonitorWithoutSettings(t *testing.T) {
 		}
 	}
 
-	for _, text := range []string{"check: ls\n---\nTidy up.\n", "---\ncheck: ls\nTidy up.\n"} {
+	for _, text := range []string{
+		"check: ls\n---\nTidy up.\n", "every: 1 day\n---\nTidy up.\n", "# Nightly.\ncheck: ls\n---\nTidy up.\n",
+		"---\ncheck: ls\nTidy up.\n",
+	} {
 		if m, err := parseMonitor("tidy", text); err == nil {
 			t.Errorf("%q gives %+v, want an error", text, m)
 		}

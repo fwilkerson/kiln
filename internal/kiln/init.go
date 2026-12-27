@@ -104,6 +104,12 @@ func (r *Repo) Init() (wrote []string, err error) {
 	return wrote, nil
 }
 
+// ToCommit is the command that adds files of kiln's to a commit, from whatever directory. Many projects have git ignore
+// .claude/, and git takes a file from there only by force.
+func (r *Repo) ToCommit(files ...string) string {
+	return "git -C '" + strings.ReplaceAll(r.Top, "'", `'\''`) + "' add --force " + strings.Join(files, " ")
+}
+
 func (r *Repo) firstConfig() string {
 	gate := `"false # name the commands that must pass before work lands"`
 	for _, g := range slices.Backward(gates) {
@@ -118,8 +124,23 @@ func (r *Repo) firstConfig() string {
 // outdated says so where main holds another plugin than this kiln writes, as after an upgrade. A project's
 // formatter may have changed the spaces and line breaks.
 func (r *Repo) outdated(ctx context.Context) error {
+	other := fmt.Errorf("main holds the plugin of another kiln than this one. After an upgrade, run kiln init, "+
+		"and commit it on main: %s", r.ToCommit(pluginDir))
 	return fs.WalkDir(plugin.Files, ".", func(file string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil {
+			return err
+		}
+
+		if d.IsDir() {
+			held, err := r.list(ctx, path.Join(pluginDir, file))
+			for _, h := range held {
+				name := path.Base(h)
+				_, gone := fs.Stat(plugin.Files, path.Join(file, name))
+				if gone != nil && !strings.HasPrefix(name, ".") { // such as .DS_Store
+					return other
+				}
+			}
+
 			return err
 		}
 
@@ -134,8 +155,7 @@ func (r *Repo) outdated(ctx context.Context) error {
 		}
 
 		if squeezed(held) != squeezed(string(ours)) {
-			return fmt.Errorf("main holds the plugin of another kiln than this one. After an upgrade, run kiln init, "+
-				"and commit it on main: %s", Commit(pluginDir))
+			return other
 		}
 
 		return nil
@@ -157,10 +177,6 @@ func (r *Repo) put(file string, text []byte) error {
 	_, err = f.Write(text)
 	return errors.Join(err, f.Close())
 }
-
-// Commit is the command that adds files of kiln's to a commit. Many projects have git ignore .claude/, and git takes a
-// file from there only by force.
-func Commit(files ...string) string { return "git add --force " + strings.Join(files, " ") }
 
 // Shipped names the monitors that kiln ships.
 func Shipped() []string {

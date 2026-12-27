@@ -202,7 +202,12 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		dir = cmp.Or(os.Getenv("KILN_REPO"), dir)
 	}
 
-	r, err := kiln.Open(ctx, dir)
+	open := kiln.Open
+	if first(args) == "off" {
+		open = kiln.Find // launchd may still run kiln tick where kiln can no longer work
+	}
+
+	r, err := open(ctx, dir)
 	if err != nil {
 		return err
 	}
@@ -218,7 +223,7 @@ func start(ctx context.Context, r *kiln.Repo, _ []string) error {
 	}
 
 	fmt.Printf("wrote %s\n\nRead them, and commit them on main:\n  %s\n\nThen:\n", strings.Join(wrote, ", "),
-		kiln.Commit(wrote...))
+		r.ToCommit(wrote...))
 	fmt.Println("  claude, once, to trust this folder. Claude Code uses no plugin of a folder before that")
 	fmt.Println("  /kiln:shape in Claude Code writes a spec with you, and /kiln:bug files a bug")
 	fmt.Println("  kiln on has the monitors look for work, and kiln add lists more of them")

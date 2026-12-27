@@ -117,7 +117,8 @@ func (r *Repo) Config(ctx context.Context) (Config, error) {
 	c := Config{Rounds: 5, Session: defaultSession}
 	for _, needed := range []string{settings, pluginDir} {
 		if _, _, err := r.object(ctx, trunkRef+":"+needed); errors.Is(err, ask.ErrMissing) {
-			return c, fmt.Errorf("main holds no %s. Run kiln init, and commit it on main: %s", needed, Commit(needed))
+			return c, fmt.Errorf("main holds no %s. Run kiln init, and commit it on main: %s", needed,
+				r.ToCommit(needed))
 		} else if err != nil {
 			return c, err
 		}
@@ -266,28 +267,38 @@ func (r *Repo) tryClaim(ctx context.Context, name, what string) (unlock func(), 
 	return unlock, nil
 }
 
-// Open finds the repository that holds dir, which may be in one of its worktrees. It fails where kiln cannot work.
-// The repository needs a main checkout that holds its .git, since the worktrees of jobs go there. It needs a commit on
-// main too.
-func Open(ctx context.Context, dir string) (*Repo, error) {
+// Find finds the repository that holds dir, which may be in one of its worktrees. kiln may not be able to work there,
+// which only [Repo.Off] does without.
+func Find(ctx context.Context, dir string) (*Repo, error) {
 	common, err := gitDir(ctx, dir)
 	if err != nil {
 		return nil, fmt.Errorf("kiln works in a git repository, and found none: %w", err)
 	}
 
-	top := filepath.Dir(common)
-	about, err := git(ctx, top, "rev-parse", "--path-format=absolute", "--git-common-dir", "--is-inside-work-tree")
-	if err != nil || about != common+"\ntrue" {
-		return nil, fmt.Errorf("kiln works in a clone with a checkout of its own, and not in a submodule or beside a "+
-			"bare repository. This one is %s", common)
-	}
-
-	r := &Repo{Top: top, dir: filepath.Join(common, "kiln"), rex: rex.NewServer()}
+	r := &Repo{Top: filepath.Dir(common), dir: filepath.Join(common, "kiln"), rex: rex.NewServer()}
 	r.objects = ask.New(func() *exec.Cmd {
 		cmd := exec.Command("git", "cat-file", "--batch")
 		cmd.Dir, cmd.Env = r.Top, gitEnv()
 		return cmd
 	})
+
+	return r, nil
+}
+
+// Open is [Find] for a repository that kiln can work in, and says what is missing in any other. It needs a main
+// checkout that holds its .git, since the worktrees of jobs go there, and a commit on main.
+func Open(ctx context.Context, dir string) (*Repo, error) {
+	r, err := Find(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+
+	common := filepath.Dir(r.dir)
+	about, err := git(ctx, r.Top, "rev-parse", "--path-format=absolute", "--git-common-dir", "--is-inside-work-tree")
+	if err != nil || about != common+"\ntrue" {
+		return nil, fmt.Errorf("kiln works in a clone with a checkout of its own, and not in a submodule or beside a "+
+			"bare repository. This one is %s", common)
+	}
 
 	if _, err := r.tip(ctx); errors.Is(err, ask.ErrMissing) {
 		return nil, errors.New("kiln lands work on the branch main, and this repository has no commit there. Make a " +
