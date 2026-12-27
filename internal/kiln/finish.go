@@ -118,8 +118,19 @@ func (r *Repo) finish(ctx context.Context, id, said string) (tell string, err er
 
 	if j.Over() {
 		// The job stays over, unless its session has work to land after all. Words to the session put it back to work.
-		if left, ahead, err := r.unlanded(ctx, id); err != nil || left+ahead == "" {
+		left, ahead, err := r.unlanded(ctx, id)
+		if err != nil {
 			return "", err
+		}
+
+		if left+ahead == "" {
+			return "", r.update(ctx, func(b *book) error {
+				if j := b.Jobs[id]; j != nil && j.Over() {
+					j.Changed = time.Now() // its tab stays open for whoever reads this turn
+				}
+
+				return nil
+			})
 		}
 	}
 

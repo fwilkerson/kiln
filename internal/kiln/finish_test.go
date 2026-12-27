@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fixed is what a session does that fixes the bug of [repoWithJob].
@@ -211,9 +212,15 @@ func TestFinishLands(t *testing.T) {
 		t.Errorf("a review of what landed counts for what comes next (%v)", err)
 	}
 
-	// The session says something more in its tab, which stays open.
-	if tell, j := finish(t, r, job, false); tell != "" || j.State != Landed {
-		t.Errorf("after another turn the job is %s and its session is told %q, want it landed still", j.State, tell)
+	// The session takes another turn that nobody asked for, as when a command of its own ended. Its tab stays open for
+	// whoever reads that.
+	if err := r.update(t.Context(), func(b *book) error { b.Jobs[job].Changed = time.Time{}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+
+	if tell, j := finish(t, r, job, false); tell != "" || j.State != Landed || time.Since(j.Changed) > settles {
+		t.Errorf("after another turn the job is %s since %s and its session is told %q, want it landed just now",
+			j.State, j.Changed, tell)
 	}
 }
 
