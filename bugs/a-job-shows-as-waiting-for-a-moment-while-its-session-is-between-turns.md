@@ -5,8 +5,8 @@ tells Rex of it too, so the developer can be called for nothing. Whoever presses
 no longer applies, as with `a` below.
 
 The journey "work on a file that `"ask"` names waits, and one accept on the board lands it" fails of this now and then,
-on 2026-12-27 in 2 of 18 runs at f9fa611 and at c1ba834 on a busy machine. It waits until the board has `tax` under
-WAITS ON YOU, and presses `a`. In a run that was traced, the job became ready only after that:
+on 2026-12-27 in 1 of 11 runs at a4fcd3e and in 1 of 9 at c1ba834, on a busy machine. It waits until the board has `tax`
+under WAITS ON YOU, and presses `a`. In a run that was traced, the job became ready only after that:
 
 ```text
 17:57:30.19  the board after the key: AT WORK, "its work is landing", and Claude Code runs its Stop hook
