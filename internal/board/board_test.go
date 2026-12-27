@@ -107,7 +107,7 @@ func TestLongTextScrolls(t *testing.T) {
 	next, _ := m.took(looked{now: kiln.Now{Specs: []string{"long"}}})
 	m = next.(model)
 	m.shown = detailed{key: m.key, text: strings.Repeat("- a line\n", 60) + "- the end\n"}
-	if text := ansi.Strip(m.draw()); !strings.Contains(text, "more lines") {
+	if text := ansi.Strip(m.draw()); !strings.Contains(text, "more: space") {
 		t.Fatalf("nothing says that there is more:\n%s", text)
 	}
 

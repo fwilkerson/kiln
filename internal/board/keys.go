@@ -187,11 +187,11 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	switch key {
 	case "pgdown", "space":
-		_, h := m.detailSize()
-		return m.scroll(h - 1), nil
+		_, _, room := m.scrolled()
+		return m.scroll(max(1, room)), nil
 	case "pgup", "b":
-		_, h := m.detailSize()
-		return m.scroll(1 - h), nil
+		_, _, room := m.scrolled()
+		return m.scroll(-max(1, room)), nil
 	}
 
 	if m.help {

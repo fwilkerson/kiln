@@ -12,7 +12,7 @@ import (
 
 func TestLineDropsTheMarks(t *testing.T) {
 	got := ansi.Strip(newTheme(true).line("\n## **Fixed** `Page(11, 3)` for good\n\nMore", lipgloss.NewStyle()))
-	if want := "Fixed Page(11, 3) for good"; got != want {
+	if want := "Fixed Page(11, 3) for good …"; got != want {
 		t.Errorf("line = %q, want %q", got, want)
 	}
 }

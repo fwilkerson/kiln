@@ -72,6 +72,10 @@ func TestFoundKeepsItsText(t *testing.T) {
 	if err := json.Unmarshal(text, &kept); err != nil || !slices.Equal(kept, items) {
 		t.Errorf("the book holds %q (%v), and the check found %q", kept, err, items)
 	}
+
+	if items := (Monitor{}).found("\x1b[31ma.md\x1b[0m\n"); !slices.Equal(items, []string{"a.md"}) {
+		t.Errorf("with colors, the check found %q, want a.md", items)
+	}
 }
 
 // TestLookReadsStandardOutput checks that what a check says beside its output is no work. The check does not learn

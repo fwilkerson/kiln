@@ -2,9 +2,11 @@ package board
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -27,8 +29,8 @@ const (
 var (
 	spinner = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 	bars    = []rune("▁▂▃▄▅▆▇█")
-	// flat puts text on one line, where neither a line break nor a tab has a width.
-	flat = strings.NewReplacer("\n", " ", "\t", " ")
+	// ruled matches a rule, which Claude Code draws across the whole tab. It gets shorter where there is less room.
+	ruled = regexp.MustCompile("[─▔]{10,}")
 )
 
 // The help, around the list of helpKeys.
@@ -96,22 +98,26 @@ func (m model) detailSize() (w, h int) {
 	return m.w, max(0, m.bodyRows()-listH-1)
 }
 
-// details is the lower or the right part: what is selected, in full, or the help, from the line it is scrolled to. A
-// foot says how much is left.
+// details is the lower or the right part: what is selected, or the help, from the line it is scrolled to. Where that is
+// not all, the last row says how much is out of sight, and which key shows it.
 func (m model) details() []string {
-	w, h := m.detailSize()
-	all := m.lines(w, h)
-	from := m.from
-	if m.help {
-		from = m.helpFrom
+	all, from, room := m.scrolled()
+	to := min(len(all), from+room)
+	var out []string
+	if from > 0 {
+		out = append(out, fmt.Sprintf("↑ %d more: b", from))
 	}
 
-	from = min(from, max(0, len(all)-h))
-	shown := all[from:min(len(all), from+h)]
-	if left := len(all) - from - len(shown); left > 0 && h > 1 {
-		shown = append(slices.Clone(shown[:h-1]), m.dim.Render(fmt.Sprintf("↓ %d more lines: space", left+1)))
+	if to < len(all) {
+		out = append(out, fmt.Sprintf("↓ %d more: space", len(all)-to))
 	}
 
+	shown := slices.Clone(all[from:to])
+	if len(out) > 0 {
+		shown = append(shown, m.dim.Render(strings.Join(out, " · ")))
+	}
+
+	_, h := m.detailSize()
 	return padded(shown, h)
 }
 
@@ -153,13 +159,13 @@ func (m model) draw() string {
 func (m model) foot() string {
 	switch {
 	case m.to != nil:
-		return ansi.Truncate(" to "+flat.Replace(m.to.name()), m.w-2, "…") + " ›\n" + m.input.View()
+		return ansi.Truncate(" to "+flat(m.to.name()), m.w-2, "…") + " ›\n" + m.input.View()
 	case m.sure != nil:
 		return m.theme.bad.Render(ends(" "+m.sure.text, m.w))
 	case m.line != "" && m.bad:
 		return m.trouble(m.line)
 	case m.line != "":
-		return m.good.Render(ansi.Truncate(" "+m.line, m.w, "…"))
+		return m.good.Render(ansi.Truncate(" "+flat(m.line), m.w, "…"))
 	}
 
 	r, _ := m.selected()
@@ -178,7 +184,7 @@ func (m model) foot() string {
 
 // head says how the project does as a whole.
 func (m model) head() string {
-	left := " " + m.bold.Render(m.now.Name) + " " + m.dim.Render(m.now.Tip)
+	left := " " + m.bold.Render(flat(m.now.Name)) + " " + m.dim.Render(flat(m.now.Tip))
 	var right []string
 	if took := gates(m.now.Log, strip); len(took) > 0 {
 		last := time.Duration(took[len(took)-1] * float64(time.Second)).Round(100 * time.Millisecond)
@@ -192,7 +198,7 @@ func (m model) head() string {
 	}
 
 	if m.now.Wrong != nil {
-		right = []string{m.theme.bad.Render(strings.ReplaceAll(m.now.Wrong.Error(), "\n", " "))}
+		right = []string{m.theme.bad.Render(flat(m.now.Wrong.Error()))}
 	}
 
 	end := ansi.Truncate("  "+strings.Join(right, "   ")+" ", m.w*2/3, "…")
@@ -218,23 +224,20 @@ func (m model) helpLines(w int) []string {
 		" found nothing, "+m.found.Render(square)+" found work, "+m.theme.bad.Render(square)+" failed.", w)...)
 }
 
-// lines is all there is to show of the selected row, or the help, in lines of w columns. A session's screen fits
-// into h of them.
-func (m model) lines(w, h int) []string {
-	r, ok := m.selected()
+// lines is all there is to show of the selected row, or the help, in lines that fit into w columns behind a space.
+func (m model) lines(w int) []string {
+	_, ok := m.selected()
 	switch {
 	case m.help:
 		return m.helpLines(w - 1)
 	case !ok:
 		return m.page("Nothing here yet. Write a spec with `/kiln:shape` in Claude Code, or file a "+
-			"bug with `/kiln:bug`.", w-2)
+			"bug with `/kiln:bug`.", false, w-1)
 	case m.shown.key != m.key:
 		return nil
-	case r.open():
-		return m.screen(r, w, h)
 	}
 
-	return m.page(m.shown.text, w-2)
+	return m.page(m.shown.text, m.shown.screen, w-1)
 }
 
 // list is the h lines of the list around the selected row.
@@ -337,7 +340,7 @@ func (m model) monitor(w int, r *kiln.MonitorNow) string {
 		squares.WriteString(m.look_(end).Render("▪"))
 	}
 
-	mark, says := m.look_(r.Last.What).Render("●"), r.Last.Note
+	mark, says := m.look_(r.Last.What).Render("●"), flat(r.Last.Note)
 	switch {
 	case r.Off:
 		mark, says = m.dim.Render("○"), m.dim.Render("off")
@@ -347,14 +350,13 @@ func (m model) monitor(w int, r *kiln.MonitorNow) string {
 		says = m.dim.Render("found nothing")
 	}
 
-	first, _, _ := strings.Cut(says, "\n")
 	when := ""
 	if left := r.Next.Sub(m.now.At); !r.Off && m.now.Scheduled && r.Last.What != "" {
 		when = "in " + brief(max(0, left))
 	}
 
 	nameW := min(28, w/3)
-	return mark + " " + fit(r.Name, nameW-strip-1) + " " + squares.String() + " " + fit(first, w-nameW-3-7) +
+	return mark + " " + fit(flat(r.Name), nameW-strip-1) + " " + squares.String() + " " + fit(says, w-nameW-3-7) +
 		fmt.Sprintf("%7s", when)
 }
 
@@ -369,7 +371,9 @@ func (m model) row(r row, w int) string {
 	switch {
 	case r.job != nil:
 		says, live := r.job.Says()
-		if !live {
+		if live {
+			says = flat(says)
+		} else {
 			says = m.theme.line(says, lipgloss.NewStyle())
 		}
 
@@ -380,7 +384,7 @@ func (m model) row(r row, w int) string {
 			mark = m.you.Render("?")
 		}
 
-		return m.columns(w, mark, r.tab.Name, r.tab.Says(), "")
+		return m.columns(w, mark, r.tab.Name, flat(r.tab.Says()), "")
 	case r.monitor != nil:
 		return m.monitor(w, r.monitor)
 	case r.file != "":
@@ -401,22 +405,26 @@ func (m model) row(r row, w int) string {
 	return m.columns(w, mark, r.event.Job, m.theme.line(note, m.dim), brief(m.now.At.Sub(r.event.At)))
 }
 
-// screen is the end of a session's screen, which has colors of its own. Above it stands what the session or kiln said
-// last, once it stopped.
-func (m model) screen(r row, w, h int) []string {
-	var note []string
-	if j := r.job; j != nil && j.State != kiln.Working && j.Report() != "" {
-		note = m.page(j.Report(), w-2)
-		note = append(slices.Clone(note[:min(len(note), h/3)]), "")
+// scrolled is all that the details hold, the first line of it on the screen, and how many lines are there. Where not
+// all fit, one row is left for the sign that says so.
+func (m model) scrolled() (all []string, from, room int) {
+	w, room := m.detailSize()
+	all = m.lines(w)
+	if len(all) > room {
+		room = max(0, room-1)
 	}
 
-	// Only these lines are cut to the width, since a tab may hold thousands above them.
-	lines := strings.Split(strings.TrimRight(m.shown.text, " \n"), "\n")
-	for _, l := range lines[min(max(0, len(lines)-h+len(note)), len(lines)):] {
-		note = append(note, ansi.Truncate(strings.TrimRight(l, "\r"), w-1, "")+ansi.ResetStyle)
+	most := max(0, len(all)-room)
+	switch {
+	case m.help:
+		from = m.helpFrom
+	case m.shown.screen && !m.held:
+		from = most
+	default:
+		from = m.from
 	}
 
-	return note
+	return all, min(from, most), room
 }
 
 // spinning marks a session at work.
@@ -424,7 +432,7 @@ func (m model) spinning() string { return m.agent.Render(spinner[m.spin%len(spin
 
 // trouble is what went wrong, on one line.
 func (m model) trouble(what string) string {
-	return m.theme.bad.Render(ansi.Truncate(" "+strings.ReplaceAll(what, "\n", " "), m.w, "…"))
+	return m.theme.bad.Render(ansi.Truncate(" "+flat(what), m.w, "…"))
 }
 
 // chart draws numbers as bars, the largest at full height.
@@ -440,7 +448,7 @@ func chart(numbers []float64) string {
 
 // ends cuts text to w columns in its middle. Names may differ only at their end, and a question ends with its keys.
 func ends(text string, w int) string {
-	text = flat.Replace(text)
+	text = flat(text)
 	over := ansi.StringWidth(text) - w
 	if over <= 0 {
 		return text
@@ -450,11 +458,48 @@ func ends(text string, w int) string {
 	return ansi.Truncate(text, start, "…") + ansi.TruncateLeft(text, start+over, "")
 }
 
-// fit cuts text to w columns, or fills it up with spaces.
+// fit cuts a line to w columns, or fills it up with spaces.
 func fit(text string, w int) string {
 	w = max(w, 0)
-	text = ansi.Truncate(flat.Replace(text), w, "…")
+	text = ansi.Truncate(text, w, "…")
 	return text + strings.Repeat(" ", w-ansi.StringWidth(text))
+}
+
+// flat puts text that others wrote on one line, so that it can neither pass for a line of kiln's nor change one. It
+// leaves out escape sequences, and has a space for each other control character.
+func flat(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+
+		return r
+	}, ansi.Strip(text))
+}
+
+// folded breaks a text with colors into lines of w columns, and drops none of its words. No line leaves its colors on
+// for what stands beside it.
+func folded(text string, w int) []string {
+	var lines []string
+	for l := range strings.SplitSeq(strings.TrimRight(text, " \r\n"), "\n") {
+		if ansi.StringWidth(l) > w {
+			width := ansi.StringWidth(strings.TrimRight(ansi.Strip(l), " \r"))
+			l = ruled.ReplaceAllStringFunc(ansi.Truncate(l, width, ""), func(rule string) string {
+				marks := []rune(rule)
+				cut := min(max(0, width-w), len(marks)-1)
+				width -= cut
+				return string(marks[cut:])
+			})
+
+			l = lipgloss.Wrap(l, w, "")
+		}
+
+		for part := range strings.SplitSeq(l, "\n") {
+			lines = append(lines, strings.TrimRight(part, "\r")+ansi.ResetStyle)
+		}
+	}
+
+	return lines
 }
 
 // padded cuts lines to h, or fills them up, and puts a space before each.

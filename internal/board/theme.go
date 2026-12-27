@@ -33,11 +33,12 @@ var lineParser = parser.NewParser(
 // __init__.py holds them too.
 type boldParser struct{}
 
-// page is a Markdown text, drawn in lines of w columns.
+// page is a text, drawn in lines of w columns.
 type page struct {
-	text  string
-	w     int
-	lines []string
+	text   string
+	screen bool // whether the text is what a tab shows, and no Markdown
+	w      int
+	lines  []string
 }
 
 // paragraphs breaks the line after each paragraph of a list's item that another one follows. Glamour would draw them as
@@ -106,11 +107,11 @@ func (paragraphs) Transform(doc *ast.Document, _ text.Reader, _ parser.Context) 
 	})
 }
 
-// line draws the first line of a Markdown text, for a place that has room for one line. It leaves out the marks of
-// headings, code and bold words.
+// line draws the first line of a Markdown text, for a place that has room for one line. It ends with a sign where more
+// follows, and leaves out the marks of headings, code and bold words.
 func (t theme) line(markdown string, plain lipgloss.Style) string {
-	first, _, _ := strings.Cut(strings.TrimSpace(markdown), "\n")
-	source := []byte(first)
+	first, _, more := strings.Cut(strings.TrimSpace(markdown), "\n")
+	source := []byte(flat(first))
 	var drawn strings.Builder
 	// The walk ends with an error only where the function returns one.
 	_ = ast.Walk(lineParser.Parse(text.NewReader(source)), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
@@ -125,6 +126,10 @@ func (t theme) line(markdown string, plain lipgloss.Style) string {
 
 		return ast.WalkContinue, nil
 	})
+
+	if more {
+		drawn.WriteString(plain.Render(" …"))
+	}
 
 	return drawn.String()
 }
@@ -146,11 +151,16 @@ func (t theme) markdown(text string, w int) string {
 	return strings.Trim(drawn.String(), "\n")
 }
 
-// page draws a Markdown text in lines of w columns. It keeps the last one, since the board draws the same text for each
-// key, event of the wheel and look. The caller must not change the lines.
-func (t theme) page(text string, w int) []string {
-	if t.last.lines == nil || t.last.text != text || t.last.w != w {
-		*t.last = page{text: text, w: w, lines: strings.Split(t.markdown(text, w), "\n")}
+// page draws what a tab shows, or a Markdown text, in lines of w columns. It keeps the last one, since the board draws
+// the same text for each key, event of the wheel and look. The caller must not change the lines.
+func (t theme) page(text string, screen bool, w int) []string {
+	if t.last.lines == nil || t.last.text != text || t.last.screen != screen || t.last.w != w {
+		drawn := text
+		if !screen {
+			drawn = t.markdown(text, w)
+		}
+
+		*t.last = page{text: text, screen: screen, w: w, lines: folded(drawn, w)}
 	}
 
 	return t.last.lines

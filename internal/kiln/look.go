@@ -86,10 +86,9 @@ type lacked struct {
 	files []string
 }
 
-// Says is one line on what the job does, or what it waits for. It is Markdown, unless live is true. Then the program in
-// the tab says it, and it is shown as it is.
+// Says is what the job does, or all of what it waits for. It is Markdown, unless live is true. Then the program in the
+// tab says it, and it is shown as it is.
 func (j JobNow) Says() (words string, live bool) {
-	first, _, _ := strings.Cut(j.Report(), "\n")
 	switch {
 	case j.State == Working && !j.Open && j.Alone:
 		return "its tab is closed. ⏎ goes on with it", false
@@ -98,14 +97,14 @@ func (j JobNow) Says() (words string, live bool) {
 	case j.State == Working && j.Live.State == rex.Blocked:
 		return doing(j.Live), true
 	case j.State == Working && j.Waits():
-		return cmp.Or(first, "its session stopped"), false
+		return cmp.Or(j.Report(), "its session stopped"), false
 	case j.State == Working:
 		return doing(j.Live), true
 	case j.State == Landed && j.Spec:
 		return fmt.Sprintf("landed as %.8s. Try it, then accept it or say what is wrong", j.Commit), false
 	}
 
-	return first, false
+	return j.Report(), false
 }
 
 // Waits is whether the job waits for the developer.

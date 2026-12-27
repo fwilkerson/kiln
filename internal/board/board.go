@@ -65,6 +65,7 @@ type (
 	}
 	detailed struct {
 		key, text string
+		screen    bool // whether text is what a tab shows, and no Markdown
 		failed    bool // whether text is why the read failed
 		// asked is what the row's session said as the read began, and sent how much had gone to it.
 		asked rex.Status
@@ -132,8 +133,10 @@ type question struct {
 // selection is the selected row, and how far its text is scrolled. They are set as one, so each text opens at its top.
 type selection struct {
 	key string
-	// from is the first line shown of a text that is longer than its part of the screen.
+	// from is the first line shown of a text that is longer than its part of the screen. A tab's screen shows its end
+	// instead, where the tab goes on, until the person scrolled up. Then held is true.
 	from int
+	held bool
 	// left is the row that was selected until it left the board, where the person has not heard of it yet. The first
 	// key that would act on the row in its place tells them instead.
 	left *row
@@ -170,6 +173,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case detailed:
 		m.reading = false
 		if msg.key == m.key {
+			asks := msg.asked.State == rex.Blocked && !msg.asked.Same(m.shown.asked)
+			if asks || msg.screen != m.shown.screen { // the person has not seen this yet
+				m.from, m.held = 0, false
+			}
+
 			m.shown, m.submits = msg, kiln.Submits(ansi.Strip(msg.text))
 		}
 
@@ -276,14 +284,20 @@ func (m model) detail() (model, tea.Cmd) {
 		ctx, cancel := context.WithTimeout(m.ctx, readTime)
 		defer cancel()
 		text, err := r.detail(ctx, m.repo)
+		screen := r.screen() != ""
 		if err != nil {
 			text = err.Error()
-			if !r.open() { // a screen is not Markdown
+			if !screen {
 				text = kiln.Fence("text", text)
 			}
 		}
 
-		return detailed{key: r.key, text: text, failed: err != nil, asked: r.live(), sent: m.sent[r.key]}
+		if !screen {
+			text = ansi.Strip(text) // only a tab has colors that mean something here
+		}
+
+		return detailed{key: r.key, text: text, screen: screen, failed: err != nil, asked: r.live(),
+			sent: m.sent[r.key]}
 	}
 }
 
@@ -387,13 +401,15 @@ func (m model) roomy() model {
 
 // scroll moves what stands below or beside the list by some lines.
 func (m model) scroll(by int) model {
-	from := &m.from
+	all, from, room := m.scrolled()
+	most := max(0, len(all)-room)
+	from = min(max(from+by, 0), most)
 	if m.help {
-		from = &m.helpFrom
+		m.helpFrom = from
+	} else {
+		m.from, m.held = from, from < most
 	}
 
-	w, h := m.detailSize()
-	*from = min(max(*from+by, 0), max(0, len(m.lines(w, h))-h))
 	return m
 }
 
@@ -405,8 +421,13 @@ func (m model) selected() (row, bool) {
 	return m.rows[m.index()], true
 }
 
-// send sends something to a session, once all that was sent there before has arrived.
+// send sends something to a session, once all that was sent there before has arrived. The person then sees what it does
+// there.
 func (m model) send(s sending) (model, tea.Cmd) {
+	if s.to.key == m.key {
+		m.held = false
+	}
+
 	busy := m.busy(s.to.key)
 	m.sending = append(slices.Clone(m.sending), s)
 	if busy {

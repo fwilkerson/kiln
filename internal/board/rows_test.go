@@ -60,7 +60,7 @@ func TestDetailsKeepWhatWasPrinted(t *testing.T) {
 			m = next.(model)
 
 			var shown []string
-			for _, l := range m.lines(80, 60) {
+			for _, l := range m.lines(80) {
 				if ansi.StringWidth(l) > 79 {
 					t.Errorf("%q is wider than its part of the screen", ansi.Strip(l))
 				}

@@ -64,13 +64,12 @@ func (r row) asks() string {
 	return ""
 }
 
-// detail is all there is to show of the row: the screen of an open tab, and Markdown for anything else.
+// detail is all there is to show of the row: what a tab shows, and Markdown for anything else.
 func (r row) detail(ctx context.Context, repo Repo) (string, error) {
+	block := r.screen()
 	switch {
-	case r.tab != nil:
-		return repo.Screen(ctx, r.tab.Block)
-	case r.job != nil && r.job.Open:
-		return repo.Screen(ctx, r.job.Block)
+	case block != "":
+		return repo.Screen(ctx, block)
 	case r.job != nil:
 		return r.job.Report(), nil
 	case r.file != "":
@@ -117,8 +116,17 @@ func (r row) name() string {
 	return r.spec
 }
 
-// open is whether the row shows the screen of an open tab.
-func (r row) open() bool { return r.tab != nil || r.job != nil && r.job.Open }
+// screen is the tab whose screen the row shows, or "". A job that stopped shows its report instead, where it has one.
+func (r row) screen() string {
+	switch {
+	case r.tab != nil:
+		return r.tab.Block
+	case r.job != nil && r.job.Open && (r.job.State == kiln.Working || r.job.Report() == ""):
+		return r.job.Block
+	}
+
+	return ""
+}
 
 // session is how the [Repo] and a person know the session of the row. id is "" where it has none. It is the tab of an
 // open job, since a later job may have the same name.

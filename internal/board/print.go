@@ -7,9 +7,11 @@ import (
 	"github.com/fwilkerson/kiln/internal/kiln"
 )
 
-// Print writes the board as plain text, for an agent or a pipe to read.
+// Print writes the board as plain text, for an agent or a pipe to read. Each thing on it takes one line, whatever a
+// check or a session wrote, and nothing is left out.
 func Print(out io.Writer, now kiln.Now) {
-	fmt.Fprintf(out, "%s at %s\n", now.Name, now.Tip)
+	line := func(format string, args ...any) { fmt.Fprintln(out, flat(fmt.Sprintf(format, args...))) }
+	line("%s at %s", now.Name, now.Tip)
 	for _, j := range now.Jobs {
 		who := "at work"
 		if j.Waits() {
@@ -19,7 +21,7 @@ func Print(out io.Writer, now kiln.Now) {
 		}
 
 		says, _ := j.Says()
-		fmt.Fprintf(out, "job %s: %s, %s: %s\n", j.ID, j.State, who, says)
+		line("job %s: %s, %s: %s", j.ID, j.State, who, says)
 	}
 
 	for _, t := range now.Tabs {
@@ -28,11 +30,11 @@ func Print(out io.Writer, now kiln.Now) {
 			who = "waits on you"
 		}
 
-		fmt.Fprintf(out, "tab %s: %s, %s: %s\n", t.Block, t.Name, who, t.Says())
+		line("tab %s: %s, %s: %s", t.Block, t.Name, who, t.Says())
 	}
 
 	for _, spec := range now.Specs {
-		fmt.Fprintf(out, "spec %s: not built. Next: kiln build %s\n", spec, spec)
+		line("spec %s: not built. Next: kiln build %s", spec, spec)
 	}
 
 	for _, m := range now.Monitors {
@@ -45,18 +47,18 @@ func Print(out io.Writer, now kiln.Now) {
 			state += ", off"
 		}
 
-		fmt.Fprintf(out, "monitor %s: %s %s\n", m.Name, state, m.Last.Note)
+		line("monitor %s: %s %s", m.Name, state, m.Last.Note)
 	}
 
 	for _, file := range now.Lacking {
-		fmt.Fprintf(out, "file %s: %s\n", file, uncounted(file))
+		line("file %s: %s", file, uncounted(file))
 	}
 
 	if now.Wrong != nil {
-		fmt.Fprintf(out, "wrong: %v\n", now.Wrong)
+		line("wrong: %v", now.Wrong)
 	}
 
 	if !now.Scheduled {
-		fmt.Fprintln(out, "No monitor looks by itself. Next: kiln on")
+		line("No monitor looks by itself. Next: kiln on")
 	}
 }
