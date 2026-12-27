@@ -237,7 +237,7 @@ func (r *Repo) stop(ctx context.Context, id string, e hookEvent, out io.Writer) 
 	}
 
 	if tell != "" {
-		return json.NewEncoder(out).Encode(hookReply{Decision: "block", Reason: "kiln: " + tell})
+		return json.NewEncoder(out).Encode(hookReply{Decision: "block", Reason: voice + tell})
 	}
 
 	b, err := r.read()
@@ -295,8 +295,8 @@ func (b *book) heard(j *Job, e hookEvent, c Config) {
 		}
 
 		j.Prompts++
-		if e.Prompt != cutOff {
-			j.Rounds, j.Told, j.Reopened = 0, "", 0
+		if !strings.HasPrefix(e.Prompt, voice) {
+			j.spoken()
 		}
 
 		if j.State != Working {

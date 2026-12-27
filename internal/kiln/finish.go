@@ -25,8 +25,8 @@ type verdict struct {
 	// it, the oldest first.
 	landed  string
 	commits []string
-	// held and accepted are the job's Held and Accepted from now on, where its work is ready.
-	held, accepted string
+	// held is the job's Held from now on.
+	held string
 }
 
 // owesReview is whether a job's work still needs the project's review before it can land.
@@ -156,10 +156,10 @@ func (r *Repo) finish(ctx context.Context, id, said string) (tell string, err er
 			return nil
 		}
 
+		j.Held, j.Accepted = v.held, "" // an accept lasts only while the session repairs the work
 		if v.landed != "" {
-			// What the session does after this is new work, and needs a review and an accept of its own.
+			// What the session does after this is new work, and needs a review of its own.
 			j.Landed, j.Commits, j.Reviewed = v.landed, append(j.Commits, v.commits...), false
-			j.Held, j.Accepted = "", ""
 		}
 
 		switch {
@@ -169,9 +169,6 @@ func (r *Repo) finish(ctx context.Context, id, said string) (tell string, err er
 		case j.Prompts != prompts:
 		case v.state == Landed && v.landed == "":
 			j.State, j.Note, j.Said, j.Changed = Landed, v.note, v.said, time.Now() // it landed before, and is no news
-		case v.state == Ready:
-			j.Held, j.Accepted = v.held, v.accepted
-			fallthrough
 		default:
 			b.to(j, v.state, v.note, v.said)
 		}
@@ -549,6 +546,9 @@ func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
 		kept, err := b.job(j.ID)
 		if err == nil {
 			kept.Base, kept.Work, kept.Passed = base, work, head
+			if kept.Accepted == "" { // the developer said more while the gate ran
+				j.Accepted, covered = "", false
+			}
 		}
 
 		return err
@@ -566,10 +566,10 @@ func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
 		return verdict{state: Ready, note: g.why(j.Accepted != ""), held: g.sum}, nil
 	}
 
-	j.Accepted = g.sum // main may still move or refuse the work, and the developer has said enough
+	j.Accepted = g.sum // main may still move, and the developer has said enough
 	landed, refused, err := r.land(ctx, head)
 	if err != nil || refused != "" {
-		return verdict{state: Ready, note: refused, held: g.sum, accepted: g.sum}, err
+		return verdict{state: Ready, note: refused, held: g.sum}, err
 	}
 
 	if !landed {

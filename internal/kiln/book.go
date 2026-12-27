@@ -90,8 +90,8 @@ type Job struct {
 	// Struck is the commit by which kiln last deleted what the work settles. It stands on the session's branch only
 	// while kiln tries to land the work.
 	Struck string `json:"struck,omitempty"`
-	// Held is the sum of the change that the developer is to see before it lands, and Accepted of the one that they
-	// accepted. See guarded.
+	// Held is the sum of the change that the developer is to see before it lands. Accepted is that of the one which
+	// they accepted, while kiln or the session is at work to land it. See guarded and [Repo.Accept].
 	Held     string `json:"held,omitempty"`
 	Accepted string `json:"accepted,omitempty"`
 	// Landed is what Passed was when the job's work last came to main, or "" where none did. Commits are all that main

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -311,6 +312,81 @@ func TestMain(m *testing.M) {
 	}
 
 	os.Exit(withRex(m.Run))
+}
+
+// TestNoAcceptOutlivesItsLanding checks that sensitive work waits for another accept where the first did not land it.
+// Either main refused the work, or the developer said more to the session.
+func TestNoAcceptOutlivesItsLanding(t *testing.T) {
+	t.Parallel()
+	wait := func(s *shop) {
+		s.hook(map[string]string{"hook_event_name": "UserPromptSubmit", "prompt": "kiln: do not land this"})
+	}
+
+	refused := func(s *shop) {
+		write(s.T, filepath.Join(s.repo.Top, "billing/tax.go"), tax("1"))
+		if err := s.accept(); err == nil {
+			s.Fatal("the work landed over a change of the developer's")
+		}
+
+		s.git("checkout", "--", "billing/tax.go")
+	}
+
+	for name, accept := range map[string]func(*shop){
+		"main refused it":                     refused,
+		"main refused it, and they said more": func(s *shop) { refused(s); wait(s) },
+		"they said more while it was repaired": func(s *shop) {
+			s.change("feat: list carts", map[string]string{"cart.go": "package carts\n"})
+			if err := s.accept(); err == nil {
+				s.Fatal("the work landed in spite of a conflict")
+			}
+
+			s.prompt()
+			s.in(s.tree(), "reset", "--quiet", "--hard", "main")
+			s.commit("feat: tax", map[string]string{"billing/tax.go": tax("7")})
+			wait(s)
+		},
+		"they said more while the gate ran": func(s *shop) {
+			runs, ends := filepath.Join(s.TempDir(), "runs"), filepath.Join(s.TempDir(), "ends")
+			gate := fmt.Sprintf(": >'%s'; until [ -e '%s' ]; do sleep 0.01; done", runs, ends)
+			text, err := json.Marshal(kiln.Config{Gate: []string{gate}, Ask: []string{"billing/"}, Rounds: 5})
+			if err != nil {
+				s.Fatal(err)
+			}
+
+			s.change("chore: change the gate", map[string]string{".kiln/kiln.json": string(text)})
+			failed := make(chan error, 1)
+			go func() { failed <- s.accept() }()
+			for _, err := os.Stat(runs); err != nil; _, err = os.Stat(runs) {
+				select {
+				case err := <-failed:
+					s.Fatalf("the accept ended before its gate: %v", err)
+				case <-time.After(10 * time.Millisecond):
+				}
+			}
+
+			wait(s)
+			write(s.T, ends, "")
+			if err := <-failed; err == nil {
+				s.Error("nothing says that the work did not land")
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := build(t)
+			s.commit("feat: tax", map[string]string{"billing/tax.go": tax("7"), "cart.go": "package cart\n"})
+			s.turn()
+			accept(s)
+			s.turn()
+			if s.holds("main", "billing/tax.go", "7") {
+				t.Fatal("the work landed, and nobody accepted it again")
+			}
+
+			if err := s.accept(); err != nil || !s.holds("main", "billing/tax.go", "7") {
+				t.Errorf("the next accept does not land the work: %v", err)
+			}
+		})
+	}
 }
 
 // TestNothingIsDoneToWorkThatIsNotShown checks that no key ends a job before the text of its row is there.

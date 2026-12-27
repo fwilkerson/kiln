@@ -28,7 +28,10 @@ const (
 	// settles is how long a landed job's tab stays open, for whoever is reading it. A job that is just starting has no
 	// tab for a moment either.
 	settles = time.Minute
-	cutOff  = "You were cut off. Go on from where you stopped."
+	// voice starts each message that kiln itself writes to a session. All others are a person's words, so it is nothing
+	// that a person would type, as they may "kiln: do not land this".
+	voice  = "This is kiln, and not the developer: "
+	cutOff = voice + "You were cut off. Go on from where you stopped."
 )
 
 // drawn is the most that Claude Code may take to show what a key or a paste did. A test shortens it.
@@ -102,8 +105,13 @@ func (j *Job) reread() string {
 		" again, and build what is new."
 }
 
+// spoken notes that a person said something about a job. kiln may send its work back as often as at first, and what
+// they accepted before no longer counts.
+func (j *Job) spoken() { j.Rounds, j.Told, j.Reopened, j.Accepted = 0, "", 0, "" }
+
 // Accept lands the work of a job that is [Ready], and ends the job. It covers the change as it was when the job began
-// to wait. seen is the job as the developer saw it.
+// to wait, also where the session first has to repair the work. It ends once kiln stops for any other reason, or a
+// person says more to the session. seen is the job as the developer saw it.
 func (r *Repo) Accept(ctx context.Context, seen Job) error {
 	// A second accept of the same job waits here until the first has ended the job.
 	unlock, err := r.claim(ctx, "accept.lock", "the accept of "+seen.ID)
@@ -128,6 +136,7 @@ func (r *Repo) Accept(ctx context.Context, seen Job) error {
 			return fmt.Errorf("%s is %s, so there is nothing to accept", kept.ID, kept.State)
 		}
 
+		kept.spoken()
 		kept.Accepted = kept.Held
 		j = *kept
 		return nil
@@ -512,7 +521,7 @@ func (r *Repo) clear(ctx context.Context, id string) error {
 // demand is [Repo.Say] for what a job has to do before its work can land. Where the session does not hear it, kiln has
 // to say it anew.
 func (r *Repo) demand(ctx context.Context, id, words string) error {
-	failed := r.Say(ctx, id, words)
+	failed := r.Say(ctx, id, voice+words)
 	if failed == nil {
 		return nil
 	}
