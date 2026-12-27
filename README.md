@@ -162,8 +162,9 @@ The check decides what is work:
 
 - It prints what needs work, and nothing when all is well. If it exits with another status than 0, kiln takes it for
   broken. `git grep` does so when it finds nothing, hence the `|| true`.
-- A pipe fails if any command in it does, in your gate too. That includes one that the next command cut off, as in
-  `git log | head -1`, and an `if` on such a pipe takes it for false. Write `{ git log || true; } | head -1` instead.
+- A pipe fails if any command in it does, in your gate too. That includes one that the next command cut off, since it
+  had read enough. So have the last command read all: write `sed -n 1p` for `head -1`, and `grep` for `grep -q`. After
+  `!` or `if`, kiln cannot tell you of it: a gate of `! git log | grep -q WIP` may pass though `grep` found one.
 - It is a command for `sh`, and runs in a clean checkout of `main`, so it sees only what you committed.
 - After a session's work, it runs again. The work lands only once the check no longer finds what the session was given:
   its own line if you set `each: line`, and otherwise anything at all.

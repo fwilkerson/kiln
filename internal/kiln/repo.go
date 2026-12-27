@@ -341,7 +341,8 @@ func script(ctx context.Context, dir, command string, out, failed io.Writer, env
 		return nil // the command passed, and left a program running
 	case errors.As(err, &exit) && exit.ExitCode() == 128+int(unix.SIGPIPE):
 		return fmt.Errorf("%w: a command in a pipe was cut off, since the next one had read enough. "+
-			"If that is no failure, put { … || true; } around the one cut off", err)
+			"If that is no failure, have the next one read all, as sed -n 1p does for head -1, "+
+			"and grep for grep -q", err)
 	}
 
 	return err
