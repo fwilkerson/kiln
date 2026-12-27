@@ -62,8 +62,8 @@ func TestAfterMNoLetterIsAKey(t *testing.T) {
 		"a question of the board": func(d *desk) {
 			next, _ := d.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{{Job: kiln.Job{ID: "a", State: kiln.Ready}}}}})
 			d.model = next.(model)
-			d.pause()
 			d.read()
+			d.left = nil // as if the developer had chosen the job
 			d.press("x")
 			if d.sure == nil {
 				panic("x asks nothing")
@@ -72,19 +72,17 @@ func TestAfterMNoLetterIsAKey(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			synctest.Test(t, func(t *testing.T) {
-				d := newDesk(t, ls)
-				d.read()
-				before(d)
-				d.read()
-				for _, key := range []string{"m", "1", "y", "q"} {
-					d.press(key)
-				}
+			d := newDesk(t, ls)
+			d.read()
+			before(d)
+			d.read()
+			for _, key := range []string{"m", "1", "y", "q"} {
+				d.press(key)
+			}
 
-				if text := ansi.Strip(d.draw()); len(*d.calls) > 0 || !strings.Contains(text, "›\n 1yq") {
-					t.Errorf("after m, 1yq asks for %q, and the board shows:\n%s", *d.calls, text)
-				}
-			})
+			if text := ansi.Strip(d.draw()); len(*d.calls) > 0 || !strings.Contains(text, "›\n 1yq") {
+				t.Errorf("after m, 1yq asks for %q, and the board shows:\n%s", *d.calls, text)
+			}
 		})
 	}
 }

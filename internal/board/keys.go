@@ -14,7 +14,7 @@ import (
 
 // click selects the row under the pointer. A click on the selected row does what return does.
 func (m model) click(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
-	if r := m.unnoticed(); r != nil {
+	if r := m.unnoticed(m.moved); r != nil {
 		return m.tooSoon(r), nil
 	}
 
@@ -196,7 +196,7 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.line, m.bad = "", false // the person had the time to read what went wrong
 	}
 
-	gone := m.unnoticed()
+	gone := m.unnoticed(m.moved)
 	switch {
 	case key == "ctrl+c":
 		return m, tea.Quit
@@ -270,6 +270,10 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			if p.key == key {
 				return m.turn(p.is).refresh()
 			}
+		}
+
+		if gone = m.unnoticed(m.came); gone != nil { // these keys answer the text
+			return m.tooSoon(gone), nil
 		}
 
 		switch id, _ := r.session(); {

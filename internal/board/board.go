@@ -163,10 +163,10 @@ type selection struct {
 	// instead, where the tab goes on, until the person scrolled up. Then held is true.
 	from int
 	held bool
-	// left is the row that was selected until it left the board, and moved is when the board selected another in its
-	// place. See unnoticed.
-	left  *row
-	moved time.Time
+	// left is the row that was selected until it left the board. moved is when the board selected another in its place,
+	// and came is when the text of that one was there. See unnoticed.
+	left        *row
+	moved, came time.Time
 }
 
 // sending is something on its way to the session of a row. words is "" where a key was pressed.
@@ -209,6 +209,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if msg.screen != was.screen || msg.screen && kiln.Question(msg.text) != kiln.Question(was.text) ||
 				!msg.of.changed().Equal(was.of.changed()) {
 				m.from, m.held = 0, false // the person has not seen this yet
+			}
+
+			if msg.of.key != was.of.key {
+				m.came = time.Now()
 			}
 
 			m.shown, m.submits = msg, kiln.Submits(ansi.Strip(msg.text))
@@ -545,7 +549,7 @@ func (m model) took(msg looked) (tea.Model, tea.Cmd) {
 	was, had := m.selected()
 	m.rows = m.kept()
 	if r, _ := m.selected(); r.key != m.key {
-		left := m.unnoticed() // the row that the person chose, where others left after it
+		left := m.unnoticed(m.moved) // the row that the person chose, where others left after it
 		if had && left == nil {
 			left = &was
 		}
@@ -571,10 +575,10 @@ func (m model) turn(to sheet) model {
 	return m
 }
 
-// unnoticed is the row that was selected, where it left the board so lately that the person may not have seen it go, or
-// nil. A key is still meant for that one.
-func (m model) unnoticed() *row {
-	if time.Since(m.moved) < glance {
+// unnoticed is the row that left, where what took its place came up so lately that the person may not have seen it, or
+// nil. A key is still meant for the row that left.
+func (m model) unnoticed(since time.Time) *row {
+	if time.Since(since) < glance {
 		return m.left
 	}
 

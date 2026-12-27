@@ -116,7 +116,6 @@ func TestAKeyActsOnlyOnWhatIsShown(t *testing.T) {
 		d := newDesk(t, asks("alpha", "approve Bash: ls"), asks("beta", "approve Bash: git push --force"))
 		d.read()
 		d.look(asks("beta", "approve Bash: git push --force"))
-		d.read()
 		for _, key := range []string{"1", "enter", "j", "q"} {
 			next, do := d.Update(tea.KeyPressMsg(keyOf(key)))
 			d.model = next.(model)
@@ -128,6 +127,12 @@ func TestAKeyActsOnlyOnWhatIsShown(t *testing.T) {
 		next, _ := d.Update(tea.MouseClickMsg{X: 3, Y: headRows + 1})
 		if d.model = next.(model); !strings.Contains(d.line, "alpha just left the board") {
 			t.Errorf("as alpha leaves, a click on beta does something: %q", d.line)
+		}
+
+		d.pause()
+		d.read()
+		if d.press("1"); len(*d.calls) > 0 {
+			t.Errorf("as the text of beta comes up, 1 asks for %q", *d.calls)
 		}
 
 		d.pause()
