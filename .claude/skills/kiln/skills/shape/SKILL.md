@@ -31,16 +31,17 @@ name belongs in one only when the developer asked for it.
 
 ## 4. Write the constraints
 
-A constraint is something the builder could get wrong and could not learn from the code: a **decision** with its reason,
-a **fact** about the outside world with its source, a **limit** on what may change, or a
-**rule that is costly to undo**, for money, stored data, access or a contract between modules. If a builder with a
-simpler design would be right to ignore a line, cut it.
+A constraint is something the builder could get wrong, and could not learn from the code or by trying: a **decision**
+with its reason, a **fact** about the outside world that it has no way to check, with its source, a **limit** on what
+may change, or a **rule that is costly to undo**, for money, stored data, access or a contract between modules. If a
+builder with a simpler design would be right to ignore a line, cut it.
 
 ## 5. Probe it
 
 Once no question is open, run the workflow `kiln:probe` with `{"spec": ".kiln/specs/<name>.md"}`. Agents who never saw
-this conversation each plan the build, and it returns where their plans differ. Each difference is something the spec
-does not say. Settle it in the spec, or ask the developer.
+this conversation each plan the build. It returns the points where a builder would have to guess, and a wrong guess
+would cost something. Settle each in the spec, in few words, or ask the developer. It leaves out where the builder can
+well decide alone, and so should the spec.
 
 ## 6. Get approval, and build it
 

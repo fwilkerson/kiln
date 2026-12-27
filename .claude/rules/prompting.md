@@ -26,6 +26,14 @@ too.
 **Give the decisions that no agent can guess.** Goals and acceptance tests are such decisions.
 *Tried:* on four features, builds from a short intent missed 9 approved behaviors, and builds from a spec missed none.
 
+**Settle what a wrong guess would cost, and leave the rest to the builder.** *Tried:* of 17 points that one spec left
+open, a build got 11 right alone. Of the 6 others, one lost work, one could let half a feature land, and four were
+details of the board. Without its Constraints, another spec gave as good a build at the same cost: it found each outside
+fact by trying, and missed part of one decision.
+
+**Tell whoever looks for problems what one has to be worth.**
+*Tried:* our hunter filed 59 reports, and 16 for the same finds once its text said what earns one.
+
 **Cut what the agent does or knows unasked.** Length is not the measure: we have not shown that shorter is better.
 *Tried:* general Go guidance made no difference that we could measure. *Published:* Anthropic asks of each paragraph
 whether it [justifies its tokens][skills].
@@ -47,8 +55,7 @@ messages. *Tried:* one of our judges had read what the developer hoped for.
 
 ## What we do not know
 
-- Whether the probe prevents bugs, or only makes specs longer. A trial is running.
-- Which kinds of constraint help in a spec.
+- Whether the probe lowers the number of bugs. In our one trial it did not.
 - Which effort suits a build. All of ours ran at medium.
 
 ## Models

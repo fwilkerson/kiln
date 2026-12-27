@@ -1,7 +1,7 @@
 export const meta = {
   name: "probe",
   description:
-    "Find what a spec leaves unsaid, by having agents plan its build apart and comparing their plans",
+    "Find what a spec has to settle before its build, by having agents plan it apart and comparing their plans",
   whenToUse: 'Before the developer approves a spec. Pass {"spec": "<path>"}.',
   phases: [
     { title: "Plan", detail: "two builders and a tester who cannot ask anyone" },
@@ -61,9 +61,15 @@ if (there.length < 2)
 phase("Compare");
 const gaps = await agent(
   `${read} ${there.length} people planned its build, and could not talk to each other. Their plans are
-below. Find each point where two plans would give a user something different, or where one had to guess at what only the
-developer can decide. Check each false claim in the code. Leave out what a builder can choose well alone, such as a
-name or a structure, and leave out wording.\n\n${JSON.stringify(there, null, 1)}`,
+below. Where two plans would give a user something different, or one had to guess, the spec is silent. Return the points
+that the spec has to settle, since a wrong guess there
+
+- would lose or expose something, or could not be taken back, or
+- would build what the developer does not want, where nothing in the spec, the code or the README tells a builder so.
+
+Leave out the rest, also where the plans differ. A builder gets most of them right alone, each line of a spec is one
+more to follow, and a detail that anybody sees at once is cheap to change after. Check each false claim in the code, and
+return those that would mislead a builder.\n\n${JSON.stringify(there, null, 1)}`,
   {
     label: "compare",
     schema: {
@@ -79,11 +85,12 @@ name or a structure, and leave out wording.\n\n${JSON.stringify(there, null, 1)}
           description: "the most harmful first",
           items: {
             type: "object",
-            required: ["line", "silent_on", "readings", "fix"],
+            required: ["line", "silent_on", "readings", "if_wrong", "fix"],
             properties: {
               line: { type: "string", description: "the words of the spec that this is about" },
               silent_on: { type: "string" },
               readings: { type: "array", items: { type: "string" } },
+              if_wrong: { type: "string", description: "what a wrong guess would cost, and whom" },
               fix: {
                 type: "string",
                 description: "words that would settle it, or the question for the developer",
