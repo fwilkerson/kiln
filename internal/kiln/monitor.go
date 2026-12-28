@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/fwilkerson/kiln/internal/ask"
 	"github.com/fwilkerson/kiln/internal/plain"
 )
 
@@ -217,7 +218,10 @@ func (r *Repo) Monitors(ctx context.Context) ([]Monitor, error) {
 		}
 
 		text, err := r.show(ctx, file)
-		if err != nil {
+		if errors.Is(err, ask.ErrMissing) { // a symlink that leads out of the repository, or nowhere
+			bad = append(bad, fmt.Errorf("%s: %w", file, err))
+			continue
+		} else if err != nil {
 			return nil, err
 		}
 

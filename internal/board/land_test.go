@@ -125,6 +125,33 @@ func TestABuildThatBuiltNothingWaits(t *testing.T) {
 	}
 }
 
+// TestAMonitorThatLeadsOutStopsNoOther checks that a monitor which is a symlink out of the repository is trouble that
+// the board shows, while the work of another monitor lands.
+func TestAMonitorThatLeadsOutStopsNoOther(t *testing.T) {
+	t.Parallel()
+	s := newShop(t)
+
+	if err := os.Symlink("../../../shared/a.md", filepath.Join(s.repo.Top, ".kiln/monitors/a.md")); err != nil {
+		t.Fatal(err)
+	}
+
+	s.change("chore: share a monitor", nil)
+
+	if _, err := s.repo.Run(t.Context(), "bugs"); err != nil {
+		t.Fatal(err)
+	}
+
+	s.job = "bugs-lost-page"
+	s.look()
+	s.shows(".kiln/monitors/a.md")
+	s.commit("fix: list carts", map[string]string{"cart.go": "package cart\n", theBug: ""})
+	s.turn()
+
+	if !s.holds("main", "cart.go", "") {
+		t.Error("the work did not land")
+	}
+}
+
 // TestANameThatGuardsNothingIsTrouble checks that the developer sees which name in "ask" matches nothing. A name that
 // lies in another is no trouble. Work goes on landing.
 func TestANameThatGuardsNothingIsTrouble(t *testing.T) {

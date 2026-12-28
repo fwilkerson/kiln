@@ -253,8 +253,8 @@ func (r *Repo) list(ctx context.Context, dir string) ([]string, error) {
 func (r *Repo) object(ctx context.Context, name string) (id string, body []byte, err error) {
 	head, body, err := r.objects.Ask(ctx, name)
 	id, _, found := strings.Cut(head, " ")
-	if err == nil && !found { // git says in one word why the path leads to nothing
-		return "", nil, fmt.Errorf("%s is %s: %w", name, head, ask.ErrMissing)
+	if err == nil && !found { // git says in one word where the path leads instead
+		return "", nil, fmt.Errorf("a symlink there leads out of the repository, or nowhere: %w", ask.ErrMissing)
 	}
 
 	return id, body, err
