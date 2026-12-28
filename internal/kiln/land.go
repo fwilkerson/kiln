@@ -439,7 +439,7 @@ func (r *Repo) root(ctx context.Context, j *job.Facts, work, base string) string
 // settled names the files that go from main with a job's work: each report that the session deleted, and the spec that
 // it built. from is what the work started from.
 func (r *Repo) settled(ctx context.Context, j *job.Facts, from, work string) ([]string, error) {
-	files, err := r.git.Deleted(ctx, from, work, reports)
+	files, err := r.git.Deleted(ctx, from, work, settings.Reports)
 	if j.Spec {
 		files = append(files, j.Source)
 	}

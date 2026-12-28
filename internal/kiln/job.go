@@ -23,9 +23,6 @@ import (
 )
 
 const (
-	specs = ".kiln/specs"
-	// reports holds a file for each bug that somebody filed.
-	reports = "bugs"
 	// settles is how long a landed job's tab stays open, for whoever is reading it. A job that is just starting has no
 	// tab for a moment either.
 	settles = time.Minute
@@ -40,7 +37,7 @@ const (
 )
 
 // report matches the path of a report.
-var report = regexp.MustCompile(`^` + reports + `/[^/\n]+\.md$`)
+var report = regexp.MustCompile(`^` + settings.Reports + `/[^/\n]+\.md$`)
 
 var unsafe = regexp.MustCompile(`[^a-z0-9]+`)
 
@@ -117,7 +114,7 @@ func (r *Repo) Accept(ctx context.Context, seen job.Facts) error {
 // Build starts a session on a spec. To build a spec is to approve it, so Build first commits what the main checkout
 // holds of it. Where the spec has a job already, the session of that one hears that the spec changed.
 func (r *Repo) Build(ctx context.Context, spec string) (*job.Facts, error) {
-	file := path.Join(specs, spec+".md")
+	file := path.Join(settings.Specs, spec+".md")
 	if err := git.ValidateName(spec); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
@@ -829,7 +826,7 @@ func (r *Repo) start(ctx context.Context, task job.Task, review bool) (*job.Fact
 		return nil, err
 	}
 
-	read, err := r.git.Versions(ctx, tip, specs, reports)
+	read, err := r.git.Versions(ctx, tip, settings.Specs, settings.Reports)
 	if err != nil {
 		return nil, err
 	}
@@ -941,7 +938,7 @@ func howItLands(j job.Task) string {
 		"and never push or merge it yourself. End with a report for the developer, who did not watch you work. Its " +
 		"first sentence stands alone on their board."
 	if name := j.Source; name != "" && !j.Spec {
-		text += " In your commit, delete `" + name + "`, and any other report in `" + reports +
+		text += " In your commit, delete `" + name + "`, and any other report in `" + settings.Reports +
 			"/` that your work settles."
 	}
 

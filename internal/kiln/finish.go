@@ -87,7 +87,9 @@ func (r *Repo) decide(ctx context.Context, id string, v job.Verdict, at string, 
 // differs is whether two commits or trees differ in more than specs and reports, where a session only says something.
 func (r *Repo) differs(ctx context.Context, a, b string) (bool, error) {
 	files, err := r.git.Changed(ctx, a, b)
-	says := func(file string) bool { return under(file, specs) || under(file, reports) }
+	says := func(file string) bool {
+		return settings.Under(file, settings.Specs) || settings.Under(file, settings.Reports)
+	}
 
 	return slices.ContainsFunc(files, func(file string) bool { return !says(file) }), err
 }

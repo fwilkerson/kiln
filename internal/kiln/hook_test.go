@@ -134,7 +134,7 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 
 	stop, asked, reviewed := claudetest.Stops(""), claudetest.Tells("Add a menu."), claudetest.Uses("code-review")
 	menu := map[string]string{"menu.go": "package shop\n"}
-	spec := specs + "/checkout.md"
+	spec := settings.Specs + "/checkout.md"
 	changes := func(t *testing.T, s session) {
 		commit(t, s.main, map[string]string{spec: "# Checkout, with a menu\n"})
 
@@ -272,7 +272,7 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 			run(t, r.Tree(id), "rebase", "--quiet", "main")
 
 			err := r.book.Update(t.Context(), func(b *book.Book) error {
-				read, err := r.git.Versions(t.Context(), git.Main, specs, reports)
+				read, err := r.git.Versions(t.Context(), git.Main, settings.Specs, settings.Reports)
 				jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) {
 					j.From, j.Item, j.Spec, j.Source, j.Read = "checkout", "", true, spec, read
 				})

@@ -17,6 +17,8 @@
 // for. Where only files count, the tree that Merge returns does for a commit. Files are named from the top of the
 // repository.
 //
+// [Repo.ToCommit] is a command for a person to run.
+//
 // The board looks each second. So the methods for main that only read, and Subject, start no process, but for MainLacks
 // after a change. All that may meet the lock of another git, such as a commit of the developer's, waits for that one,
 // but for what says that it does not. [Patiently] is for a caller of those.
@@ -131,6 +133,12 @@ func (r *Repo) Subject(ctx context.Context, commit string) (string, error) {
 	first, _, _ := strings.Cut(strings.TrimSpace(message), "\n\n")
 
 	return strings.ReplaceAll(first, "\n", " "), err
+}
+
+// ToCommit is the command by which a person adds files to a commit, from whatever directory. It adds those too that the
+// project has git ignore, as many do with .claude/.
+func (r *Repo) ToCommit(files ...string) string {
+	return "git -C '" + strings.ReplaceAll(r.Top, "'", `'\''`) + "' add --force " + strings.Join(files, " ")
 }
 
 // Within is whether a commit is another, or one before it. It is not where git knows no such commit.

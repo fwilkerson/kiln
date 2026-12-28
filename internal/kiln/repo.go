@@ -74,16 +74,19 @@ type Repo struct {
 // Config is what .kiln/kiln.json holds at main's tip. It fails too where main lacks kiln's plugin, since a session's
 // worktree holds only what main does, and no session works without the plugin.
 func (r *Repo) Config(ctx context.Context) (settings.Config, error) {
-	for _, needed := range []string{settings.File, pluginDir} {
-		if there, err := r.git.MainHolds(ctx, needed); err != nil {
-			return settings.Config{}, err
-		} else if !there {
-			return settings.Config{}, fmt.Errorf("main holds no %s. Run kiln init, and commit it on main: %s", needed,
-				r.ToCommit(needed))
-		}
+	c, err := settings.ReadConfig(ctx, r.git)
+	if err != nil {
+		return settings.Config{}, err
 	}
 
-	return settings.ReadConfig(ctx, r.git)
+	if there, err := r.git.MainHolds(ctx, pluginDir); err != nil {
+		return settings.Config{}, err
+	} else if !there {
+		return settings.Config{}, fmt.Errorf("main holds no %s. Run kiln init, and commit it on main: %s", pluginDir,
+			r.ToCommit(pluginDir))
+	}
+
+	return c, nil
 }
 
 // Monitors is each monitor at main's tip that kiln can read, beside an error for the rest.

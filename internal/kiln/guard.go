@@ -2,21 +2,15 @@ package kiln
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"path"
 	"slices"
 	"strings"
 	"unicode"
 
-	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/plain"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
-
-// rulesDirs hold the gate and what sessions are told. So a change there waits for the developer in each project.
-var rulesDirs = []string{".kiln", claude.Folder}
 
 // Diff is what the work of a job that is [job.Ready] changes, with the files first that it waits for. It holds what the
 // session did, and not what kiln deletes as it lands.
@@ -59,7 +53,7 @@ func (r *Repo) guard(
 	var sensitive []string
 
 	for _, commit := range []string{j.Base, j.Moved} { // the work may lay a symlink, and change what is behind it
-		names, err := r.resolveSymlinks(ctx, commit, slices.Concat(rulesDirs, c.Ask))
+		names, err := c.Sensitive(ctx, r.git, commit)
 		if err != nil {
 			return g, err
 		}
@@ -81,7 +75,7 @@ func (r *Repo) guard(
 
 	for _, file := range files {
 		// A name can also lie below what changed, such as in a submodule.
-		in := func(name string) bool { return under(file, name) || under(name, file) }
+		in := func(name string) bool { return settings.Under(file, name) || settings.Under(name, file) }
 		if !(j.Spec && file == j.Source) && slices.ContainsFunc(sensitive, in) || slices.Contains(known, file) {
 			g.Files = append(g.Files, file)
 		}
@@ -104,78 +98,6 @@ func (r *Repo) guard(
 	g.Sum, err = r.git.Fingerprint(ctx, j.Base, j.Moved, shown...)
 
 	return g, err
-}
-
-// idle says which names in the setting "ask" are of nothing that main holds, such as a misspelled one. The board asks
-// at each look, so this starts no process.
-func (r *Repo) idle(ctx context.Context, c settings.Config) error {
-	var idle []error
-
-	for _, name := range c.Ask {
-		in := inTop(name)
-		if in == "" {
-			continue // the whole repository
-		}
-
-		dir, _ := path.Split(in)
-		dir = strings.TrimSuffix(dir, "/")
-
-		there, err := r.git.MainFiles(ctx, dir)
-		if err != nil {
-			return err
-		}
-
-		if !slices.Contains(there, dir+"/"+path.Base(in)) {
-			idle = append(idle, fmt.Errorf("%s in \"ask\" matches nothing on main", name))
-		}
-	}
-
-	return errors.Join(idle...)
-}
-
-// resolveSymlinks returns all that some names stand for in a commit: where each leads, where the symlinks in there
-// lead, and each symlink on the way. What is outside the repository is not among them.
-func (r *Repo) resolveSymlinks(ctx context.Context, commit string, names []string) ([]string, error) {
-	held, err := r.git.Symlinks(ctx, commit)
-	if err != nil {
-		return nil, err
-	}
-
-	top := strings.ToLower(r.Top)
-	links := map[string]string{} // where each leads, in lower case as in [under]
-
-	for link, target := range held {
-		links[path.Join(top, strings.ToLower(link))] = strings.ToLower(target)
-	}
-
-	inside := func(place string) bool { return place == top || strings.HasPrefix(place, top+"/") }
-
-	var todo, all []string
-	for _, name := range names {
-		todo = append(todo, path.Join(top, strings.ToLower(inTop(name))))
-	}
-
-	// A name may lead to a folder that holds more symlinks. Each goes on the list too, so the list grows on the way.
-	for i := 0; i < len(todo); i++ {
-		passed, end := follow(links, todo[i])
-		for _, place := range append(passed, end) {
-			if inside(place) {
-				all = append(all, strings.TrimPrefix(place[len(top):], "/"))
-			}
-		}
-
-		if !inside(end) {
-			continue
-		}
-
-		for link := range links {
-			if strings.HasPrefix(link, end+"/") && !slices.Contains(todo, link) {
-				todo = append(todo, link)
-			}
-		}
-	}
-
-	return all, nil
 }
 
 // withdrawn names the spec or the report that a job is for, where a commit of main lacks it, and neither kiln nor work
@@ -209,40 +131,6 @@ func (r *Repo) workAccepted(ctx context.Context, c settings.Config, m settings.M
 	return j.Accepts(g), err
 }
 
-// follow goes along an absolute path as the system does. It returns the symlinks that it passed, and where it ended,
-// which is "" where symlinks lead in a circle.
-func follow(links map[string]string, name string) (passed []string, end string) {
-	const most = 40 // as Linux has it, and macOS stops before that
-
-	end = "/"
-
-	for left := strings.Split(name, "/"); len(left) > 0; {
-		next := path.Join(end, left[0])
-		left = left[1:]
-
-		target, link := links[next]
-		if !link {
-			end = next
-			continue
-		}
-
-		if passed = append(passed, next); len(passed) > most {
-			return passed, ""
-		}
-
-		if path.IsAbs(target) {
-			end = "/"
-		}
-
-		left = slices.Concat(strings.Split(target, "/"), left)
-	}
-
-	return passed, end
-}
-
-// inTop writes a name from the setting "ask" as git writes a path. It is "" for the whole repository.
-func inTop(name string) string { return path.Clean("/" + name)[1:] }
-
 // printable shows each character that a terminal would act on, or not show, as a sign. A file could otherwise hide from
 // the developer what it holds.
 func printable(text string) string {
@@ -270,13 +158,6 @@ func spans(files []string) string {
 	}
 
 	return strings.Join(list, ", ")
-}
-
-// under is whether a file is the one with that name, or lies in the folder with that name. A Mac's disk does not tell
-// .Claude from .claude, so neither does this.
-func under(file, name string) bool {
-	file, name = strings.ToLower(file), strings.ToLower(inTop(name))
-	return name == "" || file == name || strings.HasPrefix(file, name+"/")
 }
 
 // whyWaits says why the change in a job's work waits. accepted is whether the developer accepted it as it was before.

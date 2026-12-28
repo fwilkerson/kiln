@@ -27,7 +27,7 @@ const (
 )
 
 // kilns are the places of all that kiln reads from main.
-var kilns = []string{settings.File, settings.Monitors, specs, agents, pluginDir}
+var kilns = []string{settings.File, settings.Monitors, settings.Specs, agents, pluginDir}
 
 // JobNow is a job with what its tab says at the moment.
 type JobNow struct {
@@ -195,7 +195,7 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 
 	all, err := r.Monitors(ctx)
 	lacking, unseen := r.filesMainLacks(ctx)
-	now.Lacking, now.Wrong = lacking, errors.Join(wrong, err, unseen, old, r.idle(ctx, c))
+	now.Lacking, now.Wrong = lacking, errors.Join(wrong, err, unseen, old, c.CheckAsk(ctx, r.git))
 
 	for _, m := range all {
 		last := *b.Watch(m.Name)
@@ -232,7 +232,7 @@ func (r *Repo) Screen(ctx context.Context, block string, columns, rows int) (str
 
 // Spec returns a spec as main holds it.
 func (r *Repo) Spec(ctx context.Context, name string) (string, error) {
-	return r.git.MainFile(ctx, path.Join(specs, name+".md"))
+	return r.git.MainFile(ctx, path.Join(settings.Specs, name+".md"))
 }
 
 // filesMainLacks names each file of kiln's that the main checkout changed, where main does not have that change. The
@@ -312,7 +312,7 @@ func (r *Repo) tabs(ctx context.Context, programs []rex.Program) []TabNow {
 
 // waiting lists the specs in main that no job is for.
 func (r *Repo) waiting(ctx context.Context, b *book.Book) ([]string, error) {
-	files, err := r.git.MainFiles(ctx, specs)
+	files, err := r.git.MainFiles(ctx, settings.Specs)
 
 	var names []string
 
@@ -383,7 +383,7 @@ func reads(file string) bool {
 	text := path.Ext(name) == ".md"
 
 	switch {
-	case dir == settings.Monitors+"/", dir == specs+"/", strings.HasPrefix(dir, agents+"/"):
+	case dir == settings.Monitors+"/", dir == settings.Specs+"/", strings.HasPrefix(dir, agents+"/"):
 		return text
 	case strings.HasPrefix(dir, pluginDir+"/"):
 		return file == stamp || !strings.HasPrefix(name, ".") // such as .DS_Store

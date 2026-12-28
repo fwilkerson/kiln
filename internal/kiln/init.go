@@ -113,11 +113,8 @@ func (r *Repo) Init() (wrote []string, err error) {
 	return wrote, nil
 }
 
-// ToCommit is the command that adds files of kiln's to a commit, from whatever directory. Many projects have git ignore
-// .claude/, and git takes a file from there only by force.
-func (r *Repo) ToCommit(files ...string) string {
-	return "git -C '" + strings.ReplaceAll(r.Top, "'", `'\''`) + "' add --force " + strings.Join(files, " ")
-}
+// ToCommit is [git.Repo.ToCommit].
+func (r *Repo) ToCommit(files ...string) string { return r.git.ToCommit(files...) }
 
 // olderThan is whether this kiln is older than the one that wrote a plugin with that stamp.
 func (r *Repo) olderThan(by string) bool {

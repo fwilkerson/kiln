@@ -1,4 +1,4 @@
-package kiln
+package settings
 
 import "testing"
 
@@ -7,7 +7,7 @@ import "testing"
 func TestSensitiveInAnyCase(t *testing.T) {
 	t.Parallel()
 
-	if !under(".Claude/settings.json", ".claude") || !under("billing/tax.go", "Billing/") {
+	if !Under(".Claude/settings.json", ".claude") || !Under("billing/tax.go", "Billing/") {
 		t.Error("a name in another case is not sensitive")
 	}
 }

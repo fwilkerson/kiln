@@ -121,7 +121,7 @@ esac`)
 		t.Fatalf("the first look finds %+v", now)
 	}
 
-	commit(t, r.Top, map[string]string{specs + "/café.md": "# Café\n"})
+	commit(t, r.Top, map[string]string{settings.Specs + "/café.md": "# Café\n"})
 	// git compares the checkout with main once more after a change, and not again.
 	put(t, r.Top, settings.Monitors+"/own.md", "mine\n")
 

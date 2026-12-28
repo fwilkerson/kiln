@@ -2,14 +2,20 @@
 //
 //	.kiln/kiln.json        what must pass before work lands, and what waits for the developer: [Config]
 //	.kiln/monitors/*.md    what looks for work on a schedule, a file for each: [Monitor]
+//	.kiln/specs/*.md       what to build, a file for each
+//	bugs/*.md              what to fix, a file for each
 //
-// Each field there names its key, what the key means, and what kiln does without it. A key that kiln does not know is
-// an error, so that a slip in one does not pass for a setting. One in kiln.json keeps all work from starting and from
-// landing. One in a monitor takes out that monitor alone, and the error names the keys there are.
+// The last two are for sessions to read, and kiln goes by their paths alone.
+//
+// Each field of a Config or a Monitor names its key, what the key means, and what kiln does without it. A key that kiln
+// does not know is an error, so that a slip in one does not pass for a setting. One in kiln.json keeps all work from
+// starting and from landing. One in a monitor takes out that monitor alone, and the error names the keys there are.
 //
 // [ReadConfig] and [ReadMonitors] read main's last commit, and never a checkout. So no session can change the gate that
 // its work must pass, nor what the developer wants to see first. They start no process, since the board looks each
 // second.
+//
+// [Config.Sensitive] and [Under] tell which files wait for the developer, by the key "ask".
 //
 // The package runs nothing of what it reads, and knows no job. When a monitor is due, and what becomes of what it
 // finds, is up to internal/kiln.
@@ -26,8 +32,12 @@ import (
 	"github.com/fwilkerson/kiln/internal/git"
 )
 
-// File holds the [Config].
-const File = ".kiln/kiln.json"
+// The places of what a project tells kiln, beside its [Monitors].
+const (
+	File    = ".kiln/kiln.json" // the [Config]
+	Specs   = ".kiln/specs"     // a file for each spec
+	Reports = "bugs"            // a file for each bug that somebody filed
+)
 
 // Config is .kiln/kiln.json.
 type Config struct {
@@ -65,7 +75,10 @@ func (c Config) Reviews(skill string) bool {
 // ReadConfig reads the [Config] at main's last commit.
 func ReadConfig(ctx context.Context, main *git.Repo) (Config, error) {
 	text, err := main.MainFile(ctx, File)
-	if err != nil {
+	if errors.Is(err, git.ErrMissing) {
+		return Config{}, fmt.Errorf("main holds no %s. Run kiln init, and commit it on main: %s", File,
+			main.ToCommit(File))
+	} else if err != nil {
 		return Config{}, err
 	}
 

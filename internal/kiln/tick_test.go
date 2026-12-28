@@ -470,7 +470,7 @@ func TestTheLogSaysWhatKindOfJob(t *testing.T) {
 	}
 
 	for want, task := range map[string]job.Task{
-		"spec": {ID: "cart", From: "cart", Spec: true, Source: specs + "/cart.md"},
+		"spec": {ID: "cart", From: "cart", Spec: true, Source: settings.Specs + "/cart.md"},
 		"bug":  found("reports", "bugs/lost-page.md"),
 		"":     found("hunt", ""),
 	} {

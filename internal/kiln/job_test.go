@@ -28,7 +28,7 @@ func TestApprove(t *testing.T) {
 	t.Parallel()
 
 	const (
-		spec = specs + "/checkout.md"
+		spec = settings.Specs + "/checkout.md"
 		fix  = "grep -q draft " + spec + " || exit 0; echo '# Checkout' >" + spec + "; "
 	)
 	for _, c := range []struct{ name, main, hook, want, fails string }{
@@ -83,7 +83,7 @@ func TestApprove(t *testing.T) {
 func TestApproveLeavesWhatMainHolds(t *testing.T) {
 	t.Parallel()
 
-	const spec = specs + "/checkout.md"
+	const spec = settings.Specs + "/checkout.md"
 
 	r, _ := repoWithJob(t)
 	commit(t, r.Top, map[string]string{spec: "# Checkout\n"})
@@ -103,7 +103,7 @@ func TestBuild(t *testing.T) {
 	r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	commit(t, r.Top, map[string]string{pluginDir + "/agents/builder.md": "---\neffort: high\n---\nBuild it.\n"})
 	log := rextest.Fake(t, `case "$1" in session|send) exit 3 ;; run|new) echo '{"block_ids":["block:2"]}' ;; esac`)
-	spec := specs + "/checkout.md"
+	spec := settings.Specs + "/checkout.md"
 
 	put(t, r.Top, "mine.go", "package mine\n")
 	run(t, r.Top, "add", "mine.go")
@@ -169,11 +169,11 @@ func TestDoneIsLeftAlone(t *testing.T) {
 func TestDoneKeepsTheSpec(t *testing.T) {
 	t.Parallel()
 	r, id := repoWithJob(t)
-	commit(t, r.Top, map[string]string{specs + "/checkout.md": "# Checkout\n"})
+	commit(t, r.Top, map[string]string{settings.Specs + "/checkout.md": "# Checkout\n"})
 
 	err := r.book.Update(t.Context(), func(b *book.Book) error {
 		jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) {
-			j.From, j.Item, j.Spec, j.Source = "checkout", "", true, specs+"/checkout.md"
+			j.From, j.Item, j.Spec, j.Source = "checkout", "", true, settings.Specs+"/checkout.md"
 		})
 
 		return nil
@@ -186,7 +186,7 @@ func TestDoneKeepsTheSpec(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := r.git.MainFile(t.Context(), specs+"/checkout.md"); err != nil {
+	if _, err := r.git.MainFile(t.Context(), settings.Specs+"/checkout.md"); err != nil {
 		t.Errorf("main lacks the spec: %v", err)
 	}
 }
@@ -230,7 +230,7 @@ func TestFirst(t *testing.T) {
 // TestReview checks that a session is asked for the review that kiln.json names.
 func TestReview(t *testing.T) {
 	c := settings.Config{Review: "/code-review medium"}
-	build := job.Task{From: "checkout", Spec: true, Source: specs + "/checkout.md"}
+	build := job.Task{From: "checkout", Spec: true, Source: settings.Specs + "/checkout.md"}
 	fix := job.Task{From: "bugs"}
 
 	got, want := askReview(c, "abc", fix), "`code-review` on it with the args `medium abc...HEAD`."
@@ -238,7 +238,7 @@ func TestReview(t *testing.T) {
 		t.Errorf("a fix is told %q, want %q in it", got, want)
 	}
 
-	if got, want := askReview(c, "abc", build), specs+"/checkout.md"; !strings.Contains(got, want) {
+	if got, want := askReview(c, "abc", build), settings.Specs+"/checkout.md"; !strings.Contains(got, want) {
 		t.Errorf("a build is told %q, want its spec %s in it", got, want)
 	}
 }
@@ -397,7 +397,7 @@ func repoWithJob(t *testing.T) (r *Repo, id string) {
 	id = "bugs-gone"
 	run(t, top, "worktree", "add", "--quiet", "-b", "kiln/"+id, r.Tree(id), "main")
 
-	read, err := r.git.Versions(t.Context(), git.Main, reports)
+	read, err := r.git.Versions(t.Context(), git.Main, settings.Reports)
 	if err != nil {
 		t.Fatal(err)
 	}

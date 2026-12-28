@@ -98,7 +98,7 @@ func TestFinishKeepsOtherReports(t *testing.T) {
 	run(t, r.Tree(id), "rebase", "--quiet", "main")
 
 	err := r.book.Update(t.Context(), func(b *book.Book) error {
-		read, err := r.git.Versions(t.Context(), git.Main, reports)
+		read, err := r.git.Versions(t.Context(), git.Main, settings.Reports)
 		jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.Read = read })
 
 		return err
