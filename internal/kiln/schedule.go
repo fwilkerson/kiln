@@ -19,7 +19,7 @@ import (
 // Off keeps a monitor from looking by itself until [Repo.On]. With no name, none looks, and launchd no longer runs kiln
 // tick, also where kiln cannot change its book. [Repo.Run] still has a monitor look.
 func (r *Repo) Off(ctx context.Context, monitor string) error {
-	if err := r.book.Make(); err != nil { // which Find leaves to be made
+	if err := r.book.MakeDir(); err != nil { // which Find leaves to be made
 		return err
 	}
 
@@ -95,11 +95,11 @@ func (r *Repo) schedule(ctx context.Context) error {
 	}
 
 	forget := func() error {
-		return r.book.Update(ctx, func(b *book.Book) error { b.Ticks = false; return nil })
+		return r.book.Update(ctx, func(b *book.Book) error { b.Ticked = false; return nil })
 	}
 	began := func() (bool, error) {
 		b, err := r.book.Read()
-		return err == nil && b.Ticks, err
+		return err == nil && b.Ticked, err
 	}
 
 	job := r.ticking()
@@ -110,7 +110,7 @@ func (r *Repo) schedule(ctx context.Context) error {
 
 // scheduled is whether launchd runs kiln tick, and one began since it was told to.
 func (r *Repo) scheduled(ctx context.Context, b *book.Book) bool {
-	return b.Ticks && r.ticking().Runs(ctx)
+	return b.Ticked && r.ticking().Runs(ctx)
 }
 
 // ticking is kiln tick as launchd is to run it for this repository.

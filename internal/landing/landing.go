@@ -248,7 +248,7 @@ func (w *Way) NothingToLand(ctx context.Context, id, why string) (tell string, e
 			return nil
 		}
 
-		b.LeaveAlone(j.Facts())
+		b.DropItem(j.Facts())
 
 		return nil
 	})

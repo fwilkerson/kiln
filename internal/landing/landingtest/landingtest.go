@@ -116,7 +116,7 @@ func Project(t *testing.T) (top string) {
 	}
 
 	jobs := Book(t, top)
-	if err := jobs.Make(); err != nil {
+	if err := jobs.MakeDir(); err != nil {
 		t.Fatal(err)
 	}
 

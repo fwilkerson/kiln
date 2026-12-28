@@ -124,7 +124,7 @@ func Open(ctx context.Context, dir string) (*Repo, error) {
 		return nil, err
 	}
 
-	return r, r.book.Make()
+	return r, r.book.MakeDir()
 }
 
 // agents holds the developer's own agents.

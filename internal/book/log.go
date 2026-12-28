@@ -138,7 +138,8 @@ type journal struct {
 	read   int64 // bytes
 }
 
-func (s *Store) write(events []Event) error {
+// appendToLog adds a line for each event to the end of the log file.
+func (s *Store) appendToLog(events []Event) error {
 	var lines []byte
 
 	for _, e := range events {

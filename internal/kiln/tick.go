@@ -44,8 +44,8 @@ func (r *Repo) Follow(ctx context.Context, monitor string) error {
 // for work. Where another Tick is at it, this one leaves the work to it.
 func (r *Repo) Tick(ctx context.Context) error {
 	b, err := r.book.Read()
-	if err == nil && !b.Ticks {
-		err = r.book.Update(ctx, func(b *book.Book) error { b.Ticks = true; return nil })
+	if err == nil && !b.Ticked {
+		err = r.book.Update(ctx, func(b *book.Book) error { b.Ticked = true; return nil })
 	}
 
 	if err != nil {

@@ -161,7 +161,7 @@ func (r *Repo) Drop(ctx context.Context, seen job.Facts) error {
 
 		was = j.Facts()
 		if j.Drop() {
-			b.LeaveAlone(was)
+			b.DropItem(was)
 		}
 
 		return nil

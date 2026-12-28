@@ -51,8 +51,8 @@ import (
 type Book struct {
 	// On holds each monitor that the developer turned on. No other looks by itself.
 	On map[string]bool
-	// Ticks is true once a kiln tick began since launchd was last told to run it.
-	Ticks bool
+	// Ticked is true once a kiln tick began since launchd was last told to run it.
+	Ticked bool
 	// Place is the ID of the Rex session that kiln made for its tabs, or "". It goes with the last tab in it.
 	Place string
 
@@ -95,6 +95,17 @@ func (b *Book) Add(j *job.Job) {
 	b.jobs[id] = j
 }
 
+// DropItem has the monitor that started a job leave alone the item it started the job for, for as long as its check
+// finds that. Where no check found the job, there is nothing to leave alone, and the monitor looks again when it is
+// due.
+func (b *Book) DropItem(j job.Facts) {
+	if j.Item != "" {
+		w := b.Watch(j.From)
+		w.Dropped = append(w.Dropped, j.Item)
+		w.Told = slices.DeleteFunc(w.Told, func(item string) bool { return item == j.Item })
+	}
+}
+
 // Facts is where a job stands, or the error of [Book.Job].
 func (b *Book) Facts(id string) (*job.Facts, error) {
 	j, err := b.Job(id)
@@ -132,26 +143,16 @@ func (b *Book) Jobs() []job.Facts {
 	return all
 }
 
-// LeaveAlone has a job's monitor leave alone what its check found, for as long as the check finds it. Where no check
-// found the job, there is nothing to leave alone, and the monitor looks again when it is due.
-func (b *Book) LeaveAlone(j job.Facts) {
-	if j.Item != "" {
-		w := b.Watch(j.From)
-		w.Dropped = append(w.Dropped, j.Item)
-		w.Told = slices.DeleteFunc(w.Told, func(item string) bool { return item == j.Item })
-	}
-}
-
 // Log adds an event that happens now. What happens to a job gets to the log by itself.
 func (b *Book) Log(e Event) {
 	e.At = time.Now()
 	b.events = append(b.events, e)
 }
 
-// Remove deletes a job, if it is there. Its last lines go to the log first, since nobody could take them later.
+// Remove deletes a job, if it is there. Its last lines go to the log first, since they go with the job.
 func (b *Book) Remove(id string) {
 	if j := b.jobs[id]; j != nil {
-		b.take(j)
+		b.logLines(j)
 		delete(b.jobs, id)
 	}
 }
@@ -191,8 +192,8 @@ func (s *Store) KeepOutput(job string, printed []byte) (file string, err error) 
 	return file, os.WriteFile(file, printed, 0o600)
 }
 
-// Make makes the folder, where it is not there yet.
-func (s *Store) Make() error { return os.MkdirAll(s.dir, 0o755) }
+// MakeDir makes the folder, where it is not there yet.
+func (s *Store) MakeDir() error { return os.MkdirAll(s.dir, 0o755) }
 
 // Read returns the book as it is now.
 func (s *Store) Read() (*Book, error) {
@@ -207,7 +208,7 @@ func (s *Store) Read() (*Book, error) {
 		return nil, err
 	}
 
-	return &Book{On: p.On, Ticks: p.Ticks, Place: p.Place, jobs: p.Jobs, monitors: p.Monitors}, nil
+	return &Book{On: p.On, Ticked: p.Ticks, Place: p.Place, jobs: p.Jobs, monitors: p.Monitors}, nil
 }
 
 // TickLog is the file for what the kiln tick prints that launchd runs.
@@ -233,12 +234,12 @@ func (s *Store) Update(ctx context.Context, change func(*Book) error) error {
 	}
 
 	for _, j := range b.jobs {
-		b.take(j)
+		b.logLines(j)
 	}
 
 	slices.SortStableFunc(b.events, func(a, b Event) int { return a.At.Compare(b.At) })
 
-	text, err := json.MarshalIndent(page{b.jobs, b.monitors, b.On, b.Ticks, b.Place}, "", "  ")
+	text, err := json.MarshalIndent(page{b.jobs, b.monitors, b.On, b.Ticked, b.Place}, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -248,7 +249,7 @@ func (s *Store) Update(ctx context.Context, change func(*Book) error) error {
 	}
 
 	// The log comes first. A kiln that is killed in between logs the same again, and the board lists a job only once.
-	if err := s.write(b.events); err != nil {
+	if err := s.appendToLog(b.events); err != nil {
 		return err
 	}
 
@@ -264,8 +265,8 @@ type page struct {
 	Place    string              `json:"place"`
 }
 
-// take logs what the changes of a job add to the log.
-func (b *Book) take(j *job.Job) {
+// logLines moves the lines that a job gathered as it changed to the events that [Store.Update] writes to the log.
+func (b *Book) logLines(j *job.Job) {
 	f := j.Facts()
 
 	for _, l := range j.TakeLines() {
