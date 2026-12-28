@@ -407,7 +407,7 @@ func put(t *testing.T, file, text string, mode os.FileMode) {
 }
 
 func real(args []string) error {
-	if helps(args) {
+	if asksForHelp(args) {
 		return nil
 	}
 

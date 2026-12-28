@@ -40,7 +40,7 @@ func TestHelpIsNeverAName(t *testing.T) {
 			}
 
 			want := c.most >= 0 || args[1] != "jig"
-			if helps(args) != want {
+			if asksForHelp(args) != want {
 				t.Errorf("kiln %s asks for help: %t, want %t", strings.Join(args, " "), !want, want)
 			}
 

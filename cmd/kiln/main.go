@@ -39,10 +39,10 @@ func main() {
 
 	err := run(ctx, ".", os.Args[1:], os.Stdout)
 
-	var end ended
+	var status exitStatus
 	switch {
-	case errors.As(err, &end):
-		os.Exit(int(end))
+	case errors.As(err, &status):
+		os.Exit(int(status))
 	case errors.Is(err, errUsage):
 		fmt.Fprintln(os.Stderr, "kiln:", err)
 		os.Exit(2)
@@ -90,10 +90,10 @@ A session and launchd run these:
 
 var errUsage = errors.New("run kiln help for what each command takes")
 
-// follows tells an agent how to hear all that becomes of a job. An agent in another project has no other place to read
-// it.
-const follows = "An agent that has to know what becomes of it runs kiln wait %s in the background. That prints a " +
-	"line each time the job needs the developer, goes on after they answered or accepted, and ends once the job is " +
+// followFormat tells an agent how to hear all that becomes of a job, and takes the job's ID. An agent in another
+// project has no other place to read it.
+const followFormat = "An agent that has to know what becomes of it runs kiln wait %s in the background. That prints " +
+	"a line each time the job needs the developer, goes on after they answered or accepted, and ends once the job is " +
 	"over. Claude Code's Monitor tool hears each line as it comes. Start it again where it stops before that.\n"
 
 var commands = map[string]command{
@@ -112,7 +112,7 @@ var commands = map[string]command{
 		j, err := r.Build(ctx, args[0])
 		if err == nil {
 			fmt.Printf("%s: a session builds it, in the tab %s. The board shows the developer how it goes. "+
-				follows, args[0], j.ID, j.ID)
+				followFormat, args[0], j.ID, j.ID)
 		}
 
 		return err
@@ -124,7 +124,7 @@ var commands = map[string]command{
 		}
 
 		if err == nil && w.What == book.Found {
-			fmt.Printf("kiln status lists the job of each session. "+follows, "<job>")
+			fmt.Printf("kiln status lists the job of each session. "+followFormat, "<job>")
 		}
 
 		return err
@@ -139,7 +139,7 @@ var commands = map[string]command{
 	"on":     {0, 1, turn((*kiln.Repo).On, "is on, and looks by itself whenever it is due")},
 	"off":    {0, 1, turn((*kiln.Repo).Off, "is off, and looks only with kiln run")},
 	"add":    {0, 1, add},
-	"init":   {0, 0, start},
+	"init":   {0, 0, initRepo},
 	"done": {1, -1, func(ctx context.Context, r *kiln.Repo, args []string) error {
 		return r.Done(ctx, os.Getenv("KILN_JOB"), strings.Join(args, " "))
 	}},
@@ -158,11 +158,12 @@ var commands = map[string]command{
 	}},
 }
 
-// ended is the status that kiln ends with where a command has said all there is to say.
-type ended int
+// exitStatus is an error that has kiln exit with this status and print nothing more, since the command has said all
+// there is to say.
+type exitStatus int
 
 // landedNothing is what kiln wait ends with where the work did not land.
-const landedNothing ended = 4
+const landedNothing exitStatus = 4
 
 // command runs with the words after its name. least and most bound how many it takes, and most < 0 is no bound.
 type command struct {
@@ -170,7 +171,7 @@ type command struct {
 	run         func(ctx context.Context, r *kiln.Repo, args []string) error
 }
 
-func (e ended) Error() string { return fmt.Sprintf("it ended with %d", int(e)) }
+func (e exitStatus) Error() string { return fmt.Sprintf("it ended with %d", int(e)) }
 
 func add(_ context.Context, r *kiln.Repo, args []string) error {
 	if len(args) == 0 {
@@ -185,6 +186,19 @@ func add(_ context.Context, r *kiln.Repo, args []string) error {
 	}
 
 	return err
+}
+
+// asksForHelp is whether a command line asks for the usage, which also shows kiln's version. It looks for -h and --help
+// among all the words. For a command that takes free text, such as kiln say, it looks only at the first two, since the
+// text may hold them.
+func asksForHelp(args []string) bool {
+	names := args
+	if commands[first(args)].most < 0 {
+		names = args[:min(2, len(args))]
+	}
+
+	return slices.Contains([]string{"help", "version", "--version"}, first(args)) ||
+		slices.Contains(names, "-h") || slices.Contains(names, "--help")
 }
 
 // events prints what happens until it is stopped.
@@ -226,16 +240,30 @@ func first(args []string) string {
 	return args[0]
 }
 
-// helps is whether a command line asks for the usage, with kiln's version. No name is --help, but a message to a
-// session or a reason may hold it.
-func helps(args []string) bool {
-	names := args
-	if commands[first(args)].most < 0 {
-		names = args[:min(2, len(args))]
+// initRepo writes kiln's files into the repository, and prints what the developer does next.
+func initRepo(ctx context.Context, r *kiln.Repo, _ []string) error {
+	wrote, err := r.Init()
+	if err != nil {
+		return err
 	}
 
-	return slices.Contains([]string{"help", "version", "--version"}, first(args)) ||
-		slices.Contains(names, "-h") || slices.Contains(names, "--help")
+	fmt.Printf("wrote %s\n\n", strings.Join(wrote, ", "))
+
+	if slices.Contains(wrote, settings.File) {
+		fmt.Println("Next, name your gate in .kiln/kiln.json: the commands that must pass before any work lands.")
+		fmt.Println("Until you do, it fails, and nothing lands. A good gate has:")
+		fmt.Println("  the installation of all that its checks need, since it starts from only what git holds")
+		fmt.Print("  the checks that CI runs\n\n")
+	}
+
+	fmt.Printf("Read what kiln init wrote, and commit it on main:\n  %s\n\nThen:\n", r.ToCommit(wrote...))
+	fmt.Println("  claude, once, to trust this folder. Claude Code uses no plugin of a folder before that")
+	fmt.Println("  /kiln:spec in Claude Code writes a spec with you, and /kiln:bug files a bug")
+	fmt.Println("  /kiln:task starts work where what should change is settled, such as a rename")
+	fmt.Println("  kiln on has the monitors look for work, and kiln add lists more of them")
+	fmt.Println("  kiln shows the board")
+
+	return nil
 }
 
 // onJob is a command that does something with the job it names, as that is now.
@@ -267,7 +295,7 @@ func parse(args []string) (c command, rest []string, err error) {
 }
 
 func run(ctx context.Context, dir string, args []string, out io.Writer) error {
-	if helps(args) {
+	if asksForHelp(args) {
 		fmt.Fprintf(out, "%s\nThis is kiln %s.\n", usage, kiln.Version())
 		return nil
 	}
@@ -295,31 +323,6 @@ func run(ctx context.Context, dir string, args []string, out io.Writer) error {
 	r.Waits = func(what string) { fmt.Fprintln(os.Stderr, "kiln:", what) }
 
 	return c.run(ctx, r, rest)
-}
-
-func start(ctx context.Context, r *kiln.Repo, _ []string) error {
-	wrote, err := r.Init()
-	if err != nil {
-		return err
-	}
-
-	fmt.Printf("wrote %s\n\n", strings.Join(wrote, ", "))
-
-	if slices.Contains(wrote, settings.File) {
-		fmt.Println("Next, name your gate in .kiln/kiln.json: the commands that must pass before any work lands.")
-		fmt.Println("Until you do, it fails, and nothing lands. A good gate has:")
-		fmt.Println("  the installation of all that its checks need, since it starts from only what git holds")
-		fmt.Print("  the checks that CI runs\n\n")
-	}
-
-	fmt.Printf("Read what kiln init wrote, and commit it on main:\n  %s\n\nThen:\n", r.ToCommit(wrote...))
-	fmt.Println("  claude, once, to trust this folder. Claude Code uses no plugin of a folder before that")
-	fmt.Println("  /kiln:spec in Claude Code writes a spec with you, and /kiln:bug files a bug")
-	fmt.Println("  /kiln:task starts work where what should change is settled, such as a rename")
-	fmt.Println("  kiln on has the monitors look for work, and kiln add lists more of them")
-	fmt.Println("  kiln shows the board")
-
-	return nil
 }
 
 // turn is a command that turns a monitor on or off, or each of them, and says what that one does then.
