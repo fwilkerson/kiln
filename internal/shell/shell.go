@@ -33,8 +33,9 @@ import (
 	"github.com/fwilkerson/kiln/internal/git"
 )
 
-// Clean has a checkout hold what a commit does, for commands to run there. Nobody else may be at work in it. What a
-// killed kiln had started there is over by then.
+// Clean gets a checkout ready for commands to run in. It ends all that a killed kiln left running there, then checks
+// out the commit and drops every other change, except for files that git ignores. It makes the checkout if there is
+// none. Nobody else may be at work in it.
 func Clean(ctx context.Context, tree git.Worktree, commit string) error {
 	if err := endLeftovers(tree.Dir); err != nil {
 		return err
@@ -57,13 +58,13 @@ func Run(ctx context.Context, dir, command string, out, failed io.Writer, env ..
 	// A command that this one runs through another kiln has a mark of its own beside this one, since the names differ.
 	mark := "STARTED_BY_KILN_" + rand.Text()
 
-	cmd := exec.CommandContext(ctx, "/bin/bash", "-c", noted, "bash", dir+runs, mark, command)
+	cmd := exec.CommandContext(ctx, "/bin/bash", "-c", noted, "bash", dir+noteSuffix, mark, command)
 
 	var left error // why something of it may still run after a cut-off. The next Clean then tries again
 
 	defer func() {
 		if left == nil {
-			_ = os.Remove(dir + runs)
+			_ = os.Remove(dir + noteSuffix)
 		}
 	}()
 

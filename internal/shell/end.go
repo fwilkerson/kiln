@@ -16,9 +16,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// runs ends the name of the file beside a folder that says which command [Run] has there: its process, when that began,
-// and its mark. It is gone once the command ended, so one that is left is of a kiln that was killed.
-const runs = ".runs"
+// noteSuffix, after the path of a folder, names the file that notes which command [Run] has there: its process, when
+// that began, and its mark. Run deletes the file once the command ended, so one that is left is of a kiln that was
+// killed, or of a command that could not be ended whole.
+const noteSuffix = ".runs"
 
 // process is a program that runs.
 type process struct {
@@ -42,7 +43,7 @@ func endAll(root int, mark string) error {
 		signal unix.Signal
 		wait   time.Duration
 	}{{unix.SIGTERM, time.Second}, {unix.SIGKILL, 10 * time.Second}} {
-		stopped, err := stopAll(root, mark, found)
+		paused, err := pauseAll(root, mark, found)
 		if err != nil {
 			by.signal = unix.SIGKILL // there may be no second look
 
@@ -51,11 +52,11 @@ func endAll(root int, mark string) error {
 			}
 		}
 
-		for id := range stopped {
+		for id := range paused {
 			_ = unix.Kill(id, by.signal)
 		}
 
-		for id := range stopped {
+		for id := range paused {
 			_ = unix.Kill(id, unix.SIGCONT)
 		}
 
@@ -63,20 +64,20 @@ func endAll(root int, mark string) error {
 			return err
 		}
 
-		for start := time.Now(); len(stopped) > 0; time.Sleep(20 * time.Millisecond) {
+		for start := time.Now(); len(paused) > 0; time.Sleep(20 * time.Millisecond) {
 			all, err := processes()
 			if err != nil {
 				return err
 			}
 
-			maps.DeleteFunc(stopped, func(id int, was process) bool { return !all[id].is(was) })
+			maps.DeleteFunc(paused, func(id int, was process) bool { return !all[id].is(was) })
 
 			if time.Since(start) < by.wait {
 				continue
 			}
 
-			if by.signal == unix.SIGKILL && len(stopped) > 0 {
-				return fmt.Errorf("programs that it started do not end: %v", slices.Sorted(maps.Keys(stopped)))
+			if by.signal == unix.SIGKILL && len(paused) > 0 {
+				return fmt.Errorf("programs that it started do not end: %v", slices.Sorted(maps.Keys(paused)))
 			}
 
 			break
@@ -89,7 +90,7 @@ func endAll(root int, mark string) error {
 // endLeftovers ends all that a command left running in dir, where the kiln that ran it was killed. It returns once
 // nothing of that runs.
 func endLeftovers(dir string) error {
-	text, err := os.ReadFile(dir + runs)
+	text, err := os.ReadFile(dir + noteSuffix)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	} else if err != nil {
@@ -101,7 +102,7 @@ func endLeftovers(dir string) error {
 
 	began, err := time.Parse(time.ANSIC, strings.Join(words[1:6], " "))
 	if mark := words[6]; root <= 1 || err != nil || mark == "" {
-		return os.Remove(dir + runs) // the kiln was killed before the command began
+		return os.Remove(dir + noteSuffix) // the kiln was killed before the command began
 	}
 
 	all, err := processes()
@@ -118,7 +119,50 @@ func endLeftovers(dir string) error {
 		return fmt.Errorf("an earlier run in %s: %w", dir, err)
 	}
 
-	return os.Remove(dir + runs)
+	return os.Remove(dir + noteSuffix)
+}
+
+// pauseAll suspends all that [endAll] is to end, with SIGSTOP, so that none of it starts another program before it gets
+// its signal. It returns what it suspended, and adds that to found, which holds what earlier calls suspended. A program
+// whose parent is in found is suspended too, even if that parent is gone.
+func pauseAll(root int, mark string, found map[int]process) (paused map[int]process, err error) {
+	paused = map[int]process{}
+
+	for more := true; more; {
+		more = false
+
+		all, err := processes()
+		if err != nil {
+			return paused, err
+		}
+
+		pause := func(p process) {
+			found[p.id], paused[p.id], more = p, p, true
+			_ = unix.Kill(p.id, unix.SIGSTOP) // it may have ended by itself
+		}
+
+		for id, p := range all {
+			if _, is := paused[id]; !is && (found[id].is(p) || root != 0 && p.session == root ||
+				bytes.Contains(environment(id), []byte(mark))) {
+				pause(p)
+			}
+		}
+
+		for again := true; again; { // since a child may stand before its parent
+			again = false
+
+			for id, p := range all {
+				_, is := paused[id]
+				if _, child := found[p.parent]; child && !is {
+					pause(p)
+
+					again = true
+				}
+			}
+		}
+	}
+
+	return paused, nil
 }
 
 // processes lists what runs, by number. It leaves out what ended and only waits for its parent to hear so, and this
@@ -156,46 +200,4 @@ func processes() (map[int]process, error) {
 	}
 
 	return all, nil
-}
-
-// stopAll stops all that [endAll] is to end, so that none starts another meanwhile, and adds it to found. What found
-// holds already counts too, also as the parent of another.
-func stopAll(root int, mark string, found map[int]process) (stopped map[int]process, err error) {
-	stopped = map[int]process{}
-
-	for more := true; more; {
-		more = false
-
-		all, err := processes()
-		if err != nil {
-			return stopped, err
-		}
-
-		stop := func(p process) {
-			found[p.id], stopped[p.id], more = p, p, true
-			_ = unix.Kill(p.id, unix.SIGSTOP) // it may have ended by itself
-		}
-
-		for id, p := range all {
-			if _, is := stopped[id]; !is && (found[id].is(p) || root != 0 && p.session == root ||
-				bytes.Contains(environment(id), []byte(mark))) {
-				stop(p)
-			}
-		}
-
-		for again := true; again; { // since a child may stand before its parent
-			again = false
-
-			for id, p := range all {
-				_, is := stopped[id]
-				if _, child := found[p.parent]; child && !is {
-					stop(p)
-
-					again = true
-				}
-			}
-		}
-	}
-
-	return stopped, nil
 }
