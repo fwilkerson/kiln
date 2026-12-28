@@ -32,9 +32,9 @@
 
 ## Open, in this order
 
-1. You are the first that `kiln coordinate` started. Nobody has seen these yet: `C` on the board going to your tab in
-   the Rex app, your agents at effort medium, and the notes after a compaction that comes by itself. File what fails.
-2. The next install brings the fix for files behind a guarded symlink.
+1. Nobody has seen these yet of `kiln coordinate`: `C` on the board going to your tab in the Rex app, and the notes
+   after a compaction that comes by itself. File what fails.
+2. The next install brings the fixes for guarded files behind a symlink, and with an accented name.
 3. Two drafts, not committed, in the main checkout. `.kiln/specs/job-cost.md` is for the developer to approve.
    `.kiln/specs/board-shows-the-task.md` waits until they thought about it: they value what the statusline shows.
 4. A spec to write: what kiln says as work lands is enough, so nobody reads landed work again. It keeps apart what kiln
