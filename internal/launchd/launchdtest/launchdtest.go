@@ -9,10 +9,15 @@ import (
 	"github.com/fwilkerson/kiln/internal/launchd/internal/limit"
 )
 
-// Fake has scripts stand in for launchctl and the login shell, and returns a home folder for the test that lacks
-// Library/LaunchAgents, as that of a new account may. The file loaded there is what launchd would run. It runs once, as
-// soon as launchd takes it. While there is a file refuse, launchctl takes no job and lets go of none. While there is a
-// file broken, the shell fails. It needs macOS, whose plutil reads the file.
+// Fake has scripts stand in for launchctl and the login shell, and returns a home folder for the test. That folder
+// lacks Library/LaunchAgents, as that of a new account may. A job runs once, as soon as launchd takes it. Three files
+// in the home folder tell of launchd, or change what it does:
+//
+//   - loaded is there while launchd has a job, and is a copy of the job's file
+//   - refuse, which a test creates, has launchctl take no job and let go of none
+//   - broken, which a test creates, has the login shell fail
+//
+// Fake needs macOS, whose plutil reads the job's file.
 func Fake(t *testing.T) (home string) {
 	t.Helper()
 	home = t.TempDir()
