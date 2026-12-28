@@ -26,6 +26,9 @@ type guarded struct {
 	Files []string `json:"files,omitempty"`
 	// All is whether the developer wants to see the other files too, since the job's monitor asks for that.
 	All bool `json:"all,omitempty"`
+	// Gone are the files that the work changed as the developer accepted it, and changes no longer. Only another accept
+	// settles that, whatever they say to the session.
+	Gone []string `json:"gone,omitempty"`
 	// Sum stands for the change to all that they want to see. It is "" for none. Two changes with the same sum differ
 	// at most in where their lines stand.
 	Sum string `json:"sum,omitempty"`
@@ -138,7 +141,7 @@ func (r *Repo) covered(ctx context.Context, c Config, m Monitor, j *Job) (bool, 
 // they accepted stays in it, also where the project or the monitor no longer asks for that.
 func (r *Repo) guard(ctx context.Context, c Config, m Monitor, j *Job) (g guarded, err error) {
 	files, err := gitList(ctx, r.Top, changes(j.Base, j.Moved, "--name-only", "--no-renames"))
-	if err != nil || len(files) == 0 {
+	if err != nil {
 		return g, err
 	}
 
@@ -153,21 +156,28 @@ func (r *Repo) guard(ctx context.Context, c Config, m Monitor, j *Job) (g guarde
 		sensitive = append(sensitive, names...)
 	}
 
-	var was guarded
+	var (
+		was   guarded
+		known []string
+	)
+
 	if j.accepted() {
 		was = *j.Accepted
+		known = slices.Concat(was.Files, was.Gone)
+	} else if j.Held != nil {
+		known = j.Held.Gone
 	}
 
 	for _, file := range files {
 		// A name can also lie below what changed, such as in a submodule.
 		in := func(name string) bool { return under(file, name) || under(name, file) }
-		if !(j.Spec && file == j.Source()) && slices.ContainsFunc(sensitive, in) || slices.Contains(was.Files, file) {
+		if !(j.Spec && file == j.Source()) && slices.ContainsFunc(sensitive, in) || slices.Contains(known, file) {
 			g.Files = append(g.Files, file)
 		}
 	}
 
-	g.All = m.Ask || was.All
-	if len(g.Files) == 0 && !g.All {
+	g.All, g.Gone = m.Ask || was.All, without(known, g.Files)
+	if len(files) == 0 || len(g.Files) == 0 && !g.All {
 		return g, nil
 	}
 
@@ -228,44 +238,28 @@ func (r *Repo) idle(ctx context.Context, c Config) error {
 	return errors.Join(idle...)
 }
 
-// beyond are the files in it that are not in another.
-func (g guarded) beyond(other guarded) []string {
-	return slices.DeleteFunc(slices.Clone(g.Files), func(file string) bool {
-		return slices.Contains(other.Files, file)
-	})
+// same is whether two changes are the same to the developer.
+func (g guarded) same(other guarded) bool {
+	return g.Sum == other.Sum && slices.Equal(g.Gone, other.Gone)
 }
 
-// why says what a job's work waits for. accepted is what the developer accepted of it before, or nil.
-func (g guarded) why(accepted *guarded) string {
-	spans := func(files []string) string {
-		var list []string
-		for _, file := range files {
-			list = append(list, span(file))
-		}
-
-		return strings.Join(list, ", ")
-	}
-
-	list := spans(g.Files)
-	if accepted == nil {
-		if list != "" {
-			return "Changes " + list + ", which you want to see first."
-		}
-
-		return "Its monitor has you see all of its work first."
-	}
-
-	gone := spans(accepted.beyond(g))
+// why says what a job's work waits for. accepted is whether the developer accepted it as it was before.
+func (g guarded) why(accepted bool) string {
+	list, gone := spans(g.Files), spans(g.Gone)
 	switch {
 	case gone != "" && list != "":
 		return "No longer changes " + gone + ", as the work that you accepted did. It changes " + list + "."
 	case gone != "":
 		return "No longer changes " + gone + ", as the work that you accepted did."
-	case list != "":
+	case accepted && list != "":
 		return "Changes " + list + ", and this change is another by now than the one you accepted."
+	case accepted:
+		return "This change is another by now than the one you accepted."
+	case list != "":
+		return "Changes " + list + ", which you want to see first."
 	}
 
-	return "This change is another by now than the one you accepted."
+	return "Its monitor has you see all of its work first."
 }
 
 // changes is the git command that tells what changed from one commit to another. It is the one way to ask that, since
@@ -343,9 +337,24 @@ func printable(text string) string {
 	}, text)
 }
 
+// spans lists files in a note.
+func spans(files []string) string {
+	var list []string
+	for _, file := range files {
+		list = append(list, span(file))
+	}
+
+	return strings.Join(list, ", ")
+}
+
 // under is whether a file is the one with that name, or lies in the folder with that name. A Mac's disk does not tell
 // .Claude from .claude, so neither does this.
 func under(file, name string) bool {
 	file, name = strings.ToLower(file), strings.ToLower(inTop(name))
 	return name == "" || file == name || strings.HasPrefix(file, name+"/")
+}
+
+// without are the files that are not among others.
+func without(files, others []string) []string {
+	return slices.DeleteFunc(slices.Clone(files), func(file string) bool { return slices.Contains(others, file) })
 }

@@ -157,11 +157,11 @@ func TestRules(t *testing.T) {
 		},
 		"a session is told the same of the same work once": {
 			func(j *Job) { landing(j); j.Told = told }, decided(refusal, 1, true, ""),
-			func(j *Job) { ended(j); moved(j, Stuck, "it conflicts", ""); j.Held = nil }, "stuck",
+			func(j *Job) { ended(j); moved(j, Stuck, "it conflicts", "") }, "stuck",
 		},
 		"a job that was refused too often gets stuck, and its accept ends": {
 			func(j *Job) { landing(j); j.Rounds = 3 }, decided(refusal, 1, true, ""),
-			func(j *Job) { ended(j); moved(j, Stuck, "it conflicts", ""); j.Held = nil }, "stuck",
+			func(j *Job) { ended(j); moved(j, Stuck, "it conflicts", "") }, "stuck",
 		},
 		"work that the developer has to see waits for another accept, with its review": {
 			landing, decided(verdict{state: Ready, note: "see it", held: change("new")}, 1, true, ""),
@@ -245,7 +245,8 @@ func TestRules(t *testing.T) {
 		"an accept frees just the change that was accepted": {
 			nil,
 			func(t *testing.T, _ *book, j *Job) {
-				if !j.frees(*change("sum"), false) || j.frees(*change("new"), false) || j.frees(guarded{}, false) {
+				if !j.frees(*change("sum"), false) || j.frees(*change("new"), false) || j.frees(guarded{}, false) ||
+					j.frees(guarded{Files: []string{"sum"}, Sum: "sum", Gone: []string{"b.go"}}, false) {
 					t.Error("another change lands than the one accepted, or not that one")
 				}
 			}, nil, "",

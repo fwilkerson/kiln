@@ -704,7 +704,7 @@ func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
 	}
 
 	if !j.frees(g, covered) {
-		return verdict{state: Ready, note: g.why(j.Accepted), held: &g}, nil
+		return verdict{state: Ready, note: g.why(j.accepted()), held: &g}, nil
 	}
 
 	j.cleared(g)

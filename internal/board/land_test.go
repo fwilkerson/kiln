@@ -479,6 +479,15 @@ func TestAnAcceptOutlivesARepair(t *testing.T) {
 			}
 
 			s.shows(waiting, c.says)
+			s.hook(claudetest.Tells("Why is that?"))
+			s.turn()
+			s.look()
+
+			if s.holds("main", "cart.go", "with tax") {
+				t.Fatal("a question to the session landed the work")
+			}
+
+			s.shows(waiting)
 			s.press("a")
 
 			if !s.holds("main", "cart.go", "with tax") {

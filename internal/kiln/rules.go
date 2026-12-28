@@ -44,7 +44,7 @@ var (
 		Asks:   onNothingLeft,
 		Done:   onNothingLeft,
 		Ready:  {ends, ends, begins, stays, stays},
-		Stuck:  {ends, ends, ends, stays, stays},
+		Stuck:  {ends, ends, stays, stays, stays},
 	}
 
 	// the job cannot go on without the developer, as where its session did not start, was closed or could not be told
@@ -82,13 +82,18 @@ func (j *Job) cleared(g guarded) {
 }
 
 // covers is whether the developer accepted the job's work, and with just g in it. g may be nothing.
-func (j *Job) covers(g guarded) bool { return j.accepted() && j.Accepted.Sum == g.Sum }
+func (j *Job) covers(g guarded) bool { return j.accepted() && g.same(*j.Accepted) }
 
-// frees is whether work with g in it may land. It may with just what the developer accepted, no more and no less, or
-// with nothing where they accepted none. covered is whether they accepted this very work, before kiln put it on a newer
-// main. There it need only bring no other file that they want to see.
+// frees is whether work with g in it may land. It may with just what the developer accepted, which is nothing where
+// they accepted none. covered is whether they accepted this very work, before kiln put it on a newer main. There it
+// need only bring no other file that they want to see.
 func (j *Job) frees(g guarded, covered bool) bool {
-	return j.covers(g) || !j.accepted() && g.Sum == "" || covered && len(g.beyond(*j.Accepted)) == 0
+	var was guarded
+	if j.accepted() {
+		was = *j.Accepted
+	}
+
+	return g.same(was) || covered && len(without(g.Files, was.Files)) == 0
 }
 
 // heardFrom notes that the session heard how an agent or a workflow of its own ended.
