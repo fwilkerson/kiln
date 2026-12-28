@@ -13,8 +13,9 @@ jobs:
     # kiln runs on macOS only, where launchd and Rex are. Linux still compiles and tests what does not need them.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # It installs the tools of the lock files. The repository's settings allow this one commit of it, and no other action
       # but GitHub's own. To raise it, read what changed, and name the new commit here, in release.yml and in the settings.
+      # They also refuse any action that is named by a tag, since a tag can move.
       - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
       - run: mise run --locked check
