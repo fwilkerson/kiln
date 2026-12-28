@@ -10,5 +10,5 @@ import "embed"
 //
 //go:embed README.md CLAUDE.md docs all:.config all:plugin all:.claude/skills/kiln .kiln/kiln.json
 //go:embed *.json .oxlintrc.json .rumdl.toml go.mod go.sum lefthook.yml mise.lock mise.toml
-//go:embed internal/checks/workflow.d.ts internal/checks/repair/main.go
+//go:embed internal/checks/workflow.d.ts internal/checks/pre-push/journeys.go internal/checks/repair/main.go
 var All embed.FS

@@ -195,8 +195,8 @@ func TestStyleIsRepairedOnCommit(t *testing.T) {
 	}
 }
 
-// TestTagWaitsForItsJourneys checks that git pushes no release tag while a journey fails. All else goes out without
-// them.
+// TestTagWaitsForItsJourneys checks that git pushes no release tag while a journey fails with the kiln of that tag. The
+// remote holds the commit already. All else goes out without them.
 func TestTagWaitsForItsJourneys(t *testing.T) {
 	t.Parallel()
 	c := newClone(t)
@@ -207,15 +207,16 @@ func TestTagWaitsForItsJourneys(t *testing.T) {
 		t.Fatal("mise.toml holds no task for the journeys, so this test puts nothing in its place")
 	}
 
-	c.put(t, "mise.toml", strings.Replace(tasks, real, `run = "echo failed: a bug lands; false"`, 1))
+	c.put(t, "mise.toml", strings.Replace(tasks, real, `run = "sh -c 'echo a bug lands in $1; false' sh"`, 1))
 	c.run(t, "git", "init", "--quiet", "--bare", "there.git")
 	c.run(t, "git", "remote", "add", "origin", "there.git")
 	c.run(t, "git", "tag", "--no-sign", "-m", "a release", "v0.2.0")
 	c.run(t, "git", "tag", "--no-sign", "-m", "no release", "notes")
-	c.run(t, "git", "push", "origin", "main", "notes")
+	c.run(t, "git", "push", "--set-upstream", "origin", "main", "notes")
 
-	if said, err := c.try(t, "git", "push", "origin", "v0.2.0"); err == nil || !strings.Contains(said, "a bug lands") {
-		t.Errorf("the push gives %v, want it to stop and name the journey:\n%s", err, said)
+	want := "a bug lands in " + c.run(t, "git", "rev-parse", "v0.2.0")
+	if said, err := c.try(t, "git", "push", "origin", "v0.2.0"); err == nil || !strings.Contains(said, want) {
+		t.Errorf("the push gives %v, want it to stop and say %q:\n%s", err, want, said)
 	}
 }
 
@@ -389,8 +390,9 @@ func newClone(t *testing.T) clone {
 		}
 	}
 
-	for _, name := range []string{".oxlintrc.json", ".rumdl.toml", "go.mod", "go.sum", "internal/checks/repair/main.go",
-		"internal/checks/workflow.d.ts", "lefthook.yml", "mise.lock", "mise.toml", "tsconfig.json"} {
+	for _, name := range []string{".oxlintrc.json", ".rumdl.toml", "go.mod", "go.sum",
+		"internal/checks/pre-push/journeys.go", "internal/checks/repair/main.go", "internal/checks/workflow.d.ts",
+		"lefthook.yml", "mise.lock", "mise.toml", "tsconfig.json"} {
 		text, err := files.All.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
