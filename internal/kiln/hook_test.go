@@ -3,15 +3,18 @@ package kiln
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
+	"github.com/fwilkerson/kiln/plugin"
 )
 
 // TestALandingNeedsNoSession checks that a landing goes on, and its accept lasts, where a tab opens meanwhile and no
@@ -37,6 +40,39 @@ func TestALandingNeedsNoSession(t *testing.T) {
 
 	if j, err := r.Job(id); err != nil || j.State != Working || j.Accepted == nil {
 		t.Errorf("the job is %s, with the accept %v (%v), want it at work and still accepted", j.State, j.Accepted, err)
+	}
+}
+
+// TestDoneHasNewWorkReviewed checks that what a session does after kiln done told it of a changed report needs a review,
+// also where one saw work that the session has thrown away since.
+func TestDoneHasNewWorkReviewed(t *testing.T) {
+	t.Parallel()
+
+	r, id := shop(t, Config{Gate: []string{"true"}, Review: "/code-review", Rounds: 5}, "")
+	tree := r.Tree(id)
+
+	hears := func(e claudetest.Event) string {
+		var out bytes.Buffer
+		if err := r.Hook(t.Context(), id, strings.NewReader(e.String()), &out); err != nil {
+			t.Fatal(err)
+		}
+
+		return out.String()
+	}
+
+	commit(t, tree, fixed)
+	hears(claudetest.Uses("code-review"))
+	commit(t, r.Top, map[string]string{"bugs/gone.md": "# It is gone, and so is the menu\n"})
+	run(t, tree, "reset", "--quiet", "--hard", trunk)
+
+	if err := r.Done(t.Context(), id, "no bug"); err == nil || !strings.Contains(err.Error(), "have not read") {
+		t.Fatalf("kiln done says %v, want it to have the session read the report", err)
+	}
+
+	commit(t, tree, map[string]string{"menu.go": "package shop\n", "bugs/gone.md": ""})
+
+	if got := hears(claudetest.Stops("")); !strings.Contains(got, "/code-review") {
+		t.Errorf("kiln answers %q, want it to ask for a review", got)
 	}
 }
 
@@ -103,10 +139,70 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 		run(t, s.tree, "rebase", "--quiet", trunk)
 	}
 
+	// The session puts its work on the changed spec by itself, before kiln has it read that.
+	rebases := func(t *testing.T, s session) {
+		commit(t, s.main, map[string]string{spec: "# Checkout, with a menu\n"})
+		run(t, s.tree, "rebase", "--quiet", trunk)
+	}
+	cart := map[string]string{"cart.go": "package shop\n"}
+
 	for name, c := range map[string]struct {
 		does func(t *testing.T, s session)
 		owes bool
 	}{
+		"what the developer answers": {func(t *testing.T, s session) {
+			s.hears(claudetest.Answered("Small", "Yes, add a menu"))
+			commit(t, s.tree, menu)
+		}, true},
+		"an answer that asks for nothing": {func(_ *testing.T, s session) { s.hears(claudetest.Answered("No")) }, false},
+		"a repair for which kiln's own words became an answer": {func(t *testing.T, s session) {
+			s.hears(claudetest.Answered(voice + "the gate failed"))
+			commit(t, s.tree, menu)
+		}, false},
+		"what they ask for after a review of the same work": {func(t *testing.T, s session) {
+			s.hears(asked, reviewed)
+			commit(t, s.tree, menu)
+		}, true},
+		"what they ask for after such a review in the background": {func(t *testing.T, s session) {
+			s.hears(asked, claudetest.LaunchesSkill("code-review", "a1"), claudetest.Hears("a1", claudetest.Completed))
+			commit(t, s.tree, menu)
+		}, true},
+		"what they ask for after a review of what they asked before": {func(t *testing.T, s session) {
+			s.hears(asked)
+			commit(t, s.tree, cart)
+			s.hears(asked, reviewed)
+			commit(t, s.tree, menu)
+		}, true},
+		"a fix of what the review of new work found": {func(t *testing.T, s session) {
+			s.hears(asked)
+			commit(t, s.tree, cart)
+			s.hears(reviewed)
+			commit(t, s.tree, menu)
+		}, false},
+		"what is new in a spec that the session found by itself": {func(t *testing.T, s session) {
+			rebases(t, s)
+			commit(t, s.tree, menu)
+		}, true},
+		"the same, after a review that came before it": {func(t *testing.T, s session) {
+			rebases(t, s)
+			s.hears(reviewed)
+			commit(t, s.tree, menu)
+		}, true},
+		"the same, before the developer says something": {func(t *testing.T, s session) {
+			rebases(t, s)
+			commit(t, s.tree, menu)
+			s.hears(asked)
+		}, true},
+		"the same, with its review": {func(t *testing.T, s session) {
+			rebases(t, s)
+			commit(t, s.tree, menu)
+			s.hears(reviewed)
+			commit(t, s.tree, cart)
+		}, false},
+		"a fix, and a spec found with nothing new to build": {func(t *testing.T, s session) {
+			commit(t, s.tree, menu)
+			rebases(t, s)
+		}, false},
 		"what the developer asks for": {func(t *testing.T, s session) {
 			s.hears(asked)
 			commit(t, s.tree, menu)
@@ -185,6 +281,10 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 				for _, event := range events {
 					out.Reset()
 
+					if !hooked(t, event) {
+						continue
+					}
+
 					if err := r.Hook(t.Context(), id, strings.NewReader(event.String()), &out); err != nil {
 						t.Fatal(err)
 					}
@@ -210,7 +310,11 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 				}
 
 				run(t, s.tree, "clean", "--quiet", "--force")
-				s.hears(claudetest.Tries("code-review"), reviewed, stop)
+				got = s.hears(claudetest.Tries("code-review"), reviewed, stop)
+			}
+
+			if strings.Contains(got, "have not read") {
+				s.hears(stop) // with nothing more to build
 			}
 
 			if j, err := r.Job(id); err != nil || j.State != Landed {
@@ -430,4 +534,32 @@ func TestMain(m *testing.M) {
 	}
 
 	os.Exit(m.Run())
+}
+
+// hooked is whether the hooks of kiln's plugin ask Claude Code for an event.
+func hooked(t *testing.T, e claudetest.Event) bool {
+	t.Helper()
+
+	text, err := plugin.Files.ReadFile("hooks/hooks.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var asks struct {
+		Hooks map[string][]struct {
+			Matcher string `json:"matcher"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal(text, &asks); err != nil {
+		t.Fatal(err)
+	}
+
+	tool, _ := e["tool_name"].(string)
+	for _, h := range asks.Hooks[e["hook_event_name"].(string)] {
+		if h.Matcher == "" || slices.Contains(strings.Split(h.Matcher, "|"), tool) {
+			return true
+		}
+	}
+
+	return false
 }

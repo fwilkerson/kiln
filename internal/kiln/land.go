@@ -815,12 +815,7 @@ func (r *Repo) unread(ctx context.Context, j *Job, tip string, files []string) (
 		return verdict{}, err
 	}
 
-	from, err := git(ctx, r.Top, "merge-base", j.Lands, tip)
-	if err != nil {
-		return verdict{}, err
-	}
-
-	was, err := r.versions(ctx, from, files...)
+	_, was, err := r.forkVersions(ctx, j.Lands, tip, files)
 	if err != nil {
 		return verdict{}, err
 	}

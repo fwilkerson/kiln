@@ -110,9 +110,10 @@ then puts the commits on `main`, runs the gate, and, for a fix, runs the monitor
 the session, whose own worktree kiln never changes. No session's word stands in for any of these.
 
 What a session adds once you told it more, or once its spec or report changed, needs a review too, and one is enough for
-all of it. Fixes of what a review found need no other, and neither do repairs of what kiln sent back. kiln cannot tell
-these from what you asked for, so what a session commits after your words counts as new, until its turn ends with
-nothing added.
+all of it. An answer to a question of the session is such a word too. Fixes of what a review found need no other, and
+neither do repairs of what kiln sent back. kiln cannot tell these from what you asked for. So what a session commits
+after your words, or after its branch got the changed spec, counts as new, until a review has seen some of it or a turn
+ends with nothing added. A review of the work as it was before that does not count for what follows.
 
 Landing moves your local `main`, and updates its files if you have it checked out. kiln never pushes. The spec or the
 bug's report goes from `main` with the work, and the job is over. Its tab closes a minute later, unless you give the

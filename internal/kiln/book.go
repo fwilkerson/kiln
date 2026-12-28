@@ -55,7 +55,7 @@ type Event struct {
 }
 
 // Job is one piece of work, with a branch, a worktree and a session of its own. Only rules.go changes where it stands:
-// State, Reviewed, Rounds, Told, Lands, Held and Accepted.
+// State, Reviewed, Asked, Rounds, Told, Lands, Held and Accepted.
 type Job struct {
 	// ID names the job. Its branch is kiln/<ID>.
 	ID string `json:"id"`
@@ -89,6 +89,10 @@ type Job struct {
 	// back since a person spoke.
 	Reviewed *reviewScope `json:"reviewed,omitempty"`
 	Rounds   int          `json:"rounds,omitempty"`
+	// Asked is the session's last commit before it was last asked for something new, by a person or by a spec or a
+	// report that changed. It is "" once a turn ended with nothing new to review. A review that finds the work as it
+	// was then says nothing of what was asked for.
+	Asked string `json:"asked,omitempty"`
 	// Unheard holds the ID of each agent and workflow that the session has in the background, until it hears that this
 	// one ended. The value is nil for all but a review that will count. Until it is empty, the work is not judged.
 	Unheard map[string]*reviewScope `json:"unheard,omitempty"`
@@ -100,6 +104,9 @@ type Job struct {
 	// Settled marks the commit by which kiln or the job's own work took the job's [Job.Source] from main, as
 	// [Repo.removal] has it, or is "". Where another commit took the file, or none did, someone else withdrew it.
 	Settled string `json:"settled,omitempty"`
+	// Found holds the version of each spec and report that the session's branch got from main before kiln had it read
+	// that one.
+	Found map[string]string `json:"found,omitempty"`
 	// Work is the session's last commit in the work that last passed the gate. Moved is that work on Base, which main
 	// held then. Passed is what passed, and only kiln's deletion of the spec sets it apart from Moved.
 	Work   string `json:"work,omitempty"`
@@ -182,11 +189,11 @@ type journal struct {
 	read   int64 // bytes
 }
 
-// reviewScope is what a review of a job's work covers, whether it ended or still runs. At first, that is also all that
-// the session does later, such as to fix what the review found.
+// reviewScope is what a review of a job's work covers, whether it ended or still runs. That is also all that the
+// session does later, such as to fix what the review found, unless some of what it was asked for may be missing.
 type reviewScope struct {
-	// Until is the session's last commit before it was asked for more, by a person or by a spec that changed. The
-	// review covers nothing after that. It is "" while nobody asked.
+	// Until is the last commit that the review covers, or "" while it covers all that follows. It is the session's last
+	// one before it was asked for more, or the one that the review saw, where the work was still as when it was asked.
 	Until string `json:"until,omitempty"`
 }
 

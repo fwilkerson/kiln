@@ -183,7 +183,7 @@ esac`)
 				time.Sleep(100 * time.Millisecond)
 
 				heard <- r.update(t.Context(), func(b *book) error {
-					b.applySessionEvent(b.Jobs[id], claude.Event{Kind: claude.Told, Words: "euros"}, false, "")
+					b.applySessionEvent(b.Jobs[id], claude.Event{Kind: claude.Told, Words: []string{"euros"}}, nil, "")
 					return nil
 				})
 			}()

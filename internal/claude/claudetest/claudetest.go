@@ -57,6 +57,16 @@ func (e Event) with(key string, value any) Event {
 	return e
 }
 
+// Answered is the event of a session that got answers to what it asked with the AskUserQuestion tool.
+func Answered(answers ...string) Event {
+	all := map[string]string{}
+	for i, answer := range answers {
+		all[fmt.Sprintf("Question %d?", i+1)] = answer
+	}
+
+	return used("AskUserQuestion", map[string]any{"answers": all})
+}
+
 // Answers draws the answers to a question, with the first one marked.
 func Answers(texts ...string) string {
 	var all strings.Builder

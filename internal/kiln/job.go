@@ -215,10 +215,15 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 		unlock()
 
 		if errors.Is(err, errUnread) {
+			head, err := r.head(ctx, id)
+			if err != nil {
+				return err
+			}
+
 			return errors.Join(errors.New(reread("git rebase main", j.Source())), r.update(ctx, func(b *book) error {
 				j, err := b.job(id)
 				if err == nil {
-					j.Read[j.Source()] = read
+					j.hasToRead(map[string]string{j.Source(): read}, head)
 				}
 
 				return err
@@ -1009,8 +1014,9 @@ func askReview(c Config, base string, j Job) string {
 	return fmt.Sprintf("Once your work is committed, run the skill `%s` on it with the args `%s`. The developer asks "+
 		"for this review in .kiln/kiln.json. Fix what it finds, unless you know that a finding is wrong or not "+
 		"worth a change, and commit.\n\nThe same holds for what you commit later because the developer asks for more, "+
-		"or because the spec or the report changed: once all of that is committed, have what is new reviewed, in "+
-		"one review. Fixes of what a review found need no other, and neither do repairs of what kiln sends back, "+
+		"also by an answer, or because the spec or the report changed: once all of that is committed, have what is "+
+		"new reviewed, in one review. Fixes of what a review found need no other, and neither do repairs of what kiln "+
+		"sends back, "+
 		"unless the developer said more before you committed them.",
 		skill, args)
 }

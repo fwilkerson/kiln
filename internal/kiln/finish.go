@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -197,13 +198,20 @@ func (r *Repo) finish(ctx context.Context, id, said string) (tell string, err er
 		}
 	}
 
-	work, v, err := r.judge(ctx, j)
+	var (
+		work string
+		v    verdict
+	)
+	if err = r.noteFoundVersions(ctx, j); err == nil {
+		work, v, err = r.judge(ctx, j)
+	}
+
 	if err != nil {
 		v = verdict{state: Stuck, note: quoted("kiln could not go on with its work", err)}
 	}
 
 	if err != nil || work == "" {
-		head, err := git(ctx, r.Tree(id), "rev-parse", "HEAD")
+		head, err := r.head(ctx, id)
 		if err != nil {
 			return "", err
 		}
@@ -228,6 +236,76 @@ func (r *Repo) finish(ctx context.Context, id, said string) (tell string, err er
 	}
 
 	return r.bring(ctx, id)
+}
+
+// forkVersions names what each of some files held where the work up to a commit left main, which is the commit fork.
+func (r *Repo) forkVersions(ctx context.Context, work, main string, files []string) (fork string,
+	was map[string]string, err error,
+) {
+	if fork, err = git(ctx, r.Top, "merge-base", work, main); err != nil {
+		return "", nil, err
+	}
+
+	was, err = r.versions(ctx, fork, files...)
+
+	return fork, was, err
+}
+
+// foundVersions are the versions of the specs and reports that a job's work settles, where the session's branch got
+// them from main and kiln did not have it read them. before is the session's last commit without them. Where git no
+// longer knows that, it is what the work started from, so all of the work counts as new.
+func (r *Repo) foundVersions(ctx context.Context, j *Job) (found map[string]string, before string, err error) {
+	work, err := r.head(ctx, j.ID)
+	if err != nil {
+		return nil, "", err
+	}
+
+	from, err := r.since(ctx, j, work, trunkRef)
+	if err != nil {
+		return nil, "", err
+	}
+
+	files, err := r.settled(ctx, j, from, work)
+	if err != nil || len(files) == 0 {
+		return nil, "", err
+	}
+
+	fork, found, err := r.forkVersions(ctx, work, trunkRef, files)
+	if err != nil {
+		return nil, "", err
+	}
+
+	maps.DeleteFunc(found, func(file, is string) bool { return is == j.Read[file] || is == j.Found[file] })
+
+	if len(found) == 0 {
+		return nil, "", nil
+	}
+
+	// The log of the worktree, and not of the branch, which the session may have renamed.
+	tips, err := git(ctx, r.Tree(j.ID), "log", "--walk-reflogs", "--format=%H", "HEAD")
+	if err != nil {
+		return nil, "", err
+	}
+
+	for tip := range strings.FieldsSeq(tips) {
+		_, had, err := r.forkVersions(ctx, tip, trunkRef, slices.Collect(maps.Keys(found)))
+		if err != nil {
+			continue // it shares nothing with main
+		}
+
+		maps.DeleteFunc(had, func(file, was string) bool { return was != found[file] })
+
+		if len(had) == 0 {
+			return found, tip, nil
+		}
+	}
+
+	return found, fork, nil
+}
+
+// head is the last commit in a job's worktree. The session may have left its branch, or renamed it.
+func (r *Repo) head(ctx context.Context, id string) (string, error) {
+	return git(ctx, r.Tree(id), "rev-parse", "HEAD")
 }
 
 // judge looks at what a session left in its worktree, and changes nothing there. work is the commit that is to land.
@@ -274,6 +352,24 @@ func (r *Repo) judge(ctx context.Context, j *Job) (work string, v verdict, err e
 // left lists what a job's worktree holds that is not committed. The developer's git may be set to hide new files.
 func (r *Repo) left(ctx context.Context, id string) (string, error) {
 	return git(ctx, r.Tree(id), "status", "--porcelain", "--untracked-files=normal")
+}
+
+// noteFoundVersions notes what [Repo.foundVersions] returns, in the book and in j.
+func (r *Repo) noteFoundVersions(ctx context.Context, j *Job) error {
+	found, before, err := r.foundVersions(ctx, j)
+	if err != nil || len(found) == 0 {
+		return err
+	}
+
+	return r.update(ctx, func(b *book) error {
+		is, err := b.job(j.ID)
+		if err == nil {
+			is.foundVersions(found, before)
+			*j = *is
+		}
+
+		return err
+	})
 }
 
 // recheck says what the monitor's check still finds in a job's work, or "".

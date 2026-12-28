@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"encoding/json"
 	"io"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -38,8 +40,8 @@ type Event struct {
 
 	// New is whether a session Started with nothing said yet, and Keeps whether what it ran in the background goes on.
 	New, Keeps bool
-	// Words are what a session was Told.
-	Words string
+	// Words are what a session was Told: a message, or the answer to each part of a question of its own.
+	Words []string
 	// Skill is the skill that a session Tries or Used, or "" for another tool.
 	Skill string
 	// Task is the work in the background that a session Heard of, or began with the tool it Used. It is "" for none.
@@ -60,7 +62,7 @@ type Kind int
 const (
 	Other   Kind = iota
 	Started      // the session started, or goes on in a new process or a shorter context
-	Told         // it got words, from a person or from kiln
+	Told         // it got words, from a person or from kiln, also as the answer to a question
 	Heard        // it heard that work of its own in the background ended
 	Tries        // it is about to use a skill
 	Used         // it used a tool
@@ -98,6 +100,8 @@ type hookEvent struct {
 		Agent      string `json:"agentId"`
 		Resumed    string `json:"resumedAgentId"` // the agent that had ended, and goes on by a message
 		Workflow   string `json:"taskId"`
+		// Answers holds the answer to each part of a question, by that part.
+		Answers map[string]string `json:"answers"`
 	} `json:"tool_response"`
 	Said  string `json:"last_assistant_message"`
 	Tasks []struct {
@@ -165,7 +169,7 @@ func Hear(in io.Reader) (Event, error) {
 		e.Kind, e.New, e.Keeps = Started, h.Source == "startup", h.Source == "compact"
 	case "UserPromptSubmit":
 		if !strings.HasPrefix(h.Prompt, notified) {
-			e.Kind, e.Words = Told, h.Prompt
+			e.Kind, e.Words = Told, []string{h.Prompt}
 			break
 		}
 
@@ -176,6 +180,11 @@ func Hear(in io.Reader) (Event, error) {
 	case "PreToolUse":
 		e.Kind, e.Skill = Tries, h.skill()
 	case "PostToolUse":
+		if h.Tool == "AskUserQuestion" { // no UserPromptSubmit tells of an answer
+			e.Kind, e.Words = Told, slices.Collect(maps.Values(h.Result.Answers))
+			break
+		}
+
 		e.Kind, e.Skill, e.Task = Used, h.skill(), h.Result.Resumed
 		if h.Result.Background || h.Result.Status == "async_launched" {
 			e.Task = cmp.Or(h.Result.Workflow, h.Result.Agent)

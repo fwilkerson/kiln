@@ -35,8 +35,8 @@ var (
 
 	// the work is refused, and the session is told what to do
 	onRefusal = fate{stays, ends, stays, stays, stays}
-	// the same, where it is to read a spec or a report that changed. What it does from then on may be what is new there
-	onNewVersion = fate{stays, ends, stays, closes, stays}
+	// the session gets a spec or a report that changed. What it does from then on may be what is new there
+	onNewVersion = fate{stays, stays, stays, closes, stays}
 	// the work comes to main just as a person says more, which has ended the accept and the landing
 	onLateLanding = fate{stays, stays, ends, ends, stays}
 	// nothing is left to land, so what the session does next is new work
@@ -61,7 +61,8 @@ type fate struct {
 	landing part // Lands
 	held    part // Held, the change that the job waits with
 	review  part // Reviewed, and each review that still runs, as [reviewScope] has it. Once it ends, neither counts.
-	tries   part // Rounds, Told and Reopened. Once they end, kiln counts from 0 again.
+	//                Asked begins as it closes, and ends as it resumes.
+	tries part // Rounds, Told and Reopened. Once they end, kiln counts from 0 again.
 }
 
 // part says what becomes of a part of a job.
@@ -96,10 +97,12 @@ func (j *Job) applyFate(f fate, work string, held *guarded) {
 			j.Unheard[task] = nil
 		}
 	case resumes:
+		j.Asked = ""
 		if j.Reviewed != nil {
 			j.Reviewed.Until = ""
 		}
 	case closes:
+		j.Asked = work
 		j.Reviewed.close(work)
 
 		for _, v := range j.Unheard {
@@ -119,6 +122,19 @@ func (j *Job) carryAcceptTo(g guarded) {
 	if j.accepted() {
 		j.Accepted = &g
 	}
+}
+
+// foundVersions notes that the session's branch got versions of specs and reports that kiln did not have it read. work
+// is its last commit before that. The session may have built what is new there since.
+func (j *Job) foundVersions(versions map[string]string, work string) {
+	j.applyFate(onNewVersion, work, nil)
+	j.Found = with(j.Found, versions)
+}
+
+// hasToRead notes that kiln has the session read versions of specs and reports. work is its last commit before that.
+func (j *Job) hasToRead(versions map[string]string, work string) {
+	j.applyFate(onNewVersion, work, nil)
+	j.Read = with(j.Read, versions)
 }
 
 // landing is whether work of the job is on its way to main.
@@ -159,16 +175,12 @@ func (j *Job) noteTold(told string) bool {
 	return true
 }
 
-// ranSkill notes that the session ran a skill, in the background where it names a task. review is whether that was a
-// review of the job's work. One in the background counts only once the session hears that it completed.
-func (j *Job) ranSkill(task string, review bool) {
-	var v *reviewScope
-	if review {
-		v = &reviewScope{}
-	}
-
+// ranSkill notes that the session ran a skill, in the background where it names a task. review is what that covers of
+// the job's work, or nil where it was no review. One in the background counts only once the session hears that it
+// completed.
+func (j *Job) ranSkill(task string, review *reviewScope) {
 	if task == "" {
-		j.Reviewed = cmp.Or(v, j.Reviewed)
+		j.Reviewed = cmp.Or(review, j.Reviewed)
 		return
 	}
 
@@ -176,7 +188,7 @@ func (j *Job) ranSkill(task string, review bool) {
 		j.Unheard = map[string]*reviewScope{}
 	}
 
-	j.Unheard[task] = cmp.Or(v, j.Unheard[task])
+	j.Unheard[task] = cmp.Or(review, j.Unheard[task])
 }
 
 // recordBackgroundTaskEnded notes that the session heard how an agent or a workflow that it ran in the background
@@ -254,21 +266,16 @@ func (b *book) decided(j *Job, v verdict, at string, prompts int, lands bool, ro
 	// A session that heard this before, and committed nothing since, will not do it. The developer has to step in.
 	told := fmt.Sprintf("%s %v at %s", v.note, v.read, at)
 	if v.tell != "" && j.Rounds < rounds && j.Told != told {
+		j.applyFate(onRefusal, "", nil)
+
 		if len(v.read) > 0 {
-			j.applyFate(onNewVersion, at, nil)
-		} else {
-			j.applyFate(onRefusal, "", nil)
+			j.hasToRead(v.read, at)
 		}
 
 		b.wake(j)
 
 		j.Told = told
 		j.Rounds++
-		if j.Read == nil {
-			j.Read = map[string]string{}
-		}
-
-		maps.Copy(j.Read, v.read)
 		j.Note, j.Said, j.Changed = v.note, "", time.Now()
 		b.log(j.event(Refused, v.note))
 
@@ -421,4 +428,15 @@ func applyPart[T any](p part, is *T, first T) {
 	case begins:
 		*is = first
 	}
+}
+
+// with adds versions of files to those that a job has.
+func with(has, versions map[string]string) map[string]string {
+	if has == nil {
+		has = map[string]string{}
+	}
+
+	maps.Copy(has, versions)
+
+	return has
 }

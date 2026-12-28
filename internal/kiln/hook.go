@@ -131,15 +131,28 @@ func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answ
 		return r.early(ctx, b.Jobs[id], e)
 	}
 
-	review, err := r.reviewed(ctx, b.Jobs[id], e)
+	reviews, err := r.reviewed(ctx, b.Jobs[id], e)
 	if err != nil {
 		return claude.Answer{}, err
 	}
 
-	var work string
-	if e.Kind == claude.Told {
-		// The session may have left its branch, or renamed it.
-		if work, err = git(ctx, r.Tree(id), "rev-parse", "HEAD"); err != nil {
+	var (
+		work   string
+		review *reviewScope
+	)
+
+	if reviews || e.Kind == claude.Told {
+		if work, err = r.head(ctx, id); err != nil {
+			return claude.Answer{}, err
+		}
+
+		if err := r.noteFoundVersions(ctx, b.Jobs[id]); err != nil {
+			return claude.Answer{}, err
+		}
+	}
+
+	if reviews {
+		if review, err = r.scope(ctx, b.Jobs[id], work); err != nil {
 			return claude.Answer{}, err
 		}
 	}
@@ -171,6 +184,21 @@ func (r *Repo) reviewed(ctx context.Context, j *Job, e claude.Event) (bool, erro
 	}
 
 	return r.news(ctx, j, ref(j.ID))
+}
+
+// scope is what a review covers that starts on a job's work up to a commit. Where the work is still as it was when the
+// session was last asked for something, what it does next may be just that.
+func (r *Repo) scope(ctx context.Context, j *Job, work string) (*reviewScope, error) {
+	if j.Asked == "" {
+		return &reviewScope{}, nil
+	}
+
+	changed, err := r.hasChangedSince(ctx, work, j.Asked)
+	if err != nil || changed {
+		return &reviewScope{}, err
+	}
+
+	return &reviewScope{Until: work}, nil
 }
 
 // still has a session end the commands that it no longer needs, since kiln judges its work only once none runs. A
@@ -262,16 +290,20 @@ func (r *Repo) whySessionDidNotStart(said string) string {
 // applySessionEvent changes a job by what Claude Code reports of its session: that it started or closed, was told
 // something, ran a skill, heard from an agent, or failed. That may change whether the job's work lands. A message from
 // a person, and not from kiln, calls off a landing and takes back the developer's accept. A review that completed
-// counts for the job. review is whether the event is of a review of the job's work. work matters only for a message: it
-// is the session's last commit as that came, and what a person asks for after it needs a new review.
-func (b *book) applySessionEvent(j *Job, e claude.Event, review bool, work string) {
+// counts for the job. review is what a review of the job's work covers, or nil where the event is of none. work matters
+// only for a message: it is the session's last commit as that came, and what a person asks for after it needs a new
+// review.
+func (b *book) applySessionEvent(j *Job, e claude.Event, review *reviewScope, work string) {
 	switch e.Kind {
 	case claude.Started:
 		j.startsAnew(e.Session, e.Keeps)
 	case claude.Heard:
 		j.recordBackgroundTaskEnded(e.Task, e.Completed)
 	case claude.Told:
-		b.spoke(j, !strings.HasPrefix(e.Words, voice), work)
+		kilns := len(e.Words) > 0 && !slices.ContainsFunc(e.Words, func(words string) bool {
+			return !strings.HasPrefix(words, voice)
+		})
+		b.spoke(j, !kilns, work)
 	case claude.Used:
 		j.ranSkill(e.Task, review)
 	case claude.Failed:
