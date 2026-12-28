@@ -166,7 +166,7 @@ func (r *Repo) reviewed(ctx context.Context, j *job.Facts, e claude.Event) (bool
 		return false, err
 	}
 
-	return r.news(ctx, j, ref(j.ID))
+	return r.news(ctx, j, job.Branch(j.ID))
 }
 
 // scope is what a review covers that starts on a job's work up to a commit. One that finds only what another covers

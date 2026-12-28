@@ -11,7 +11,7 @@
 //	its tab       Opens, Opened, Reopened, LeftWork, WordsArrived
 //
 // [Facts] is a copy of where a job stands. It tells whom the job waits for in [Facts.Needs], and whether work may land
-// in [Facts.MayLand].
+// in [Facts.MayLand]. Its ID names its [Branch] and its [Worktree].
 //
 // Work lands without a word where the developer has nothing to see in it, and else once they accept it. An accept
 // covers just the [Change] that they saw. It lasts while the session repairs that work, and ends as a person says more
@@ -22,6 +22,7 @@ package job
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -42,8 +43,15 @@ const (
 // SaidMore is why accepted work did not land, until the session ends its turn.
 const SaidMore = "you told its session more, so what you accepted did not land"
 
+// worktrees holds the worktree of each job. It lies in the repository, since Claude Code trusts what the developer
+// trusted.
+const worktrees = ".kiln/work"
+
 // reopens is how often kiln goes on with a session whose tab closed before it waits for the developer.
 const reopens = 3
+
+// ErrDropped is why nothing comes of what is asked of a job, or by its session, until kiln has taken it away.
+var ErrDropped = errors.New("the job was dropped, and kiln is taking it away")
 
 // Job is one piece of work. Only the methods here change it, each as something happens to the job. The caller says so
 // while nobody else can change the job. So words that a person says just as a turn or a landing ends come before that
@@ -490,3 +498,10 @@ func (j *Job) wake() {
 		j.to(Working, "", "")
 	}
 }
+
+// Branch is the full name of a job's branch, which no tag can stand in for.
+func Branch(id string) string { return "refs/heads/kiln/" + id }
+
+// Worktree is the folder of a job's worktree, from the top of the repository. A checkout of kiln's own lies beside them
+// under a name that no job has, such as .gate.
+func Worktree(id string) string { return worktrees + "/" + id }

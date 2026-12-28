@@ -24,8 +24,6 @@ import (
 
 const (
 	specs = ".kiln/specs"
-	// work holds each job's worktree. It lies in the repository, since Claude Code trusts what the developer trusted.
-	work = ".kiln/work"
 	// reports holds a file for each bug that somebody filed.
 	reports = "bugs"
 	// settles is how long a landed job's tab stays open, for whoever is reading it. A job that is just starting has no
@@ -48,9 +46,6 @@ var unsafe = regexp.MustCompile(`[^a-z0-9]+`)
 
 // errToLand is why a session cannot end its job as done.
 var errToLand = errors.New("this worktree holds work to land. Commit it, and end your turn")
-
-// errDropped is why nothing comes of what is asked of a job, or by its session, until kiln has taken it away.
-var errDropped = errors.New("the job was dropped, and kiln is taking it away")
 
 // errUnread is why kiln does not delete a file that main holds in another version than the session read.
 var errUnread = errors.New("its session has not read what main holds")
@@ -146,7 +141,7 @@ func (r *Repo) Build(ctx context.Context, spec string) (*job.Facts, error) {
 	}
 
 	if j, _ := b.Facts(spec); j != nil && j.Spec && j.Read[file] != now {
-		if err := r.Say(ctx, spec, reread(r.rebase(ctx, j, ref(spec)), file)); err != nil {
+		if err := r.Say(ctx, spec, reread(r.rebase(ctx, j, job.Branch(spec)), file)); err != nil {
 			return j, fmt.Errorf("main holds the changed spec, and its session has not heard of it: %w", err)
 		}
 
@@ -181,7 +176,7 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 	}
 
 	if j.State == job.Dropped {
-		return errDropped
+		return job.ErrDropped
 	}
 
 	left, ahead, err := r.unlanded(ctx, j)
@@ -380,7 +375,7 @@ func (r *Repo) Settle(ctx context.Context) error {
 }
 
 // Tree is the job's worktree.
-func (r *Repo) Tree(id string) string { return filepath.Join(r.Top, work, id) }
+func (r *Repo) Tree(id string) string { return r.worktree(id).Dir }
 
 // approve commits a spec as the main checkout holds it, unless main holds that.
 func (r *Repo) approve(ctx context.Context, spec, file string) error {
@@ -513,7 +508,7 @@ func (r *Repo) endLocked(ctx context.Context, id string) error {
 		return err
 	}
 
-	if err := r.git.Forget(ctx, ref(id), kept(id)); err != nil {
+	if err := r.git.Forget(ctx, job.Branch(id), kept(id)); err != nil {
 		return err
 	}
 
@@ -571,7 +566,7 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 	}
 
 	if kept.State == job.Dropped {
-		return errDropped
+		return job.ErrDropped
 	}
 
 	if here, err := rex.Here(ctx, kept.Block); err != nil {
@@ -586,7 +581,7 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 		return claude.Say(ctx, r.rex, j.Block, words)
 	}
 
-	if err := r.worktree(j.ID).CheckOut(ctx, ref(j.ID)); err != nil {
+	if err := r.worktree(j.ID).CheckOut(ctx, job.Branch(j.ID)); err != nil {
 		return err
 	}
 
@@ -748,7 +743,7 @@ func (r *Repo) say(ctx context.Context, id, words string,
 	}
 
 	if j.State == job.Dropped {
-		return errDropped
+		return job.ErrDropped
 	}
 
 	limit := goesOn
@@ -884,7 +879,7 @@ func (r *Repo) vacate(ctx context.Context) error {
 }
 
 // worktree is what git does in a job's worktree, or in a checkout of kiln's own that has an ID like one.
-func (r *Repo) worktree(id string) git.Worktree { return r.git.Worktree(r.Tree(id)) }
+func (r *Repo) worktree(id string) git.Worktree { return r.git.Worktree(job.Worktree(id)) }
 
 // arrived is whether a job that the developer accepted has landed. now is the job at the moment, or nil. The error says
 // why its work did not land.
@@ -971,9 +966,6 @@ func leave(b *book.Book, j *job.Facts) {
 		w.Told = slices.DeleteFunc(w.Told, func(item string) bool { return item == j.Item })
 	}
 }
-
-// ref is the full name of a job's branch, which no tag can stand in for.
-func ref(id string) string { return "refs/heads/kiln/" + id }
 
 // reread tells a session of specs and reports that main holds in a version it has not read. The session may have
 // deleted them in its worktree. rebase is the command by which it puts its work on main.

@@ -17,7 +17,7 @@ import (
 // astray says what the session has to do where its worktree is not on the job's branch, or "". Only that branch lands.
 func (r *Repo) astray(ctx context.Context, id string) (tell string, err error) {
 	tree := r.worktree(id)
-	if tree.Branch(ctx) == ref(id) {
+	if tree.Branch(ctx) == job.Branch(id) {
 		return "", nil
 	}
 
@@ -357,7 +357,7 @@ func (r *Repo) unlanded(ctx context.Context, j *job.Facts) (left, ahead string, 
 		return "", "", err
 	}
 
-	tip, err := r.git.BranchTip(ctx, ref(j.ID))
+	tip, err := r.git.BranchTip(ctx, job.Branch(j.ID))
 	if err != nil {
 		return "", "", err
 	}

@@ -332,8 +332,8 @@ func TestSettleDoesNotWait(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	lock := filepath.Join(r.Top, ".git", ref(id)+".lock")
-	put(t, r.Top, ".git/"+ref(id)+".lock", "")
+	lock := filepath.Join(r.Top, ".git", job.Branch(id)+".lock")
+	put(t, r.Top, ".git/"+job.Branch(id)+".lock", "")
 
 	ctx, cancel := context.WithTimeout(t.Context(), aWait)
 	defer cancel()

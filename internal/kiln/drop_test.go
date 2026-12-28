@@ -109,7 +109,7 @@ esac`)
 				t.Errorf("the jobs are %v, and the worktree is there: %t, want neither", b.Jobs(), r.worktree(id).Exists())
 			}
 
-			if _, err := runGit(t.Context(), r.Top, "rev-parse", "--verify", ref(id)); err == nil {
+			if _, err := runGit(t.Context(), r.Top, "rev-parse", "--verify", job.Branch(id)); err == nil {
 				t.Error("the branch is still there")
 			}
 
@@ -145,12 +145,12 @@ func TestADroppedJobDoesNothingMore(t *testing.T) {
 	r, id := repoWithJob(t)
 	change(t, r, id, func(j *job.Facts) { j.State = job.Dropped })
 
-	if err := r.Say(t.Context(), id, "Go on."); !errors.Is(err, errDropped) {
-		t.Errorf("words to it give %v, want %v", err, errDropped)
+	if err := r.Say(t.Context(), id, "Go on."); !errors.Is(err, job.ErrDropped) {
+		t.Errorf("words to it give %v, want %v", err, job.ErrDropped)
 	}
 
-	if err := r.Done(t.Context(), id, "no bug"); !errors.Is(err, errDropped) {
-		t.Errorf("kiln done gives %v, want %v", err, errDropped)
+	if err := r.Done(t.Context(), id, "no bug"); !errors.Is(err, job.ErrDropped) {
+		t.Errorf("kiln done gives %v, want %v", err, job.ErrDropped)
 	}
 
 	if _, err := r.git.MainFile(t.Context(), "bugs/gone.md"); err != nil {

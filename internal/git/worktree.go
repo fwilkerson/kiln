@@ -38,8 +38,10 @@ func (r *Repo) HasFolder(ctx context.Context, dir string) bool {
 	return common == r.Dir
 }
 
-// Worktree is the worktree in a folder.
-func (r *Repo) Worktree(dir string) Worktree { return Worktree{Dir: dir, repo: r} }
+// Worktree is the worktree in a folder, which is named from the top of the repository.
+func (r *Repo) Worktree(folder string) Worktree {
+	return Worktree{Dir: filepath.Join(r.Top, folder), repo: r}
+}
 
 // Branch is the branch that is checked out, or "" for none.
 func (w Worktree) Branch(ctx context.Context) string {
