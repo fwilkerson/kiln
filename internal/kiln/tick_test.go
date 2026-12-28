@@ -17,6 +17,29 @@ import (
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
+// TestAlikeItemsEachGetAJob checks that a look starts on each item it finds, though two of them make the same name.
+func TestAlikeItemsEachGetAJob(t *testing.T) {
+	r, _ := repoWithJob(t)
+	config(t, r, settings.Config{Gate: []string{"true"}})
+	rextest.Fake(t, `case "$1" in new | run) echo '{"block_ids":["block:new"]}' ;; esac`)
+
+	m := settings.Monitor{Name: "lint", Check: "echo a.go; echo a/go", Sessions: 2, Lines: true}
+	if now, err := r.look(t.Context(), m); err != nil {
+		t.Fatalf("the look ends with %v, and the board shows %s: %s", err, now.What, now.Note)
+	}
+
+	b, err := r.read()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for id, item := range map[string]string{"lint-a-go": "a.go", "lint-a-go-2": "a/go"} {
+		if j := b.Jobs[id]; j == nil || j.Facts().Item != item {
+			t.Errorf("no job %s works on %s", id, item)
+		}
+	}
+}
+
 // TestDoneDuringLook checks that a monitor leaves alone what a session found nothing to do for while its check ran.
 func TestDoneDuringLook(t *testing.T) {
 	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")

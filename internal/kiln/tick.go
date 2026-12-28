@@ -243,12 +243,15 @@ func (r *Repo) look(ctx context.Context, m settings.Monitor) (Watch, error) {
 		return now, err
 	}
 
-	taken := func(id string) bool { return b.Jobs[id] != nil }
+	var told, given []string // given are the jobs of this look, where two items may make the same name
 
-	var told []string
+	taken := func(id string) bool { return b.Jobs[id] != nil || slices.Contains(given, id) }
 
 	for _, item := range next {
-		if _, err := r.start(ctx, taskFor(m, item, taken), m.Review); err != nil {
+		task := taskFor(m, item, taken)
+		given = append(given, task.ID)
+
+		if _, err := r.start(ctx, task, m.Review); err != nil {
 			on := cmp.Or(summary([]string{item}), m.Name)
 			failed = errors.Join(failed, fmt.Errorf("no session could start on %s: %w", on, err))
 			now.What, now.Note = Broken, failed.Error()
