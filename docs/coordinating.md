@@ -59,6 +59,10 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
 - `internal/kiln` is taken apart into the packages that `ARCHITECTURE.md` names. All have moved but `book`, which is at
   work, and `landing`. A fresh agent vets the draft of `landing` before it is built, as one did for `job`. Start nothing
   else in `internal/kiln` meanwhile. Before each move, look for calls that would go the wrong way. (2026-12-28)
+- The developer suspects that kiln's locks hide states of a job, and wants to see what `book` finds on their order.
+  Where code asks a lock about a job, as `busy` does, a state may be missing. The book would then say what has to
+  happen, and the lock only that a kiln which is alive is at it, as with a landing now. Settle this in the draft of
+  `landing`, and see there whether the lock of an accept can go. (2026-12-28)
 - The code of `launchd` ran only against a stand-in so far. After the next install, see `kiln off` and `kiln on` work
   with the real one. (2026-12-28)
 - Once all have moved, one job reviews the architecture as a whole, and may refactor as needed. The developer asked for
