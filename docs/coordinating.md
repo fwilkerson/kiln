@@ -24,6 +24,10 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
   servers of their own, and those are approved. (2026-12-27)
 - **On hold:** a skill for coordinators. First see whether what kiln prints is enough. (2026-12-27)
 - **Later:** rules in a project's config that let agents accept some work. (2026-12-27)
+- **Later:** a monitor for the GitHub Actions that a workflow pins to a commit, as `deps-go` is for Go modules. Without
+  it, a pin gets old unseen, fixes for security included. It waits the same 7 days. The version stands in a comment
+  behind the commit. kiln's repository settings name the commit too, which a session may be unable to change.
+  (2026-12-27, told to jig's coordinator)
 
 ## Learned by coordinators
 
