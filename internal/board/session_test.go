@@ -20,9 +20,10 @@ type heard struct {
 	Repo
 
 	calls  *[]string
-	fails  error  // what Press returns
-	deaf   error  // what Say returns
-	screen string // what each session shows
+	saw    *[]string // the text that Reply gets, unless it is nil
+	fails  error     // what Press returns
+	deaf   error     // what Reply returns
+	screen string    // what each session shows
 }
 
 // TestKeysReachASession checks what each key does to a session, and that no key ends one that kiln did not start.
@@ -201,6 +202,9 @@ func TestWordsFollowTheKeyBeforeThem(t *testing.T) {
 			{Text: "m"}, {Text: "y"}, {Code: tea.KeyEnter}} {
 			next, _ := d.Update(tea.KeyPressMsg(k))
 			d.model = next.(model)
+			if k.Text == "j" {
+				d.read() // or beta would ask what nobody read
+			}
 		}
 
 		next, _ := d.Update(d.first(d.sending[0].to.key)())
@@ -246,7 +250,11 @@ func (h heard) Press(_ context.Context, session, key string, asked rex.Status, _
 	return h.fails
 }
 
-func (h heard) Say(_ context.Context, session, words string) error {
+func (h heard) Reply(_ context.Context, session, words string, _ rex.Status, saw string) error {
+	if h.saw != nil {
+		*h.saw = append(*h.saw, saw)
+	}
+
 	*h.calls = append(*h.calls, "say "+session+" "+words)
 	return h.deaf
 }

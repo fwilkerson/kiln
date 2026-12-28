@@ -247,6 +247,47 @@ esac`)
 	}
 }
 
+// TestReplyAnswersOnlyWhatWasRead checks that words from the board answer no question that came up after the board
+// looked. Where the developer led on from what they saw, only the status tells.
+func TestReplyAnswersOnlyWhatWasRead(t *testing.T) {
+	r, _ := repoWithJob(t)
+	asked := rex.Status{State: rex.Blocked, Kind: rex.Question, Says: "Which size?"}
+	works := rex.Status{State: rex.Working}
+	size, color := claudetest.Question("Which size?", "One", "Two"), claudetest.Question("Which color?", "Red", "Blue")
+	for _, c := range []struct {
+		name   string
+		asked  rex.Status
+		saw    string
+		screen string
+		sent   bool
+	}{
+		{"what was read", asked, size, size, true},
+		{"a question that came up", works, claudetest.Input(""), size, false},
+		{"another question", rex.Status{State: rex.Blocked, Kind: rex.Question, Says: "Why?"}, "", size, false},
+		{"another part", asked, size, color, false},
+		{"the part that a key led to", asked, "", color, true},
+		{"a question whose text was not there yet", asked, claudetest.Input(""), size, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			log := rextest.Fake(t, `case "$1" in
+all) echo '`+tabThat(`"state":"blocked","kind":"question","msg":"Which size?"`)+`' ;;
+screen) [ ! -e "$0.sent" ] && printf %s '`+c.screen+`' ;;
+send) : >"$0.sent" ;;
+esac`)
+			err := r.Reply(t.Context(), "block:1", "three", c.asked, c.saw)
+			ran, readErr := os.ReadFile(log)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+
+			// The stand-in shows nothing after that, so Reply ends with an error in any case.
+			if sent := strings.Contains(string(ran), "send -s block:1 "); sent != c.sent {
+				t.Errorf("the words were sent: %t (%v), want %t", sent, err, c.sent)
+			}
+		})
+	}
+}
+
 // countStarts has a script stand before each program, and returns how often they started since.
 func countStarts(t *testing.T, programs ...string) func() int {
 	t.Helper()

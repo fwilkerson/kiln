@@ -215,6 +215,51 @@ func TestTheNextRowGetsNoKeyAfterWords(t *testing.T) {
 	})
 }
 
+// TestWordsAnswerNoQuestionUnread checks that words do not answer a question that came up while the developer wrote
+// them, until they had the time to see it. That holds too for a part of a question that they did not go to themselves.
+func TestWordsAnswerNoQuestionUnread(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		question := kiln.TabNow{Block: "alpha", Name: "alpha", Live: rex.Status{State: rex.Blocked, Kind: rex.Question,
+			Says: "answer: Delete the old orders?"}}
+		part := func(text string) heard {
+			return heard{screen: text + "\n" + claudetest.Answers("Yes", "No")}
+		}
+
+		for name, was := range map[string]kiln.TabNow{"at work": atWork("alpha"), "another part": question} {
+			d := newDesk(t, was)
+			show := func(screen string) {
+				h := part(screen)
+				h.calls = d.calls
+				d.repo = h
+			}
+
+			show("Which orders?")
+			d.read()
+			d.press("m")
+			d.press("rename the flag")
+			d.pause()
+			show("Delete them?")
+			if d.look(question); name == "at work" {
+				d.press("enter")
+			}
+
+			d.read()
+			d.press("enter")
+			if text := ansi.Strip(d.draw()); len(*d.calls) > 0 || !strings.Contains(text, "alpha asks something now") ||
+				!strings.Contains(text, "›\n rename the flag") {
+				t.Errorf("%s: the words went out as %q, or are gone, or nothing says why:\n%s", name, *d.calls, text)
+			}
+
+			d.pause()
+			d.press("enter")
+			if want := []string{"say alpha rename the flag"}; !slices.Equal(*d.calls, want) {
+				t.Errorf("%s: once the question was there to see, the words ask for %q, want %q", name, *d.calls, want)
+			}
+		}
+	})
+}
+
 // TestWordsAreForOneJob checks that words do not go to a later job of the same name.
 func TestWordsAreForOneJob(t *testing.T) {
 	t.Parallel()
@@ -232,6 +277,58 @@ func TestWordsAreForOneJob(t *testing.T) {
 	d.press("enter")
 	if text := ansi.Strip(d.draw()); len(*d.calls) > 0 || !strings.Contains(text, "›\n x") {
 		t.Errorf("the words went out as %q, or are gone:\n%s", *d.calls, text)
+	}
+}
+
+// TestWordsGoByWhatTheirWriterSaw checks what text goes along with words, for the check in the session's tab. After a
+// key that led on from it, that is none until the next part is there. The words go at once all the same.
+func TestWordsGoByWhatTheirWriterSaw(t *testing.T) {
+	t.Parallel()
+	first, next := "Which size?\n"+claudetest.Answers("S", "L"), "Which color?\n"+claudetest.Answers("Red", "Blue")
+	for _, c := range []struct {
+		name, key, want string
+		arrives, reads  bool // once the key arrived, and once the next part is there
+	}{
+		{"no key", "", first, true, false},
+		{"a key on its way", "1", "", false, false},
+		{"a key that arrived", "1", "", true, false},
+		{"a key whose part came up", "1", next, true, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			var saw []string
+			d := newDesk(t, kiln.TabNow{Block: "alpha", Name: "alpha", Live: rex.Status{State: rex.Blocked,
+				Kind: rex.Question}})
+			d.repo = heard{calls: d.calls, saw: &saw, screen: first}
+			d.read()
+			if c.arrives && c.key != "" {
+				d.press(c.key)
+			}
+
+			keys := []string{"m", "x", "enter"}
+			if !c.arrives {
+				keys = append([]string{c.key}, keys...)
+			}
+
+			for _, key := range keys {
+				if key == "enter" && c.reads {
+					d.repo = heard{calls: d.calls, saw: &saw, screen: next}
+					d.read()
+				}
+
+				m, _ := d.Update(tea.KeyPressMsg(keyOf(key)))
+				d.model = m.(model)
+			}
+
+			for len(d.sending) > 0 {
+				m, _ := d.Update(d.first("tab alpha")())
+				d.model = m.(model)
+			}
+
+			if !slices.Equal(saw, []string{c.want}) {
+				t.Errorf("the words go with %q, want %q", saw, c.want)
+			}
+		})
 	}
 }
 

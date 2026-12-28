@@ -305,52 +305,19 @@ func (r *Repo) Press(ctx context.Context, block, key string, asked rex.Status, s
 	return claude.Press(ctx, r.rex, block, key, asked, saw)
 }
 
+// Reply is [Repo.Say] for words that the developer wrote on the board, as [claude.Reply] has it. saw is what
+// [Repo.Screen] returned.
+func (r *Repo) Reply(ctx context.Context, id, words string, asked rex.Status, saw string) error {
+	return r.say(ctx, id, words, func(ctx context.Context, server *rex.Server, block, words string) error {
+		return claude.Reply(ctx, server, block, words, asked, saw)
+	})
+}
+
 // Say sends the developer's words to the session of a job, and opens its tab again if it was closed. id may be a
 // session's tab too. A session that asks a question takes the words for the answer. Say fails where the session shows
 // something that takes no words, such as a permission to give.
 func (r *Repo) Say(ctx context.Context, id, words string) error {
-	if rex.IsBlock(id) {
-		return claude.Say(ctx, r.rex, id, words)
-	}
-
-	b, err := r.read()
-	if err != nil {
-		return err
-	}
-
-	j, err := b.job(id)
-	if err != nil {
-		return err
-	}
-
-	limit := goesOn
-	err = claude.Say(ctx, r.rex, j.Block, words)
-	if errors.Is(err, rex.ErrGone) {
-		limit = starts
-		err = r.open(ctx, j, words)
-	}
-
-	if err == nil {
-		// One whose session stopped is at work for the book, and starts on the words in a moment.
-		_ = r.update(ctx, func(b *book) error {
-			if j := b.Jobs[id]; j != nil && j.State == Working {
-				j.Changed = time.Now()
-			}
-
-			return nil
-		})
-	}
-
-	// The session's hook puts the job back to work. Until then, whoever looks would find that it still waits. No error
-	// comes of that, since the words have arrived.
-	for start := time.Now(); err == nil && j.State != Working && time.Since(start) < limit; {
-		time.Sleep(50 * time.Millisecond)
-		if now, err := r.Job(id); err != nil || now.Prompts != j.Prompts {
-			break
-		}
-	}
-
-	return err
+	return r.say(ctx, id, words, claude.Say)
 }
 
 // Settle ends each job that has been over for a minute: it closes the tab and deletes the worktree. A job whose
@@ -844,6 +811,52 @@ func (r *Repo) revive(ctx context.Context) error {
 	}
 
 	return errors.Join(failed...)
+}
+
+func (r *Repo) say(ctx context.Context, id, words string,
+	say func(ctx context.Context, server *rex.Server, block, words string) error) error {
+	if rex.IsBlock(id) {
+		return say(ctx, r.rex, id, words)
+	}
+
+	b, err := r.read()
+	if err != nil {
+		return err
+	}
+
+	j, err := b.job(id)
+	if err != nil {
+		return err
+	}
+
+	limit := goesOn
+	err = say(ctx, r.rex, j.Block, words)
+	if errors.Is(err, rex.ErrGone) {
+		limit = starts
+		err = r.open(ctx, j, words)
+	}
+
+	if err == nil {
+		// One whose session stopped is at work for the book, and starts on the words in a moment.
+		_ = r.update(ctx, func(b *book) error {
+			if j := b.Jobs[id]; j != nil && j.State == Working {
+				j.Changed = time.Now()
+			}
+
+			return nil
+		})
+	}
+
+	// The session's hook puts the job back to work. Until then, whoever looks would find that it still waits. No error
+	// comes of that, since the words have arrived.
+	for start := time.Now(); err == nil && j.State != Working && time.Since(start) < limit; {
+		time.Sleep(50 * time.Millisecond)
+		if now, err := r.Job(id); err != nil || now.Prompts != j.Prompts {
+			break
+		}
+	}
+
+	return err
 }
 
 // settle ends a job that is over, unless its worktree holds work.

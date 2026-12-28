@@ -34,9 +34,6 @@ const every = time.Second
 // late is how old what the board shows may be before the board says so. A look takes far less.
 const late = 5 * time.Second
 
-// glance is how long a person takes to see that the board selected another row, and to press a key for that one.
-const glance = 500 * time.Millisecond
-
 // readTime is the most that a read of one row may take, since the next one waits for it. Rex gives up sooner by itself,
 // and says so.
 const readTime = 30 * time.Second
@@ -57,8 +54,8 @@ type Repo interface {
 	Off(ctx context.Context, monitor string) error
 	On(ctx context.Context, monitor string) error
 	Press(ctx context.Context, block, key string, asked rex.Status, saw string) error
+	Reply(ctx context.Context, session, words string, asked rex.Status, saw string) error
 	Run(ctx context.Context, monitor string) (kiln.Watch, error)
-	Say(ctx context.Context, session, words string) error
 	Settle(ctx context.Context) error
 }
 
@@ -135,6 +132,7 @@ type model struct {
 	// no letter of a message is taken for a key, whatever the session does meanwhile.
 	input textarea.Model
 	to    *row
+	view  view
 	// drafts are the words that were not sent, by the key of their row. m brings them back.
 	drafts map[string]draft
 	// sure is the question that waits for y, or nil. The foot shows it until it is answered.
@@ -222,6 +220,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 
 			m.shown, m.submits = msg, claude.Submits(ansi.Strip(msg.text))
+			m = m.watched(msg)
 		}
 
 		return m.refresh()
@@ -502,18 +501,6 @@ func (m model) settled() bool {
 	return (r.event != nil || m.sheet != reportSheet) && !m.shown.failed && m.stands()
 }
 
-// shows is whether the text of the selected row is on the screen, be it as the row is now or as it was.
-func (m model) shows() bool { return m.shown.of.key == m.key && m.shown.sheet == m.sheet }
-
-// stands is whether the text on the screen is of the selected row as it is now. A key may answer only then. Since the
-// read of the text began, the row's job must not have changed. Its session has to say what it said then, and nothing
-// may have gone there.
-func (m model) stands() bool {
-	r, ok := m.selected()
-	return ok && m.shows() && m.shown.of.changed().Equal(r.changed()) && m.shown.of.live().Same(r.live()) &&
-		m.shown.sent == m.sent[r.key] && !m.busy(r.key)
-}
-
 // status is what the board tells Rex of itself, so its tab shows that something waits.
 func (m model) status() *tea.ProgramStatus {
 	if time.Since(m.seen) > late {
@@ -584,16 +571,6 @@ func (m model) took(msg looked) (tea.Model, tea.Cmd) {
 func (m model) turn(to sheet) model {
 	m.sheet, m.from, m.held = to, 0, false
 	return m
-}
-
-// unnoticed is the row that left, where what took its place came up so lately that the person may not have seen it, or
-// nil. A key is still meant for the row that left.
-func (m model) unnoticed(since time.Time) *row {
-	if time.Since(since) < glance {
-		return m.left
-	}
-
-	return nil
 }
 
 // unseen says that the board shows what it last knew, and not what is so now, or "" where the two are the same.

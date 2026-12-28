@@ -14,8 +14,9 @@ import (
 
 // click selects the row under the pointer. A click on the selected row does what return does.
 func (m model) click(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
-	if r := m.unnoticed(m.moved); r != nil {
-		return m.tooSoon(r), nil
+	r, _ := m.selected()
+	if _, why := m.saw(picks, r); why != "" {
+		return m.refused(why), nil
 	}
 
 	_, h := m.listSize()
@@ -211,7 +212,6 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.line, m.bad = "", false // the person had the time to read what went wrong
 	}
 
-	gone := m.unnoticed(m.moved)
 	switch {
 	case key == "ctrl+c":
 		return m, tea.Quit
@@ -222,7 +222,7 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case key == "/": // what follows is words, whatever the board shows
 		return m.search()
 	case key == "m":
-		if gone != nil { // what follows is words all the same
+		if gone := m.unnoticed(m.moved); gone != nil { // what follows is words all the same
 			return m.write(*gone)
 		}
 
@@ -240,8 +240,11 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 
 		return m, nil
-	case gone != nil:
-		return m.tooSoon(gone), nil
+	}
+
+	r, ok := m.selected()
+	if _, why := m.saw(picks, r); why != "" {
+		return m.refused(why), nil
 	}
 
 	switch key {
@@ -282,7 +285,6 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		return m.enter()
 	default:
-		r, ok := m.selected()
 		if !ok {
 			return m, nil
 		}
@@ -293,8 +295,8 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 
-		if gone = m.unnoticed(m.came); gone != nil { // these keys answer the text
-			return m.tooSoon(gone), nil
+		if _, why := m.saw(judges, r); why != "" {
+			return m.refused(why), nil
 		}
 
 		switch id, _ := r.session(); {
@@ -317,12 +319,12 @@ func (m model) pressJob(key string, r row) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	j := m.shown.of.job // nil where a tab stood in for the job, as in kept
-	if j == nil || !m.shows() {
-		m.line, m.bad = "nothing was done, since the text of "+r.name()+" is not on the screen yet: look again", true
-		return m, nil
+	seen, why := m.saw(closes, r)
+	if why != "" {
+		return m.refused(why), nil
 	}
 
+	j := seen.of.job
 	switch key {
 	case "a":
 		return m.act("accepted "+j.ID, func() error { return m.repo.Accept(m.ctx, j.Job) })
@@ -362,17 +364,23 @@ func (m model) pressSession(key string, r row) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	id, name := r.session()
-	if !m.stands() {
-		m.line, m.bad = "the key was not sent, since "+name+" moved on from what the board shows: look again", true
-		return m, nil
+	seen, why := m.saw(answers, r)
+	if why != "" {
+		return m.refused(why), nil
 	}
 
 	// The session's screen shows what the key did. The foot goes on naming the keys, since more parts may follow.
 	m.line = ""
+	id, _ := r.session()
 	return m.send(sending{draft: draft{to: r}, do: func() did {
-		return did{err: m.repo.Press(m.ctx, id, answer, m.shown.of.live(), m.shown.text)}
+		return did{err: m.repo.Press(m.ctx, id, answer, seen.of.live(), seen.text)}
 	}})
+}
+
+// refused says at the foot why nothing was done.
+func (m model) refused(why string) model {
+	m.line, m.bad = why, true
+	return m
 }
 
 // refuses says why the row that the person writes to takes no words now, or "".
@@ -392,13 +400,8 @@ func (m model) refuses() string {
 		return "this step takes no words. esc keeps them for m, 1 submits, and ← goes back to a part that takes them"
 	}
 
-	return ""
-}
-
-// tooSoon says why a key or a click did nothing, right after a row left the board.
-func (m model) tooSoon(left *row) model {
-	m.line, m.bad = "nothing was done, since "+left.name()+" just left the board: look again", true
-	return m
+	_, why := m.saw(tells, r)
+	return why
 }
 
 // type_ edits the message that the person writes. Words stay on the line until they can be sent, or esc keeps them.
@@ -423,9 +426,10 @@ func (m model) type_(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			what = "" // as after a key that answers
 		}
 
+		seen, _ := m.saw(tells, r) // refuses asked it whether they may go
 		m.to, m.line, m.bad = nil, "…", false
 		return m.send(sending{draft: draft{to: r, words: words}, do: func() did {
-			return did{what: what, err: m.repo.Say(m.ctx, id, words)}
+			return did{what: what, err: m.repo.Reply(m.ctx, id, words, seen.of.live(), seen.text)}
 		}})
 	}
 
@@ -436,6 +440,11 @@ func (m model) type_(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 // write has the person write words to the session of a row. It starts from those that were not sent there.
 func (m model) write(r row) (tea.Model, tea.Cmd) {
+	m.view = view{}
+	if m.shown.of.key == r.key {
+		m.view.detailed = m.shown
+	}
+
 	m.to, m.sure, m.help, m.line = &r, nil, false, ""
 	m.input.SetValue(m.drafts[r.key].words)
 	m.drafts = maps.Clone(m.drafts)
