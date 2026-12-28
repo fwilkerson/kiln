@@ -1,6 +1,8 @@
 package kiln
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -14,8 +16,9 @@ import (
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
-// TestLandingGoesOnAfterAKill checks that work lands once where kiln was killed in its gate. Nothing that this gate
-// started still runs in the next one. The session's worktree stays as it was throughout.
+// TestLandingGoesOnAfterAKill checks that work lands once where kiln was killed in its gate, and that whoever waits for
+// the job hears so with no other kiln about. Nothing that this gate started still runs in the next one. The session's
+// worktree stays as it was throughout.
 func TestLandingGoesOnAfterAKill(t *testing.T) {
 	t.Parallel()
 	first := filepath.Join(t.TempDir(), "first")
@@ -58,14 +61,16 @@ func TestLandingGoesOnAfterAKill(t *testing.T) {
 
 	_ = killed.Wait()
 
-	if err := r.Settle(t.Context()); err != nil {
-		t.Fatal(err)
+	// Only the one who waits for the job is left to look.
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+
+	e, err := r.Wait(ctx, id, func(e book.Event) error { return errors.New("the job needs the developer: " + e.What) })
+	if err != nil || e.What != string(job.Landed) {
+		t.Fatalf("the wait ends with %q (%v), want %s", e.What, err, job.Landed)
 	}
 
-	until(t, "the job is over, or stuck", func() bool {
-		j, err := r.Job(id)
-		return err == nil && j.Lands == ""
-	})
+	r.AwaitDetached()
 
 	j, err := r.Job(id)
 	if err != nil || j.State != job.Landed || len(j.Commits) != 1 {

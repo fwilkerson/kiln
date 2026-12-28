@@ -26,6 +26,8 @@ type eye struct {
 	repo *Repo
 	// blind is whether the last look could not see into Rex. Jobs at work then say nothing of what they need.
 	blind bool
+	// stalled is whether the last look could not go on with what another kiln left.
+	stalled bool
 	// shown is what the tab of each job that asks showed when it was last read.
 	shown map[string]shown
 }
@@ -139,18 +141,19 @@ func (r *Repo) eye() *eye {
 	return &eye{repo: r, shown: map[string]shown{}}
 }
 
-// look returns each job as it is now, and the log. What the book says holds also while Rex does not answer.
+// look returns each job as it is now, and the log. What the book says holds also while Rex does not answer. It settles
+// first, as the board does, since a job may need nobody only because kiln goes on with it, and no other kiln may run.
 func (l *eye) look(ctx context.Context) ([]JobNow, []book.Event, error) {
+	stalled := l.repo.Settle(ctx)
+
 	jobs, blind, err := l.repo.jobs(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	if blind != nil && !l.blind && ctx.Err() == nil && l.repo.Waits != nil {
-		l.repo.Waits(fmt.Sprintf("it cannot tell what sessions ask, and tries again each second: %v", blind))
-	}
+	l.warn(ctx, &l.stalled, "go on with what another kiln left", stalled)
+	l.warn(ctx, &l.blind, "tell what sessions ask", blind)
 
-	l.blind = blind != nil
 	log, err := l.repo.book.Log() // after the book, so that it holds the end of each job that is gone from there
 
 	return jobs, log, errors.Join(err, ctx.Err())
@@ -194,6 +197,16 @@ func (l *eye) read(ctx context.Context, j JobNow) shown {
 	}
 
 	return last
+}
+
+// warn says what a look could not do, and why, unless the look before could not either. failed is whether that one
+// could not, and then whether this one could not.
+func (l *eye) warn(ctx context.Context, failed *bool, what string, err error) {
+	if err != nil && !*failed && ctx.Err() == nil && l.repo.Waits != nil {
+		l.repo.Waits(fmt.Sprintf("it cannot %s, and tries again each second: %v", what, err))
+	}
+
+	*failed = err != nil
 }
 
 // justBroke is whether an event says that a monitor broke, and not for the same reason as its last check. A number in
