@@ -65,9 +65,9 @@ func (c *Coordinator) Died(block, why string, lost bool) {
 	}
 }
 
-// Ended is for a session that ended in a shell of the developer's, whose tab stays open. Unless they ended it
-// themselves, the conversation goes on the next time.
-func (c *Coordinator) Ended(block string) {
+// GivesBack is for a tab that [Coordinator.TakesOver] noted, once the session there ended and the shell is the
+// developer's again. Unless they ended the session themselves, the conversation goes on the next time.
+func (c *Coordinator) GivesBack(block string) {
 	if c.kept.Block == block {
 		c.kept.Block, c.kept.Server = "", ""
 	}

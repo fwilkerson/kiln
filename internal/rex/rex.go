@@ -210,9 +210,9 @@ func (s Status) Same(as Status) bool {
 	return s.State == as.State && s.Kind == as.Kind && s.Says == as.Says
 }
 
-// Here is a command that runs in the terminal of this process what [Open] would run in the tab. Place and Label do not
-// matter then.
-func (t Tab) Here() *exec.Cmd {
+// CommandHere returns a command that does in the terminal of this process what [Open] would do in a new tab. It uses
+// neither Place nor Label.
+func (t Tab) CommandHere() *exec.Cmd {
 	cmd := exec.Command("sh", "-c", t.Command)
 	cmd.Dir, cmd.Env = t.Dir, os.Environ()
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr

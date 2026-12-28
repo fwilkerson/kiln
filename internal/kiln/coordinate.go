@@ -41,13 +41,18 @@ func (r *Repo) Coordinate(ctx context.Context) (did string, err error) {
 			pluginDir, r.ToCommit(pluginDir))
 	}
 
-	block, did, here, err := r.openCoordinator(ctx, c, typedIn())
+	shell := "" // the tab in whose shell the developer typed the command. An agent's commands know their tab too
+	if os.Getenv(claude.InSession) == "" && term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stdout.Fd()) {
+		shell = rex.Here()
+	}
+
+	block, did, cmd, err := r.openCoordinator(ctx, c, shell)
 	if err != nil {
 		return "", err
 	}
 
-	if here != nil {
-		return "", r.coordinateHere(ctx, block, here)
+	if cmd != nil {
+		return "", r.coordinateHere(ctx, block, cmd)
 	}
 
 	shown := rex.Focus(ctx, block)
@@ -160,7 +165,7 @@ func (r *Repo) coordinateHere(ctx context.Context, block string, session *exec.C
 			c.Closed()
 		}
 
-		c.Ended(block)
+		c.GivesBack(block)
 
 		if _, failed := c.Starting(); failed != "" {
 			why = didNotStart(c)
@@ -182,10 +187,11 @@ func (r *Repo) coordinatorDied(ctx context.Context, block string) error {
 		return err
 	}
 
-	// Above that, the shell of the developer may still show how an earlier one ended.
+	// The last lines alone, since the developer's shell may still show above them how an earlier session ended.
 	end := plain.Tail(said, 20)
 
 	return r.book.Update(ctx, func(b *book.Book) error {
+		// An empty reason would stand for a coordinator that still starts.
 		b.Coordinator.Died(block, cmp.Or(end, "nothing"), claude.LacksSession(end))
 		return nil
 	})
@@ -207,7 +213,7 @@ func (r *Repo) hearCoordinator(ctx context.Context, e claude.Event, block string
 
 	switch e.Kind {
 	case claude.Started:
-		server, _ = rex.Instance(ctx) // without it, the session goes on once more than it has to
+		server, _ = rex.Instance(ctx) // without it, the server that the book has counts
 	case claude.Ended:
 		if !r.closedByHand(ctx, block) {
 			return claude.Answer{}, nil // the next kiln coordinate goes on with it
@@ -281,10 +287,10 @@ func (r *Repo) hearCoordinator(ctx context.Context, e claude.Event, block string
 }
 
 // openCoordinator returns the tab of the coordinator, and what it did to have one, in words that follow its name. shell
-// is the tab in whose shell the developer typed the command, or "". Where the coordinator is to run there, here is the
-// command that the caller runs.
+// is the tab in whose shell the developer typed the command, or "". Where the coordinator is to run there, cmd is what
+// the caller runs for that, and else nil.
 func (r *Repo) openCoordinator(ctx context.Context, c settings.Config, shell string) (
-	block, did string, here *exec.Cmd, err error) {
+	block, did string, cmd *exec.Cmd, err error) {
 	unlock, err := r.book.Lock(ctx, book.MovingTabs()) // or two would start
 	if err != nil {
 		return "", "", nil, err
@@ -334,8 +340,8 @@ func (r *Repo) openCoordinator(ctx context.Context, c settings.Config, shell str
 		}
 	}
 
-	// A terminal that outlived its tab, such as one of tmux, still names it.
-	typed, err := r.rex.IsOpen(ctx, shell)
+	// That tab may be gone. A shell in tmux outlives the tab where tmux started, and still has its ID.
+	inShell, err := r.rex.IsOpen(ctx, shell)
 	if err != nil {
 		return "", "", nil, err
 	}
@@ -343,7 +349,7 @@ func (r *Repo) openCoordinator(ctx context.Context, c settings.Config, shell str
 	err = r.book.Update(ctx, func(b *book.Book) error {
 		b.Coordinator.Opens(session)
 
-		if typed {
+		if inShell {
 			b.Coordinator.TakesOver(shell, server)
 		}
 
@@ -358,8 +364,8 @@ func (r *Repo) openCoordinator(ctx context.Context, c settings.Config, shell str
 			"KILN_AGENT": "kiln:coordinator", "KILN_MODEL": on.Model, "KILN_EFFORT": on.Effort,
 			"KILN_PLUGIN": filepath.Join(r.Top, pluginDir), "KILN_SESSION": session, "KILN_PROMPT": prompt,
 			claude.AgentEffort: on.AgentEffort}}
-	if typed {
-		return shell, "", tab.Here(), nil
+	if inShell {
+		return shell, "", tab.CommandHere(), nil
 	}
 
 	ctx = context.WithoutCancel(ctx) // once Rex has opened the tab, the book has to say so
@@ -431,14 +437,4 @@ func noteTyped(c *coordinator.Coordinator, e claude.Event) {
 
 		c.Told(time.Now(), words, question)
 	}
-}
-
-// typedIn is the tab in whose shell the developer typed the command that runs, or "" where nobody did. An agent's
-// commands know the tab of its session too.
-func typedIn() string {
-	if os.Getenv(claude.InSession) != "" || !term.IsTerminal(os.Stdin.Fd()) || !term.IsTerminal(os.Stdout.Fd()) {
-		return ""
-	}
-
-	return rex.Here()
 }
