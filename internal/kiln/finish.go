@@ -116,6 +116,30 @@ func (r *Repo) decide(ctx context.Context, id string, v verdict, at string, prom
 	return tell, err
 }
 
+// deleteFileAndCommit deletes a file in a worktree, and commits that. why is the commit's message, to which it adds the
+// command that prints what the file held. Where the commit fails, the file is put back.
+func (r *Repo) deleteFileAndCommit(ctx context.Context, tree, file, why string) error {
+	tip, err := git(ctx, tree, "rev-parse", "HEAD")
+	if err != nil {
+		return err
+	}
+
+	if _, err = git(ctx, tree, "--literal-pathspecs", "rm", "--quiet", "--", file); err != nil {
+		return err
+	}
+
+	why += fmt.Sprintf("\n\nTo print what it held:\n\ngit show %.12s:%s", tip, file)
+	// --no-verify, since the project's hooks check code, and this only deletes Markdown.
+	if _, err = git(ctx, tree, "commit", "--quiet", "--no-verify", "-m", why); err != nil {
+		_, back := git(context.WithoutCancel(ctx), tree,
+			"--literal-pathspecs", "checkout", "--quiet", "HEAD", "--", file)
+
+		return errors.Join(err, back)
+	}
+
+	return nil
+}
+
 // differs is whether two commits or trees differ in more than specs and reports, where a session only says something.
 func (r *Repo) differs(ctx context.Context, a, b string) (bool, error) {
 	files, err := gitList(ctx, r.Top, changes(a, b, "--name-only", "--no-renames"))
@@ -318,27 +342,4 @@ func (r *Repo) unlanded(ctx context.Context, j *Job) (left, ahead string, err er
 	}
 
 	return left, "", nil
-}
-
-// without commits the end of a file in a worktree. The commit says why, and how to print it.
-func (r *Repo) without(ctx context.Context, tree, file, why string) error {
-	tip, err := git(ctx, tree, "rev-parse", "HEAD")
-	if err != nil {
-		return err
-	}
-
-	if _, err = git(ctx, tree, "--literal-pathspecs", "rm", "--quiet", "--", file); err != nil {
-		return err
-	}
-
-	why += fmt.Sprintf("\n\nTo print what it held:\n\ngit show %.12s:%s", tip, file)
-	// --no-verify, since the project's hooks check code, and this only deletes Markdown.
-	if _, err = git(ctx, tree, "commit", "--quiet", "--no-verify", "-m", why); err != nil {
-		_, back := git(context.WithoutCancel(ctx), tree,
-			"--literal-pathspecs", "checkout", "--quiet", "HEAD", "--", file)
-
-		return errors.Join(err, back)
-	}
-
-	return nil
 }

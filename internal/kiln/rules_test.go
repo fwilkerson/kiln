@@ -180,14 +180,16 @@ func TestRules(t *testing.T) {
 		},
 
 		"a session that cannot be told leaves its job stuck, with no accept": {
-			nil, func(_ *testing.T, b *book, j *Job) { b.untold(j, map[string]string{"a.md": "0"}, "rex fails") },
+			nil, func(_ *testing.T, b *book, j *Job) {
+				b.recordSessionCouldNotBeTold(j, map[string]string{"a.md": "0"}, "rex fails")
+			},
 			func(j *Job) {
 				moved(j, Stuck, "rex fails", "")
 				j.Told, j.Read = "", map[string]string{"a.md": "0"}
 			}, "stuck",
 		},
 		"a landing goes on though the session could not be told": {
-			landing, func(_ *testing.T, b *book, j *Job) { b.untold(j, j.Read, "rex fails") },
+			landing, func(_ *testing.T, b *book, j *Job) { b.recordSessionCouldNotBeTold(j, j.Read, "rex fails") },
 			func(j *Job) { j.Told = "" }, "",
 		},
 		"a job whose session is closed gets stuck, with no accept": {
@@ -281,24 +283,7 @@ func TestRules(t *testing.T) {
 			func(j *Job) { moved(j, Working, "", "said"); anew(j); j.Accepted, j.Lands = &guarded{}, "c1" }, "working",
 		},
 		"an accept covers the change as it is once it was cleared": {
-			landing, func(_ *testing.T, _ *book, j *Job) { j.cleared(*change("new")) }, func(j *Job) { j.Accepted = change("new") }, "",
-		},
-		"the word that an accept was taken back goes with the note": {
-			func(j *Job) { j.Note = saidMore },
-			func(t *testing.T, _ *book, j *Job) {
-				was := j.tookBack()
-				if j.Note = "note"; !was || j.tookBack() {
-					t.Error("the job does not say so, or goes on saying so")
-				}
-			}, func(j *Job) { j.Note = "note" }, "",
-		},
-		"a session is told once of commands that run": {
-			nil,
-			func(t *testing.T, _ *book, j *Job) {
-				if !j.tellsOnce("running") || j.tellsOnce("running") {
-					t.Error("the session is told twice, or not at all")
-				}
-			}, func(j *Job) { j.Told = "running" }, "",
+			landing, func(_ *testing.T, _ *book, j *Job) { j.carryDeveloperAcceptToRebasedChange(*change("new")) }, func(j *Job) { j.Accepted = change("new") }, "",
 		},
 
 		"a review counts once the session ran it": {
@@ -314,17 +299,17 @@ func TestRules(t *testing.T) {
 		},
 		"a review in the background counts once the session hears that it completed": {
 			func(j *Job) { j.Reviewed, j.Unheard = nil, map[string]*vetted{"a1": {}, "a2": {}} },
-			func(_ *testing.T, _ *book, j *Job) { j.heardFrom("a1", true) },
+			func(_ *testing.T, _ *book, j *Job) { j.recordBackgroundTaskEnded("a1", true) },
 			func(j *Job) { j.Reviewed, j.Unheard = &vetted{}, map[string]*vetted{"a2": {}} }, "",
 		},
 		"an agent that completed is no review": {
 			func(j *Job) { j.Reviewed, j.Unheard = nil, map[string]*vetted{"a2": nil} },
-			func(_ *testing.T, _ *book, j *Job) { j.heardFrom("a2", true) },
+			func(_ *testing.T, _ *book, j *Job) { j.recordBackgroundTaskEnded("a2", true) },
 			func(j *Job) { j.Unheard = map[string]*vetted{} }, "",
 		},
 		"a review that was stopped does not count": {
 			func(j *Job) { j.Reviewed, j.Unheard = nil, map[string]*vetted{"a1": {}} },
-			func(_ *testing.T, _ *book, j *Job) { j.heardFrom("a1", false) },
+			func(_ *testing.T, _ *book, j *Job) { j.recordBackgroundTaskEnded("a1", false) },
 			func(j *Job) { j.Unheard = map[string]*vetted{} }, "",
 		},
 		"a session that starts hears of no review from before": {

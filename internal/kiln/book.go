@@ -55,7 +55,7 @@ type Event struct {
 }
 
 // Job is one piece of work, with a branch, a worktree and a session of its own. Only rules.go changes where it stands:
-// State, Reviewed, Rounds, Told, Lands, Held and Accepted.
+// State, Reviewed, Rounds, Told, Lands, Held and Accepted. But [Repo.still] notes in Told what it said.
 type Job struct {
 	// ID names the job. Its branch is kiln/<ID>.
 	ID string `json:"id"`

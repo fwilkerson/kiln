@@ -226,7 +226,7 @@ func (r *Repo) Monitors(ctx context.Context) ([]Monitor, error) {
 		}
 
 		m, err := parseMonitor(name, text)
-		if err = cmp.Or(named(name), err); err != nil {
+		if err = cmp.Or(validateName(name), err); err != nil {
 			bad = append(bad, fmt.Errorf("%s: %w", file, err))
 			continue
 		}

@@ -628,7 +628,7 @@ func (m model) unseen() string {
 		return "kiln has seen nothing yet: " + why
 	}
 
-	return fmt.Sprintf("all this is %s old: %s", brief(old), why)
+	return fmt.Sprintf("all this is %s old: %s", shortDuration(old), why)
 }
 
 // wheel moves what is under the pointer by one line. A trackpad sends an event for each line that the fingers move by,

@@ -22,9 +22,9 @@ func TestQuotesHoldAnyText(t *testing.T) {
 	}
 }
 
-// TestUnbornQuotesTheTab checks that a tab that shows three backticks does not end the quote of it.
-func TestUnbornQuotesTheTab(t *testing.T) {
-	if got := new(Repo).unborn("```\nboom"); !strings.HasSuffix(got, "\n````") {
-		t.Errorf("unborn = %q, want a fence longer than the one in the tab", got)
+// TestWhySessionDidNotStartQuotesTheTab checks that a tab that shows three backticks does not end the quote of it.
+func TestWhySessionDidNotStartQuotesTheTab(t *testing.T) {
+	if got := new(Repo).whySessionDidNotStart("```\nboom"); !strings.HasSuffix(got, "\n````") {
+		t.Errorf("whySessionDidNotStart = %q, want a fence longer than the one in the tab", got)
 	}
 }

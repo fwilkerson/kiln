@@ -77,9 +77,12 @@ const (
 // accepted is whether the developer accepted the job's work, and that still counts.
 func (j *Job) accepted() bool { return j.Accepted != nil }
 
-// cleared notes on a kiln's own copy of a job that its work may go to main with g in it. Main may move before it gets
-// there. What the developer accepted then still counts, also where the same work changes other lines on the newer main.
-func (j *Job) cleared(g guarded) {
+// carryDeveloperAcceptToRebasedChange has the developer's accept of a job's work count for g. g is what they are to see
+// of that work after kiln put it on a newer main, where the same work may change other lines. The caller has made sure
+// that the accept allows g to land. If main moves again before it does, the work is compared with g, and not with what
+// they saw on an older main. Without an accept, this does nothing. It is for kiln's own copy of the job while it lands
+// the work, and not for the one in the book.
+func (j *Job) carryDeveloperAcceptToRebasedChange(g guarded) {
 	if j.accepted() {
 		j.Accepted = &g
 	}
@@ -102,16 +105,6 @@ func (j *Job) frees(g guarded, covered bool) bool {
 	}
 
 	return g.same(was) || covered && len(without(g.Files, was.Files)) == 0
-}
-
-// heardFrom notes that the session heard how an agent or a workflow of its own ended.
-func (j *Job) heardFrom(task string, completed bool) {
-	// One that covers all that the session does stays, since another may have closed.
-	if v := j.Unheard[task]; v != nil && completed && !j.Reviewed.open() {
-		j.Reviewed = v
-	}
-
-	delete(j.Unheard, task)
 }
 
 // landing is whether work of the job is on its way to main.
@@ -174,6 +167,19 @@ func (j *Job) ranSkill(task string, review bool) {
 	j.Unheard[task] = cmp.Or(v, j.Unheard[task])
 }
 
+// recordBackgroundTaskEnded notes that the session heard how an agent or a workflow that it ran in the background
+// ended. Kiln does not look at whether the job's work can land until the session has heard from each. Where this one
+// was a review of the work, and completed, the job now has that review. Work that needs a review does not land without
+// it.
+func (j *Job) recordBackgroundTaskEnded(task string, completed bool) {
+	// One that covers all that the session does stays, since another may have closed.
+	if v := j.Unheard[task]; v != nil && completed && !j.Reviewed.open() {
+		j.Reviewed = v
+	}
+
+	delete(j.Unheard, task)
+}
+
 // startsAnew notes that a session started in the job's tab. Unless it keeps what ran in the background, nobody will
 // hear of that, nor of a review there.
 func (j *Job) startsAnew(session string, keeps bool) {
@@ -182,21 +188,6 @@ func (j *Job) startsAnew(session string, keeps bool) {
 		j.Unheard = nil
 	}
 }
-
-// tellsOnce is whether the session has yet to be told something at the end of its turn, and notes that it was.
-func (j *Job) tellsOnce(told string) bool {
-	if j.Told == told {
-		return false
-	}
-
-	j.Told = told
-
-	return true
-}
-
-// tookBack is whether a person's words ended the landing of accepted work, and the session is still at them. It goes by
-// the note, so that whatever gives the job another note ends it.
-func (j *Job) tookBack() bool { return j.State == Working && j.Note == saidMore }
 
 // accept has the work of a job that is [Ready] land. The accept lasts until the job comes to another state, or a person
 // says more.
@@ -320,6 +311,15 @@ func (b *book) passed(j *Job, work string) error {
 	return nil
 }
 
+// recordSessionCouldNotBeTold notes that the session could not be told what to do, so kiln has to say it anew. The job
+// then waits for the developer, unless its work is landing. read is the job's Read from before, and note why.
+func (b *book) recordSessionCouldNotBeTold(j *Job, read map[string]string, note string) {
+	j.Read, j.Told = read, ""
+	if j.needsSession() {
+		b.lose(j, note)
+	}
+}
+
 // reopened notes that kiln went on with a job whose tab was gone, or would have, had it not done so too often.
 func (b *book) reopened(j *Job) {
 	if j.Reopened++; j.Reopened <= reopens {
@@ -375,15 +375,6 @@ func (b *book) turned(j *Job, work, said string, prompts int) {
 		j.meets(onTurn, work, nil)
 	} else {
 		j.meets(onOvertakenTurn, "", nil)
-	}
-}
-
-// untold notes that the session could not be told what to do, so kiln has to say it anew. read is the job's Read from
-// before, and note why.
-func (b *book) untold(j *Job, read map[string]string, note string) {
-	j.Read, j.Told = read, ""
-	if j.needsSession() {
-		b.lose(j, note)
 	}
 }
 

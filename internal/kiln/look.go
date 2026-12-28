@@ -81,7 +81,7 @@ type TabNow struct {
 	Live rex.Status
 }
 
-// lacked is what [Repo.lacking] found last, and what [Repo.stands] was then.
+// lacked is what [Repo.kilnFilesChangedButNotOnMain] found last, and what [Repo.stands] was then.
 type lacked struct {
 	sync.Mutex
 
@@ -117,7 +117,9 @@ func (j JobNow) Says() (words string, live bool) {
 		return doing(j.Live), true
 	case j.landing():
 		return "its work is landing", false
-	case j.tookBack():
+	case j.State == Working && j.Note == saidMore:
+		// The person's words ended the landing of accepted work, and the session is still at them. Whatever gives the
+		// job another note ends this.
 		return saidMore, false
 	case j.State == Working && !j.Open && j.Still:
 		return "its tab is closed. ⏎ on the board goes on with it", false
@@ -202,7 +204,7 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 	}
 
 	all, err := r.Monitors(ctx)
-	lacking, unseen := r.lacking(ctx)
+	lacking, unseen := r.kilnFilesChangedButNotOnMain(ctx)
 	now.Lacking, now.Wrong = lacking, errors.Join(wrong, err, unseen, old, r.idle(ctx, c))
 
 	for _, m := range all {
@@ -268,8 +270,12 @@ func (r *Repo) changed(ctx context.Context) (left, ahead []string, err error) {
 	return left, ahead, err
 }
 
-// compare is lacking, as git tells it now.
-func (r *Repo) compare(ctx context.Context) ([]string, error) {
+// computeKilnFilesChangedButNotOnMain names the files that kiln reads from the branch main, such as its settings and
+// specs, and that the developer's checkout changed to something else. Such a change does not count yet. It may be
+// uncommitted, or committed on the branch that is checked out. A change to the plugin gives only the plugin's folder.
+// Each call runs several processes of git, so call [Repo.kilnFilesChangedButNotOnMain], which gives the last answer
+// again while nothing changed.
+func (r *Repo) computeKilnFilesChangedButNotOnMain(ctx context.Context) ([]string, error) {
 	left, ahead, err := r.changed(ctx)
 	if err != nil || len(left)+len(ahead) == 0 {
 		return nil, err
@@ -357,12 +363,12 @@ func (r *Repo) jobs(ctx context.Context) (jobs []JobNow, blind, err error) {
 	return jobs, blind, nil
 }
 
-// lacking names each file that kiln reads from main, and that the main checkout changed to something else. The change
-// may not be committed, or be on another branch, or git may ignore the file. The plugin counts as one file. kiln goes
-// by main alone, so without this list nothing would say why a change does not count.
+// kilnFilesChangedButNotOnMain names each file that kiln reads from main, and that the main checkout changed to
+// something else. The change may not be committed, or be on another branch, or git may ignore the file. The plugin
+// counts as one file. kiln goes by main alone, so without this list nothing would say why a change does not count.
 //
 // git takes several processes to tell, so it does only where something changed since it last did.
-func (r *Repo) lacking(ctx context.Context) ([]string, error) {
+func (r *Repo) kilnFilesChangedButNotOnMain(ctx context.Context) ([]string, error) {
 	last := &r.lacked
 	last.Lock()
 	defer last.Unlock()
@@ -372,7 +378,7 @@ func (r *Repo) lacking(ctx context.Context) ([]string, error) {
 		return last.files, err
 	}
 
-	files, err := r.compare(ctx)
+	files, err := r.computeKilnFilesChangedButNotOnMain(ctx)
 	if err == nil {
 		last.at, last.files = at, files
 	}
@@ -380,8 +386,9 @@ func (r *Repo) lacking(ctx context.Context) ([]string, error) {
 	return files, err
 }
 
-// stands sums up all that [Repo.compare] goes by: what main and the checkout's branch hold, git's index, and each file
-// of kiln's in the checkout. The size of a file and the time of its last change stand for what it holds.
+// stands sums up all that [Repo.computeKilnFilesChangedButNotOnMain] goes by: what main and the checkout's branch hold,
+// git's index, and each file of kiln's in the checkout. The size of a file and the time of its last change stand for
+// what it holds.
 func (r *Repo) stands(ctx context.Context) (string, error) {
 	var at strings.Builder
 

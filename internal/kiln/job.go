@@ -137,7 +137,7 @@ func (r *Repo) Accept(ctx context.Context, seen Job) error {
 // holds of it. Where the spec has a job already, the session of that one hears that the spec changed.
 func (r *Repo) Build(ctx context.Context, spec string) (*Job, error) {
 	file := path.Join(specs, spec+".md")
-	if err := named(spec); err != nil {
+	if err := validateName(spec); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
 
@@ -485,6 +485,27 @@ func (r *Repo) clear(ctx context.Context, id string) error {
 	return err
 }
 
+// deleteFileAndLand deletes a file in a worktree that stands on main's tip, commits that with why as the message, and
+// moves main to the commit. Where main moved meanwhile, landed is false with no error, and the caller has to check out
+// the new main and try again.
+func (r *Repo) deleteFileAndLand(ctx context.Context, tree, file, why string) (landed bool, err error) {
+	if err := r.deleteFileAndCommit(ctx, tree, file, why); err != nil {
+		return false, err
+	}
+
+	head, err := git(ctx, tree, "rev-parse", "HEAD")
+	if err != nil {
+		return false, err
+	}
+
+	landed, refused, err := r.move(ctx, head)
+	if refused != "" {
+		return false, errors.New(refused)
+	}
+
+	return landed, err
+}
+
 // demand is [Repo.Say] for what a job has to do before its work can land. was is the job before kiln noted that. Where
 // the session does not hear it, the board says so, and kiln has to say it anew.
 func (r *Repo) demand(ctx context.Context, was *Job, words string) error {
@@ -499,8 +520,9 @@ func (r *Repo) demand(ctx context.Context, was *Job, words string) error {
 			return err
 		}
 
-		b.untold(j, was.Read, quoted("its session has to see to its work, and could not be told", failed)+
-			"\n\nWhat it has to do:\n\n"+strings.TrimPrefix(words, voice))
+		b.recordSessionCouldNotBeTold(j, was.Read,
+			quoted("its session has to see to its work, and could not be told", failed)+
+				"\n\nWhat it has to do:\n\n"+strings.TrimPrefix(words, voice))
 
 		return nil
 	}))
@@ -515,7 +537,7 @@ func (r *Repo) discard(ctx context.Context, file, read, why string) (now string,
 			return "", err
 		}
 
-		// What landWithout lands stands on this commit, so main cannot get another version meanwhile.
+		// What deleteFileAndLand lands stands on this commit, so main cannot get another version meanwhile.
 		tip, err := git(ctx, tree, "rev-parse", "HEAD")
 		if err != nil {
 			return "", err
@@ -530,7 +552,7 @@ func (r *Repo) discard(ctx context.Context, file, read, why string) (now string,
 			return now, errUnread
 		}
 
-		if landed, err := r.landWithout(ctx, tree, file, why); err != nil || landed {
+		if landed, err := r.deleteFileAndLand(ctx, tree, file, why); err != nil || landed {
 			return "", err
 		}
 	}
@@ -628,25 +650,6 @@ func (r *Repo) hideWork() error {
 	}
 
 	return os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("*\n"), 0o644)
-}
-
-// landWithout commits the end of a file in a worktree, and lands that unless main moved.
-func (r *Repo) landWithout(ctx context.Context, tree, file, why string) (landed bool, err error) {
-	if err := r.without(ctx, tree, file, why); err != nil {
-		return false, err
-	}
-
-	head, err := git(ctx, tree, "rev-parse", "HEAD")
-	if err != nil {
-		return false, err
-	}
-
-	landed, refused, err := r.move(ctx, head)
-	if refused != "" {
-		return false, errors.New(refused)
-	}
-
-	return landed, err
 }
 
 // open opens a tab for a job, and starts its session there or goes on with it. Another kiln may have opened it since
@@ -1023,16 +1026,6 @@ func howItLands(j Job) string {
 	return text
 }
 
-// named says what is wrong with the name of a monitor or a spec.
-func named(name string) error {
-	if !nameable.MatchString(name) || strings.HasSuffix(name, ".lock") {
-		return errors.New("its name may hold only letters, digits, -, _ and single dots between them, " +
-			"and not end in .lock")
-	}
-
-	return nil
-}
-
 // ref is the full name of a job's branch, which no tag can stand in for.
 func ref(id string) string { return "refs/heads/kiln/" + id }
 
@@ -1085,4 +1078,14 @@ func slug(monitor, item string, taken func(id string) bool) string {
 			return next
 		}
 	}
+}
+
+// validateName says what is wrong with the name of a monitor or a spec, or returns nil.
+func validateName(name string) error {
+	if !nameable.MatchString(name) || strings.HasSuffix(name, ".lock") {
+		return errors.New("its name may hold only letters, digits, -, _ and single dots between them, " +
+			"and not end in .lock")
+	}
+
+	return nil
 }

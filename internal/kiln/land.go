@@ -652,7 +652,8 @@ func (r *Repo) strike(ctx context.Context, j *Job, head string) (string, error) 
 		return head, err
 	}
 
-	if err := r.without(ctx, tree, j.Source(), "docs("+j.From+"): delete the spec, whose work is done"); err != nil {
+	why := "docs(" + j.From + "): delete the spec, whose work is done"
+	if err := r.deleteFileAndCommit(ctx, tree, j.Source(), why); err != nil {
 		return "", err
 	}
 
@@ -764,7 +765,7 @@ func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
 		return verdict{state: Ready, note: g.why(j.accepted()), held: &g}, nil
 	}
 
-	j.cleared(g)
+	j.carryDeveloperAcceptToRebasedChange(g)
 	root := r.root(ctx, j, work, base)
 
 	moved, refused, err := r.move(ctx, j.Passed)

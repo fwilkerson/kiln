@@ -369,18 +369,6 @@ func (m model) listWidth() int {
 	return m.w
 }
 
-// look_ is the color of how a monitor's look ended.
-func (m model) look_(what string) lipgloss.Style {
-	switch what {
-	case kiln.Found:
-		return m.found
-	case kiln.Broken:
-		return m.theme.bad
-	}
-
-	return m.good
-}
-
 func (m model) mark(j *kiln.JobNow) string {
 	switch {
 	case !j.Waits():
@@ -401,10 +389,10 @@ func (m model) monitor(w int, r *kiln.MonitorNow) string {
 	squares.WriteString(m.frame.Render(strings.Repeat("·", strip-len(ends))))
 
 	for _, end := range ends {
-		squares.WriteString(m.look_(end).Render("▪"))
+		squares.WriteString(m.monitorResultStyle(end).Render("▪"))
 	}
 
-	mark, says := m.look_(r.Last.What).Render("●"), flat(r.Last.Note)
+	mark, says := m.monitorResultStyle(r.Last.What).Render("●"), flat(r.Last.Note)
 	switch {
 	case r.Last.What == "":
 		mark, says = m.dim.Render("○"), m.dim.Render("has not looked yet")
@@ -418,13 +406,25 @@ func (m model) monitor(w int, r *kiln.MonitorNow) string {
 	case !r.On:
 		mark, when = m.dim.Render("○"), "off"
 	case r.Last.What != "":
-		when = "in " + brief(max(0, r.Next.Sub(m.now.At)))
+		when = "in " + shortDuration(max(0, r.Next.Sub(m.now.At)))
 	}
 
 	nameW := min(28, w/3)
 
 	return mark + " " + fit(flat(r.Name), nameW-strip-1) + " " + squares.String() + " " + fit(says, w-nameW-3-7) +
 		fmt.Sprintf("%7s", when)
+}
+
+// monitorResultStyle is the color of how a monitor's look ended.
+func (m model) monitorResultStyle(what string) lipgloss.Style {
+	switch what {
+	case kiln.Found:
+		return m.found
+	case kiln.Broken:
+		return m.theme.bad
+	}
+
+	return m.good
 }
 
 // overList is whether a place on the screen is in the list.
@@ -444,7 +444,7 @@ func (m model) row(r row, w int) string {
 			says = m.theme.line(says, lipgloss.NewStyle())
 		}
 
-		return m.columns(w, m.mark(r.job), r.job.ID, says, brief(m.now.At.Sub(r.job.Started)))
+		return m.columns(w, m.mark(r.job), r.job.ID, says, shortDuration(m.now.At.Sub(r.job.Started)))
 	case r.tab != nil:
 		mark := m.spinning()
 		if r.part == waiting {
@@ -465,7 +465,7 @@ func (m model) row(r row, w int) string {
 		mark = m.dim.Render("✗")
 	}
 
-	return m.columns(w, mark, r.event.Job, m.theme.line(note, m.dim), brief(m.now.At.Sub(r.event.At)))
+	return m.columns(w, mark, r.event.Job, m.theme.line(note, m.dim), shortDuration(m.now.At.Sub(r.event.At)))
 }
 
 // scrolled is all that the details hold, the first line of it on the screen, and how many lines are there. Where not

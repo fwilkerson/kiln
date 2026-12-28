@@ -208,7 +208,7 @@ func (r row) sheets() []leaf {
 
 // about describes a monitor in Markdown.
 func about(m *kiln.MonitorNow) string {
-	facts := []string{"every " + brief(m.Every)}
+	facts := []string{"every " + shortDuration(m.Every)}
 	if m.From != m.To {
 		facts = append(facts, fmt.Sprintf("between %d:00 and %d:00", m.From, m.To))
 	}
@@ -236,20 +236,6 @@ func about(m *kiln.MonitorNow) string {
 	}
 
 	return text + "## What a session is told\n\n" + m.Prompt
-}
-
-// brief writes a time span in one unit, such as 5m.
-func brief(d time.Duration) string {
-	switch {
-	case d < time.Minute:
-		return fmt.Sprintf("%ds", int(d.Seconds()))
-	case d < time.Hour:
-		return fmt.Sprintf("%dm", int(d.Minutes()))
-	case d < 48*time.Hour:
-		return fmt.Sprintf("%dh", int(d.Hours()))
-	}
-
-	return fmt.Sprintf("%dd", int(d.Hours()/24))
 }
 
 // endKey is the key of a row on how a job ended. Each letter that the person types may list thousands of them, so it is
@@ -325,6 +311,20 @@ func rows(now kiln.Now) []row {
 	}
 
 	return all
+}
+
+// shortDuration writes a time span in one unit, such as 5m.
+func shortDuration(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	}
+
+	return fmt.Sprintf("%dd", int(d.Hours()/24))
 }
 
 // uncounted says what has a file count that main lacks. A spec's session hears of a change only from kiln build.

@@ -203,23 +203,6 @@ func (l *eye) read(ctx context.Context, j JobNow) shown {
 	return last
 }
 
-// breaks notes the look of a monitor, and is whether that broke for another reason than the look before it.
-func (n *news) breaks(e Event) bool {
-	if e.Job != "" || e.From == "" {
-		return false
-	}
-
-	was, ok := n.broken[e.From]
-	if e.What != Broken {
-		delete(n.broken, e.From)
-		return false
-	}
-
-	n.broken[e.From] = e
-
-	return !ok || digits.ReplaceAllString(was.Note, "") != digits.ReplaceAllString(e.Note, "")
-}
-
 // take returns what there is to tell of a look. needs is [eye.needs].
 func (n *news) take(jobs []JobNow, log []Event, needs func(JobNow) (Event, bool)) []Event {
 	begins := !n.begun
@@ -227,7 +210,7 @@ func (n *news) take(jobs []JobNow, log []Event, needs func(JobNow) (Event, bool)
 	var tell []Event
 
 	for _, e := range log[n.read:] {
-		broke := n.breaks(e)
+		broke := n.trackMonitorAndReturnIfNewlyBroken(e)
 		switch State(e.What) {
 		case Asks, Stuck, Ready: // which the jobs below tell, for as long as it is so
 			continue
@@ -282,6 +265,27 @@ func (n *news) take(jobs []JobNow, log []Event, needs func(JobNow) (Event, bool)
 	}
 
 	return tell
+}
+
+// trackMonitorAndReturnIfNewlyBroken takes an event of the log, and returns whether it says that a monitor just broke,
+// so that the developer hears of that once. A monitor is broken where its check could not run, or no session could
+// start on what it found. It is not newly so where its last check broke for the same reason, also if a number in the
+// reason differs, such as a time. The function keeps how each monitor's last check ended, so it has to get each event
+// once, in order.
+func (n *news) trackMonitorAndReturnIfNewlyBroken(e Event) bool {
+	if e.Job != "" || e.From == "" {
+		return false
+	}
+
+	was, ok := n.broken[e.From]
+	if e.What != Broken {
+		delete(n.broken, e.From)
+		return false
+	}
+
+	n.broken[e.From] = e
+
+	return !ok || digits.ReplaceAllString(was.Note, "") != digits.ReplaceAllString(e.Note, "")
 }
 
 // adds is whether what [eye.needs] returned is news. A job that needs nothing for a while may need the same again.
