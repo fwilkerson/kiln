@@ -173,7 +173,7 @@ func (b *Book) Log(e Event) {
 // Remove deletes a job, if it is there. Its last lines go to the log first, since they go with the job.
 func (b *Book) Remove(id string) {
 	if j := b.jobs[id]; j != nil {
-		b.JobCost(id).Close()
+		b.JobCost(id).ClosePart()
 		b.logLines(j)
 		delete(b.jobs, id)
 		delete(b.costs, id)
@@ -311,7 +311,7 @@ func (b *Book) logCost(e Event, a *cost.Account) {
 func (b *Book) logLines(j *job.Job) {
 	f, account, lines := j.Facts(), b.JobCost(j.Facts().ID), j.TakeLines()
 	if len(lines) > 0 {
-		account.Close()
+		account.ClosePart()
 	}
 
 	b.logCost(EventOf(&f, Spent, ""), account)

@@ -105,6 +105,7 @@ func noteCost(ctx context.Context, dir, id string, s claude.Status) error {
 			account.Told(time.Now(), cost.Run{Session: s.Session, Model: s.Model, Effort: s.Effort}, s.USD)
 	}
 
+	// Nothing writes this b. It only shows whether there is news, since a status line runs every few seconds.
 	b, err := r.book.Read()
 	if err != nil || !told(b) {
 		return err

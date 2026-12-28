@@ -58,7 +58,7 @@ func TestEachDollarCountsOnce(t *testing.T) {
 
 	var logged float64
 
-	a.Close()
+	a.ClosePart()
 
 	for _, part := range a.TakeClosed() {
 		logged += part.USD

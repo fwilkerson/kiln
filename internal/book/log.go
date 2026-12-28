@@ -109,8 +109,8 @@ func End(log []Event, id string, since time.Time) (Event, bool) {
 // line.
 func Ends(log []Event) []Event {
 	var ends []Event
-	// known holds where the end of each job stands whose start is still to come, and later what it spent after the line
-	// that the loop is at.
+	// known holds where the end of each job stands whose start is still to come. later holds what each job spent after
+	// the line that the loop is at.
 	known, later := map[string]int{}, map[string]float64{}
 
 	for _, e := range slices.Backward(log) {

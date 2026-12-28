@@ -290,7 +290,7 @@ func (r *Repo) hearCoordinator(ctx context.Context, e claude.Event, block string
 			}
 		case claude.Closed, claude.Ended:
 			c.Closed()
-			b.CoordinatorCost.Close()
+			b.CoordinatorCost.ClosePart()
 		case claude.Left:
 			c.Left()
 		}

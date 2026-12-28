@@ -19,7 +19,8 @@ type Status struct {
 	Project string
 }
 
-// HearStatus reads a [Status], in the JSON that Claude Code gives the command. A status without a cost is an error.
+// HearStatus reads a [Status], in the JSON that Claude Code gives the command. A status without a cost is an error, and
+// comes with all else that it holds.
 func HearStatus(in io.Reader) (Status, error) {
 	var s struct {
 		Session string `json:"session_id"`

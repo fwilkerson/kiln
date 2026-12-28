@@ -42,8 +42,9 @@ type Run struct {
 	Effort  string `json:"effort,omitempty"`
 }
 
-// Began notes that a session started, or goes on. Totals count only of a session that did. Where it is new to the
-// account and not anew, it spent something before that, and elsewhere. That does not count.
+// Began notes that a session started, or goes on. [Account.Told] counts only what such a session tells. For one that
+// the account does not know yet, anew is whether it has spent nothing so far. If it has spent, that was on something
+// else, and the first total that it tells does not count.
 func (a *Account) Began(session string, anew bool) {
 	if _, known := a.kept.Totals[session]; known || session == "" {
 		return
@@ -59,8 +60,9 @@ func (a *Account) Began(session string, anew bool) {
 	}
 }
 
-// Close has [Account.TakeClosed] return all that was spent so far.
-func (a *Account) Close() {
+// ClosePart ends the part that gathers what is spent, so that [Account.TakeClosed] returns it too. What is spent later
+// begins another.
+func (a *Account) ClosePart() {
 	if a.kept.Open != nil {
 		a.kept.Closed = append(a.kept.Closed, *a.kept.Open)
 		a.kept.Open = nil
@@ -145,7 +147,7 @@ func (a *Account) Told(at time.Time, run Run, total float64) (changed bool) {
 	if open := a.kept.Open; open != nil {
 		another := spent > 0 && (open.Run != run || open.Review != on)
 		if another || at.Sub(a.kept.Opened) >= longest {
-			a.Close()
+			a.ClosePart()
 
 			changed = true
 		}

@@ -80,6 +80,7 @@ func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answ
 		return claude.Answer{}, err
 	}
 
+	// A review that the session Tries may be refused. So it is noted below, once it is not.
 	if e.Kind != claude.Tries {
 		r.noteReview(ctx, id, e)
 	}
