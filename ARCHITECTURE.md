@@ -46,3 +46,6 @@ little, and a landing is made of what git does.
 - **Other terminals and other agents.** The packages for Rex and Claude Code keep their changes out. They do not make
   either replaceable.
 - **A push, or a pull request.** kiln ends at the local main.
+- **A home of its own for what the commit hook repairs.** The job `fix` in `lefthook.yml` is a program in shell, and it
+  has broken more than once. jig, the shared setup for the developer's Go projects, takes over the commit hook. Look
+  again if kiln still has a hook of its own after that.
