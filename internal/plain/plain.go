@@ -39,8 +39,9 @@ func Text(printed string) string {
 	return strings.Join(lines, "\n")
 }
 
-// Visible shows each character that a terminal would act on, or not show, as a sign. A file could otherwise hide from
-// the developer what it holds.
+// Visible shows a sign for each character but those that a terminal draws. A file could otherwise hide from the
+// developer what it holds. The selector that many an emoji ends in gets a sign as well, since a row of them can spell a
+// text.
 func Visible(text string) string {
 	return strings.Map(func(c rune) rune {
 		switch {
@@ -50,10 +51,15 @@ func Visible(text string) string {
 			return '␀' + c
 		case c >= 0x7f && c < 0xa0:
 			return '␡'
-		case unicode.Is(unicode.Cf, c): // such as one that turns the direction of the text
+		case !unicode.IsPrint(c), strings.ContainsRune(blank, c),
+			unicode.In(c, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector):
 			return '◌'
 		}
 
 		return c
 	}, text)
 }
+
+// blank holds the characters that Unicode counts as symbols, letters or marks, though their shape is empty by design:
+// one of braille, two of Egyptian hieroglyphs, one of the Khitan small script, and one of musical notes.
+const blank = "\u2800\U00013441\U00013442\U00016fe4\U0001d159"
