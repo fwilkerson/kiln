@@ -13,6 +13,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/plain"
 	"github.com/fwilkerson/kiln/internal/rex"
+	"github.com/fwilkerson/kiln/internal/settings"
 )
 
 // The parts of the board, in order.
@@ -332,7 +333,7 @@ func shortDuration(d time.Duration) string {
 
 // uncounted says what has a file count that main lacks. A spec's session hears of a change only from kiln build.
 func uncounted(file string) string {
-	if spec, ok := strings.CutPrefix(file, ".kiln/specs/"); ok {
+	if spec, ok := strings.CutPrefix(file, settings.Specs+"/"); ok {
 		return "kiln build " + strings.TrimSuffix(spec, ".md") + " commits it, and has it built"
 	}
 

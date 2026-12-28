@@ -30,6 +30,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
+	"github.com/fwilkerson/kiln/internal/settings"
 )
 
 const usage = `kiln builds specs and maintains a codebase, with Claude Code sessions in tabs of Rex.
@@ -304,7 +305,7 @@ func start(ctx context.Context, r *kiln.Repo, _ []string) error {
 
 	fmt.Printf("wrote %s\n\n", strings.Join(wrote, ", "))
 
-	if slices.Contains(wrote, ".kiln/kiln.json") {
+	if slices.Contains(wrote, settings.File) {
 		fmt.Println("Next, name your gate in .kiln/kiln.json: the commands that must pass before any work lands.")
 		fmt.Println("Until you do, it fails, and nothing lands. A good gate has:")
 		fmt.Println("  the installation of all that its checks need, since it starts from only what git holds")
