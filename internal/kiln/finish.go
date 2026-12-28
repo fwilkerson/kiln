@@ -266,8 +266,17 @@ func (r *Repo) foundVersions(ctx context.Context, j *Job) (found map[string]stri
 	}
 
 	files, err := r.settled(ctx, j, from, work)
-	if err != nil || len(files) == 0 {
+	if err != nil {
 		return nil, "", err
+	}
+
+	// The session may read the report of its bug long before it deletes that.
+	if name := j.Source(); name != "" && !slices.Contains(files, name) {
+		files = append(files, name)
+	}
+
+	if len(files) == 0 {
+		return nil, "", nil
 	}
 
 	fork, found, err := r.forkVersions(ctx, work, trunkRef, files)
@@ -275,7 +284,7 @@ func (r *Repo) foundVersions(ctx context.Context, j *Job) (found map[string]stri
 		return nil, "", err
 	}
 
-	maps.DeleteFunc(found, func(file, is string) bool { return is == j.Read[file] || is == j.Found[file] })
+	maps.DeleteFunc(found, func(file, is string) bool { return is == j.Read[file] || slices.Contains(j.Had, is) })
 
 	if len(found) == 0 {
 		return nil, "", nil

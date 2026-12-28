@@ -137,8 +137,9 @@ func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answ
 	}
 
 	var (
-		work   string
-		review *reviewScope
+		work    string
+		review  *reviewScope
+		unknown error
 	)
 
 	if reviews || e.Kind == claude.Told {
@@ -146,18 +147,17 @@ func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answ
 			return claude.Answer{}, err
 		}
 
-		if err := r.noteFoundVersions(ctx, b.Jobs[id]); err != nil {
-			return claude.Answer{}, err
-		}
+		unknown = r.noteFoundVersions(ctx, b.Jobs[id]) // a person's words count all the same
 	}
 
 	if reviews {
-		if review, err = r.scope(ctx, b.Jobs[id], work); err != nil {
+		review, err = r.scope(ctx, b.Jobs[id], work)
+		if err := errors.Join(unknown, err); err != nil {
 			return claude.Answer{}, err
 		}
 	}
 
-	return claude.Answer{}, r.update(ctx, func(b *book) error {
+	return claude.Answer{}, errors.Join(unknown, r.update(ctx, func(b *book) error {
 		j, err := b.job(id)
 		if err == nil {
 			b.applySessionEvent(j, e, review, work)
@@ -168,7 +168,7 @@ func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answ
 		}
 
 		return err
-	})
+	}))
 }
 
 // reviewed is whether an event is of a review of a job's work. Once that landed, the session may review it again. This
@@ -186,14 +186,14 @@ func (r *Repo) reviewed(ctx context.Context, j *Job, e claude.Event) (bool, erro
 	return r.news(ctx, j, ref(j.ID))
 }
 
-// scope is what a review covers that starts on a job's work up to a commit. Where the work is still as it was when the
-// session was last asked for something, what it does next may be just that.
+// scope is what a review covers that starts on a job's work up to a commit. One that finds only what another covers
+// already has yet to see what the session was asked for since, so that still needs a review.
 func (r *Repo) scope(ctx context.Context, j *Job, work string) (*reviewScope, error) {
-	if j.Asked == "" {
+	if j.Reviewed == nil || j.Reviewed.open() {
 		return &reviewScope{}, nil
 	}
 
-	changed, err := r.hasChangedSince(ctx, work, j.Asked)
+	changed, err := r.hasChangedSince(ctx, work, j.Reviewed.Until)
 	if err != nil || changed {
 		return &reviewScope{}, err
 	}

@@ -34,7 +34,7 @@ func TestRules(t *testing.T) {
 
 	anew := func(j *Job) { j.Rounds, j.Told, j.Reopened = 0, "", 0 }
 
-	asked := func(j *Job) { anew(j); j.Asked, j.Reviewed = "c3", &reviewScope{Until: "c3"} }
+	asked := func(j *Job) { anew(j); j.Reviewed = &reviewScope{Until: "c3"} }
 
 	ended := func(j *Job) { j.Accepted, j.Lands = nil, "" }
 	moved := func(j *Job, s State, note, said string) { j.State, j.Note, j.Said, j.Accepted = s, note, said, nil }
@@ -87,11 +87,6 @@ func TestRules(t *testing.T) {
 		"a turn that ends with work begins its landing, and an accept lasts": {
 			nil, func(_ *testing.T, b *book, j *Job) { b.turned(j, "c2", "built", 1) },
 			func(j *Job) { j.Lands, j.Said = "c2", "built" }, "",
-		},
-		"a turn that ends with nothing new to review ends what was asked": {
-			func(j *Job) { j.Asked, j.Reviewed = "c1", &reviewScope{Until: "c1"} },
-			func(_ *testing.T, b *book, j *Job) { b.turned(j, "c2", "built", 1) },
-			func(j *Job) { j.Asked, j.Reviewed, j.Lands, j.Said = "", &reviewScope{}, "c2", "built" }, "",
 		},
 		"words that came just as a turn ended keep its work from landing": {
 			landing, func(_ *testing.T, b *book, j *Job) { b.turned(j, "c2", "built", 0) },
@@ -152,8 +147,8 @@ func TestRules(t *testing.T) {
 			landing, decided(refusal, 1, true, "rebase"),
 			func(j *Job) {
 				j.Lands, j.Rounds, j.Told, j.Note, j.Said = "", 3, told, "it conflicts", ""
-				j.Read = map[string]string{"a.md": "2"}
-				j.Asked, j.Reviewed = "c1", &reviewScope{Until: "c1"}
+				j.Read, j.Had = map[string]string{"a.md": "2"}, []string{""}
+				j.Reviewed = &reviewScope{Until: "c1"}
 			}, "refused",
 		},
 		"a refusal puts a job back to work, with no accept": {
@@ -161,7 +156,7 @@ func TestRules(t *testing.T) {
 			func(j *Job) {
 				moved(j, Working, "it conflicts", "")
 				j.Rounds, j.Told, j.Read = 3, told, map[string]string{"a.md": "2"}
-				j.Asked, j.Reviewed = "c1", &reviewScope{Until: "c1"}
+				j.Had, j.Reviewed = []string{""}, &reviewScope{Until: "c1"}
 			}, "working refused",
 		},
 		"a session is told the same of the same work once": {

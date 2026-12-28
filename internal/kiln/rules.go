@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"slices"
 	"time"
 )
 
@@ -61,8 +62,7 @@ type fate struct {
 	landing part // Lands
 	held    part // Held, the change that the job waits with
 	review  part // Reviewed, and each review that still runs, as [reviewScope] has it. Once it ends, neither counts.
-	//                Asked begins as it closes, and ends as it resumes.
-	tries part // Rounds, Told and Reopened. Once they end, kiln counts from 0 again.
+	tries   part // Rounds, Told and Reopened. Once they end, kiln counts from 0 again.
 }
 
 // part says what becomes of a part of a job.
@@ -97,12 +97,10 @@ func (j *Job) applyFate(f fate, work string, held *guarded) {
 			j.Unheard[task] = nil
 		}
 	case resumes:
-		j.Asked = ""
 		if j.Reviewed != nil {
 			j.Reviewed.Until = ""
 		}
 	case closes:
-		j.Asked = work
 		j.Reviewed.close(work)
 
 		for _, v := range j.Unheard {
@@ -128,13 +126,22 @@ func (j *Job) carryAcceptTo(g guarded) {
 // is its last commit before that. The session may have built what is new there since.
 func (j *Job) foundVersions(versions map[string]string, work string) {
 	j.applyFate(onNewVersion, work, nil)
-	j.Found = with(j.Found, versions)
+	j.Had = slices.AppendSeq(j.Had, maps.Values(versions))
 }
 
 // hasToRead notes that kiln has the session read versions of specs and reports. work is its last commit before that.
 func (j *Job) hasToRead(versions map[string]string, work string) {
 	j.applyFate(onNewVersion, work, nil)
-	j.Read = with(j.Read, versions)
+
+	if j.Read == nil {
+		j.Read = map[string]string{}
+	}
+
+	for file, version := range versions {
+		// The branch may hold the old one for a while.
+		j.Had = append(j.Had, j.Read[file])
+		j.Read[file] = version
+	}
 }
 
 // landing is whether work of the job is on its way to main.
@@ -428,15 +435,4 @@ func applyPart[T any](p part, is *T, first T) {
 	case begins:
 		*is = first
 	}
-}
-
-// with adds versions of files to those that a job has.
-func with(has, versions map[string]string) map[string]string {
-	if has == nil {
-		has = map[string]string{}
-	}
-
-	maps.Copy(has, versions)
-
-	return has
 }

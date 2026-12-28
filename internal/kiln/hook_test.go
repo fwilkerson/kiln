@@ -167,18 +167,18 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 			s.hears(asked, claudetest.LaunchesSkill("code-review", "a1"), claudetest.Hears("a1", claudetest.Completed))
 			commit(t, s.tree, menu)
 		}, true},
-		"what they ask for after a review of what they asked before": {func(t *testing.T, s session) {
+		"a fix, where an answer came just before the review of new work": {func(t *testing.T, s session) {
 			s.hears(asked)
 			commit(t, s.tree, cart)
-			s.hears(asked, reviewed)
-			commit(t, s.tree, menu)
-		}, true},
-		"a fix of what the review of new work found": {func(t *testing.T, s session) {
-			s.hears(asked)
-			commit(t, s.tree, cart)
-			s.hears(reviewed)
+			s.hears(claudetest.Answered("No"), reviewed)
 			commit(t, s.tree, menu)
 		}, false},
+		"what is new in a spec, after a review that came before the session got it": {func(t *testing.T, s session) {
+			commit(t, s.main, map[string]string{spec: "# Checkout, with a menu\n"})
+			s.hears(stop, reviewed)
+			run(t, s.tree, "rebase", "--quiet", trunk)
+			commit(t, s.tree, menu)
+		}, true},
 		"what is new in a spec that the session found by itself": {func(t *testing.T, s session) {
 			rebases(t, s)
 			commit(t, s.tree, menu)
@@ -534,6 +534,67 @@ func TestMain(m *testing.M) {
 	}
 
 	os.Exit(m.Run())
+}
+
+// TestReviewOfAChangedReportCounts checks that a session which built what is new in its report, and had that reviewed,
+// owes no other review once it deletes the report.
+func TestReviewOfAChangedReportCounts(t *testing.T) {
+	t.Parallel()
+
+	r, id := shop(t, Config{Gate: []string{"true"}, Review: "/code-review", Rounds: 5}, "")
+	tree := r.Tree(id)
+	stop := claudetest.Stops("")
+
+	hears := func(e claudetest.Event) string {
+		var out bytes.Buffer
+		if err := r.Hook(t.Context(), id, strings.NewReader(e.String()), &out); err != nil {
+			t.Fatal(err)
+		}
+
+		return out.String()
+	}
+
+	commit(t, tree, map[string]string{"cart.go": "package shop\n"})
+	hears(claudetest.Uses("code-review"))
+	commit(t, r.Top, map[string]string{"bugs/gone.md": "# It is gone, and so is the menu\n"})
+	run(t, tree, "rebase", "--quiet", trunk)
+	commit(t, tree, map[string]string{"menu.go": "package shop\n"})
+	hears(claudetest.Uses("code-review"))
+	commit(t, tree, map[string]string{"bugs/gone.md": ""})
+
+	if got := hears(stop); !strings.Contains(got, "have not read") {
+		t.Errorf("kiln answers %q, want it to have the session read the report", got)
+	}
+
+	hears(stop)
+
+	if j, err := r.Job(id); err != nil || j.State != Landed {
+		t.Errorf("the job is %s: %s (%v), want it landed", j.State, j.Note, err)
+	}
+}
+
+// TestWordsCountWhereGitFails checks that a person's words call off a landing also where the session's work shares
+// nothing with main, so that git cannot compare the two.
+func TestWordsCountWhereGitFails(t *testing.T) {
+	t.Parallel()
+
+	r, id := shop(t, Config{Gate: []string{"true"}}, "")
+	run(t, r.Tree(id), "checkout", "--quiet", "--orphan", "alone")
+	run(t, r.Tree(id), "commit", "--quiet", "-m", "chore: start over")
+
+	err := r.update(t.Context(), func(b *book) error { b.Jobs[id].Lands = "its commit"; return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stops := strings.NewReader(claudetest.Tells("Do not land this.").String())
+	if err := r.Hook(t.Context(), id, stops, new(bytes.Buffer)); err == nil {
+		t.Error("nobody hears that git failed")
+	}
+
+	if j, err := r.Job(id); err != nil || j.landing() {
+		t.Errorf("the work goes on landing (%v)", err)
+	}
 }
 
 // hooked is whether the hooks of kiln's plugin ask Claude Code for an event.
