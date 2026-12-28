@@ -12,15 +12,16 @@ import (
 func Fake(t *testing.T, script string) (log string) {
 	t.Helper()
 
-	dir, log := Folder(t, script)
+	dir, log := FakeDir(t, script)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	return log
 }
 
-// Folder is [Fake] for a test that runs beside others. Only a process with the folder dir first in its PATH finds the
-// script.
-func Folder(t *testing.T, script string) (dir, log string) {
+// FakeDir writes a script that stands in for rex to a new folder, dir, and returns the file that its calls are written
+// to as log. It is for parallel tests, which cannot use [Fake], as that sets PATH for the whole process. Such a test
+// puts dir first in the PATH of the commands it runs.
+func FakeDir(t *testing.T, script string) (dir, log string) {
 	t.Helper()
 	dir = t.TempDir()
 
