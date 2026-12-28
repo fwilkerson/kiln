@@ -1,0 +1,129 @@
+package kiln
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/fwilkerson/kiln/internal/book"
+	"github.com/fwilkerson/kiln/internal/claude/claudetest"
+	"github.com/fwilkerson/kiln/internal/job"
+	"github.com/fwilkerson/kiln/internal/job/jobtest"
+	"github.com/fwilkerson/kiln/internal/rex/rextest"
+	"github.com/fwilkerson/kiln/internal/settings"
+)
+
+// TestASessionHearsAfterAKill checks that a session hears once why its work was refused where kiln was killed as it was
+// about to say so, and that the developer is not asked for anything until the session had its chance.
+func TestASessionHearsAfterAKill(t *testing.T) {
+	for name, tab := range map[string]struct{ all, inspect string }{
+		"an open tab":  {tabThat(`"state":"idle",` + stamped(time.Hour)), "echo '{}'"},
+		"a closed tab": {"[]", "exit 3"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, id := shop(t, settings.Config{Gate: []string{"echo page.go:7 is wrong; exit 1"}, Rounds: 5}, "")
+			commit(t, r.Tree(id), fixed)
+
+			work, err := r.worktree(id).Head(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			change(t, r, id, func(j *job.Facts) { j.Block, j.Session, j.Lands = "block:1", "mine", work })
+
+			// The first call to Rex is the one that tells the session.
+			killed := filepath.Join(t.TempDir(), "killed")
+			log := rextest.Fake(t, `[ -e '`+killed+`' ] || {
+	: >'`+killed+`'; kill -9 $PPID
+	while kill -0 $PPID 2>/dev/null; do :; done
+	exit
+}
+case "$1" in
+all) echo '`+tab.all+`' ;;
+session) `+tab.inspect+` ;;
+screen) printf '`+claudetest.Input("%s")+`' "$(cat "$0.typed" 2>/dev/null)" ;;
+send) printf %s "$6" | tr -d '\033' | sed 's/\[20[01]~//g' >"$0.typed" ;;
+run|new) echo '{"block_ids":["block:2"]}' ;;
+esac`)
+			heard := func() int {
+				ran, err := os.ReadFile(log)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				if strings.Contains(string(ran), cutOff) {
+					t.Errorf("the session hears that it was cut off. Rex ran:\n%s", ran)
+				}
+
+				return strings.Count(string(ran), voice+"The gate failed")
+			}
+
+			self, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			land := exec.CommandContext(t.Context(), self, "land", id)
+			land.Dir = r.Top
+
+			if err := land.Run(); err == nil || land.ProcessState.Exited() {
+				t.Fatalf("kiln ended by itself (%v), want it killed", err)
+			}
+
+			tick(t, r)
+
+			if heard() != 0 {
+				t.Error("another kiln told the session while the first might still be at it")
+			}
+
+			change(t, r, id, func(j *job.Facts) { j.Changed = j.Changed.Add(-2 * settles) })
+
+			if jobs, _, err := r.jobs(t.Context()); err != nil || jobs[0].Waits() {
+				t.Errorf("the job needs the developer for %q (%v), want kiln to go on with it", jobs[0].Needs(), err)
+			}
+
+			tick(t, r)
+			tick(t, r)
+
+			if n := heard(); n != 1 {
+				t.Errorf("the session heard %d times why its work was refused, want once", n)
+			}
+
+			if err := r.Hook(t.Context(), id, strings.NewReader(claudetest.Stops("done").String()), new(bytes.Buffer)); err != nil {
+				t.Fatal(err)
+			}
+
+			if j, err := r.Job(id); err != nil || j.State != job.Stuck {
+				t.Errorf("after a turn with no fix, the job is %s (%v), want it to wait for the developer", j.State, err)
+			}
+		})
+	}
+}
+
+// change puts a job in another state.
+func change(t *testing.T, r *Repo, id string, to func(*job.Facts)) {
+	t.Helper()
+
+	err := r.book.Update(t.Context(), func(b *book.Book) error {
+		jobtest.Set(t, jobIn(t, b, id), to)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// tick has another kiln look, and returns once all that it started is done.
+func tick(t *testing.T, r *Repo) {
+	t.Helper()
+
+	if err := r.Tick(t.Context()); err != nil {
+		t.Error(err)
+	}
+
+	r.AwaitDetached()
+}

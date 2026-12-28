@@ -109,6 +109,8 @@ func (j JobNow) Says() (words string, live bool) {
 		// The person's words ended the landing of accepted work, and the session is still at them. Whatever gives the
 		// job another note ends this.
 		return job.SaidMore, false
+	case j.Unsaid != nil && (j.Still || !j.Open):
+		return "kiln is about to tell its session why its work was refused", false
 	case j.State == job.Working && !j.Open && j.Still:
 		return "its tab is closed. ⏎ on the board goes on with it", false
 	case j.State == job.Working && j.opens():

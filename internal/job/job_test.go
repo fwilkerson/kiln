@@ -41,12 +41,13 @@ func TestFactsShareNothing(t *testing.T) {
 	made := func() Facts {
 		return Facts{Read: map[string]string{"a.md": "1"}, Had: []string{"0"}, Commits: []string{"m1"},
 			Reviewed: &Review{Until: "c1"}, Unheard: map[string]*Review{"a1": {Until: "c1"}},
-			Held: &Change{Files: []string{"a.go"}, Gone: []string{"b.go"}}, Accepted: &Change{Files: []string{"a.go"}}}
+			Held: &Change{Files: []string{"a.go"}, Gone: []string{"b.go"}}, Accepted: &Change{Files: []string{"a.go"}},
+			Unsaid: &Unsaid{Read: map[string]string{"a.md": "2"}}}
 	}
 	j := &Job{is: made()}
 
 	f := j.Facts()
-	f.Read["a.md"], f.Had[0], f.Commits[0] = "x", "x", "x"
+	f.Read["a.md"], f.Had[0], f.Commits[0], f.Unsaid.Read["a.md"] = "x", "x", "x", "x"
 	f.Reviewed.Until, f.Unheard["a1"].Until, f.Unheard["a2"] = "x", "x", nil
 	f.Held.Files[0], f.Held.Gone[0], f.Accepted.Files[0], f.Accepted.Sum = "x", "x", "x", "x"
 
@@ -92,6 +93,9 @@ func TestRules(t *testing.T) {
 	refusal := Verdict{Note: "it conflicts", Tell: "rebase", Read: map[string]string{"a.md": "2"}}
 	landed := Verdict{Landed: "main1", Took: "c1", Commits: []string{"m1"}, Root: "r1", Said: "built"}
 	told := "it conflicts map[a.md:2] at c1"
+	unsaid := func(j *Facts) {
+		j.Unsaid = &Unsaid{Note: "it conflicts", Tell: "rebase", Read: map[string]string{"a.md": "2"}, Work: "c1"}
+	}
 	landing := func(j *Facts) { j.Accepted, j.Lands = change("sum"), "c1" }
 	waits := func(j *Facts) { j.State = Ready }
 	stuck := func(j *Facts) { j.State = Stuck }
@@ -143,8 +147,8 @@ func TestRules(t *testing.T) {
 		"a person's words end a landing that needed no accept": {
 			func(j *Facts) { ended(j); j.Lands = "c1" }, spoke(true), func(j *Facts) { ended(j); asked(j); j.Prompts = 2 }, "",
 		},
-		"a person's words end an accept while the session repairs the work": {
-			nil, spoke(true), func(j *Facts) { ended(j); asked(j); j.Prompts = 2 }, "",
+		"a person's words end an accept while the session repairs the work, and leave nothing to say of that": {
+			unsaid, spoke(true), func(j *Facts) { ended(j); asked(j); j.Prompts, j.Unsaid = 2, nil }, "",
 		},
 		"a person's words put a job back to work": {
 			stuck, spoke(true), func(j *Facts) { moved(j, Working, "", ""); asked(j); j.Prompts = 2 }, "working",
@@ -241,18 +245,26 @@ func TestRules(t *testing.T) {
 		"a refusal ends the landing, and the accept lasts while the session repairs the work": {
 			landing, decided(refusal, 1, true, "rebase"),
 			func(j *Facts) {
-				j.Lands, j.Rounds, j.Told, j.Note, j.Said = "", 3, told, "it conflicts", ""
-				j.Read, j.Had = map[string]string{"a.md": "2"}, []string{""}
-				j.Reviewed = &Review{Until: "c1"}
+				unsaid(j)
+				j.Lands, j.Note, j.Said = "", "it conflicts", ""
 			}, "refused",
 		},
 		"a refusal puts a job back to work, with no accept": {
 			stuck, decided(refusal, 1, false, "rebase"),
 			func(j *Facts) {
 				moved(j, Working, "it conflicts", "")
-				j.Rounds, j.Told, j.Read = 3, told, map[string]string{"a.md": "2"}
-				j.Had, j.Reviewed = []string{""}, &Review{Until: "c1"}
+				unsaid(j)
 			}, "working refused",
+		},
+		"a refusal counts once the session heard it, which then has the versions to read": {
+			unsaid, func(_ *testing.T, j *Job) { j.Heard("rebase") },
+			func(j *Facts) {
+				j.Unsaid, j.Rounds, j.Told = nil, 3, told
+				j.Read, j.Had, j.Reviewed = map[string]string{"a.md": "2"}, []string{""}, &Review{Until: "c1"}
+			}, "",
+		},
+		"a session that was only reminded has yet to hear why its work was refused": {
+			unsaid, func(_ *testing.T, j *Job) { j.Heard("your server still runs") }, unsaid, "",
 		},
 		"a session is told the same of the same work once": {
 			func(j *Facts) { landing(j); j.Told = told }, decided(refusal, 1, true, ""),
@@ -280,21 +292,22 @@ func TestRules(t *testing.T) {
 		},
 
 		"a session that cannot be told leaves its job stuck, with no accept": {
-			nil, func(_ *testing.T, j *Job) {
-				j.NotTold(map[string]string{"a.md": "0"}, "rex fails")
-			},
-			func(j *Facts) {
-				moved(j, Stuck, "rex fails", "")
-				j.Told, j.Read = "", map[string]string{"a.md": "0"}
-			}, "stuck",
+			unsaid, func(_ *testing.T, j *Job) { j.NotTold("rebase", "rex fails") },
+			func(j *Facts) { moved(j, Stuck, "rex fails", ""); j.Unsaid = nil }, "stuck",
+		},
+		"a session that cannot be told is at work on what a person said meanwhile": {
+			nil, func(_ *testing.T, j *Job) { j.NotTold("rebase", "rex fails") }, nil, "",
 		},
 		"a landing goes on though the session could not be told": {
-			landing, func(_ *testing.T, j *Job) { j.NotTold(j.is.Read, "rex fails") },
-			func(j *Facts) { j.Told = "" }, "",
+			func(j *Facts) { landing(j); unsaid(j) }, func(_ *testing.T, j *Job) { j.NotTold("rebase", "rex fails") },
+			func(j *Facts) { j.Unsaid = nil }, "",
 		},
 		"a job whose session is closed gets stuck, with no accept": {
 			nil, func(_ *testing.T, j *Job) { j.Closed() },
 			func(j *Facts) { moved(j, Stuck, "its session was closed", "") }, "stuck",
+		},
+		"kiln goes on with a job whose session is closed before it heard why its work was refused": {
+			unsaid, func(_ *testing.T, j *Job) { j.Closed() }, nil, "",
 		},
 		"a landing goes on though the session is closed": {
 			landing, func(_ *testing.T, j *Job) { j.Closed() }, nil, "",

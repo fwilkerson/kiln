@@ -541,7 +541,8 @@ func config(t *testing.T, r *Repo, c settings.Config) {
 	commit(t, r.Top, map[string]string{".kiln/kiln.json": string(text), pluginDir + "/a": "a\n"})
 }
 
-// finish ends a turn of the job's session, or has the developer accept its work, and leaves its worktree there.
+// finish ends a turn of the job's session, or has the developer accept its work, and leaves its worktree there. The
+// session hears what it is told.
 func finish(t *testing.T, r *Repo, id string, accepted bool) (tell string, j job.Facts) {
 	t.Helper()
 
@@ -560,12 +561,15 @@ func finish(t *testing.T, r *Repo, id string, accepted bool) (tell string, j job
 		t.Fatal(err)
 	}
 
-	b, err := r.book.Read()
-	if err != nil {
+	if err := r.noteHeard(t.Context(), id, tell); err != nil {
 		t.Fatal(err)
 	}
 
-	return tell, jobIn(t, b, id).Facts()
+	if j, err = r.Job(id); err != nil {
+		t.Fatal(err)
+	}
+
+	return tell, j
 }
 
 func lines(t *testing.T, file string) int {

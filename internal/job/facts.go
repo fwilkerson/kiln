@@ -1,6 +1,7 @@
 package job
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -46,15 +47,18 @@ type Facts struct {
 	// Starts is true from when the job's tab opens until its session starts there.
 	Starts bool `json:"starts,omitempty"`
 
-	// Reviewed is the last review whose findings the session has, or nil. Rounds counts how often kiln sent the work
-	// back since a person spoke.
+	// Reviewed is the last review whose findings the session has, or nil. Rounds counts how often the session heard why
+	// its work was refused since a person spoke.
 	Reviewed *Review `json:"reviewed,omitempty"`
 	Rounds   int     `json:"rounds,omitempty"`
 	// Unheard holds the ID of each agent and workflow that the session has in the background, until it hears that this
 	// one ended. The value is nil for all but a review that will count. Until it is empty, the work is not judged.
 	Unheard map[string]*Review `json:"unheard,omitempty"`
-	// Told is what kiln last sent back, with the versions to read, and the commit it was about.
+	// Told is what the session last heard from kiln, with the versions to read, and the commit it was about.
 	Told string `json:"told,omitempty"`
+	// Unsaid is why kiln refused the work, from then until the session heard it, or nil. The next kiln that looks says
+	// it where one was killed. Only a job at work has any.
+	Unsaid *Unsaid `json:"unsaid,omitempty"`
 	// Read holds the version of each spec and report that the session last read. It starts as what main holds then, and
 	// gets each that the session is told to read. No other version goes from main.
 	Read map[string]string `json:"read"`
@@ -124,6 +128,15 @@ type Task struct {
 	Agent  string `json:"agent,omitempty"`
 	// Prompt is the session's first message.
 	Prompt string `json:"prompt,omitempty"`
+}
+
+// Unsaid is what a session has yet to hear of its work.
+type Unsaid struct {
+	Note string `json:"note"` // the reason, for the developer
+	Tell string `json:"tell"` // what the session has to do about it
+	// Read holds the versions of specs and reports that Tell has it read, and Work is the commit that Tell is about.
+	Read map[string]string `json:"read,omitempty"`
+	Work string            `json:"work"`
 }
 
 // Verdict is what kiln finds as a session ends its turn, or at the end of a landing. The state that the job comes to
@@ -205,12 +218,12 @@ func (f Facts) MayLand(c Change, workAccepted bool) bool {
 func (f Facts) MayReopen() bool { return f.Reopened < reopens }
 
 // Needs is what the job needs the developer for: [Asks], [Stuck], [Ready], [Permission] or [Stopped]. It is "" for a
-// job that waits for nobody. tab is what the job's tab says of that: [Asks] where the session asks a question,
-// [Permission], [Stopped], or "".
+// job that waits for nobody, as while the next step is kiln's. tab is what the job's tab says of that: [Asks] where the
+// session asks a question, [Permission], [Stopped], or "".
 func (f Facts) Needs(tab string) string {
 	switch {
-	case f.Landing() && tab == Stopped:
-		return "" // a landing takes no session
+	case (f.Landing() || f.Unsaid != nil) && tab == Stopped:
+		return "" // kiln goes on with it, whatever becomes of the session
 	case f.Landing() || f.State == Working:
 		return tab
 	case f.Over():
@@ -220,8 +233,9 @@ func (f Facts) Needs(tab string) string {
 	return string(f.State)
 }
 
-// NeedsSession is whether the job goes on only by what its session does.
-func (f Facts) NeedsSession() bool { return f.State == Working && !f.Landing() }
+// NeedsSession is whether the job goes on only by what its session does. It does not while its work is landing, or
+// while kiln has yet to tell the session why that was refused.
+func (f Facts) NeedsSession() bool { return f.State == Working && !f.Landing() && f.Unsaid == nil }
 
 // Over is whether nothing more happens to the job.
 func (f Facts) Over() bool { return f.State == Done || f.State == Landed }
@@ -237,7 +251,7 @@ func (f Facts) Report() string { return strings.TrimSpace(f.Note + "\n\n" + f.Sa
 // clone copies all that the facts point to.
 func (f Facts) clone() Facts {
 	f.Commits, f.Had, f.Read = slices.Clone(f.Commits), slices.Clone(f.Had), maps.Clone(f.Read)
-	f.Reviewed, f.Held, f.Accepted = clone(f.Reviewed), clone(f.Held), clone(f.Accepted)
+	f.Reviewed, f.Held, f.Accepted, f.Unsaid = clone(f.Reviewed), clone(f.Held), clone(f.Accepted), clone(f.Unsaid)
 
 	f.Unheard = maps.Clone(f.Unheard)
 	for task, review := range f.Unheard {
@@ -257,6 +271,9 @@ func (v *Review) close(work string) {
 // open is whether there is a review, and it covers all that the session does.
 func (v *Review) open() bool { return v != nil && v.Until == "" }
 
+// told is the job's Told once the session heard this.
+func (u *Unsaid) told() string { return fmt.Sprintf("%s %v at %s", u.Note, u.Read, u.Work) }
+
 // state is where the job goes by the verdict.
 func (v Verdict) state() State {
 	switch {
@@ -272,14 +289,17 @@ func (v Verdict) state() State {
 }
 
 // clone copies what p points to, with the lists in it.
-func clone[T Change | Review](p *T) *T {
+func clone[T Change | Review | Unsaid](p *T) *T {
 	if p == nil {
 		return nil
 	}
 
 	is := *p
-	if c, ok := any(&is).(*Change); ok {
+	switch c := any(&is).(type) {
+	case *Change:
 		c.Files, c.Gone = slices.Clone(c.Files), slices.Clone(c.Gone)
+	case *Unsaid:
+		c.Read = maps.Clone(c.Read)
 	}
 
 	return &is

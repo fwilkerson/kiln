@@ -1,44 +1,49 @@
 package job
 
-// This file holds what becomes of a job's accept, its landing and its review as something happens to the job.
+// This file holds what becomes of a job's accept, its landing, its review and what its session has yet to hear as
+// something happens to the job.
 //
 // Kiln's own words change nothing of a job at work. While its work is landing, neither does a session that is closed or
-// does not start, since a landing takes none. A job whose first tab cannot open is gone from the book.
+// does not start, since a landing takes none. Nor does one that is closed before it heard why its work was refused,
+// since kiln opens its tab again to say so. A job whose first tab cannot open is gone from the book.
 
-// What becomes of accept, landing, held, review and tries, in this order, where:
+// What becomes of accept, landing, held, review, tries and unsaid, in this order, where:
 var (
 	// the developer accepts work that waits for them
-	onAccept = fate{begins, begins, stays, stays, ends}
-	// a person says something to the session. What it does from then on is what they asked for
-	onWords = fate{ends, ends, stays, closes, ends}
+	onAccept = fate{begins, begins, stays, stays, ends, ends}
+	// a person says something to the session. What it does from then on is what they asked for, and its work is judged
+	// anew after that
+	onWords = fate{ends, ends, stays, closes, ends, ends}
 	// a job that does not work goes back to work, since anyone speaks to its session
-	onWake = fate{ends, stays, stays, stays, stays}
+	onWake = fate{ends, stays, stays, stays, stays, stays}
 
 	// a turn ends with work to land. What the developer accepted lasts, as the session may have repaired just
 	// that. Its work needs no other review, so what follows is repairs again, whatever was asked for before
-	onTurn = fate{stays, begins, stays, resumes, stays}
+	onTurn = fate{stays, begins, stays, resumes, stays, stays}
 	// a turn ends with work to land, and the session was told more since. That turn ends too, and is the one to judge
-	onOvertakenTurn = fate{stays, ends, stays, stays, stays}
+	onOvertakenTurn = fate{stays, ends, stays, stays, stays, stays}
 
-	// the work is refused, and the session is told what to do
-	onRefusal = fate{stays, ends, stays, stays, stays}
+	// the work is refused, and the session is to be told what to do
+	onRefusal = fate{stays, ends, stays, stays, stays, begins}
+	// the session was told that, or cannot be
+	onSaid = fate{stays, stays, stays, stays, stays, ends}
 	// the session gets a spec or a report that changed. What it does from then on may be what is new there
-	onNewVersion = fate{stays, stays, stays, closes, stays}
+	onNewVersion = fate{stays, stays, stays, closes, stays, stays}
 	// the work comes to main just as a person says more, which has ended the accept and the landing
-	onLateLanding = fate{stays, stays, ends, ends, stays}
+	onLateLanding = fate{stays, stays, ends, ends, stays, ends}
 	// nothing is left to land, so what the session does next is new work
-	onNothingLeft = fate{ends, ends, ends, ends, stays}
+	onNothingLeft = fate{ends, ends, ends, ends, stays, ends}
 	// the job comes to any other state by a verdict of kiln, or as its session says that there is nothing to land
 	onVerdict = map[State]fate{
 		Landed: onNothingLeft,
 		Asks:   onNothingLeft,
 		Done:   onNothingLeft,
-		Ready:  {ends, ends, begins, stays, stays},
-		Stuck:  {ends, ends, stays, stays, stays},
+		Ready:  {ends, ends, begins, stays, stays, ends},
+		Stuck:  {ends, ends, stays, stays, stays, ends},
 	}
 
 	// the job cannot go on without the developer, as where its session did not start, was closed or could not be told
-	onLoss = fate{ends, stays, stays, stays, stays}
+	onLoss = fate{ends, stays, stays, stays, stays, ends}
 )
 
 // fate says what becomes of each part of a job as something happens to it. Each is written without the names of the
@@ -49,6 +54,14 @@ type fate struct {
 	held    part // Held, the change that the job waits with
 	review  part // Reviewed, and each review that still runs, as [Review] has it. Once it ends, neither counts.
 	tries   part // Rounds, Told and Reopened. Once they end, kiln counts from 0 again.
+	unsaid  part // Unsaid
+}
+
+// first is what the parts begin with that an event begins. It names only those.
+type first struct {
+	work   string  // the commit with which a landing begins, or the last that a review covers as it closes
+	held   *Change // the change with which the job begins to wait
+	unsaid *Unsaid
 }
 
 // part says what becomes of a part of a job.
@@ -62,12 +75,12 @@ const (
 	resumes // only for a review: one that closed covers again all that the session does
 )
 
-// applyFate changes each part of the job as its fate says. work is the commit with which a landing begins, or the last
-// that a review covers as it closes. held is the change with which the job begins to wait.
-func (j *Job) applyFate(f fate, work string, held *Change) {
+// applyFate changes each part of the job as its fate says.
+func (j *Job) applyFate(f fate, with first) {
 	applyPart(f.accept, &j.is.Accepted, j.is.Held)
-	applyPart(f.landing, &j.is.Lands, work)
-	applyPart(f.held, &j.is.Held, held)
+	applyPart(f.landing, &j.is.Lands, with.work)
+	applyPart(f.held, &j.is.Held, with.held)
+	applyPart(f.unsaid, &j.is.Unsaid, with.unsaid)
 
 	switch f.review {
 	case ends:
@@ -81,10 +94,10 @@ func (j *Job) applyFate(f fate, work string, held *Change) {
 			j.is.Reviewed.Until = ""
 		}
 	case closes:
-		j.is.Reviewed.close(work)
+		j.is.Reviewed.close(with.work)
 
 		for _, v := range j.is.Unheard {
-			v.close(work)
+			v.close(with.work)
 		}
 	}
 

@@ -5,7 +5,7 @@
 //
 //	a person      Accept, Told, Drop
 //	the session   SessionStarted, RanSkill, HeardBack, BrokeOff, Closed, Died, NothingToLand
-//	its turn      TurnEnded, Decide, Remind, NotTold, StaysOver
+//	its turn      TurnEnded, Decide, Heard, NotTold, Remind, StaysOver
 //	its landing   Passed, WasOnMain, Settled
 //	its spec      MustRead, HasRead, FoundVersions
 //	its tab       Opens, Opened, Reopened, LeftWork, WordsArrived
@@ -93,7 +93,7 @@ func (j *Job) Accept() error {
 		return fmt.Errorf("%s is %s, so there is nothing to accept", j.is.ID, j.is.State)
 	}
 
-	j.applyFate(onAccept, j.is.Work, nil)
+	j.applyFate(onAccept, first{work: j.is.Work})
 	j.to(Working, "", j.is.Said)
 
 	return nil
@@ -109,9 +109,9 @@ func (j *Job) Closed() {
 	}
 }
 
-// Decide enters a verdict on the job, and returns what the session must do next, or "". at is the commit that the
-// verdict is on, and lands whether that was on its way to main. prompts is the job's Prompts as its turn ended, and
-// rounds how often kiln sends work back.
+// Decide enters a verdict on the job, and returns what the session must do next, or "". The job holds that as its
+// Unsaid, until [Job.Heard] or [Job.NotTold]. at is the commit that the verdict is on, and lands whether that was on
+// its way to main. prompts is the job's Prompts as its turn ended, and rounds how often kiln sends work back.
 func (j *Job) Decide(v Verdict, at string, prompts int, lands bool, rounds int) (tell string) {
 	late := lands && !j.is.LandsNow(at) // the developer said more meanwhile, so this is no longer what they wait for
 	if late && v.Landed == "" {
@@ -124,7 +124,7 @@ func (j *Job) Decide(v Verdict, at string, prompts int, lands bool, rounds int) 
 
 	if late {
 		// The job goes on, and is judged as that turn ends.
-		j.applyFate(onLateLanding, "", nil)
+		j.applyFate(onLateLanding, first{})
 		j.is.Note = ""
 		j.log(string(Landed), v.Said, j.is.Commits)
 
@@ -132,18 +132,11 @@ func (j *Job) Decide(v Verdict, at string, prompts int, lands bool, rounds int) 
 	}
 
 	// A session that heard this before, and committed nothing since, will not do it. The developer has to step in.
-	told := fmt.Sprintf("%s %v at %s", v.Note, v.Read, at)
-	if v.Tell != "" && j.is.Rounds < rounds && j.is.Told != told {
-		j.applyFate(onRefusal, "", nil)
-
-		if len(v.Read) > 0 {
-			j.MustRead(v.Read, at)
-		}
-
+	unsaid := clone(&Unsaid{Note: v.Note, Tell: v.Tell, Read: v.Read, Work: at})
+	if v.Tell != "" && j.is.Rounds < rounds && j.is.Told != unsaid.told() {
+		j.applyFate(onRefusal, first{unsaid: unsaid})
 		j.wake()
 
-		j.is.Told = told
-		j.is.Rounds++
 		j.is.Note, j.is.Said, j.is.Changed = v.Note, "", time.Now()
 		j.log(Refused, v.Note, nil)
 
@@ -151,7 +144,7 @@ func (j *Job) Decide(v Verdict, at string, prompts int, lands bool, rounds int) 
 	}
 
 	// The accept was for this landing, also where the job goes on below.
-	j.applyFate(onVerdict[v.state()], "", clone(v.Held))
+	j.applyFate(onVerdict[v.state()], first{held: clone(v.Held)})
 
 	if j.is.Prompts == prompts { // else the session was told more, and the job goes on
 		j.to(v.state(), v.Note, v.Said)
@@ -180,7 +173,7 @@ func (j *Job) Facts() Facts { return j.is.clone() }
 // FoundVersions notes that the session's branch got versions of specs and reports that kiln did not have it read. work
 // is its last commit before that. The session may have built what is new there since.
 func (j *Job) FoundVersions(versions map[string]string, work string) {
-	j.applyFate(onNewVersion, work, nil)
+	j.applyFate(onNewVersion, first{work: work})
 
 	for _, version := range versions {
 		j.is.Had = append(j.is.Had, version)
@@ -195,6 +188,24 @@ func (j *Job) HasRead(name, version string) {
 	}
 
 	j.is.Read[name] = version
+}
+
+// Heard notes what kiln told the session. Where that is why its work was refused, the session has the versions to read
+// from then on. A session that comes back with the same work has then had its chance.
+func (j *Job) Heard(tell string) {
+	u := j.is.Unsaid
+	if u == nil || u.Tell != tell {
+		return
+	}
+
+	j.applyFate(onSaid, first{})
+
+	j.is.Told = u.told()
+	j.is.Rounds++
+
+	if len(u.Read) > 0 {
+		j.MustRead(u.Read, u.Work)
+	}
 }
 
 // HeardBack notes that the session heard how an agent or a workflow that it ran in the background ended. Kiln does not
@@ -222,7 +233,7 @@ func (j *Job) MarshalJSON() ([]byte, error) { return json.Marshal(j.is) }
 
 // MustRead notes that kiln has the session read versions of specs and reports. work is its last commit before that.
 func (j *Job) MustRead(versions map[string]string, work string) {
-	j.applyFate(onNewVersion, work, nil)
+	j.applyFate(onNewVersion, first{work: work})
 
 	for name, version := range versions {
 		// The branch may hold the old one for a while.
@@ -231,10 +242,15 @@ func (j *Job) MustRead(versions map[string]string, work string) {
 	}
 }
 
-// NotTold notes that the session could not be told what to do, so kiln has to say it anew. The job then waits for the
-// developer, unless its work is landing. read is the job's Read from before, and note why.
-func (j *Job) NotTold(read map[string]string, note string) {
-	j.is.Read, j.is.Told = Facts{Read: read}.clone().Read, ""
+// NotTold notes that the session could not be told why its work was refused, so kiln has to say it anew. The job then
+// waits for the developer, unless its work is landing. note is why.
+func (j *Job) NotTold(tell, note string) {
+	if j.is.Unsaid == nil || j.is.Unsaid.Tell != tell {
+		return // a person told the session more meanwhile, so it is at that
+	}
+
+	j.applyFate(onSaid, first{})
+
 	if j.is.NeedsSession() {
 		j.lose(note)
 	}
@@ -247,7 +263,7 @@ func (j *Job) NothingToLand(why string) bool {
 		return false
 	}
 
-	j.applyFate(onVerdict[Done], "", nil)
+	j.applyFate(onVerdict[Done], first{})
 	j.to(Done, "", why)
 
 	return true
@@ -360,7 +376,7 @@ func (j *Job) Told(person bool, work string) {
 	// Work that they did not have to accept does not land either: they may have stopped its session to say so.
 	tookBack := person && j.is.Landing() && j.is.Accepted != nil
 	if person {
-		j.applyFate(onWords, work, nil)
+		j.applyFate(onWords, first{work: work})
 	}
 
 	j.wake()
@@ -376,9 +392,9 @@ func (j *Job) Told(person bool, work string) {
 func (j *Job) TurnEnded(work, said string, prompts int) {
 	j.is.Said = said
 	if j.is.Prompts == prompts {
-		j.applyFate(onTurn, work, nil)
+		j.applyFate(onTurn, first{work: work})
 	} else {
-		j.applyFate(onOvertakenTurn, "", nil)
+		j.applyFate(onOvertakenTurn, first{})
 	}
 }
 
@@ -437,7 +453,7 @@ func (j *Job) log(what, note string, commits []string) {
 
 // lose has a job wait for the developer, since it cannot go on by itself.
 func (j *Job) lose(note string) {
-	j.applyFate(onLoss, "", nil)
+	j.applyFate(onLoss, first{})
 	j.to(Stuck, note, "")
 }
 
@@ -451,7 +467,7 @@ func (j *Job) to(s State, note, said string) {
 // wake puts a job back to work, unless it is at work.
 func (j *Job) wake() {
 	if j.is.State != Working {
-		j.applyFate(onWake, "", nil)
+		j.applyFate(onWake, first{})
 		j.to(Working, "", "")
 	}
 }

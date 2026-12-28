@@ -95,9 +95,8 @@ func (r *Repo) Accept(ctx context.Context, seen job.Facts) error {
 			return err
 		}
 
-		// Until the kiln at it lets go, the session may still have to hear of it.
 		now, _ := b.Facts(was.ID)
-		if over, err := r.arrived(now, &was); over || err != nil {
+		if over, err := arrived(now, &was); over || err != nil {
 			if err == nil && now != nil {
 				err = r.settle(ctx, was.ID)
 			}
@@ -376,46 +375,22 @@ func (r *Repo) approve(ctx context.Context, spec, file string) error {
 	return err
 }
 
-// arrived is whether a job that the developer accepted has landed. now is the job at the moment, or nil. The error says
-// why its work did not land.
-func (r *Repo) arrived(now, was *job.Facts) (bool, error) {
-	switch {
-	case now == nil || !now.Started.Equal(was.Started) || now.State == job.Landed || now.Landed != was.Landed:
-		return true, nil
-	case now.LandsNow(was.Lands):
-		return false, nil
-	case now.State != job.Working:
-		return false, errors.New(cmp.Or(now.Note, fmt.Sprintf("%s did not land, and is %s now", now.ID, now.State)))
-	case now.Accepted == nil:
-		return false, errors.New(job.SaidMore)
-	}
-
-	if busy, err := r.book.Held(book.Landing(now.ID)); err != nil || busy {
-		return false, err // its session is yet to hear what is missing
-	}
-
-	return false, fmt.Errorf("the work no longer passes, so its session was told to see to it: %s", now.Note)
-}
-
-// demand is [Repo.Say] for what a job has to do before its work can land. was is the job before kiln noted that. Where
-// the session does not hear it, the board says so, and kiln has to say it anew.
-func (r *Repo) demand(ctx context.Context, was *job.Facts, words string) error {
-	failed := r.Say(ctx, was.ID, voice+words)
+// demand is [Repo.Say] for the job's Unsaid, of which tell is what to do. Where the session cannot be told, the board
+// says so, and kiln has to say it anew.
+func (r *Repo) demand(ctx context.Context, id, tell string) error {
+	failed := r.Say(ctx, id, voice+tell)
 	if failed == nil {
-		return nil
+		return r.noteHeard(ctx, id, tell)
 	}
 
 	return errors.Join(failed, r.book.Update(context.WithoutCancel(ctx), func(b *book.Book) error {
-		j, err := b.Job(was.ID)
-		if err != nil {
-			return err
+		j, err := b.Job(id)
+		if err == nil {
+			j.NotTold(tell, quoted("its session has to see to its work, and could not be told", failed)+
+				"\n\nWhat it has to do:\n\n"+tell)
 		}
 
-		j.NotTold(was.Read,
-			quoted("its session has to see to its work, and could not be told", failed)+
-				"\n\nWhat it has to do:\n\n"+strings.TrimPrefix(words, voice))
-
-		return nil
+		return err
 	}))
 }
 
@@ -546,6 +521,18 @@ func (r *Repo) endLocked(ctx context.Context, id string, dropped bool) error {
 
 	// What is left to do once this tab is closed takes a process that outlives it.
 	return errors.Join(r.soon(j), rex.Close(ctx, j.Block))
+}
+
+// noteHeard notes that the session of a job was told what to do. A kiln that is killed before this has the next one say
+// it again.
+func (r *Repo) noteHeard(ctx context.Context, id, tell string) error {
+	return r.book.Update(context.WithoutCancel(ctx), func(b *book.Book) error {
+		if j, _ := b.Job(id); j != nil {
+			j.Heard(tell)
+		}
+
+		return nil
+	})
 }
 
 // open opens a tab for a job, and starts its session there or goes on with it. Another kiln may have opened it since
@@ -880,6 +867,23 @@ func (r *Repo) vacate(ctx context.Context) error {
 
 // worktree is what git does in a job's worktree, or in a checkout of kiln's own that has an ID like one.
 func (r *Repo) worktree(id string) git.Worktree { return r.git.Worktree(r.Tree(id)) }
+
+// arrived is whether a job that the developer accepted has landed. now is the job at the moment, or nil. The error says
+// why its work did not land.
+func arrived(now, was *job.Facts) (bool, error) {
+	switch {
+	case now == nil || !now.Started.Equal(was.Started) || now.State == job.Landed || now.Landed != was.Landed:
+		return true, nil
+	case now.LandsNow(was.Lands) || now.Unsaid != nil:
+		return false, nil
+	case now.State != job.Working:
+		return false, errors.New(cmp.Or(now.Note, fmt.Sprintf("%s did not land, and is %s now", now.ID, now.State)))
+	case now.Accepted == nil:
+		return false, errors.New(job.SaidMore)
+	}
+
+	return false, fmt.Errorf("the work no longer passes, so its session was told to see to it: %s", now.Note)
+}
 
 // askReview is the part of a session's first message that asks for the review. A session may decline a review that only
 // a hook asks for. So this names the developer's setting where the session takes its task from.

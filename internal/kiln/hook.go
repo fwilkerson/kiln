@@ -24,8 +24,11 @@ func (r *Repo) Hook(ctx context.Context, id string, in io.Reader, out io.Writer)
 	}
 
 	answer, err := r.hear(ctx, id, e)
+	if err := errors.Join(err, answer.Write(out)); err != nil || answer.Next == "" {
+		return err
+	}
 
-	return errors.Join(err, answer.Write(out))
+	return r.noteHeard(ctx, id, strings.TrimPrefix(answer.Next, voice))
 }
 
 // died sees to a job whose tab outlived its session, and closes that tab. The job keeps what Claude Code said last.

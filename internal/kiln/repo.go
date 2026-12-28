@@ -32,8 +32,8 @@
 // the report of a fixed bug go from main with the work, in no other version than the session read.
 //
 // The package book holds what kiln keeps from one run to the next. A kiln that is killed leaves at worst a job whose
-// tab is open or closed. Its Lands says what was on its way to main. The next [Repo.Tick], or look of the board, goes
-// on from there.
+// tab is open or closed. Its Lands says what was on its way to main, and its Unsaid what its session has yet to hear.
+// The next [Repo.Tick], or look of the board, goes on from there.
 package kiln
 
 import (

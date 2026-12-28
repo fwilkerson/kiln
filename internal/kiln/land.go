@@ -29,7 +29,7 @@ var errEnded = errors.New("the work is no longer on its way to main")
 var errMoved = errors.New("main moved")
 
 // Land goes on with a landing, unless another kiln is at it. It is for a process of its own, which outlives the board
-// and the terminal. What the session has to do goes to its tab.
+// and the terminal. What the session has to do goes to its tab, also where another kiln found that and was killed.
 func (r *Repo) Land(ctx context.Context, id string) error {
 	unlock, err := r.book.TryLock(ctx, book.Landing(id))
 	if err != nil || unlock == nil {
@@ -38,23 +38,26 @@ func (r *Repo) Land(ctx context.Context, id string) error {
 
 	defer unlock()
 
-	was, err := r.Job(id)
-	if err != nil {
-		return err
-	}
-
 	tell, err := r.bring(ctx, id)
 	if err != nil {
 		return err
 	}
 
-	if tell != "" {
-		return r.demand(ctx, &was, tell)
+	j, err := r.Job(id)
+	if err != nil {
+		return err
 	}
 
-	j, err := r.Job(id)
-	if err != nil || j.State == job.Working {
-		return err
+	if tell == "" && leftUnsaid(&j) {
+		tell = j.Unsaid.Tell
+	}
+
+	if tell != "" {
+		return r.demand(ctx, id, tell)
+	}
+
+	if j.State == job.Working {
+		return nil
 	}
 
 	return r.soon(&j)
@@ -340,12 +343,13 @@ func (r *Repo) rebase(ctx context.Context, j *job.Facts, work string) string {
 	return "git rebase main"
 }
 
-// resume has each landing go on that no kiln is at, such as where one was killed. A process of its own does that.
+// resume has each landing go on that no kiln is at, such as where one was killed, and has each session hear what a
+// killed kiln left unsaid. A process of its own does that.
 func (r *Repo) resume(b *book.Book) error {
 	var failed []error
 
 	for _, j := range b.Jobs() {
-		if !j.Landing() {
+		if !j.Landing() && !leftUnsaid(&j) {
 			continue
 		}
 
@@ -655,3 +659,7 @@ func (r *Repo) unrecorded(ctx context.Context, j *job.Facts) (job.Verdict, error
 
 // kept is the ref that keeps the commit of a job that last passed. git would take kiln/<id> for one in refs/kiln.
 func kept(id string) string { return "refs/kiln-passed/" + id }
+
+// leftUnsaid is whether a session has yet to hear why its work was refused, though the kiln that refused it had the
+// time to say so. A hook holds no lock as it does.
+func leftUnsaid(j *job.Facts) bool { return j.Unsaid != nil && time.Since(j.Changed) > settles }
