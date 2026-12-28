@@ -29,6 +29,10 @@ var lineParser = parser.NewParser(
 	),
 )
 
+// deepest is how many quotes and lists the board draws within each other. Glamour draws all that one holds anew for
+// each around it, so a line of a thousand marks would hold up the board.
+const deepest = 8
+
 // boldParser finds words between two pairs of asterisks. Other marks of emphasis stay as they are, since a name such as
 // __init__.py holds them too.
 type boldParser struct{}
@@ -44,6 +48,10 @@ type page struct {
 // paragraphs breaks the line after each paragraph of a list's item that another one follows. Glamour would draw them as
 // one word.
 type paragraphs struct{}
+
+// shallow is a parser of quotes or lists that opens none within the deepest one. What is written there stays as text,
+// with its marks.
+type shallow struct{ parser.BlockParser }
 
 // theme holds the board's colors: those of Rex's themes Merino Dark and Merino Light, some darkened so that they read
 // on their background.
@@ -107,6 +115,33 @@ func (paragraphs) Transform(doc *ast.Document, _ text.Reader, _ parser.Context) 
 
 		return ast.WalkContinue, nil
 	})
+}
+
+// Open implements [parser.BlockParser].
+func (s shallow) Open(parent ast.Node, block text.Reader, pc parser.Context) (ast.Node, parser.State) {
+	line, start := block.Position()
+
+	// The parser of lists has to hear of each line, since it keeps notes in pc.
+	opened, state := s.BlockParser.Open(parent, block, pc)
+	if opened == nil {
+		return nil, state
+	}
+
+	depth := 0
+
+	for n := parent; n != nil; n = n.Parent() {
+		if n.Kind() == ast.KindBlockquote || n.Kind() == ast.KindList {
+			depth++
+		}
+	}
+
+	if depth >= deepest {
+		block.SetPosition(line, start)
+
+		return nil, parser.NoChildren
+	}
+
+	return opened, state
 }
 
 // line draws the first line of a Markdown text, for a place that has room for one line. It ends with a sign where more
@@ -215,8 +250,12 @@ func prose(dark bool, heading, code, dim string) ansi.StyleConfig {
 		c = styles.DarkStyleConfig
 	}
 
-	none, two, bold := uint(0), uint(2), true
+	none, one, two, bold := uint(0), uint(1), uint(2), true
+	bar := "│ "
 	c.Document = ansi.StyleBlock{Margin: &none}
+	// Glamour takes a margin off both sides, and draws it on the left alone: the two columns of the bar. As an indent,
+	// the bar would count for one, and each line that fills the width would break twice.
+	c.BlockQuote = ansi.StyleBlock{Margin: &one, IndentToken: &bar}
 	c.Heading = ansi.StyleBlock{BlockSuffix: "\n", Color: &heading, Bold: &bold}
 	c.H1, c.H2, c.H3 = ansi.StyleBlock{}, ansi.StyleBlock{}, ansi.StyleBlock{}
 	c.H4, c.H5, c.H6 = ansi.StyleBlock{}, ansi.StyleBlock{}, ansi.StyleBlock{}
@@ -230,8 +269,16 @@ func prose(dark bool, heading, code, dim string) ansi.StyleConfig {
 // textParser reads Markdown that a person or a session wrote. Glamour would drop an HTML tag, and the address of a link
 // where it stands apart from the link. So this parser knows neither, and both stay as they were written.
 func textParser() parser.Parser {
+	blocks := without(parser.DefaultBlockParsers(), parser.NewHTMLBlockParser())
+	for i, b := range blocks {
+		switch b.Value {
+		case parser.NewBlockquoteParser(), parser.NewListParser():
+			blocks[i].Value = shallow{b.Value.(parser.BlockParser)}
+		}
+	}
+
 	return parser.NewParser(
-		parser.WithBlockParsers(without(parser.DefaultBlockParsers(), parser.NewHTMLBlockParser())...),
+		parser.WithBlockParsers(blocks...),
 		parser.WithInlineParsers(without(parser.DefaultInlineParsers(), parser.NewRawHTMLParser())...),
 		parser.WithASTTransformers(util.Prioritized(paragraphs{}, 1)),
 	)

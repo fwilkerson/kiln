@@ -42,6 +42,24 @@ func TestListKeepsParagraphsApart(t *testing.T) {
 	}
 }
 
+// TestManyMarksDrawFewLines checks that marks of quotes and lists beyond number neither multiply the lines, which froze
+// the board, nor cost a word.
+func TestManyMarksDrawFewLines(t *testing.T) {
+	for _, mark := range []string{">", "> ", "- ", "* + ", "1. ", "- > "} {
+		lines := newTheme(true).page(strings.Repeat(mark, 60)+"a few words\n\n- after", false, 60)
+		if len(lines) > 60 {
+			t.Errorf("60 times %q takes %d lines, want at most 60", mark, len(lines))
+		}
+
+		drawn := strings.Join(strings.Fields(ansi.Strip(strings.Join(lines, " "))), " ")
+		for _, words := range []string{"few", "words", "• after"} {
+			if !strings.Contains(drawn, words) {
+				t.Errorf("60 times %q lost %q", mark, words)
+			}
+		}
+	}
+}
+
 func TestMarkdownFitsItsWidth(t *testing.T) {
 	text := "# Title\n\nA sentence with `code` and **bold words** that goes on past the edge.\n\n- one\n- two\n"
 
@@ -87,6 +105,15 @@ func TestPickCoversTheRow(t *testing.T) {
 	start, _, _ := strings.Cut(m.picked.Render(" "), " ")
 	if got := m.pick(m.good.Render("a") + " b"); !strings.Contains(got, start+" b") {
 		t.Errorf("pick = %q, want the background %q before the last word too", got, start)
+	}
+}
+
+// TestQuotesFillTheirWidth checks that no line of a quote within a quote runs past the edge and breaks again.
+func TestQuotesFillTheirWidth(t *testing.T) {
+	for _, l := range newTheme(true).page("> > "+strings.Repeat("some words here ", 12), false, 40)[2:] {
+		if got := ansi.Strip(l); !strings.HasPrefix(got, "│ │ ") {
+			t.Errorf("%q has lost its bars", got)
+		}
 	}
 }
 
