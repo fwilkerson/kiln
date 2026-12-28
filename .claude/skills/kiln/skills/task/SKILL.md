@@ -10,7 +10,7 @@ In a task, what should change is settled, and nothing is broken. Something broke
 would have to guess what the developer wants to have, write and start nothing. Tell them what is open, and that
 `/kiln:shape` settles it with them.
 
-Write `.kiln/specs/<name>.md`, one page for someone who never saw this conversation:
+Write `.kiln/specs/<name>.md` in the main checkout, one page for someone who never saw this conversation:
 
 - **Goals**: what is true afterwards, and why the developer wants that
 - **Acceptance tests**: how anyone can tell that it is done, and that the rest works as before

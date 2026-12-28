@@ -185,15 +185,16 @@ starts the session, and tells you what the page says.
 
 ## Monitors
 
-A monitor looks for work on a schedule, and starts a session on what it finds. kiln ships four. Each command below
+A monitor looks for work on a schedule, and starts a session on what it finds. kiln ships five. Each command below
 copies one into `.kiln/monitors/`, for you to change and commit. `kiln init` ran the first:
 
-| Command             | What it does                                                                           |
-|---------------------|----------------------------------------------------------------------------------------|
-| `kiln add bugs`     | fixes each report in `bugs/`                                                           |
-| `kiln add deps-go`  | raises each Go module that has a newer version at least 7 days old, a session for each |
-| `kiln add flaky-go` | fixes Go tests that fail with the race detector on, each night                         |
-| `kiln add hunt`     | hunts for bugs in what landed lately, each night, and files reports for `bugs` to fix  |
+| Command                 | What it does                                                                                   |
+|-------------------------|------------------------------------------------------------------------------------------------|
+| `kiln add bugs`         | fixes each report in `bugs/`                                                                   |
+| `kiln add deps-go`      | raises each Go module that has a newer version at least 7 days old, a session for each         |
+| `kiln add flaky-go`     | fixes Go tests that fail with the race detector on, each night                                 |
+| `kiln add hunt`         | hunts for bugs in what landed lately, each night, and files reports for `bugs` to fix          |
+| `kiln add architecture` | looks each week for where the code is hardest to change, and asks you before a task changes it |
 
 ### Write your own
 
