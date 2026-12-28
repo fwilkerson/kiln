@@ -3,6 +3,7 @@ package kiln
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -358,28 +359,44 @@ func TestOffDuringTick(t *testing.T) {
 	}
 }
 
-// TestRunSaysWhatItWaitsFor checks that the developer learns which look holds up theirs.
+// TestRunSaysWhatItWaitsFor checks that the developer learns which look holds up theirs, also where kiln tick is at it.
 func TestRunSaysWhatItWaitsFor(t *testing.T) {
 	t.Parallel()
-	r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
+	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
+	theirs := opened(t, r.Top)
 
-	unlock, err := r.book.Lock(t.Context(), book.Looking("hunt"))
+	var said []string
+
+	wait, heard := during(t, func() error {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		theirs.Waits = func(what string) {
+			said = append(said, what)
+
+			cancel()
+		}
+
+		if _, err := theirs.Run(ctx, "bugs"); ctx.Err() == nil {
+			return fmt.Errorf("the look of bugs did not wait (%w)", err)
+		}
+
+		return nil
+	})
+
+	commit(t, r.Top, map[string]string{settings.Monitors + "/hunt.md": "---\ncheck: " + wait + "\n---\nHunt.\n"})
+
+	err := r.book.Update(t.Context(), func(b *book.Book) error {
+		b.Remove(id)
+		b.On["hunt"] = true
+
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	var said []string
-
-	r.Waits = func(what string) {
-		said = append(said, what)
-
-		unlock()
-	}
-
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-
-	if _, err := r.Run(ctx, "bugs"); err != nil {
+	if err := errors.Join(r.Tick(t.Context()), <-heard); err != nil {
 		t.Fatal(err)
 	}
 
