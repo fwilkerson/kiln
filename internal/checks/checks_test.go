@@ -191,6 +191,8 @@ func TestStyleIsRepairedOnCommit(t *testing.T) {
 	c.put(t, "plugin/workflows/new.js", strings.ReplaceAll(workflow("log(args);"), " = ", "  =   "))
 	c.run(t, "git", "add", "--all")
 	c.put(t, "plugin/agents/fixer.md", "not staged\n")
+	c.put(t, "later/later.go", "package later\n")
+	c.run(t, "git", "add", "--intent-to-add", "later")
 	if said, err := c.try(t, "git", "commit", "-m", "feat: add a workflow"); err != nil {
 		t.Fatalf("the commit fails: %v\n%s", err, said)
 	}

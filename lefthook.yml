@@ -24,11 +24,15 @@ pre-commit:
         list=$(git rev-parse --git-dir)/unstaged
         unstaged=$(cat "$list")
         rm "$list"
-        new=$(mktemp -d)
-        trap 'rm -rf "$new"' EXIT
-        git checkout-index --all --prefix="$new/"
+        tmp=$(mktemp -d)
+        trap 'rm -rf "$tmp"' EXIT
+        new=$tmp/new
+        tree=$(git write-tree)
+        copy() { GIT_INDEX_FILE="$tmp/index" git -c core.quotePath=false "$@"; }
+        copy read-tree "$tree" # git's own index also lists the files of git add -N, which the commit does not hold
+        copy checkout-index --all --prefix="$new/"
         (cd "$new" && mise run --locked fix)
-        fixed=$(git -c core.quotePath=false --work-tree="$new" ls-files --modified --others --exclude-standard)
+        fixed=$(copy --work-tree="$new" ls-files --modified --others --exclude-standard)
         [ -n "$fixed" ] || exit 0
         mixed=$(printf '%s\n' "$fixed" | grep -Fx "$unstaged" | while IFS= read -r f; do
           cmp -s "$new/$f" "$f" || [ ! -e "$new/$f" -a ! -e "$f" ] || echo "$f"
