@@ -1,13 +1,45 @@
 # Architecture
 
-This page is for whoever judges the shape of kiln's code. It holds what the code cannot say: what is meant to last, what
-is meant to change, and what is left out on purpose. Where the page and the code disagree, either may be wrong.
+This page is for whoever changes kiln's code, or judges its shape. It holds what the code cannot say: where things go,
+what is meant to last, what is meant to change, and what is left out on purpose. Where the page and the code disagree,
+either may be wrong.
 
 kiln takes work that a developer approved to main, and calls them only when it needs them.
 
+## Where things go
+
+A package has one subject, and earns its place in one of three ways:
+
+- **It guards rules.** Only its own code changes what they protect: `job`.
+- **It changes with someone else's releases**: `claude`, `rex`.
+- **A reader looks for it there**: `git`, `book`, `launchd`.
+
+Rules take facts and return decisions. They run nothing and read nothing. A package exports what callers need to report
+or ask, and no way to set what a rule protects. Someone new should guess from `ls internal` where a change goes. If they
+guess wrong, fix the name or the split.
+
+Where two packages need the same thing, ask first who owns it, and move it there. Do not export it, or pass it along,
+only because that is the smaller change. kiln began as a quick prototype that proved itself, so a refactoring that gives
+a thing its right owner is worth its price.
+
+A name is the known term where there is one, or else the word that users see. One from the potter's craft is for what
+has neither.
+
+The code is on its way there. Each move has a spec of its own. Until then, new code in `internal/kiln` keeps to the same
+lines, so that it can move: a rule takes facts, and what runs git knows no job.
+
+| Package   | Its subject                                                | Where that is today                |
+|-----------|------------------------------------------------------------|------------------------------------|
+| `job`     | the rules: what a job is, whom it waits for, what may land | `rules.go`, and parts of others    |
+| `landing` | the way from the end of a turn to main                     | `finish.go`, `land.go`, `guard.go` |
+| `git`     | commits, merges and worktrees. It knows no job             | most files of `internal/kiln`      |
+| `book`    | what kiln keeps on disk, and its locks                     | `book.go`, `repo.go`               |
+| `launchd` | when macOS runs kiln                                       | `schedule.go`                      |
+| `kiln`    | what one can ask of kiln, with about a method per command  | there, beside all of the above     |
+
 ## What lasts
 
-These rules are kiln's own, and `internal/kiln` holds them in kiln's own words: job, spec, monitor, landing.
+These rules are kiln's own, and stand in kiln's own words: job, spec, monitor, landing.
 
 - What has to be true before main moves, and that a model's word is never enough for it.
 - Whom a job waits for, and what an accept covers.
@@ -25,8 +57,7 @@ They change when the developer changes their mind about kiln, and not when a too
 | When macOS runs kiln                      | `internal/kiln/schedule.go` | hardly ever                         |
 
 Each of these turns the other's words into kiln's, so that a release changes one place. Only `plugin/hooks/hooks.json`
-has to name Claude Code's events and tools as well, since Claude Code reads it. git has no such place. It changes
-little, and a landing is made of what git does.
+has to name Claude Code's events and tools as well, since Claude Code reads it.
 
 ## Boundaries
 
@@ -45,4 +76,6 @@ little, and a landing is made of what git does.
 - **A board fed by events.** It looks at everything anew each second, so nothing that it missed can leave it wrong.
 - **Other terminals and other agents.** The packages for Rex and Claude Code keep their changes out. They do not make
   either replaceable.
+- **A stand-in for git in the tests.** What went wrong in landings was what git does on a reset, a rebase or a merge,
+  and a stand-in would have hidden that.
 - **A push, or a pull request.** kiln ends at the local main.
