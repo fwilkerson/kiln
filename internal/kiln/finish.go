@@ -1,11 +1,9 @@
 package kiln
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -112,53 +110,7 @@ func (r *Repo) decide(ctx context.Context, id string, v verdict, at string, prom
 			return err
 		}
 
-		if lands && v.landed == "" && !j.lands(at) {
-			return nil // the developer said more meanwhile, so this is no longer what they wait for
-		}
-
-		if v.landed != "" {
-			j.Landed, j.Took, j.Commits = v.landed, at, append(j.Commits, v.commits...)
-			j.Root = cmp.Or(v.root, j.Root)
-		}
-
-		if lands && !j.lands(at) {
-			// They said more just as the work came to main. The job goes on, and is judged as that turn ends.
-			j.Held, j.Reviewed, j.Note = "", false, ""
-			e := j.event(string(Landed), v.said)
-			e.Commits = j.Commits
-			b.log(e)
-			return nil
-		}
-
-		j.Lands = ""
-		// A session that heard this before, and committed nothing since, will not do it. The developer has to step in.
-		told := fmt.Sprintf("%s %v at %s", v.note, v.read, at)
-		if v.tell != "" && j.Rounds < c.Rounds && j.Told != told {
-			tell, j.Told = v.tell, told
-			j.Rounds++
-			if j.Read == nil {
-				j.Read = map[string]string{}
-			}
-
-			maps.Copy(j.Read, v.read)
-			if j.State != Working {
-				b.to(j, Working, "", "")
-			}
-
-			j.Note, j.Said, j.Changed = v.note, "", time.Now()
-			b.log(j.event(Refused, v.note))
-			return nil
-		}
-
-		j.Held, j.Accepted = v.held, "" // the accept was for this landing, also where the job goes on below
-		if v.landed != "" || v.state == Asks {
-			j.Reviewed = false // what the session does after this is new work, and needs a review of its own
-		}
-
-		if j.Prompts == prompts { // else the developer gave the session more to do, and the job goes on
-			b.to(j, v.state, v.note, v.said)
-		}
-
+		tell = b.decided(j, v, at, prompts, lands, c.Rounds)
 		return nil
 	})
 
@@ -233,10 +185,7 @@ func (r *Repo) finish(ctx context.Context, id, said string) (tell string, err er
 	err = r.update(ctx, func(b *book) error {
 		kept, err := b.job(id)
 		if err == nil {
-			kept.Lands, kept.Said = work, said
-			if kept.Prompts != j.Prompts {
-				kept.Lands = "" // the developer said more just now, and that turn ends too
-			}
+			b.turned(kept, work, said, j.Prompts)
 		}
 
 		return err

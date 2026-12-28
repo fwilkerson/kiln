@@ -44,9 +44,7 @@ func (r *Repo) Hook(ctx context.Context, id string, in io.Reader, out io.Writer)
 	return errors.Join(err, answer.Write(out))
 }
 
-// died sees to a job whose tab outlived its session. One that did not start waits for the developer, with what Claude
-// Code said, unless its work is landing, which takes no session. One that broke off stays at work, and goes on at
-// kiln's next look, since its tab is closed.
+// died sees to a job whose tab outlived its session, and closes that tab. The job keeps what Claude Code said last.
 func (r *Repo) died(ctx context.Context, id, block string) error {
 	said, err := rex.Text(ctx, block)
 	if err != nil {
@@ -55,16 +53,11 @@ func (r *Repo) died(ctx context.Context, id, block string) error {
 
 	err = r.update(ctx, func(b *book) error {
 		j, err := b.job(id)
-		switch {
-		case err != nil:
-			return err
-		case j.Starts && j.Lands == "":
-			b.to(j, Stuck, r.unborn(said), "")
-		case j.State == Working:
-			j.Note = "Claude Code broke off. Its tab showed:\n\n" + Fence("text", tail(said, 20))
+		if err == nil {
+			b.died(j, r.unborn(said), "Claude Code broke off. Its tab showed:\n\n"+Fence("text", tail(said, 20)))
 		}
 
-		return nil
+		return err
 	})
 	if err != nil {
 		return err
@@ -179,8 +172,7 @@ func (r *Repo) still(ctx context.Context, id string, running []claude.Task) (tel
 
 	err = r.update(ctx, func(b *book) error {
 		j, err := b.job(id)
-		if err == nil && j.Told != told {
-			j.Told = told
+		if err == nil && j.tellsOnce(told) {
 			tell = "Commands of yours still run in the background, and your work is judged only once none does. " +
 				"Stop those that you no longer need, such as a server. If you wait for one to end, end your turn " +
 				"again.\n" + list
@@ -253,51 +245,20 @@ func (r *Repo) unborn(said string) string {
 	return "its session did not start. Its tab showed:\n\n" + Fence("text", tail(said, 20))
 }
 
-// heard notes what a session's event says of its job. review is whether the event is of a review of the job's work.
+// heard has a job hear of an event of its session. review is whether the event is of a review of the job's work.
 func (b *book) heard(j *Job, e claude.Event, review bool) {
 	switch e.Kind {
 	case claude.Started:
-		j.Session, j.Starts = e.Session, false
-		if !e.Keeps {
-			j.Unheard = nil // what ran in the background is gone, and nobody will hear of it
-		}
+		j.startsAnew(e.Session, e.Keeps)
 	case claude.Heard:
-		j.Reviewed = j.Reviewed || j.Unheard[e.Task] && e.Completed
-		delete(j.Unheard, e.Task)
+		j.heardFrom(e.Task, e.Completed)
 	case claude.Told:
-		j.Prompts++
-		ended := false
-		if !strings.HasPrefix(e.Words, voice) {
-			// Work that they did not have to accept does not land either: they may have stopped its session to say so.
-			ended = j.Lands != "" && j.Accepted != ""
-			j.Lands = ""
-			j.spoken()
-		}
-
-		if j.State != Working {
-			b.to(j, Working, "", "")
-		}
-
-		if ended {
-			j.Note = saidMore
-			b.log(j.event(Refused, j.Note))
-		}
+		b.spoke(j, !strings.HasPrefix(e.Words, voice))
 	case claude.Used:
-		if e.Task == "" {
-			j.Reviewed = j.Reviewed || review
-			return
-		}
-
-		if j.Unheard == nil {
-			j.Unheard = map[string]bool{}
-		}
-
-		j.Unheard[e.Task] = j.Unheard[e.Task] || review
+		j.ranSkill(e.Task, review)
 	case claude.Failed:
 		j.Note = "Claude Code: " + span(e.Error)
 	case claude.Closed:
-		if j.State == Working && j.Lands == "" {
-			b.to(j, Stuck, "its session was closed", "")
-		}
+		b.closed(j)
 	}
 }

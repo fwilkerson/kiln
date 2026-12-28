@@ -73,12 +73,12 @@ func (r *Repo) Source(ctx context.Context, j Job) (string, error) {
 // covered is whether the developer accepted the very work that is on its way to main. Then it lands once it passes, and
 // need not look the same: on a newer main, other lines may stand around the change.
 func (r *Repo) covered(ctx context.Context, c Config, m Monitor, j *Job) (bool, error) {
-	if j.Accepted == "" || !j.lands(j.Work) {
+	if !j.accepted() || !j.lands(j.Work) {
 		return false, nil
 	}
 
 	g, err := r.guard(ctx, c, m, j)
-	return g.sum == j.Accepted, err
+	return j.covers(g.sum), err
 }
 
 // guard finds what waits for the developer in the work of a job that last passed. A build may change its own spec.

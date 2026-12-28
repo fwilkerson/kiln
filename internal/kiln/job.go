@@ -37,8 +37,6 @@ const (
 	// that a person would type, as they may "kiln: do not land this".
 	voice  = "This is kiln, and not the developer: "
 	cutOff = voice + "You were cut off. Go on from where you stopped."
-	// saidMore is why accepted work did not land, until the session ends its turn.
-	saidMore = "you told its session more, so what you accepted did not land"
 )
 
 // report matches the path of a report.
@@ -63,10 +61,6 @@ func (j *Job) first(words string) string {
 
 	return j.Prompt + "\n\n" + words
 }
-
-// spoken notes that a person said something about a job. kiln may send its work back as often as at first, and what
-// they accepted before no longer counts.
-func (j *Job) spoken() { j.Rounds, j.Told, j.Reopened, j.Accepted = 0, "", 0, "" }
 
 // Accept lands the work of a job that is [Ready], and ends the job. It covers the change as it was when the job began
 // to wait, also where the session first has to repair the work. It ends once the job comes to another state, or a
@@ -94,15 +88,9 @@ func (r *Repo) Accept(ctx context.Context, seen Job) error {
 			return err
 		}
 
-		if kept.State != Ready {
-			return fmt.Errorf("%s is %s, so there is nothing to accept", kept.ID, kept.State)
-		}
-
-		kept.spoken()
-		b.to(kept, Working, "", kept.Said)
-		kept.Accepted, kept.Lands = kept.Held, kept.Work
+		err = b.accept(kept)
 		was = *kept
-		return nil
+		return err
 	})
 	if err != nil {
 		return err
@@ -203,7 +191,7 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 		return err
 	}
 
-	if left+ahead != "" || j.Lands != "" {
+	if left+ahead != "" || j.landing() {
 		return errors.New("this worktree holds work to land. Commit it, and end your turn")
 	}
 
@@ -238,8 +226,7 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 			return err
 		}
 
-		b.leave(j)
-		b.to(j, Done, "", why)
+		b.done(j, why)
 		return nil
 	})
 }
@@ -282,7 +269,7 @@ func (r *Repo) Focus(ctx context.Context, id string) error {
 
 	if !here {
 		prompt := ""
-		if j.State == Working && j.Lands == "" {
+		if j.needsSession() {
 			prompt = cutOff
 		}
 
@@ -433,7 +420,7 @@ func (r *Repo) arrived(now, was *Job) (bool, error) {
 		return false, nil
 	case now.State != Working:
 		return false, errors.New(cmp.Or(now.Note, fmt.Sprintf("%s did not land, and is %s now", now.ID, now.State)))
-	case now.Accepted == "":
+	case !now.accepted():
 		return false, errors.New(saidMore)
 	}
 
@@ -500,12 +487,8 @@ func (r *Repo) demand(ctx context.Context, was *Job, words string) error {
 			return err
 		}
 
-		j.Read, j.Told = was.Read, ""
-		if j.State == Working && j.Lands == "" {
-			b.to(j, Stuck, quoted("its session has to see to its work, and could not be told", failed)+
-				"\n\nWhat it has to do:\n\n"+strings.TrimPrefix(words, voice), "")
-		}
-
+		b.untold(j, was.Read, quoted("its session has to see to its work, and could not be told", failed)+
+			"\n\nWhat it has to do:\n\n"+strings.TrimPrefix(words, voice))
 		return nil
 	}))
 }
@@ -798,7 +781,7 @@ func (r *Repo) revive(ctx context.Context) error {
 
 	var failed []error
 	for id, j := range b.Jobs {
-		if j.State != Working || j.Lands != "" || time.Since(j.Changed) < settles {
+		if !j.needsSession() || time.Since(j.Changed) < settles {
 			continue
 		}
 
@@ -817,20 +800,11 @@ func (r *Repo) revive(ctx context.Context) error {
 
 		failed = append(failed, r.update(ctx, func(b *book) error {
 			kept, err := b.job(id)
-			if err != nil {
-				return err
+			if err == nil {
+				b.reopened(kept)
 			}
 
-			if kept.Reopened++; kept.Reopened > reopens {
-				note := fmt.Sprintf("its tab closed %d times", kept.Reopened)
-				if kept.Note != "" {
-					note += ". It said last:\n\n" + kept.Note
-				}
-
-				b.to(kept, Stuck, note, "")
-			}
-
-			return nil
+			return err
 		}))
 	}
 
@@ -866,8 +840,8 @@ func (r *Repo) settle(ctx context.Context, id string) error {
 		if left+ahead != "" {
 			return r.update(ctx, func(b *book) error {
 				if j, err := b.job(id); err == nil && j.Over() {
-					b.to(j, Stuck, "it is over, and its worktree still holds work that main lacks. Tell its session "+
-						"to finish that, or drop the job", "")
+					b.lose(j, "it is over, and its worktree still holds work that main lacks. Tell its session "+
+						"to finish that, or drop the job")
 				}
 
 				return nil
@@ -899,15 +873,14 @@ func (r *Repo) start(ctx context.Context, j Job, review bool) (*Job, error) {
 		j.Prompt += "\n\n" + askReview(c, tip, j)
 	}
 
-	j.State, j.Started, j.Changed = Working, time.Now(), time.Now()
+	j.Started, j.Changed = time.Now(), time.Now()
 	err = r.update(ctx, func(b *book) error {
 		if there := b.Jobs[j.ID]; there != nil {
 			return fmt.Errorf("%s has a job already, which is %s: drop it, or tell its session what you want",
 				j.ID, there.State)
 		}
 
-		b.Jobs[j.ID] = &j
-		b.log(j.event(Started, j.Item))
+		b.started(&j)
 		return nil
 	})
 	if err != nil {

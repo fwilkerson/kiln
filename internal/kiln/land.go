@@ -22,9 +22,6 @@ const gateID = ".gate"
 // errEnded is why kiln stops on the way to main: the developer said more to the session, or dropped the job.
 var errEnded = errors.New("the work is no longer on its way to main")
 
-// lands is whether the work up to a commit is on its way to main.
-func (j *Job) lands(work string) bool { return j.Lands != "" && j.Lands == work }
-
 // Land goes on with a landing, unless another kiln is at it. It is for a process of its own, which outlives the board
 // and the terminal. What the session has to do goes to its tab.
 func (r *Repo) Land(ctx context.Context, id string) error {
@@ -62,7 +59,7 @@ func (r *Repo) Land(ctx context.Context, id string) error {
 // that [landing] names.
 func (r *Repo) bring(ctx context.Context, id string) (tell string, err error) {
 	j, err := r.Job(id)
-	if err != nil || j.Lands == "" {
+	if err != nil || !j.landing() {
 		return "", err
 	}
 
@@ -457,7 +454,7 @@ func (r *Repo) rebase(ctx context.Context, j *Job, work string) string {
 func (r *Repo) resume(b *book) error {
 	var failed []error
 	for id, j := range b.Jobs {
-		if j.Lands == "" {
+		if !j.landing() {
 			continue
 		}
 
@@ -672,16 +669,7 @@ func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
 		}
 	}
 
-	err = r.update(ctx, func(b *book) error {
-		is := b.Jobs[j.ID]
-		if is == nil || !is.lands(work) {
-			return errEnded
-		}
-
-		is.Base, is.Work, is.Moved, is.Passed = j.Base, j.Work, j.Moved, j.Passed
-		return nil
-	})
-	if err != nil {
+	if err := r.update(ctx, func(b *book) error { return b.passed(j, work) }); err != nil {
 		return v, err
 	}
 
@@ -690,11 +678,11 @@ func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
 		return v, err
 	}
 
-	if g.sum != "" && !covered && g.sum != j.Accepted {
-		return verdict{state: Ready, note: g.why(j.Accepted != ""), held: g.sum}, nil
+	if g.sum != "" && !covered && !j.covers(g.sum) {
+		return verdict{state: Ready, note: g.why(j.accepted()), held: g.sum}, nil
 	}
 
-	j.Accepted = g.sum // main may still move, and the developer has said enough
+	j.cleared(g.sum)
 	root := r.root(ctx, j, work, base)
 	moved, refused, err := r.move(ctx, j.Passed)
 	if err != nil || refused != "" {

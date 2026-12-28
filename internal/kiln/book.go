@@ -54,7 +54,8 @@ type Event struct {
 	Seconds float64 `json:"seconds,omitempty"`
 }
 
-// Job is one piece of work, with a branch, a worktree and a session of its own.
+// Job is one piece of work, with a branch, a worktree and a session of its own. Only rules.go changes where it stands:
+// State, Reviewed, Rounds, Told, Lands, Held and Accepted.
 type Job struct {
 	// ID names the job. Its branch is kiln/<ID>.
 	ID string `json:"id"`
@@ -351,15 +352,6 @@ func (b *book) leave(j *Job) {
 func (b *book) log(e Event) {
 	e.At = time.Now()
 	b.events = append(b.events, e)
-}
-
-// to moves a job to a state, and logs it. note is kiln's word on why, and said the session's. An accept is part of the
-// state that [Repo.Accept] moves the job to, so each move ends it.
-func (b *book) to(j *Job, s State, note, said string) {
-	j.State, j.Note, j.Said, j.Changed, j.Accepted = s, note, said, time.Now(), ""
-	e := j.event(string(s), j.Report())
-	e.Commits = j.Commits
-	b.log(e)
 }
 
 // unchanged returns a job, or an error where it is no longer as the developer saw it. A later job may have the same ID.

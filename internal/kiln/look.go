@@ -94,15 +94,15 @@ type lacked struct {
 func (j JobNow) Needs() string {
 	asks := j.Open && j.Live.State == rex.Blocked
 	switch {
-	case j.Lands == "" && (j.State == Asks || j.State == Stuck || j.State == Ready):
+	case !j.landing() && (j.State == Asks || j.State == Stuck || j.State == Ready):
 		return string(j.State)
-	case j.Lands == "" && j.State != Working:
+	case !j.landing() && j.State != Working:
 		return ""
 	case asks && j.Live.Kind == rex.Question:
 		return string(Asks)
 	case asks:
 		return Permission
-	case j.Lands == "" && j.Still:
+	case !j.landing() && j.Still:
 		return Stopped
 	}
 
@@ -115,9 +115,9 @@ func (j JobNow) Says() (words string, live bool) {
 	switch {
 	case j.State == Working && j.Open && j.Live.State == rex.Blocked:
 		return doing(j.Live), true
-	case j.Lands != "":
+	case j.landing():
 		return "its work is landing", false
-	case j.State == Working && j.Note == saidMore:
+	case j.tookBack():
 		return saidMore, false
 	case j.State == Working && !j.Open && j.Still:
 		return "its tab is closed. ⏎ on the board goes on with it", false
