@@ -36,7 +36,7 @@ job.
 | `git`      | commits, merges and worktrees. It knows no job                   | `internal/git`                     |
 | `book`     | what kiln keeps on disk, and its locks                           | `book.go`, `repo.go`               |
 | `settings` | what the project tells kiln: `kiln.json` and its monitors        | `repo.go`, `monitor.go`            |
-| `shell`    | running the project's commands, and ending all that they started | `repo.go`, `over.go`               |
+| `shell`    | running the project's commands, and ending all that they started | `internal/shell`                   |
 | `launchd`  | when macOS runs kiln                                             | `schedule.go`                      |
 | `kiln`     | what one can ask of kiln, with about a method per command        | there, beside all of the above     |
 

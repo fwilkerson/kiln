@@ -14,6 +14,8 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/fwilkerson/kiln/internal/git"
+	"github.com/fwilkerson/kiln/internal/plain"
+	"github.com/fwilkerson/kiln/internal/shell"
 )
 
 // gateID names the checkout in which kiln has work pass, as an ID names the worktree of a job. Only the kiln that holds
@@ -160,7 +162,7 @@ func (r *Repo) gate(ctx context.Context, c Config, j *Job) (failure string, err 
 	for _, command := range c.Gate {
 		var out bytes.Buffer
 
-		err := script(ctx, r.Tree(gateID), command, &out, &out)
+		err := shell.Run(ctx, r.Tree(gateID), command, &out, &out)
 		if errors.Is(err, context.Canceled) {
 			return "", err
 		}
@@ -174,7 +176,8 @@ func (r *Repo) gate(ctx context.Context, c Config, j *Job) (failure string, err 
 				return "", err
 			}
 
-			failure += fmt.Sprintf(" All it printed is in %s. The end of it:\n\n%s", span(log), tail(out.String(), 80))
+			failure += fmt.Sprintf(" All it printed is in %s. The end of it:\n\n%s", span(log),
+				plain.Tail(out.String(), 80))
 
 			break
 		}

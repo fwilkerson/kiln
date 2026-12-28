@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fwilkerson/kiln/internal/shell"
 	"github.com/fwilkerson/kiln/plugin"
 )
 
@@ -194,7 +195,7 @@ func scriptIn(t *testing.T, dir, text string) error {
 
 	var said strings.Builder
 
-	err := script(t.Context(), dir, "set -e; "+text, &said, &said)
+	err := shell.Run(t.Context(), dir, "set -e; "+text, &said, &said)
 	t.Log(said.String())
 
 	return err

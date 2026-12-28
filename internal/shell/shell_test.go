@@ -1,13 +1,13 @@
-package kiln
+package shell
 
 import (
 	"bytes"
 	"testing"
 )
 
-// TestScript checks that a gate or a check runs as it is written, and fails with any command of a pipe. Where the next
+// TestRun checks that a gate or a check runs as it is written, and fails with any command of a pipe. Where the next
 // command only cut one off, the error says so, and what to write instead.
-func TestScript(t *testing.T) {
+func TestRun(t *testing.T) {
 	t.Parallel()
 
 	const cut = "exit status 141: a command in a pipe was cut off, since the next one had read enough. " +
@@ -26,7 +26,7 @@ func TestScript(t *testing.T) {
 			var out bytes.Buffer
 
 			fails := ""
-			if err := script(t.Context(), t.TempDir(), c.command, &out, &out); err != nil {
+			if err := Run(t.Context(), t.TempDir(), c.command, &out, &out); err != nil {
 				fails = err.Error()
 			}
 

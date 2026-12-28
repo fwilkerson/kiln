@@ -22,6 +22,14 @@ linters:
           deny:
             - pkg: github.com/fwilkerson/kiln
               desc: internal/git knows git alone, and nothing of what kiln wants with it. Have the caller pass it in
+        shell:
+          files: ["**/internal/shell/*.go"]
+          list-mode: lax
+          allow:
+            - github.com/fwilkerson/kiln/internal/git
+          deny:
+            - pkg: github.com/fwilkerson/kiln
+              desc: internal/shell runs a command, and knows nothing of what kiln wants with it. Have the caller pass it in
         apart:
           files: ["**/internal/board/**", "**/internal/claude/**", "**/internal/rex/**"]
           list-mode: lax

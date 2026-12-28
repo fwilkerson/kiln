@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/fwilkerson/kiln/internal/git"
+	"github.com/fwilkerson/kiln/internal/plain"
 )
 
 // verdict is what kiln decides as a session ends its turn.
@@ -350,7 +351,7 @@ func (r *Repo) recheck(ctx context.Context, j *Job, m Monitor) string {
 	}
 
 	return fmt.Sprintf("The check of the monitor %s still finds this in your work:\n\n%s\n\nThe check is `%s`, in %s.",
-		m.Name, tail(items[0], 40), m.Check, filepath.Join(monitors, m.Name+".md"))
+		m.Name, plain.Tail(items[0], 40), m.Check, filepath.Join(monitors, m.Name+".md"))
 }
 
 // rules are the settings that a job's work has to meet, as main holds them now. A spec has no monitor.

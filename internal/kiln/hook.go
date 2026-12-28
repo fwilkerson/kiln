@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/fwilkerson/kiln/internal/claude"
+	"github.com/fwilkerson/kiln/internal/plain"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
@@ -56,7 +57,7 @@ func (r *Repo) died(ctx context.Context, id, block string) error {
 		j, err := b.job(id)
 		if err == nil {
 			b.died(j, r.whySessionDidNotStart(said),
-				"Claude Code broke off. Its tab showed:\n\n"+Fence("text", tail(said, 20)))
+				"Claude Code broke off. Its tab showed:\n\n"+Fence("text", plain.Tail(said, 20)))
 		}
 
 		return err
@@ -281,10 +282,10 @@ func (r *Repo) whySessionDidNotStart(said string) string {
 		return "its session did not start, since Claude Code does not trust this folder yet, or main lacks the " +
 			"agent. Run `claude` in " + span(r.Top) + " once and trust it, or commit your own agent on main. " +
 			"Then press ⏎ here.\n\nClaude Code said:\n\n" +
-			Fence("text", tail(said, 10))
+			Fence("text", plain.Tail(said, 10))
 	}
 
-	return "its session did not start. Its tab showed:\n\n" + Fence("text", tail(said, 20))
+	return "its session did not start. Its tab showed:\n\n" + Fence("text", plain.Tail(said, 20))
 }
 
 // applySessionEvent changes a job by what Claude Code reports of its session: that it started or closed, was told

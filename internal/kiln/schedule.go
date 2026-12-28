@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"time"
+
+	"github.com/fwilkerson/kiln/internal/plain"
 )
 
 // tickEvery is how many seconds lie between two runs of kiln tick.
@@ -165,7 +167,7 @@ func (r *Repo) launch(ctx context.Context, file, text string) error {
 			}
 
 			none := fmt.Errorf("launchd took kiln tick, but none began. It printed: %s",
-				cmp.Or(tail(string(printed), 10), "nothing"))
+				cmp.Or(plain.Tail(string(printed), 10), "nothing"))
 
 			return errors.Join(none, ctx.Err(), err)
 		}

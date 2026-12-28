@@ -16,6 +16,7 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/plain"
+	"github.com/fwilkerson/kiln/internal/shell"
 )
 
 const (
@@ -40,8 +41,9 @@ var keys = []string{"check", "every", "between", "each", "sessions", "agent", "a
 //	---
 //	Fix the bug reported in {{found}}.
 //
-// The check prints what needs work on its standard output, and prints nothing there when all is well. It runs as a
-// [script] in a clean checkout of main. KILN_SINCE holds the commit up to which sessions were told all that it found.
+// The check prints what needs work on its standard output, and prints nothing there when all is well. It runs by
+// [shell.Run] in a clean checkout of main. KILN_SINCE holds the commit up to which sessions were told all that it
+// found.
 type Monitor struct {
 	Name string
 	// Check finds work. Without one, each look finds the same work: the monitor's own prompt. That is the item "".
@@ -139,8 +141,8 @@ func (m Monitor) look(ctx context.Context, dir, since string) ([]string, error) 
 	var out, failed bytes.Buffer
 
 	env := append(git.PlainPaths(os.Environ()), "KILN_SINCE="+since) // a line may be a path, as git ls-files prints it
-	if err := script(ctx, dir, m.Check, &out, &failed, env...); err != nil {
-		return nil, fmt.Errorf("the check failed: %w\n%s", err, tail(out.String()+failed.String(), 20))
+	if err := shell.Run(ctx, dir, m.Check, &out, &failed, env...); err != nil {
+		return nil, fmt.Errorf("the check failed: %w\n%s", err, plain.Tail(out.String()+failed.String(), 20))
 	}
 
 	return m.found(out.String()), nil
@@ -294,13 +296,4 @@ func parseMonitor(name, text string) (Monitor, error) {
 	}
 
 	return m, nil
-}
-
-// tail returns the last lines of what a program printed, without colors, and at most 8,000 bytes of them.
-func tail(text string, lines int) string {
-	text = strings.TrimSpace(plain.Text(text))
-	all := strings.Split(text, "\n")
-	text = strings.Join(all[max(0, len(all)-lines):], "\n")
-
-	return strings.ToValidUTF8(text[max(0, len(text)-8000):], "")
 }

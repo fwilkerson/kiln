@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/fwilkerson/kiln/internal/git"
+	"github.com/fwilkerson/kiln/internal/shell"
 )
 
 // job is the job that works on an item, and enters its ID in jobs.
@@ -165,7 +166,7 @@ func (r *Repo) Tick(ctx context.Context) error {
 // Only one kiln at a time works there. What a killed kiln had started there is over by then.
 func (r *Repo) clean(ctx context.Context, id, commit string) (git.Worktree, error) {
 	tree := r.worktree(id)
-	if err := over(ctx, tree.Dir); err != nil {
+	if err := shell.EndLeftovers(ctx, tree.Dir); err != nil {
 		return tree, err
 	}
 
