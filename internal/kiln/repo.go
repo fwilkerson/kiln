@@ -27,8 +27,8 @@
 //
 // The package book holds what kiln keeps from one run to the next. A kiln that is killed leaves at worst a job whose
 // tab is open or closed. Its Lands says what was on its way to main, its Unsaid what its session has yet to hear, and
-// its State whether the developer dropped it. Whoever looks next goes on from there by [Repo.Settle]: [Repo.Tick], the
-// board, [Repo.Wait] or [Repo.Events].
+// its State whether the developer dropped it. The next [Repo.Tick], or look of the board, goes on from there. So does
+// whoever waits for a job, with what is to land or to be heard.
 package kiln
 
 import (

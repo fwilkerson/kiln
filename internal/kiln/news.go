@@ -141,10 +141,16 @@ func (r *Repo) eye() *eye {
 	return &eye{repo: r, shown: map[string]shown{}}
 }
 
-// look returns each job as it is now, and the log. What the book says holds also while Rex does not answer. It settles
-// first, as the board does, since a job may need nobody only because kiln goes on with it, and no other kiln may run.
+// look returns each job as it is now, and the log. What the book says holds also while Rex does not answer. It has
+// work go on first, since a job may need nobody only because kiln goes on with it, and no other kiln may run. It leaves
+// the jobs that are over to [Repo.Settle], which may take long, and which nobody has to wait for.
 func (l *eye) look(ctx context.Context) ([]JobNow, []book.Event, error) {
-	stalled := l.repo.Settle(ctx)
+	b, err := l.repo.book.Read()
+	if err != nil {
+		return nil, nil, err
+	}
+
+	stalled := l.repo.resume(ctx, b)
 
 	jobs, blind, err := l.repo.jobs(ctx)
 	if err != nil {
