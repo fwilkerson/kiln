@@ -14,6 +14,7 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/job"
+	"github.com/fwilkerson/kiln/internal/monitor"
 )
 
 // AwaitDetached returns once each process has ended that r started to outlive this one, such as one that lands work.
@@ -88,7 +89,7 @@ func (r *Repo) Tick(ctx context.Context) error {
 			return errors.Join(append(failed, err)...)
 		}
 
-		if !isDue(m, time.Now(), *last, jobs) {
+		if !monitor.Due(m, time.Now(), *last, jobsOf(m.Name, jobs)) {
 			continue
 		}
 

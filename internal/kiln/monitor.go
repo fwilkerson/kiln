@@ -119,7 +119,7 @@ func (r *Repo) look(ctx context.Context, m settings.Monitor) (book.Watch, error)
 		now.Tip = last.Tip
 		now.Dropped = slices.DeleteFunc(last.Dropped, gone)
 		now.Told = slices.DeleteFunc(last.Told, gone)
-		next, left = pick(m, items, slices.Concat(now.Dropped, now.Told), jobs)
+		next, left = monitor.Pick(m, items, slices.Concat(now.Dropped, now.Told), jobsOf(m.Name, jobs))
 		more = left && m.Lines                    // the one session of a monitor without Lines may work for days
 		now.More = more || m.Lines && next != nil // in case kiln is killed before it started them all
 		*b.Watch(m.Name) = now
@@ -177,8 +177,8 @@ func (r *Repo) look(ctx context.Context, m settings.Monitor) (book.Watch, error)
 }
 
 // next has a monitor that is on look again where its last look found more work than it could start.
-func (r *Repo) next(ctx context.Context, monitor string) error {
-	unlock, err := r.book.Lock(ctx, book.Looking(monitor))
+func (r *Repo) next(ctx context.Context, name string) error {
+	unlock, err := r.book.Lock(ctx, book.Looking(name))
 	if err != nil {
 		return err
 	}
@@ -190,18 +190,18 @@ func (r *Repo) next(ctx context.Context, monitor string) error {
 		return err
 	}
 
-	last := b.Watch(monitor)
-	if !last.More || !b.On[monitor] {
+	last := b.Watch(name)
+	if !last.More || !b.On[name] {
 		return nil
 	}
 
-	m, err := settings.ReadMonitor(ctx, r.git, monitor)
+	m, err := settings.ReadMonitor(ctx, r.git, name)
 	if err != nil {
 		return err
 	}
 
 	jobs, _, err := r.jobs(ctx)
-	if err != nil || !isDue(m, time.Now(), *last, jobs) {
+	if err != nil || !monitor.Due(m, time.Now(), *last, jobsOf(m.Name, jobs)) {
 		return err
 	}
 
@@ -210,66 +210,17 @@ func (r *Repo) next(ctx context.Context, monitor string) error {
 	return err
 }
 
-// freeSessions is how many more sessions of a monitor may start beside those in jobs.
-func freeSessions(m settings.Monitor, jobs []JobNow) int {
-	free := m.Sessions
+// jobsOf picks the jobs that have a monitor's name.
+func jobsOf(name string, jobs []JobNow) []monitor.Job {
+	var its []monitor.Job
+
 	for _, j := range jobs {
-		if j.From != m.Name || j.Spec {
-			continue
-		}
-
-		if !m.Lines {
-			return 0
-		}
-
-		// A job that waits for the developer keeps its item, and holds up no other.
-		if j.State == job.Working && !j.Waits() {
-			free--
+		if j.From == name {
+			its = append(its, monitor.Job{Item: j.Item, Spec: j.Spec, Works: j.State == job.Working && !j.Waits()})
 		}
 	}
 
-	return free
-}
-
-// isDue is whether a monitor may look at a time, after its last look. More work has it look early, once a session is
-// free for it.
-func isDue(m settings.Monitor, now time.Time, last book.Watch, jobs []JobNow) bool {
-	since := last.At.Add(m.Every)
-	if last.At.IsZero() {
-		since = last.Met
-	}
-
-	if m.From != m.To {
-		hour := now.Hour()
-		if m.From < m.To && (hour < m.From || hour >= m.To) || m.From > m.To && hour < m.From && hour >= m.To {
-			return now.Sub(since) >= 24*time.Hour
-		}
-	}
-
-	return last.More && freeSessions(m, jobs) > 0 || !now.Before(since)
-}
-
-// pick chooses the items to start on now, and passes over those in skip. more is true where it leaves some for later.
-func pick(m settings.Monitor, items, skip []string, jobs []JobNow) (next []string, more bool) {
-	free := freeSessions(m, jobs)
-
-	for _, item := range items {
-		taken := slices.Contains(skip, item)
-		for _, j := range jobs {
-			taken = taken || j.From == m.Name && j.Item == item
-		}
-
-		switch {
-		case taken:
-		case free > 0:
-			next = append(next, item)
-			free--
-		default:
-			more = true
-		}
-	}
-
-	return next, more
+	return its
 }
 
 // slug makes a job's ID of a monitor's name and what it found. It keeps all of that, since only the check knows which

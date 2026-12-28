@@ -1,8 +1,13 @@
-// Package monitor runs the check of a monitor, and tells what work it found. A look of the monitor goes by that, and so
-// does the landing of what a session did about it.
+// Package monitor says when a monitor looks for work, what work it found, and what of that gets a session. By what one
+// asks:
 //
-// What a monitor is, and how its check has to print what it finds, [settings.Monitor] says. When one looks, and what
-// gets a session, is up to internal/kiln.
+//	Due      is it to look now, by its settings and its last look
+//	Check    what work is there. This runs the check of the monitor, and is all here that has an effect. The landing
+//	         of what a session did about the work asks it too
+//	Pick     which of that gets a session now, beside the jobs that the monitor has
+//
+// What a monitor is, and how its check has to print what it finds, [settings.Monitor] says. What it keeps from one look
+// to the next is a [book.Watch]. internal/kiln goes by all this as it looks, and starts the sessions.
 package monitor
 
 import (

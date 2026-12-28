@@ -28,8 +28,8 @@
 //	a session          Hook hears what it does, and Done ends a job that has nothing to land
 //	kiln by itself     Tick does what is due. Follow, Land and Settle go on with a job, also after a kill
 //
-// This package also decides which monitor is due, and which of its finds get a session. It writes the first message of
-// each session. What a session hears later of its work, landing writes.
+// This package also writes the first message of each session. What a session hears later of its work, landing writes.
+// When a monitor is due, and which of its finds get a session, the package monitor says.
 //
 // [Repo.Wait], [Repo.Events] and the board go by [JobNow.Needs] and [book.Ends], so all tell the same. A job that needs
 // the developer takes none of its monitor's sessions.

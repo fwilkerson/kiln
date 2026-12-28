@@ -32,10 +32,10 @@ has neither.
 | `git`      | commits, merges and worktrees. It knows no job                                                   |
 | `book`     | what kiln keeps on disk, and its locks                                                           |
 | `settings` | what the project tells kiln: `kiln.json`, its monitors, and where its specs and reports are      |
-| `monitor`  | running a monitor's check, and what work it found                                                |
+| `monitor`  | when a monitor looks, what work its check finds, and what of that gets a session                 |
 | `shell`    | running the project's commands, and ending all that they started                                 |
 | `launchd`  | when macOS runs kiln                                                                             |
-| `kiln`     | what one can ask of kiln, with about a method per command: sessions, tabs, when a monitor looks  |
+| `kiln`     | what one can ask of kiln, with about a method per command: sessions, tabs, the look of a monitor |
 
 ## What lasts
 

@@ -74,13 +74,14 @@ linters:
           files: ["**/internal/monitor/**"]
           list-mode: lax
           allow:
+            - github.com/fwilkerson/kiln/internal/book
             - github.com/fwilkerson/kiln/internal/git
             - github.com/fwilkerson/kiln/internal/plain
             - github.com/fwilkerson/kiln/internal/settings
             - github.com/fwilkerson/kiln/internal/shell
           deny:
             - pkg: github.com/fwilkerson/kiln
-              desc: internal/monitor runs a check, and knows nothing of what becomes of what it finds. Have the caller do that
+              desc: internal/monitor runs a check and says what gets a session, and starts none. Have internal/kiln do that
         settings:
           files: ["**/internal/settings/*.go"]
           list-mode: lax
