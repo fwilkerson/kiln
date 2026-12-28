@@ -213,7 +213,7 @@ func TestWaitGoesByWhatItWaitedFor(t *testing.T) {
 		})
 	}()
 
-	if e, err := r.Wait(t.Context(), id); err != nil || e.What != Dropped {
+	if e, err := r.Wait(t.Context(), id, func(Event) error { return nil }); err != nil || e.What != Dropped {
 		t.Errorf("the wait ends with %q (%v), want %s", e.What, err, Dropped)
 	}
 

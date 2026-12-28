@@ -36,8 +36,7 @@ type news struct {
 	read  int // how many events of the log it has told of, or passed over
 	// broken is the last look of each monitor that is broken.
 	broken map[string]Event
-	// told is what each job needed when the last line on that came. See [Event.topic].
-	told map[string]string
+	told   told
 	// landed holds each job whose work landed, until its session gets more to do. It is over already, so its end tells
 	// nothing new.
 	landed map[string]bool
@@ -50,6 +49,9 @@ type shown struct {
 	part   string
 	since  time.Time // since when the tab shows no part, where it shows none
 }
+
+// told is what each job needed when the last line on that came. See [Event.topic].
+type told map[string]string
 
 // topic is what tells one need of a job from the next.
 func (e Event) topic() string {
@@ -89,10 +91,11 @@ func (r *Repo) Events(ctx context.Context, since time.Time, all bool, tell func(
 	}
 }
 
-// Wait returns once a job is over or needs the developer, and says which, as [Repo.Events] does. It is an error where
-// no job had that ID.
-func (r *Repo) Wait(ctx context.Context, id string) (Event, error) {
+// Wait returns once a job is over, and says how it ended. Until then, it tells each time the job needs the developer,
+// as [Repo.Events] does. It is an error where no job had that ID.
+func (r *Repo) Wait(ctx context.Context, id string, tell func(Event) error) (Event, error) {
 	var started, since time.Time
+	told := told{}
 	for eye := r.eye(); ; {
 		jobs, log, err := eye.look(ctx)
 		if err != nil {
@@ -121,8 +124,10 @@ func (r *Repo) Wait(ctx context.Context, id string) (Event, error) {
 			return Event{}, cmp.Or(err, errors.New("the log does not say how "+id+" ended"))
 		}
 
-		if e, ok := eye.needs(ctx, jobs[at]); ok {
-			return e, nil
+		if e, certain := eye.needs(ctx, jobs[at]); told.adds(e, certain) {
+			if err := tell(e); err != nil {
+				return Event{}, err
+			}
 		}
 
 		select {
@@ -256,20 +261,31 @@ func (n *news) take(jobs []JobNow, log []Event, needs func(JobNow) (Event, bool)
 	for _, j := range jobs {
 		e, certain := needs(j)
 		switch {
-		case certain && n.told[j.ID] != e.topic():
-			n.told[j.ID] = e.topic()
+		case n.told.adds(e, certain):
 			tell = append(tell, e)
-		case certain:
-		case begins && !j.Over():
+		case begins && !certain && !j.Over():
 			works := j.event(string(Working), "")
 			works.At = time.Now()
 			tell = append(tell, works)
-		case e.What == "" && e.Job != "":
-			delete(n.told, j.ID)
 		}
 	}
 
 	return tell
+}
+
+// adds is whether what [eye.needs] returned is news. A job that needs nothing for a while may need the same again.
+func (t told) adds(e Event, certain bool) bool {
+	if !certain {
+		if e.What == "" {
+			delete(t, e.Job)
+		}
+
+		return false
+	}
+
+	was := t[e.Job]
+	t[e.Job] = e.topic()
+	return was != t[e.Job]
 }
 
 // End is how the last job with an ID ended, going by what happened since a time. It is false where none ended since.
@@ -294,6 +310,6 @@ func after(log []Event, since time.Time) []Event {
 }
 
 func newNews(since time.Time, all bool) *news {
-	return &news{all: all, since: since, broken: map[string]Event{}, told: map[string]string{},
+	return &news{all: all, since: since, broken: map[string]Event{}, told: told{},
 		landed: map[string]bool{}}
 }

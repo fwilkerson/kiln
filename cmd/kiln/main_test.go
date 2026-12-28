@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"path/filepath"
@@ -9,6 +10,23 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/kiln"
 )
+
+// TestHelpIsNeverAName checks that whoever asks a command for help gets it, and that the command does not run.
+func TestHelpIsNeverAName(t *testing.T) {
+	nowhere := t.TempDir() // a command that runs fails here
+	for name := range commands {
+		for _, args := range [][]string{{name, "--help"}, {name, "-h"}, {name, "jig", "--help"}} {
+			if name == "" {
+				args = args[1:]
+			}
+
+			var out bytes.Buffer
+			if err := run(t.Context(), nowhere, args, &out); err != nil || !strings.HasPrefix(out.String(), usage) {
+				t.Errorf("kiln %s says %q (%v), want the usage", strings.Join(args, " "), out.String(), err)
+			}
+		}
+	}
+}
 
 // TestOffComesFirst checks that kiln off works as the first command of kiln's in a clone.
 func TestOffComesFirst(t *testing.T) {
@@ -36,9 +54,9 @@ func TestOffWhereKilnCannotWork(t *testing.T) {
 	}
 }
 
-// TestWaitSaysHowAJobEnded checks what an agent hears of a job that is over or waits, and that a script can tell a
-// landing from all else. Nothing it reads of ready work may lead an agent to accept that. No stand-in plays Rex, since
-// none of this may need it.
+// TestWaitSaysHowAJobEnded checks what an agent hears of a job until it is over, also after an accept. A script has to
+// tell a landing from all else. Nothing it reads of ready work may lead an agent to accept that. No stand-in plays Rex,
+// since none of this may need it.
 func TestWaitSaysHowAJobEnded(t *testing.T) {
 	t.Parallel()
 	top, env := project(t, "")
@@ -56,12 +74,22 @@ func TestWaitSaysHowAJobEnded(t *testing.T) {
 		"cart": "cart landed: The cart is there.\n0\n",
 		"tax":  "tax was dropped\n4\n",
 		"fee":  "fee ended with nothing to land: There is one.\n4\n",
-		"vat":  "vat waits for the developer to look at its work: Changes tax.go, which you want to see first.\n3\n",
 		"none": "kiln: no job is named none. The jobs are vat\n1\n",
 	} {
 		if got := sh(t, top, env, "s=0; kiln wait "+job+" || s=$?; echo $s"); got != want {
 			t.Errorf("kiln wait %s says %q, want %q", job, got, want)
 		}
+	}
+
+	put(t, filepath.Join(top, ".git/kiln/next.json"), `{"jobs": {}}`, 0o600)
+	got := sh(t, top, env, `kiln wait vat >"$OUT/wait" &
+until [ -s "$OUT/wait" ]; do sleep 0.05; done
+echo '{`+at+`,"what":"landed","job":"vat","note":"The tax is there."}' >>.git/kiln/log.jsonl
+mv .git/kiln/next.json .git/kiln/book.json
+s=0; wait $! || s=$?; cat "$OUT/wait"; echo $s`)
+	if want := "vat waits for the developer to look at its work: Changes tax.go, which you want to see first.\n" +
+		"vat landed: The tax is there.\n0\n"; got != want {
+		t.Errorf("kiln wait says %q of work that the developer accepts meanwhile, want %q", got, want)
 	}
 
 	line, _, _ := strings.Cut(sh(t, top, env, `kiln events --json --since 999999h >"$OUT/events" &

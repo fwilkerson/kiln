@@ -147,18 +147,19 @@ These wait under WAITS ON YOU. The board and `kiln status` show each job's name,
 
 The board tells you what goes on. These tell an agent or a script, also while no board is open:
 
-- `kiln wait <job>` prints one line once a job is over or needs you, and nothing before. It ends with 0 only where the
-  work landed. The status is 3 where the job needs you, and 4 where it was dropped or had nothing to land. For a job
-  that was over before, it ends at once.
-- `kiln events` runs until it is stopped, and prints a line for each job that ends or needs you, and for each monitor
-  that broke. It begins with the jobs there are, and with those that ended in the last 10 minutes. With `--since 2h`,
-  it goes back further. `--all` adds each other step, such as work that the gate sent back. `--json` writes each line as
-  JSON, with the whole report.
+- `kiln wait <job>` follows one job until it is over. It prints a line each time the job needs you, and one for how it
+  ended. Its status is 0 only where the work landed, and 4 where it was dropped or had nothing to land. For a job that
+  was over before, it ends at once.
+- `kiln events` follows all jobs until it is stopped, and prints a line for each job that ends or needs you, and for
+  each monitor that broke. It begins with the jobs there are, and with those that ended in the last 10 minutes. With
+  `--since 2h`, it goes back further. `--all` adds each other step, such as work that the gate sent back. `--json`
+  writes each line as JSON, with the whole report.
 
 A line on a question holds the question and its answers, so an agent can answer what you settled already, with
 `kiln say <job> <words>`. It goes on from several choices with the word `Next`, and sends all answers off with
 `Submit answers`, where the line shows these. Where only you can go on, as with a permission or with work to accept, the
-line says so. In Claude Code, have the Monitor tool run `kiln events`, and the session hears each line as it comes.
+line says so. In Claude Code, have the Monitor tool run either, and the session hears each line as it comes. The tool
+stops at a time limit, so have it started again then.
 
 ## What to know before you leave it running
 

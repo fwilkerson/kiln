@@ -386,7 +386,7 @@ func put(t *testing.T, file, text string, mode os.FileMode) {
 }
 
 func real(args []string) error {
-	if slices.Contains(helps, first(args)) {
+	if helps(args) {
 		return nil
 	}
 

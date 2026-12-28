@@ -7,7 +7,7 @@
 //	kiln build checkout    # a session builds .kiln/specs/checkout.md
 //	kiln on                # monitors look for work on their schedule
 //
-// kiln exits with 2 for a command line it cannot read, and with 1 for a command that fails. kiln wait has two more,
+// kiln exits with 2 for a command line it cannot read, and with 1 for a command that fails. kiln wait has one more,
 // which the usage names.
 package main
 
@@ -38,16 +38,17 @@ const usage = `kiln builds specs and maintains a codebase, with Claude Code sess
   kiln run <monitor>      have a monitor look for work now, and start sessions on what it finds
   kiln accept <job>       land work that waits for you, and close its tab
   kiln drop <job>         close a job's tab, and delete its work
-  kiln wait <job>         wait until a job is over or needs the developer, and say which
-  kiln events             say what becomes of each job, a line for each thing that happens, until it is stopped
+  kiln wait <job>         follow one job to its end, with a line each time it needs the developer, and one for the end
+  kiln events             follow all jobs, with a line for each that ends or needs the developer, until it is stopped
   kiln say <job> <words>  tell a job's session something, or the session of a tab that kiln status lists
   kiln on [<monitor>]     have each monitor look by itself whenever it is due, or only the one you name
   kiln off [<monitor>]    stop that, for each monitor or for one
   kiln add [<monitor>]    copy a monitor that kiln ships into .kiln/monitors/; or list them
   kiln init               write .kiln/, and kiln's plugin into .claude/skills/kiln/; again after an upgrade
 
-kiln wait ends with 0 once the work landed, with 3 where the job needs the developer, and with 4 where the job was
-dropped or had nothing to land.
+kiln wait ends with 0 once the work landed, and with 4 where the job was dropped or had nothing to land. So a script can
+go on from there. An agent runs kiln wait or kiln events in the background. Claude Code's Monitor tool hears each line
+as it comes. Start it again where it stops at its time limit: no job's end is lost if that is soon.
 
 kiln events begins with each job there is, and with those that ended in the last 10 minutes. It takes these:
 
@@ -65,8 +66,11 @@ A session and launchd run these:
 
 var errUsage = errors.New("run kiln help for what each command takes")
 
-// helps are the words that print the usage, with kiln's version.
-var helps = []string{"help", "-h", "--help", "version", "--version"}
+// follows tells an agent how to hear all that becomes of a job. An agent in another project has no other place to read
+// it.
+const follows = "An agent that has to know what becomes of it runs kiln wait %s in the background. That prints a " +
+	"line each time the job needs the developer, goes on after they answered or accepted, and ends once the job is " +
+	"over. Claude Code's Monitor tool hears each line as it comes. Start it again where it stops before that.\n"
 
 var commands = map[string]command{
 	"": {0, 0, func(ctx context.Context, r *kiln.Repo, _ []string) error {
@@ -83,8 +87,8 @@ var commands = map[string]command{
 	"build": {1, 1, func(ctx context.Context, r *kiln.Repo, args []string) error {
 		j, err := r.Build(ctx, args[0])
 		if err == nil {
-			fmt.Printf("%s: a session builds it, in the tab %s. The board shows the developer how it goes. An agent "+
-				"that has to know runs kiln wait %s\n", args[0], j.ID, j.ID)
+			fmt.Printf("%s: a session builds it, in the tab %s. The board shows the developer how it goes. "+
+				follows, args[0], j.ID, j.ID)
 		}
 
 		return err
@@ -93,6 +97,10 @@ var commands = map[string]command{
 		w, err := r.Run(ctx, args[0])
 		if err == nil {
 			fmt.Printf("%s: %s %s\n", args[0], w.What, w.Note)
+		}
+
+		if err == nil && w.What == kiln.Found {
+			fmt.Printf("kiln status lists the job of each session. "+follows, "<job>")
 		}
 
 		return err
@@ -135,11 +143,8 @@ type command struct {
 // ended is the status that kiln ends with where a command has said all there is to say.
 type ended int
 
-// These are what kiln wait ends with where the work did not land.
-const (
-	needsDeveloper ended = 3
-	landedNothing  ended = 4
-)
+// landedNothing is what kiln wait ends with where the work did not land.
+const landedNothing ended = 4
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
@@ -211,6 +216,12 @@ func first(args []string) string {
 	return args[0]
 }
 
+// helps is whether a command line asks for the usage, with kiln's version. No name and no word to a session is --help.
+func helps(args []string) bool {
+	return slices.Contains([]string{"help", "version", "--version"}, first(args)) ||
+		slices.Contains(args, "-h") || slices.Contains(args, "--help")
+}
+
 // onJob is a command that does something with the job it names, as that is now.
 func onJob(do func(*kiln.Repo, context.Context, kiln.Job) error) func(context.Context, *kiln.Repo, []string) error {
 	return func(ctx context.Context, r *kiln.Repo, args []string) error {
@@ -240,7 +251,7 @@ func parse(args []string) (c command, rest []string, err error) {
 }
 
 func run(ctx context.Context, dir string, args []string, out io.Writer) error {
-	if slices.Contains(helps, first(args)) {
+	if helps(args) {
 		fmt.Fprintf(out, "%s\nThis is kiln %s.\n", usage, kiln.Version())
 		return nil
 	}
@@ -306,20 +317,21 @@ func turn(
 	}
 }
 
-// wait prints what a job came to, or what it needs the developer for.
+// wait prints each thing that a job needs the developer for, and then what it came to.
 func wait(ctx context.Context, r *kiln.Repo, args []string) error {
-	e, err := r.Wait(ctx, args[0])
-	if err != nil {
+	tell := func(e kiln.Event) error {
+		_, err := fmt.Println(board.Line(e))
 		return err
 	}
 
-	fmt.Println(board.Line(e))
-	switch e.What {
-	case string(kiln.Landed):
-		return nil
-	case string(kiln.Done), kiln.Dropped:
+	e, err := r.Wait(ctx, args[0], tell)
+	if err == nil {
+		err = tell(e)
+	}
+
+	if err == nil && e.What != string(kiln.Landed) {
 		return landedNothing
 	}
 
-	return needsDeveloper
+	return err
 }
