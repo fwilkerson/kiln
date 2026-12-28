@@ -21,7 +21,7 @@ func TestChoicesAreWhatACommandTakes(t *testing.T) {
 	r, works := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	spec := func(name string) string { return settings.Specs + "/" + name + ".md" }
 	commit(t, r.Top, map[string]string{
-		spec("gone"): "# Gone\n", spec("built"): "# Built\n", spec("changed"): "# Changed\n", spec("edited"): "# Edited\n", spec("free"): "# Free\n",
+		spec("gone"): "# Gone\n", spec("deaf"): "# Deaf\n", spec("built"): "# Built\n", spec("changed"): "# Changed\n", spec("edited"): "# Edited\n", spec("free"): "# Free\n",
 		settings.Monitors + "/lint.md": "---\ncheck: true\n---\nFix it.\n",
 	})
 
@@ -30,13 +30,16 @@ func TestChoicesAreWhatACommandTakes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	read[spec("changed")], read[spec("gone")] = "100644 blob before", "100644 blob before"
+	for _, name := range []string{"changed", "deaf", "gone"} {
+		read[spec(name)] = "100644 blob before"
+	}
 
 	err = r.book.Update(t.Context(), func(b *book.Book) error {
 		for _, is := range []job.Facts{
 			{ID: "built", Spec: true, State: job.Working, Block: "block:asks"},
-			{ID: "changed", Spec: true, State: job.Working, Block: "block:permits"},
+			{ID: "changed", Spec: true, State: job.Working},
 			{ID: "edited", Spec: true, State: job.Ready},
+			{ID: "deaf", Spec: true, State: job.Working, Block: "block:permits"},
 			{ID: "gone", Spec: true, State: job.Dropped},
 			{ID: "over", State: job.Landed},
 		} {
@@ -83,9 +86,9 @@ func TestChoicesAreWhatACommandTakes(t *testing.T) {
 
 	check("build", r.CanBuild, "changed", "edited", "free", "new")
 	check("accept", r.CanAccept, "edited")
-	check("drop", r.CanDrop, works, "built", "changed", "edited", "over")
-	check("wait", r.CanWait, works, "built", "changed", "edited")
-	check("say", r.CanSay, "block:own", works, "built", "edited", "over")
+	check("drop", r.CanDrop, works, "built", "changed", "deaf", "edited", "over")
+	check("wait", r.CanWait, works, "built", "changed", "deaf", "edited")
+	check("say", r.CanSay, "block:own", works, "built", "changed", "edited", "over")
 	check("run", r.CanRun, "bugs", "lint")
 	check("add", r.CanAdd, "architecture", "deps-go", "flaky-go", "hunt")
 

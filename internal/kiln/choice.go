@@ -13,6 +13,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/job"
+	"github.com/fwilkerson/kiln/internal/rex"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
@@ -67,7 +68,10 @@ func (r *Repo) CanBuild(ctx context.Context) ([]Choice, error) {
 		}
 	}
 
-	var can []Choice
+	var (
+		can  []Choice
+		news []string // the jobs that a build tells of their spec
+	)
 
 	for _, file := range slices.Sorted(maps.Keys(specs)) {
 		name, ok := strings.CutSuffix(strings.TrimPrefix(file, settings.Specs+"/"), ".md")
@@ -75,13 +79,25 @@ func (r *Repo) CanBuild(ctx context.Context) ([]Choice, error) {
 			continue
 		}
 
-		j, _ := b.Facts(name)
-		if j == nil || j.State != job.Dropped && isNews(j, file, specs[file]) {
+		if j, _ := b.Facts(name); j == nil {
 			can = append(can, Choice{Name: name})
+		} else if isNews(j, file, specs[file]) {
+			news = append(news, name)
 		}
 	}
 
-	return can, nil
+	if news == nil {
+		return can, nil
+	}
+
+	jobs, _, blind, err := r.hearing(ctx)
+	for _, j := range jobs {
+		if slices.Contains(news, j.ID) {
+			can = append(can, Choice{Name: j.ID})
+		}
+	}
+
+	return can, errors.Join(blind, err)
 }
 
 // CanDrop names what [Repo.Drop] can take away.
@@ -94,36 +110,23 @@ func (r *Repo) CanRun(ctx context.Context) ([]Choice, error) {
 	return r.monitorsThat(ctx, func(bool) bool { return true })
 }
 
-// CanSay names whom [Repo.Say] can tell something: the jobs, and the sessions that are no job. It leaves out those that
-// Rex says would take no words now. Where Rex is slow to answer, only the jobs are there, since someone waits for this.
+// CanSay names whom [Repo.Say] can tell something: the jobs, and the sessions that are no job.
 func (r *Repo) CanSay(ctx context.Context) ([]Choice, error) {
-	soon, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
-
-	programs, blind := r.rex.All(soon)
-
-	b, err := r.book.Read()
-	if err != nil {
-		return nil, err
-	}
-
-	jobs, others := jobsNow(b, programs, func() bool { return false })
+	jobs, others, blind, err := r.hearing(ctx)
 
 	var can []Choice
 
 	for _, j := range jobs {
-		if j.State != job.Dropped && claude.TakesWords(j.Live) {
-			can = append(can, Choice{Name: j.ID})
-		}
+		can = append(can, Choice{Name: j.ID})
 	}
 
-	for _, t := range r.tabs(soon, others) {
+	for _, t := range r.tabs(ctx, others) {
 		if claude.TakesWords(t.Live) {
 			can = append(can, Choice{Name: t.Block, What: t.Name})
 		}
 	}
 
-	return can, blind
+	return can, errors.Join(blind, err)
 }
 
 // CanTurnOff names the monitors that look by themselves until [Repo.Off].
@@ -139,6 +142,26 @@ func (r *Repo) CanTurnOn(ctx context.Context) ([]Choice, error) {
 // CanWait names the jobs of which [Repo.Wait] has an end to wait for.
 func (r *Repo) CanWait(context.Context) ([]Choice, error) {
 	return r.jobsThat(func(j job.Facts) bool { return !j.Over() })
+}
+
+// hearing is each job that [Repo.Say] may get words to now, and the programs that are no job's. Someone waits for this,
+// so Rex gets only a second to answer. Where it does not, blind says why, and jobs that would take no words are there
+// too.
+func (r *Repo) hearing(ctx context.Context) (jobs []JobNow, others []rex.Program, blind, err error) {
+	soon, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+
+	programs, blind := r.rex.All(soon)
+
+	b, err := r.book.Read()
+	if err != nil {
+		return nil, nil, blind, err
+	}
+
+	jobs, others = jobsNow(b, programs, func() bool { return false })
+	deaf := func(j JobNow) bool { return j.State == job.Dropped || !claude.TakesWords(j.Live) }
+
+	return slices.DeleteFunc(jobs, deaf), others, blind, nil
 }
 
 func (r *Repo) jobsThat(can func(job.Facts) bool) ([]Choice, error) {
