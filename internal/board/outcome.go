@@ -17,24 +17,24 @@ import (
 	"github.com/fwilkerson/kiln/internal/report"
 )
 
-// Layout is [Line] for a person at a terminal of some columns: where work landed, waits or had nothing to land, its
+// Layout is [Text] for a person at a terminal of some columns: where work landed, waits or had nothing to land, its
 // parts stand below each other, in color. Every other event takes a line. The colors are those that the terminal has
 // for these names, so they read on any background.
 func Layout(e book.Event, columns int) string {
 	if !hasOutcome(e) {
-		return Line(e)
+		return Text(e)
 	}
 
 	const indent, labels = 2, 10
 
 	var (
-		o    = outcomeOf(e)
-		w    = max(40, min(columns, 120))
-		text = lipgloss.NewStyle()
-		dim  = text.Faint(true)
-		mark = text.Foreground(lipgloss.Green)
-		says = "✓ " + e.What
-		out  strings.Builder
+		o     = outcomeOf(e)
+		w     = max(40, min(columns, 120))
+		usual = lipgloss.NewStyle()
+		dim   = usual.Faint(true)
+		mark  = usual.Foreground(lipgloss.Green)
+		says  = "✓ " + e.What
+		out   strings.Builder
 	)
 
 	// write writes a text in lines that begin at the column from.
@@ -64,15 +64,15 @@ func Layout(e book.Event, columns int) string {
 	}
 
 	if e.What == string(job.Ready) {
-		mark, says = text.Foreground(lipgloss.Yellow), "? waits"
+		mark, says = usual.Foreground(lipgloss.Yellow), "? waits"
 	}
 
-	out.WriteString(mark.Render(says) + "  " + strings.Join(slices.Concat([]string{words(e.Job)}, o.spent()), "  "))
+	out.WriteString(mark.Render(says) + "  " + strings.Join(slices.Concat([]string{oneLine(e.Job)}, o.spent()), "  "))
 
-	for _, first := range []string{words(e.Why), o.Lead} {
+	for _, first := range []string{oneLine(e.Why), o.Lead} {
 		if first != "" {
 			out.WriteString("\n\n  ")
-			write(indent, unmarked(first), text)
+			write(indent, unmarked(first), usual)
 		}
 	}
 
@@ -81,7 +81,7 @@ func Layout(e book.Event, columns int) string {
 
 	foot := "The board shows the whole report"
 	if e.What == string(job.Ready) {
-		foot = "kiln accept " + words(e.Job) + " lands it. The board shows the diff, and the whole report"
+		foot = "kiln accept " + oneLine(e.Job) + " lands it. The board shows the diff, and the whole report"
 	}
 
 	if e.What == string(job.Ready) || !o.isWhole() {
@@ -102,7 +102,7 @@ const (
 // logFile holds each report whole.
 const logFile = ".git/kiln/log.jsonl"
 
-// entry is a part with its label.
+// entry is one thing that either part tells, with its label, such as "gate" or "left".
 type entry struct {
 	label string
 	text  string // on one line, but for the line breaks of kiln's own
@@ -117,20 +117,20 @@ type outcome struct {
 
 	// said are the reports of the session, the oldest first.
 	said []string
-	// unsaid are the reviews that ran, and of which no item says what they found.
-	unsaid []string
+	// unreported are the reviews that ran, and of which no item says what they found.
+	unreported []string
 }
 
 // brief is the outcome for an agent to read, a line for each part. Every line but the first is indented, so that
 // nothing that a session wrote passes for a line of kiln's.
 func (o outcome) brief() string {
-	id := words(o.Job)
+	id := oneLine(o.Job)
 
 	var lines []string
 
 	switch job.State(o.What) {
 	case job.Ready:
-		lines = append(lines, id+" waits for the developer to look at its work: "+words(o.Why))
+		lines = append(lines, id+" waits for the developer to look at its work: "+oneLine(o.Why))
 	case job.Done:
 		lines = append(lines, id+" ended with nothing to land")
 	default:
@@ -156,8 +156,8 @@ func (o outcome) brief() string {
 		lines = append(lines, "says: "+said)
 	}
 
-	if len(o.unsaid) > 0 {
-		lines = append(lines, "not said: what "+and(o.unsaid)+" found, and what became of it")
+	if len(o.unreported) > 0 {
+		lines = append(lines, "not said: what "+joinAnd(o.unreported)+" found, and what became of it")
 	}
 
 	for _, i := range o.Items {
@@ -170,9 +170,9 @@ func (o outcome) brief() string {
 			by = " " + by
 		}
 
-		text := string(i.Kind) + by + ": " + strings.TrimSuffix(words(i.Text), ".")
+		text := string(i.Kind) + by + ": " + strings.TrimSuffix(oneLine(i.Text), ".")
 		if i.Why != "" {
-			text += ". Why: " + strings.TrimSuffix(words(i.Why), ".")
+			text += ". Why: " + strings.TrimSuffix(oneLine(i.Why), ".")
 		}
 
 		lines = append(lines, text)
@@ -205,7 +205,7 @@ func (o outcome) gateSays() string {
 
 // isWhole is whether the lead is all that the session reported.
 func (o outcome) isWhole() bool {
-	return len(o.said) == 0 || len(o.said) == 1 && words(o.said[0]) == o.Lead
+	return len(o.said) == 0 || len(o.said) == 1 && oneLine(o.said[0]) == o.Lead
 }
 
 // kilnSaw is what kiln knows by itself. It holds no word of the session but the names of folders.
@@ -241,8 +241,9 @@ func (o outcome) kilnSaw() (all []entry) {
 	return all
 }
 
-// markdown is the outcome for the board, with the whole of each report below. Those stand in quotes, and what stands in
-// none is of kiln's making. commits describes what landed, or is "".
+// markdown is the outcome for the board: what kiln saw, what the session says, and below them each whole report in
+// quotes, so that no heading in one passes for kiln's. An event with no more than a note shows just that. commits
+// describes what landed, or is "".
 func (o outcome) markdown(commits string) string {
 	if o.Saw == nil && len(o.Items) == 0 && len(o.said) < 2 { // such as for a job that was dropped
 		return strings.TrimSpace(o.Note + "\n\n" + commits)
@@ -295,7 +296,7 @@ func (o outcome) sawInBrief() string {
 		} else {
 			reviews := "nobody reviewed it"
 			if len(saw.Reviews) > 0 {
-				reviews = and(commandsOf(saw)) + " ran, and " + lateCommits(saw)
+				reviews = joinAnd(commandsOf(saw)) + " ran, and " + lateCommits(saw)
 			}
 
 			all = append(all, reviews)
@@ -325,18 +326,18 @@ func (o outcome) sessionSays() (all []entry) {
 	usual := lipgloss.NewStyle()
 	dim, open := usual.Faint(true), usual.Foreground(lipgloss.Yellow)
 
-	if len(o.unsaid) > 0 {
-		all = append(all, entry{"not said", "What " + and(o.unsaid) + " found, and what became of it.", open})
+	if len(o.unreported) > 0 {
+		all = append(all, entry{"not said", "What " + joinAnd(o.unreported) + " found, and what became of it.", open})
 	}
 
 	for _, i := range o.Items {
-		e := entry{label: string(i.Kind), text: unmarked(words(i.Text)), style: dim}
+		e := entry{label: string(i.Kind), text: unmarked(oneLine(i.Text)), style: dim}
 		if i.Kind != report.Filed { // which names a file
-			e.text = ended(capital(e.text))
+			e.text = withFullStop(capital(e.text))
 		}
 
 		if i.Why != "" {
-			e.text += "\nWhy: " + ended(unmarked(words(i.Why)))
+			e.text += "\nWhy: " + withFullStop(unmarked(oneLine(i.Why)))
 		}
 
 		if by := source(i); by != "" {
@@ -373,7 +374,8 @@ func (o outcome) spent() (all []string) {
 	return all
 }
 
-// tally counts what became of the finds of the reviews, or is "" where no item tells of any.
+// tally counts what became of the finds of the reviews, or says that they found nothing. It is "" where the report
+// tells neither.
 func (o outcome) tally() string {
 	var (
 		ran   []string
@@ -406,20 +408,11 @@ func (o outcome) tally() string {
 	switch {
 	case all > 0:
 		return counted(all, "find") + ": " + strings.Join(parts, ", ")
-	case len(ran) > 0 && len(o.unsaid) == 0:
-		return and(ran) + " found nothing"
+	case len(ran) > 0 && len(o.unreported) == 0:
+		return joinAnd(ran) + " found nothing"
 	}
 
 	return ""
-}
-
-// and joins names in a sentence.
-func and(names []string) string {
-	if len(names) < 2 {
-		return strings.Join(names, "")
-	}
-
-	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
 // capital begins a text with a capital letter, unless its first word is a name, as of a file or a function.
@@ -437,7 +430,7 @@ func capital(text string) string {
 // commandsOf names each review that ran, in order.
 func commandsOf(saw *job.Saw) (all []string) {
 	for _, r := range saw.Reviews {
-		all = append(all, words(r.Review))
+		all = append(all, oneLine(r.Review))
 	}
 
 	return all
@@ -452,15 +445,6 @@ func counted(n int, thing string) string {
 	return fmt.Sprintf("%d %s", n, thing)
 }
 
-// ended ends a text with a full stop, unless it has an end.
-func ended(text string) string {
-	if last, _ := utf8.DecodeLastRuneInString(text); strings.ContainsRune(".!?…", last) {
-		return text
-	}
-
-	return text + "."
-}
-
 // foldersOf names the folders in which files changed.
 func foldersOf(saw *job.Saw) string {
 	const most = 6
@@ -472,7 +456,7 @@ func foldersOf(saw *job.Saw) string {
 			folder = "the top folder"
 		}
 
-		all = append(all, words(folder))
+		all = append(all, oneLine(folder))
 	}
 
 	if more := len(saw.Folders) - most; more > 0 {
@@ -487,9 +471,18 @@ func hasOutcome(e book.Event) bool {
 	return slices.Contains([]job.State{job.Landed, job.Ready, job.Done}, job.State(e.What))
 }
 
+// joinAnd joins names as a sentence does, such as "a, b and c".
+func joinAnd(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
 // lateCommits says how many commits came after the last review began.
 func lateCommits(saw *job.Saw) string {
-	late := slices.MinFunc(saw.Reviews, func(a, b job.Ran) int { return a.Later - b.Later }).Later
+	late := slices.MinFunc(saw.Reviews, func(a, b job.RanReview) int { return a.Later - b.Later }).Later
 
 	what := "the last commit"
 	if late > 1 {
@@ -516,6 +509,14 @@ func lateCommits(saw *job.Saw) string {
 	return what + " came after them all"
 }
 
+// oneLine is a text on one line, without the escape sequences and control characters that could move or reorder what
+// stands beside it.
+func oneLine(text string) string {
+	return strings.Join(strings.FieldsFunc(flat(text), func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.Is(unicode.Bidi_Control, r)
+	}), " ")
+}
+
 // outcomeOf takes an event apart. A lead that holds the head of a part would pass for that part, since it stands above
 // both. So it goes with the rest of what the session says.
 func outcomeOf(e book.Event) outcome {
@@ -529,7 +530,7 @@ func outcomeOf(e book.Event) outcome {
 
 	o.Report = report.Read(o.said...)
 
-	o.Lead = words(o.Lead)
+	o.Lead = oneLine(o.Lead)
 
 	head := strings.ToUpper(unmarked(o.Lead))
 	if strings.Contains(head, kilnSaw) || strings.Contains(head, sessionSays) {
@@ -543,7 +544,7 @@ func outcomeOf(e book.Event) outcome {
 	for _, ran := range e.Saw.Reviews {
 		skill, _, _ := strings.Cut(ran.Review, " ")
 		if !slices.ContainsFunc(o.Items, func(i report.Item) bool { return i.Tells(skill) }) {
-			o.unsaid = append(o.unsaid, skill)
+			o.unreported = append(o.unreported, skill)
 		}
 	}
 
@@ -566,7 +567,7 @@ func shortened(said []string) (all []string) {
 	left := 1500
 
 	for _, text := range said {
-		text = words(text)
+		text = oneLine(text)
 		if n := utf8.RuneCountInString(text); n > left {
 			return append(all, ansi.Truncate(text, left, "")+"…")
 		} else {
@@ -583,7 +584,7 @@ func shortened(said []string) (all []string) {
 func source(i report.Item) string {
 	var parts []string
 	if i.By != "" {
-		parts = append(parts, words(i.By))
+		parts = append(parts, oneLine(i.By))
 	}
 
 	if i.Count > 1 {
@@ -600,9 +601,11 @@ func source(i report.Item) string {
 // unmarked leaves the marks for headings, code and bold words out of a line of Markdown.
 func unmarked(line string) string { return ansi.Strip(theme{}.line(line, lipgloss.NewStyle())) }
 
-// words is a text on one line, without what could move what stands beside it.
-func words(text string) string {
-	return strings.Join(strings.FieldsFunc(flat(text), func(r rune) bool {
-		return unicode.IsSpace(r) || unicode.Is(unicode.Bidi_Control, r)
-	}), " ")
+// withFullStop ends a text with a full stop, unless it has an end.
+func withFullStop(text string) string {
+	if last, _ := utf8.DecodeLastRuneInString(text); strings.ContainsRune(".!?…", last) {
+		return text
+	}
+
+	return text + "."
 }

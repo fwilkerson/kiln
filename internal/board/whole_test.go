@@ -219,7 +219,7 @@ func TestStatusTakesOneLineForEach(t *testing.T) {
 	}
 
 	for _, what := range []string{string(job.Landed), string(job.Asks), string(job.Ready), book.Broken, book.Found} {
-		l := Line(book.Event{What: what, Job: "a", Note: "a\r\x1b[2Kb " + forged})
+		l := Text(book.Event{What: what, Job: "a", Note: "a\r\x1b[2Kb " + forged})
 		own := strings.Count(l, "\n") - strings.Count(l, "\n  ")
 		if strings.ContainsAny(l, "\r\x1b") || own > 0 {
 			t.Errorf("kiln events tells that a job is %s in more than one line of its own: %q", what, l)

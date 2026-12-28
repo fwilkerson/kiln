@@ -140,7 +140,7 @@ func TestRules(t *testing.T) {
 	reviews := func(until string) map[string]*Review {
 		return map[string]*Review{"look": {Skill: "look", Until: until}, "read": {Skill: "read", Until: until}}
 	}
-	again := Start{Review: "look", Head: "c2", At: time.Unix(1, 0)}
+	again := ReviewStart{Review: "look", Head: "c2", At: time.Unix(1, 0)}
 	lacksLook := func(j *Facts) { delete(j.Reviews, "look") }
 	asked := func(j *Facts) { anew(j); j.Reviews = reviews("c3") }
 
@@ -494,9 +494,9 @@ func TestRules(t *testing.T) {
 			func(j *Facts) { j.Reviews, j.Unheard = reviews(""), map[string]*Review{"a2": {}} }, "",
 		},
 		"a review that ran again saw what is committed since": {
-			func(j *Facts) { j.Unheard = map[string]*Review{"a1": {Skill: "look", Start: again}} },
+			func(j *Facts) { j.Unheard = map[string]*Review{"a1": {Skill: "look", ReviewStart: again}} },
 			func(_ *testing.T, j *Job) { j.HeardBack("a1", true) },
-			func(j *Facts) { j.Reviews["look"].Start, j.Unheard = again, map[string]*Review{} }, "",
+			func(j *Facts) { j.Reviews["look"].ReviewStart, j.Unheard = again, map[string]*Review{} }, "",
 		},
 		"an agent that completed is no review": {
 			func(j *Facts) { lacksLook(j); j.Unheard = map[string]*Review{"a2": nil} },

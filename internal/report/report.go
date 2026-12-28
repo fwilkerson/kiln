@@ -69,7 +69,7 @@ func Read(said ...string) Report {
 	var all Report
 
 	for _, text := range said {
-		r := read(text)
+		r := parse(text)
 		if len(all.Items) == 0 {
 			all.Lead, all.Rest = r.Lead, r.Rest
 		}
@@ -104,7 +104,7 @@ var (
 	sentence = regexp.MustCompile(`^.*?[.!?](?: |$)`)
 )
 
-// longest is how many letters a lead has at most, and an item far more. What is longer is all in the log.
+// longest is how many letters a lead has at most. What a longer one says beyond that goes to [Report.Rest].
 const longest = 400
 
 // newItem is the item that begins with a match of line.
@@ -124,8 +124,8 @@ func newItem(match []string) Item {
 // oneLine is a text without its line breaks.
 func oneLine(text string) string { return strings.Join(strings.Fields(text), " ") }
 
-// read reads one report.
-func read(text string) (r Report) {
+// parse finds the lead, the items and the rest of one report. Unlike [Read], it keeps the rest beside items.
+func parse(text string) (r Report) {
 	var (
 		others []string // the paragraphs and lines of lists that are no item
 		on     *string  // what the next line goes on with, or nil

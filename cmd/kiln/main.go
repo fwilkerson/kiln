@@ -240,6 +240,19 @@ func asksForHelp(args []string) bool {
 		slices.Contains(names, "-h") || slices.Contains(names, "--help")
 }
 
+// eventText is an event as its reader takes it: a layout for a person at a terminal, without color where the
+// environment asks for none, and [board.Text] for all else. columns is the width of the terminal, if there is one.
+func eventText(e book.Event, terminal bool, columns int, env func(string) string) string {
+	switch {
+	case !terminal || env("AI_AGENT") != "":
+		return board.Text(e)
+	case env("NO_COLOR") != "" || env("TERM") == "dumb":
+		return ansi.Strip(board.Layout(e, columns))
+	}
+
+	return board.Layout(e, columns)
+}
+
 // events prints what happens until it is stopped.
 func events(ctx context.Context, r *kiln.Repo, args []string) error {
 	flags := flag.NewFlagSet("events", flag.ContinueOnError)
@@ -385,7 +398,7 @@ func run(ctx context.Context, dir string, args []string, out io.Writer) error {
 // it. Claude Code sets AI_AGENT for the commands of an agent, which may run in a terminal too.
 func show(e book.Event) error {
 	columns, _, err := term.GetSize(os.Stdout.Fd())
-	_, err = fmt.Println(written(e, err == nil, columns, os.Getenv))
+	_, err = fmt.Println(eventText(e, err == nil, columns, os.Getenv))
 
 	return err
 }
@@ -430,16 +443,4 @@ func wait(ctx context.Context, r *kiln.Repo, args []string) error {
 	}
 
 	return err
-}
-
-// written is the text that show prints. columns is the width of the terminal, if there is one.
-func written(e book.Event, terminal bool, columns int, env func(string) string) string {
-	switch {
-	case !terminal || env("AI_AGENT") != "":
-		return board.Line(e)
-	case env("NO_COLOR") != "" || env("TERM") == "dumb":
-		return ansi.Strip(board.Layout(e, columns))
-	}
-
-	return board.Layout(e, columns)
 }

@@ -58,8 +58,9 @@ type Facts struct {
 	// the session heard why its work was refused since a person spoke.
 	Reviews map[string]*Review `json:"reviews,omitempty"`
 	Rounds  int                `json:"rounds,omitempty"`
-	// Begun holds, by its skill, how each review began that the session is about to run.
-	Begun map[string]Start `json:"begun,omitempty"`
+	// Begun holds, by its skill, how each review began that the session has started, until [Job.RanSkill] notes that it
+	// ran.
+	Begun map[string]ReviewStart `json:"begun,omitempty"`
 	// Unheard holds the ID of each agent and workflow that the session has in the background, until it hears that this
 	// one ended. The value is nil for all but a review that will count. Until it is empty, the work is not judged.
 	Unheard map[string]*Review `json:"unheard,omitempty"`
@@ -125,9 +126,9 @@ type Pass struct {
 	GateSeconds float64 `json:"gateSeconds,omitempty"`
 }
 
-// Ran is a review that ran on work.
-type Ran struct {
-	Review string `json:"review"` // [Start.Review]
+// RanReview is a review that ran on work.
+type RanReview struct {
+	Review string `json:"review"` // [ReviewStart.Review]
 	// Later is how many commits of the work came after the review began, so that it did not see them. It is -1 where
 	// git cannot tell.
 	Later int `json:"later"`
@@ -142,7 +143,16 @@ type Review struct {
 	// review covers nothing after that. It is "" while nobody asked.
 	Until string `json:"until,omitempty"`
 
-	Start
+	ReviewStart
+}
+
+// ReviewStart is how a review began.
+type ReviewStart struct {
+	// Review is its command as the project asks for it, or only the skill where the session gave it other arguments.
+	Review string `json:"review,omitempty"`
+	// Head is the session's last commit then. The review saw nothing after that.
+	Head string    `json:"head,omitempty"`
+	At   time.Time `json:"at,omitzero"`
 }
 
 // Saw is what kiln and git know of work that landed, or that waits to. No word of a session is in it. For a job that
@@ -154,7 +164,7 @@ type Saw struct {
 	// Merged is whether the developer merged the work themselves after that.
 	Merged bool `json:"merged,omitempty"`
 	// Reviews are those that ran on the work, in the order in which they began.
-	Reviews []Ran `json:"reviews,omitempty"`
+	Reviews []RanReview `json:"reviews,omitempty"`
 	// Range names the commits for git, or is "" where git could not tell what follows. What kiln itself adds, as it
 	// deletes a spec, is no part of them.
 	Range   string `json:"range,omitempty"`
@@ -164,15 +174,6 @@ type Saw struct {
 	Deleted int    `json:"deleted,omitempty"`
 	// Folders are those of the files. The one with the most changed lines comes first, and specs and reports last.
 	Folders []string `json:"folders,omitempty"`
-}
-
-// Start is how a review began.
-type Start struct {
-	// Review is its command as the project asks for it, or only the skill where the session gave it other arguments.
-	Review string `json:"review,omitempty"`
-	// Head is the session's last commit then. The review saw nothing after that.
-	Head string    `json:"head,omitempty"`
-	At   time.Time `json:"at,omitzero"`
 }
 
 // Task is what a job is for, and how its session begins. It stays as it is.

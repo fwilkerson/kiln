@@ -245,7 +245,7 @@ func (j *Job) HeardBack(task string, completed bool) {
 		if is := j.is.Reviews[v.Skill]; j.is.OwesReview(v.Skill) {
 			j.addReview(v)
 		} else if v.At.After(is.At) {
-			is.Start = v.Start // it saw more
+			is.ReviewStart = v.ReviewStart // it saw more
 		}
 	}
 
@@ -330,7 +330,7 @@ func (j *Job) RanSkill(task string, review *Review) {
 	review = clone(review)
 	if review != nil {
 		if begun, ok := j.is.Begun[review.Skill]; ok {
-			review.Start = begun
+			review.ReviewStart = begun
 			delete(j.is.Begun, review.Skill)
 		}
 	}
@@ -379,9 +379,9 @@ func (j *Job) Reopened() {
 }
 
 // ReviewBegins notes how a review by a skill begins, which the session is about to run.
-func (j *Job) ReviewBegins(skill string, s Start) {
+func (j *Job) ReviewBegins(skill string, s ReviewStart) {
 	if j.is.Begun == nil {
-		j.is.Begun = map[string]Start{}
+		j.is.Begun = map[string]ReviewStart{}
 	}
 
 	j.is.Begun[skill] = s

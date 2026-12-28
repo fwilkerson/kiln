@@ -648,7 +648,7 @@ func TestReviewMissesLaterCommits(t *testing.T) {
 	hears(claudetest.Stops("It is back."))
 
 	j, err := r.Job(id)
-	if want := []job.Ran{{Review: "code-review low", Later: 1}}; err != nil || j.Saw == nil || !slices.Equal(j.Saw.Reviews, want) {
+	if want := []job.RanReview{{Review: "code-review low", Later: 1}}; err != nil || j.Saw == nil || !slices.Equal(j.Saw.Reviews, want) {
 		t.Errorf("the job is %s, and kiln saw %+v (%v), want the reviews %+v", j.State, j.Saw, err, want)
 	}
 }

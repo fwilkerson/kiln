@@ -54,7 +54,7 @@ func TestKilnSeesWhatLands(t *testing.T) {
 	mustGit(t, tree, "rebase", "--quiet", "main")
 
 	lands(job.Saw{Commits: 3, Files: 4, Added: 5, Deleted: 1, Folders: []string{"tax", ".", "bugs"},
-		Reviews: []job.Ran{{Review: "read", Later: 2}, {Review: "look medium", Later: 1}}})
+		Reviews: []job.RanReview{{Review: "read", Later: 2}, {Review: "look medium", Later: 1}}})
 
 	if err := w.Told(t.Context(), id, true); err != nil {
 		t.Fatal(err)
@@ -67,5 +67,5 @@ func TestKilnSeesWhatLands(t *testing.T) {
 	ends("read")
 
 	lands(job.Saw{Commits: 1, Files: 1, Added: 1, Folders: []string{"tax"},
-		Reviews: []job.Ran{{Review: "look"}, {Review: "read"}}})
+		Reviews: []job.RanReview{{Review: "look"}, {Review: "read"}}})
 }

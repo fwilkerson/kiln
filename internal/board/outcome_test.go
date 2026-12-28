@@ -72,7 +72,7 @@ func TestALandingLooksAsApproved(t *testing.T) {
 		t.Errorf("a person sees\n%s\nwant\n%s", got, want)
 	}
 
-	if got, want := Line(e), strings.Join(agent, "\n"); got != want {
+	if got, want := Text(e), strings.Join(agent, "\n"); got != want {
 		t.Errorf("an agent reads\n%s\nwant\n%s", got, want)
 	}
 }
@@ -97,7 +97,7 @@ func TestKilnsPartIsKilnsOwn(t *testing.T) {
 	} {
 		e := landing(said)
 		for who, text := range map[string]string{
-			"a person": ansi.Strip(Layout(e, 60)), "an agent": Line(e), "the coordinator": News(e),
+			"a person": ansi.Strip(Layout(e, 60)), "an agent": Text(e), "the coordinator": News(e),
 			"the board": outcomeOf(e).markdown(""),
 		} {
 			heads := 0
@@ -136,7 +136,7 @@ func TestReportsThatLackTheParts(t *testing.T) {
 
 	const lacks = "what legible and code-review found, and what became of it"
 
-	with := func(ran ...job.Ran) book.Event {
+	with := func(ran ...job.RanReview) book.Event {
 		e := landing("It works.")
 		e.Saw.Reviews = ran
 
@@ -155,10 +155,10 @@ func TestReportsThatLackTheParts(t *testing.T) {
 		"reviews that found nothing": {landing("It works.\n\n- clean (legible): fine\n- clean (code-review): fine"), "",
 			"became"},
 		"nobody reviewed it": {with(), "nobody reviewed", "became"},
-		"reviews that saw all": {with(job.Ran{Review: "legible", Later: 2}, job.Ran{Review: "read"}),
+		"reviews that saw all": {with(job.RanReview{Review: "legible", Later: 2}, job.RanReview{Review: "read"}),
 			"they saw every commit", "came after"},
 	} {
-		for who, text := range map[string]string{"a person": ansi.Strip(Layout(c.e, 120)), "an agent": Line(c.e)} {
+		for who, text := range map[string]string{"a person": ansi.Strip(Layout(c.e, 120)), "an agent": Text(c.e)} {
 			text = strings.ToLower(text)
 			for want := range strings.SplitSeq(c.want, "|") {
 				if !strings.Contains(text, want) {
@@ -183,7 +183,7 @@ func TestSentBackWorkKeepsItsReport(t *testing.T) {
 	e := landing("The lint passes.")
 	e.Earlier = []string{before}
 
-	for who, text := range map[string]string{"a person": Layout(e, 120), "an agent": Line(e)} {
+	for who, text := range map[string]string{"a person": Layout(e, 120), "an agent": Text(e)} {
 		for _, want := range []string{"The tax is right.", "Why: it is rare"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s does not read %q in\n%s", who, want, text)
@@ -218,7 +218,7 @@ func TestWhyComesFirst(t *testing.T) {
 		{done, []string{"The tax was right already.", "that main lacks"}},
 	} {
 		for who, text := range map[string]string{
-			"a person": Layout(c.e, 120), "an agent": Line(c.e), "the board": "waits " + outcomeOf(c.e).markdown(""),
+			"a person": Layout(c.e, 120), "an agent": Text(c.e), "the board": "waits " + outcomeOf(c.e).markdown(""),
 		} {
 			rest := strings.ToLower(ansi.Strip(text))
 			for _, want := range c.want {
@@ -237,7 +237,7 @@ func TestWhyComesFirst(t *testing.T) {
 func landing(said string) book.Event {
 	saw := &job.Saw{Base: "5af384c0", GateSeconds: 39.4, Range: "5af384c0..7b4bc583", Commits: 4, Files: 6, Added: 280,
 		Deleted: 113, Folders: []string{"internal/settings", "bugs"},
-		Reviews: []job.Ran{{Review: "legible", Later: 3}, {Review: "code-review medium", Later: 2}}}
+		Reviews: []job.RanReview{{Review: "legible", Later: 3}, {Review: "code-review medium", Later: 2}}}
 
 	return book.Event{What: string(job.Landed), Job: "guard", Note: said, JobSeconds: 620, JobTotalUSD: 2.59,
 		Saw: saw}

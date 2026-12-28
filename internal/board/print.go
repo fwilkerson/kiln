@@ -14,52 +14,11 @@ import (
 	"github.com/fwilkerson/kiln/internal/kiln"
 )
 
-// Line is what happened, for an agent that watches jobs to read. It is one line, and some more that are indented where
-// work landed, waits for an accept or had nothing to land. What a session asks stands there in full, since whoever
-// answers has to know it. [Layout] is the same for a person.
-func Line(e book.Event) string {
-	if hasOutcome(e) {
-		return outcomeOf(e).brief()
-	}
-
-	id, note := e.Job, strings.Join(strings.Fields(flat(e.Note)), " ")
-	total := ""
-	if says := costOf(e.JobTotalUSD, e.Run); says != "" {
-		total = " (" + says + ")"
-	}
-
-	switch job.State(e.What) {
-	case job.Working:
-		return id + " is at work"
-	case job.Dropped:
-		return id + " was dropped" + total
-	case job.Asks:
-		return id + " asks: " + note
-	case job.Permission:
-		return id + " asks what only the developer can answer, in its tab: " + note
-	case job.Stuck:
-		return id + " cannot go on without the developer: " + note
-	case job.Stopped:
-		return id + " stopped, and waits for the developer: " + note
-	case book.Spent:
-		on := ""
-		if e.Review != "" {
-			on = " on " + e.Review
-		}
-
-		return cmp.Or(id, "the coordinator") + " spent" + on + ": " + costOf(e.SpentUSD, e.Run)
-	case book.Broken:
-		return "the monitor " + e.From + " is broken: " + ansi.Truncate(note, most, "…")
-	}
-
-	return strings.TrimSuffix(cmp.Or(id, "the monitor "+e.From)+": "+e.What+" "+ansi.Truncate(note, most, "…"), " ")
-}
-
-// News is [Line] for the coordinator. Claude Code passes on 500 characters of a line, and 3000 of what comes at once.
+// News is [Text] for the coordinator. Claude Code passes on 500 characters of a line, and 3000 of what comes at once.
 func News(e book.Event) string {
 	var lines []string
 
-	for l := range strings.SplitSeq(Line(e), "\n") {
+	for l := range strings.SplitSeq(Text(e), "\n") {
 		// A line that goes on is indented further, so that no words of a report stand where a line of kiln's begins.
 		lines = append(lines, strings.Split(strings.ReplaceAll(ansi.Wrap(l, 400, ""), "\n", "\n      "), "\n")...)
 	}
@@ -140,6 +99,47 @@ func Print(out io.Writer, now kiln.Now) {
 	if now.Wrong != nil {
 		line("wrong: %v", now.Wrong)
 	}
+}
+
+// Text is what happened, for an agent that watches jobs to read. It is one line, and some more that are indented where
+// work landed, waits for an accept or had nothing to land. What a session asks stands there in full, since whoever
+// answers has to know it. [Layout] is the same for a person.
+func Text(e book.Event) string {
+	if hasOutcome(e) {
+		return outcomeOf(e).brief()
+	}
+
+	id, note := e.Job, strings.Join(strings.Fields(flat(e.Note)), " ")
+	total := ""
+	if says := costOf(e.JobTotalUSD, e.Run); says != "" {
+		total = " (" + says + ")"
+	}
+
+	switch job.State(e.What) {
+	case job.Working:
+		return id + " is at work"
+	case job.Dropped:
+		return id + " was dropped" + total
+	case job.Asks:
+		return id + " asks: " + note
+	case job.Permission:
+		return id + " asks what only the developer can answer, in its tab: " + note
+	case job.Stuck:
+		return id + " cannot go on without the developer: " + note
+	case job.Stopped:
+		return id + " stopped, and waits for the developer: " + note
+	case book.Spent:
+		on := ""
+		if e.Review != "" {
+			on = " on " + e.Review
+		}
+
+		return cmp.Or(id, "the coordinator") + " spent" + on + ": " + costOf(e.SpentUSD, e.Run)
+	case book.Broken:
+		return "the monitor " + e.From + " is broken: " + ansi.Truncate(note, most, "…")
+	}
+
+	return strings.TrimSuffix(cmp.Or(id, "the monitor "+e.From)+": "+e.What+" "+ansi.Truncate(note, most, "…"), " ")
 }
 
 // most is how many letters a line gives to what is only good to know. All of it is in the event.

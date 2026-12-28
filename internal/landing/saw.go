@@ -15,20 +15,20 @@ import (
 func (w *Way) saw(ctx context.Context, j *job.Facts, merged bool) *job.Saw {
 	saw := &job.Saw{Base: j.Base, GateSeconds: j.GateSeconds, Merged: merged}
 
-	var ran []job.Start
+	var ran []job.ReviewStart
 	for _, review := range j.Reviews {
-		ran = append(ran, review.Start)
+		ran = append(ran, review.ReviewStart)
 	}
 
-	slices.SortFunc(ran, func(a, b job.Start) int { return a.At.Compare(b.At) })
+	slices.SortFunc(ran, func(a, b job.ReviewStart) int { return a.At.Compare(b.At) })
 
 	for _, start := range ran {
-		later, err := w.git.CameAfter(ctx, start.Head, j.Work, j.Base)
+		later, err := w.git.CountAfter(ctx, start.Head, j.Work, j.Base)
 		if err != nil {
 			later = -1
 		}
 
-		saw.Reviews = append(saw.Reviews, job.Ran{Review: start.Review, Later: later})
+		saw.Reviews = append(saw.Reviews, job.RanReview{Review: start.Review, Later: later})
 	}
 
 	commits, err := w.git.Commits(ctx, j.Base, j.Moved)

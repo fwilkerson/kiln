@@ -41,7 +41,7 @@ func TestCostIsShown(t *testing.T) {
 			"the row of a job at work":    {ansi.Strip(m.row(row{job: &j}, 80)), " $3.40"},
 			"the row of one that is over": {ansi.Strip(m.row(row{event: &e}, 80)), " $3.40"},
 			"kiln status":                 {status.String(), "at work, " + ran},
-			"kiln wait":                   {Line(e), "kiln saw: $3.40"},
+			"kiln wait":                   {Text(e), "kiln saw: $3.40"},
 		} {
 			if usd > 0 && !strings.Contains(c.text, c.want) || usd == 0 && strings.Contains(c.text, "$") {
 				t.Errorf("at $%v, %s says %q, want %q in it only where the cost is known", usd, place, c.text, c.want)

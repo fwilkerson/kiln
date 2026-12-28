@@ -25,7 +25,8 @@ func (w *Way) RanSkill(ctx context.Context, id, skill, task string) error {
 
 	review, err := w.reviewCoverage(ctx, &j, skill)
 	if err == nil && review != nil {
-		review.Start, err = w.startOfReview(ctx, id, skill) // where nothing told that it began
+		// This counts only where [Way.ReviewBegins] noted no start.
+		review.ReviewStart, err = w.startOfReview(ctx, id, skill)
 	}
 
 	if err != nil {
@@ -200,10 +201,10 @@ func (w *Way) reviewCoverage(ctx context.Context, j *job.Facts, skill string) (*
 	return &job.Review{Skill: skill}, nil
 }
 
-// startOfReview is how a review begins that runs a skill on what the session has committed.
-func (w *Way) startOfReview(ctx context.Context, id, skill string) (job.Start, error) {
+// startOfReview is the start of a review by a skill that begins now, on the session's last commit.
+func (w *Way) startOfReview(ctx context.Context, id, skill string) (job.ReviewStart, error) {
 	head, err := w.worktree(id).Head(ctx)
-	return job.Start{Review: skill, Head: head, At: time.Now()}, err
+	return job.ReviewStart{Review: skill, Head: head, At: time.Now()}, err
 }
 
 // reviewsAsked are the reviews that the project asks for of a job's work.

@@ -204,7 +204,7 @@ func TestWhoReadsGetsTheirForm(t *testing.T) {
 		{"an agent", true, "AI_AGENT", false, false},
 		{"a pipe", false, "", false, false},
 	} {
-		text := written(e, c.terminal, 80, func(name string) string {
+		text := eventText(e, c.terminal, 80, func(name string) string {
 			if name == c.env {
 				return "1"
 			}
