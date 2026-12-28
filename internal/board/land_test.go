@@ -1063,36 +1063,51 @@ func TestReadyWorkIsReadOnTheBoard(t *testing.T) {
 // branch checked out, with a symlink where main has a folder.
 func TestSensitiveWorkGoesByMain(t *testing.T) {
 	t.Parallel()
-	s := newShop(t)
-	s.put(s.repo.Top, map[string]string{"taxes/tax.go": tax("5"), "rates/tax.go": tax("5"), "eu/tax.go": tax("5")})
 
-	for link, to := range map[string]string{"a": "taxes/eu", "taxes/eu": "../eu"} {
-		if err := os.Symlink(to, filepath.Join(s.repo.Top, link)); err != nil {
-			t.Fatal(err)
-		}
-	}
+	for name, c := range map[string]struct {
+		ask     string
+		links   map[string]string // on main
+		other   string            // where Taxes leads on the other branch
+		changes string
+	}{
+		"a symlink in the folder":   {"a/", map[string]string{"a": "Taxes/eu", "Taxes/eu": "../eu"}, "rates", "eu/tax.go"},
+		"one below a sensitive one": {"taxes/", map[string]string{"Taxes/eu": "../eu"}, "rates", "eu/tax.go"},
+		"a symlink to the top":      {"Taxes/tax.go", nil, ".", "Taxes/tax.go"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newShop(t)
+			s.put(s.repo.Top, map[string]string{"Taxes/tax.go": tax("5"), "rates/tax.go": tax("5"), "eu/tax.go": tax("5")})
 
-	s.change("chore: link", map[string]string{".kiln/kiln.json": kilnJSON("a/")})
+			for link, to := range c.links {
+				if err := os.Symlink(to, filepath.Join(s.repo.Top, link)); err != nil {
+					t.Fatal(err)
+				}
+			}
 
-	if _, err := s.repo.Build(t.Context(), "checkout"); err != nil {
-		t.Fatal(err)
-	}
+			s.change("chore: link", map[string]string{".kiln/kiln.json": kilnJSON(c.ask)})
 
-	s.job = "checkout"
+			if _, err := s.repo.Build(t.Context(), "checkout"); err != nil {
+				t.Fatal(err)
+			}
 
-	s.git("switch", "--quiet", "-c", "other")
-	s.git("rm", "--quiet", "-r", "taxes")
+			s.job = "checkout"
 
-	if err := os.Symlink("rates", filepath.Join(s.repo.Top, "taxes")); err != nil {
-		t.Fatal(err)
-	}
+			s.git("switch", "--quiet", "-c", "other")
+			s.git("rm", "--quiet", "-r", "Taxes")
 
-	s.change("chore: move the taxes", nil)
-	s.commit("feat: change it", map[string]string{"eu/tax.go": "new\n"})
-	s.turn()
+			if err := os.Symlink(c.other, filepath.Join(s.repo.Top, "Taxes")); err != nil {
+				t.Fatal(err)
+			}
 
-	if s.holds("main", "eu/tax.go", "new") {
-		t.Error("the work landed, and nobody was asked")
+			s.change("chore: move the taxes", nil)
+			s.commit("feat: change it", map[string]string{c.changes: "new\n"})
+			s.turn()
+
+			if s.holds("main", c.changes, "new") {
+				t.Error("the work landed, and nobody was asked")
+			}
+		})
 	}
 }
 
@@ -1172,6 +1187,7 @@ func TestSensitiveWorkWaitsBehindASymlink(t *testing.T) {
 		"one back in by another path":      {"a/", map[string]string{"a": "../alias/$SHOP/rates", "../alias": "."}, "rates/tax.go", false},
 		"one in .claude by another path":   {"", map[string]string{".claude/skills/ours": "../../../alias/$SHOP/skills/ours", "../alias": "."}, "skills/ours/SKILL.md", false},
 		"one behind one that git ignores":  {"a/", map[string]string{"a": "node_modules/tax", "node_modules/tax": "../rates"}, "rates/tax.go", false},
+		"one that git ignores":             {"web/", map[string]string{"web/node_modules/tax": "../../rates"}, "rates/tax.go", false},
 		"one that leads out":               {"a/", map[string]string{"a": "../../rates", ".claude/b": "/rates"}, "rates/tax.go", true},
 		"one to what holds the repository": {"a/", map[string]string{"a": "../..", "b": "rates"}, "rates/tax.go", true},
 		"one that leads to itself":         {"a/x", map[string]string{"a": "a/b", ".claude/b": "c", ".claude/c": "b"}, "rates/tax.go", true},

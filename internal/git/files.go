@@ -109,6 +109,11 @@ func (r *Repo) Text(ctx context.Context, version string) (string, error) {
 	return git(ctx, r.Top, "cat-file", "blob", blob(version))
 }
 
+// Untracked names the files in the main checkout that git does not track, also those that it ignores.
+func (r *Repo) Untracked(ctx context.Context) ([]string, error) {
+	return list(ctx, r.Top, []string{"ls-files", "--others"})
+}
+
 // Version names what a commit holds of a file, or is "" where it holds none.
 func (r *Repo) Version(ctx context.Context, commit, file string) (string, error) {
 	is, err := r.Versions(ctx, commit, file)

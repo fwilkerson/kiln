@@ -10,7 +10,8 @@
 //	commits     Commits, Fork, Within, BranchTip, Authorship, Removal, Subject and Describe tell of them. Keep has git
 //	            keep one, and Forget lets go of it, or of a branch. [ValidateName] is for the name of a new branch.
 //	files       Version and Versions name what a commit holds of files, and Text returns that. Changed, Deleted,
-//	            SameFiles, Diff and Fingerprint compare two commits, and Symlinks tells where links lead.
+//	            SameFiles, Diff and Fingerprint compare two commits, and Symlinks tells where links lead. Untracked
+//	            names what the main checkout holds beside them.
 //	worktrees   HasFolder is whether a folder is in one, and [Repo.Worktree] has the methods to make, read, change and
 //	            remove one.
 //

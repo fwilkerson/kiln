@@ -59,11 +59,7 @@ func (c Config) Sensitive(ctx context.Context, repo *git.Repo, commit string) ([
 
 	// A name may lead to a folder that holds more symlinks. Each goes on the list too, so the list grows on the way.
 	for i := 0; i < len(todo); i++ {
-		passed, end, err := at.follow(ctx, todo[i])
-		if err != nil {
-			return nil, err
-		}
-
+		passed, end := at.follow(todo[i])
 		all = append(all, passed...)
 
 		folder, inside := at.relative(end)
@@ -96,34 +92,33 @@ var rulesDirs = []string{".kiln", claude.Folder}
 // checkout is the main checkout as it is with a commit in it. The commit tells what is at each path that it holds, and
 // the disk tells of all others: those outside the repository, and those that git does not track.
 type checkout struct {
-	repo    *git.Repo
-	commit  string
-	topInfo fs.FileInfo       // of repo.Top, to know it by whatever path a symlink takes there
-	links   map[string]string // where each symlink in the commit leads, by its path in lower case, as [Under] has it
+	top     string
+	topInfo fs.FileInfo // to know the top by whatever path a symlink takes there
+
+	// Both have their paths in lower case, as [Under] has them.
+	holds map[string]bool   // each file, symlink and folder in the commit
+	links map[string]string // where each symlink leads that is in the commit, or that git does not track
 }
 
 // follow goes along a path in the repository as the system does. It returns the symlinks in the repository that it
 // passed, and the place on the disk where it ended, which is "" where symlinks lead in a circle.
-func (c checkout) follow(ctx context.Context, name string) (passed []string, end string, err error) {
+func (c checkout) follow(name string) (passed []string, end string) {
 	const most = 40 // as Linux has it, and macOS stops before that
 
-	end = c.repo.Top
+	end = c.top
 	links := 0
 
 	for left := strings.Split(name, "/"); len(left) > 0; {
 		next := filepath.Join(end, left[0])
 		left = left[1:]
 
-		target, err := c.readlink(ctx, next)
-		if err != nil {
-			return nil, "", err
-		}
-
+		target := c.readlink(next)
 		if target == "" {
 			end = next
-			// The disk may know the repository by other paths too, such as one in another case.
-			if is, err := os.Stat(next); err == nil && os.SameFile(is, c.topInfo) {
-				end = c.repo.Top
+			// The disk may know the repository by other paths too, such as one in another case. Where it has a symlink
+			// here, the commit has none, so this must not follow it.
+			if is, err := os.Lstat(next); err == nil && os.SameFile(is, c.topInfo) {
+				end = c.top
 			}
 
 			continue
@@ -134,7 +129,7 @@ func (c checkout) follow(ctx context.Context, name string) (passed []string, end
 		}
 
 		if links++; links > most {
-			return passed, "", nil
+			return passed, ""
 		}
 
 		if filepath.IsAbs(target) {
@@ -144,37 +139,28 @@ func (c checkout) follow(ctx context.Context, name string) (passed []string, end
 		left = slices.Concat(strings.Split(target, "/"), left)
 	}
 
-	return passed, end, nil
+	return passed, end
 }
 
 // readlink is where the symlink at a place leads, or "" where there is none.
-func (c checkout) readlink(ctx context.Context, place string) (string, error) {
+func (c checkout) readlink(place string) string {
 	file, inside := c.relative(place)
-	if target, link := c.links[strings.ToLower(file)]; inside && link {
-		return target, nil
+	if key := strings.ToLower(file); inside && c.holds[key] {
+		return c.links[key] // the disk may have another commit there
 	}
 
-	target, err := os.Readlink(place)
-	if err != nil || !inside {
-		return target, nil //nolint:nilerr // It fails where no symlink is.
-	}
+	target, _ := os.Readlink(place) // which fails where no symlink is
 
-	// The checkout may be on another commit, which has a symlink where this one has a folder or a file.
-	held, err := c.repo.Versions(ctx, c.commit, file)
-	if err != nil || len(held) > 0 {
-		return "", err
-	}
-
-	return target, nil
+	return target
 }
 
 // relative is the path in the repository of a place on the disk, and whether the place is in there.
 func (c checkout) relative(place string) (string, bool) {
-	if place == c.repo.Top {
+	if place == c.top {
 		return "", true
 	}
 
-	return strings.CutPrefix(place, c.repo.Top+"/")
+	return strings.CutPrefix(place, c.top+"/")
 }
 
 // gitPath writes a name from the setting "ask" as git writes a path. It is "" for the whole repository.
@@ -183,15 +169,38 @@ func gitPath(name string) string { return path.Clean("/" + name)[1:] }
 // newCheckout reads what a checkout of the commit would hold, for its paths to be followed. It changes nothing on the
 // disk.
 func newCheckout(ctx context.Context, repo *git.Repo, commit string) (checkout, error) {
-	c := checkout{repo: repo, commit: commit, links: map[string]string{}}
+	c := checkout{top: repo.Top, holds: map[string]bool{}, links: map[string]string{}}
 
-	held, err := repo.Symlinks(ctx, commit)
+	files, err := repo.Versions(ctx, commit)
 	if err != nil {
 		return c, err
 	}
 
-	for link, target := range held {
+	for file := range files {
+		for at := strings.ToLower(file); at != "." && !c.holds[at]; at = path.Dir(at) {
+			c.holds[at] = true
+		}
+	}
+
+	links, err := repo.Symlinks(ctx, commit)
+	if err != nil {
+		return c, err
+	}
+
+	for link, target := range links {
 		c.links[strings.ToLower(link)] = target
+	}
+
+	untracked, err := repo.Untracked(ctx)
+	if err != nil {
+		return c, err
+	}
+
+	for _, file := range untracked {
+		key := strings.ToLower(file)
+		if target, err := os.Readlink(filepath.Join(repo.Top, file)); err == nil && !c.holds[key] {
+			c.links[key] = target
+		}
 	}
 
 	c.topInfo, err = os.Stat(repo.Top)
