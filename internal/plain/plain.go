@@ -1,9 +1,13 @@
-// Package plain makes text that a person or a check can read of what a program printed for a terminal, and quotes text
-// in Markdown, so that it shows as it is.
+// Package plain makes text that is safe and clear to show. By what one has:
+//
+//	what a program printed    Text leaves out its colors, and Tail keeps only its end
+//	what a file holds         Visible shows a sign for each character that a terminal would act on or not show
+//	text for a note           Span, Fence and Quoted quote it in Markdown, so that it shows as it is
 package plain
 
 import (
 	"strings"
+	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
 )
@@ -33,4 +37,23 @@ func Text(printed string) string {
 	}
 
 	return strings.Join(lines, "\n")
+}
+
+// Visible shows each character that a terminal would act on, or not show, as a sign. A file could otherwise hide from
+// the developer what it holds.
+func Visible(text string) string {
+	return strings.Map(func(c rune) rune {
+		switch {
+		case c == '\n' || c == '\t':
+			return c
+		case c < ' ':
+			return '␀' + c
+		case c >= 0x7f && c < 0xa0:
+			return '␡'
+		case unicode.Is(unicode.Cf, c): // such as one that turns the direction of the text
+			return '◌'
+		}
+
+		return c
+	}, text)
 }

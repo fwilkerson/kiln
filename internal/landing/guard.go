@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/plain"
@@ -26,7 +25,7 @@ func (w *Way) Diff(ctx context.Context, j job.Facts) (string, error) {
 
 	text, err := w.git.Diff(ctx, j.Base, j.Moved, g.Files...)
 
-	return printable(text), err
+	return plain.Visible(text), err
 }
 
 // guard finds what waits for the developer in the work of a job that last passed. A build may change its own spec. What
@@ -118,25 +117,6 @@ func (w *Way) workAccepted(ctx context.Context, c settings.Config, m settings.Mo
 	g, err := w.guard(ctx, c, m, j)
 
 	return j.Accepts(g), err
-}
-
-// printable shows each character that a terminal would act on, or not show, as a sign. A file could otherwise hide from
-// the developer what it holds.
-func printable(text string) string {
-	return strings.Map(func(c rune) rune {
-		switch {
-		case c == '\n' || c == '\t':
-			return c
-		case c < ' ':
-			return '␀' + c
-		case c >= 0x7f && c < 0xa0:
-			return '␡'
-		case unicode.Is(unicode.Cf, c): // such as one that turns the direction of the text
-			return '◌'
-		}
-
-		return c
-	}, text)
 }
 
 // spans lists files in a note.
