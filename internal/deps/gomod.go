@@ -26,9 +26,9 @@ const (
 	goName = "go"
 	// goLibrary is what govulncheck calls Go's own library.
 	goLibrary = "stdlib"
-	// goReleases is the page on which the Go project says when each version came out. The module proxy knows only when
-	// one was built, which is days before.
-	goReleases = "https://go.dev/doc/devel/release"
+	// goReleasesPage is where the Go project says when each version came out. The module proxy knows only when one was
+	// built, which is days before.
+	goReleasesPage = "https://go.dev/doc/devel/release"
 	// scanner finds the vulnerabilities that the code reaches.
 	scanner = "golang.org/x/vuln"
 )
@@ -138,14 +138,14 @@ func (l look) goList(ctx context.Context, args ...string) ([]goModule, error) {
 	return readAll[goModule](out)
 }
 
-// golang is Go itself.
+// golang is the dependency on Go itself. has is the version that go.mod names, and the releases come from go.dev.
 func (l look) golang(ctx context.Context, has string) (dependency, error) {
 	is, ok := parseVersion(has)
 	if !ok {
 		return dependency{}, fmt.Errorf("go.mod names %q, which is no version of Go", has)
 	}
 
-	page, err := l.get(ctx, goReleases, nil)
+	page, err := l.get(ctx, goReleasesPage, nil)
 	if err != nil {
 		return dependency{}, err
 	}
@@ -327,7 +327,7 @@ func readGoReleases(page string) ([]release, error) {
 	}
 
 	if len(all) == 0 {
-		return nil, fmt.Errorf("%s names no release that kiln can read", goReleases)
+		return nil, fmt.Errorf("%s names no release that kiln can read", goReleasesPage)
 	}
 
 	return all, nil

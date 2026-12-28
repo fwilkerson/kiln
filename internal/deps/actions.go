@@ -26,10 +26,10 @@ var (
 
 // action is a line of a workflow that uses one.
 type action struct {
-	repo string // such as actions/checkout, where the action itself may lie in a folder
-	file string
-	ref  string // a tag, a branch or a commit
-	note string // the comment beside it
+	repo    string // such as actions/checkout, where the action itself may lie in a folder
+	file    string
+	ref     string // a tag, a branch or a commit
+	comment string // what stands beside it
 }
 
 // actions are those of other repositories that the workflows use. One that is named by a branch has no version, and is
@@ -119,7 +119,7 @@ func (l look) useOf(ctx context.Context, a action) (u use, ok bool, err error) {
 		return use{file: a.file, names: a.ref, is: is, floats: true}, ok, nil
 	}
 
-	if is, ok := notedVersion(a.note); ok {
+	if is, ok := versionIn(a.comment); ok {
 		return use{file: a.file, names: is.text, is: is}, true, nil
 	}
 
@@ -149,24 +149,12 @@ func addUse(all []dependency, repo string, u use) []dependency {
 	return all
 }
 
-// notedVersion is the version in a comment, such as v7.0.1, tag=v7.0.1 or actions/checkout@v7.0.1.
-func notedVersion(note string) (version, bool) {
-	for word := range strings.FieldsSeq(note) {
-		word = strings.TrimRight(word[strings.LastIndexAny(word, "=@")+1:], ",.;:")
-		if v, ok := parseVersion(word); ok {
-			return v, true
-		}
-	}
-
-	return version{}, false
-}
-
 func readWorkflow(file, text string) []action {
 	var all []action
 
 	for line := range strings.Lines(text) {
 		if found := usesLine.FindStringSubmatch(strings.TrimSpace(line)); found != nil {
-			all = append(all, action{repo: found[1], file: file, ref: found[2], note: found[3]})
+			all = append(all, action{repo: found[1], file: file, ref: found[2], comment: found[3]})
 		}
 	}
 
@@ -186,4 +174,16 @@ func taggedVersion(list, commit string) (best version, ok bool) {
 	}
 
 	return best, ok
+}
+
+// versionIn is the version in a comment, such as v7.0.1, tag=v7.0.1 or actions/checkout@v7.0.1.
+func versionIn(comment string) (version, bool) {
+	for word := range strings.FieldsSeq(comment) {
+		word = strings.TrimRight(word[strings.LastIndexAny(word, "=@")+1:], ",.;:")
+		if v, ok := parseVersion(word); ok {
+			return v, true
+		}
+	}
+
+	return version{}, false
 }

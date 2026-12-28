@@ -29,10 +29,10 @@ import (
 // reason by the line that [Find] gave, up to the bracket.
 const LeftOut = ".kiln/left-out.json"
 
-// Find returns a line for each dependency that is due in the checkout that holds dir, and each line that the command
-// also prints. also is for sh, runs at the top of the checkout, and may be "". What the project left out is not among
+// Find returns a line for each dependency that is due in the checkout that holds dir, and each line that command
+// prints. command is for sh, runs at the top of the checkout, and may be "". What the project left out is not among
 // them.
-func Find(ctx context.Context, dir, also string) ([]string, error) {
+func Find(ctx context.Context, dir, command string) ([]string, error) {
 	l := look{dir: dir, now: time.Now(), web: &http.Client{Timeout: 30 * time.Second}}
 
 	top, _, err := l.run(ctx, nil, "git", "rev-parse", "--show-toplevel")
@@ -48,29 +48,29 @@ func Find(ctx context.Context, dir, also string) ([]string, error) {
 	}
 
 	var (
-		wait                       sync.WaitGroup
-		modules, tools, actions    []dependency
-		theirs                     string
-		noGo, noMise, noHub, noOwn error
+		wait                           sync.WaitGroup
+		modules, tools, actions        []dependency
+		theirs                         string
+		goErr, miseErr, hubErr, ownErr error
 	)
 
-	wait.Go(func() { modules, noGo = l.modules(ctx) })
-	wait.Go(func() { tools, noMise = l.tools(ctx) })
-	wait.Go(func() { actions, noHub = l.actions(ctx) })
+	wait.Go(func() { modules, goErr = l.modules(ctx) })
+	wait.Go(func() { tools, miseErr = l.tools(ctx) })
+	wait.Go(func() { actions, hubErr = l.actions(ctx) })
 	wait.Go(func() {
-		if also != "" {
-			theirs, _, noOwn = l.run(ctx, nil, "/bin/bash", "--posix", "-o", "pipefail", "-c", also)
+		if command != "" {
+			theirs, _, ownErr = l.run(ctx, nil, "/bin/bash", "--posix", "-o", "pipefail", "-c", command)
 		}
 	})
 	wait.Wait()
 
-	if err := errors.Join(noGo, noMise, noHub, noOwn); err != nil {
+	if err := errors.Join(goErr, miseErr, hubErr, ownErr); err != nil {
 		return nil, err
 	}
 
 	var lines []string
 
-	for _, d := range slices.Concat(oneGo(modules, tools), actions) {
+	for _, d := range slices.Concat(mergeGo(modules, tools), actions) {
 		r, err := d.raise(l.now, notes)
 		if err != nil {
 			return nil, err
@@ -82,7 +82,7 @@ func Find(ctx context.Context, dir, also string) ([]string, error) {
 	}
 
 	for line := range strings.Lines(theirs) {
-		if line = strings.TrimSpace(line); line != "" && !notes.hold(line) {
+		if line = strings.TrimSpace(line); line != "" && !slices.Contains(notes, key(line)) {
 			lines = append(lines, line)
 		}
 	}
@@ -117,24 +117,23 @@ func (l look) run(ctx context.Context, env []string, name string, args ...string
 	return stdout.String(), stderr.String(), err
 }
 
-// hold is whether they hold a line of the project's own command.
-func (n notes) hold(line string) bool { return slices.Contains(n, key(line)) }
-
 // key is the part of a line that a note repeats. What follows it changes with what the project has now.
 func key(line string) string {
 	what, _, _ := strings.Cut(line, " (")
 	return strings.TrimSpace(what)
 }
 
-// oneGo makes one dependency of the Go that go.mod names and the Go that mise.toml names, so that both get the same
-// version. Whether a vulnerability of Go affects the project, go.mod's side knows better, since it looks at the code.
-func oneGo(modules, tools []dependency) []dependency {
-	isGo := func(d dependency) bool { return d.name == goName }
+// mergeGo is the modules and the tools in one list, with one dependency for the Go that go.mod names and the newest
+// that mise.toml names, so that both get the same version. Its flaws are those of go.mod's side, which looks at the
+// code.
+func mergeGo(modules, tools []dependency) []dependency {
+	i := slices.IndexFunc(modules, func(d dependency) bool { return d.name == goName })
+	// Of several versions in mise.toml, the older ones stay on purpose, and only a flaw raises them.
+	j := slices.IndexFunc(tools, func(d dependency) bool { return d.name == goName && !d.flawsOnly })
 
-	i, j := slices.IndexFunc(modules, isGo), slices.IndexFunc(tools, isGo)
 	if i >= 0 && j >= 0 {
 		modules[i].uses = append(modules[i].uses, tools[j].uses...)
-		tools = slices.DeleteFunc(tools, isGo)
+		tools = slices.Delete(tools, j, j+1)
 	}
 
 	return slices.Concat(modules, tools)
@@ -166,7 +165,8 @@ func readNotes(top string) (notes, error) {
 	return all, nil
 }
 
-// shorten is a command for a message. One that asks for the age of many versions is long.
+// shorten is the command line of a program for an error message, cut after 100 bytes, since one that asks for the age
+// of many versions is long.
 func shorten(name string, args []string) string {
 	const most = 100
 

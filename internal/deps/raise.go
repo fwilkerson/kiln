@@ -6,8 +6,9 @@ import (
 	"time"
 )
 
-// age is how long a version has to be out before a project takes it, so that others meet a bad or hijacked one first.
-const age = 7 * 24 * time.Hour
+// minAge is how long a version has to be out before a project takes it, so that others meet a bad or hijacked one
+// first.
+const minAge = 7 * 24 * time.Hour
 
 // dependency is one thing that the project depends on.
 type dependency struct {
@@ -102,21 +103,21 @@ func (d dependency) newerThan(low version) []release {
 // raise decides whether the dependency is due, and returns nil where it is not. It goes to the newest version that is
 // old enough. Where that still has a flaw, it goes to the lowest one above it with the fix, whatever its age.
 func (d dependency) raise(now time.Time, left notes) (*raise, error) {
-	is := func(a, b use) int { return a.is.compare(b.is) }
-	low, high := slices.MinFunc(d.uses, is).is, slices.MaxFunc(d.uses, is).is
+	byVersion := func(a, b use) int { return a.is.compare(b.is) }
+	low, high := slices.MinFunc(d.uses, byVersion).is, slices.MaxFunc(d.uses, byVersion).is
 	newer := d.newerThan(low)
 
 	to := low
 
 	for _, r := range newer {
 		// What one place of the project has already, the others take too, so that all name the same.
-		old := !r.since.IsZero() && now.Sub(r.since) >= age
+		old := !r.since.IsZero() && now.Sub(r.since) >= minAge
 		if !d.flawsOnly && (old || r.compare(high) == 0) {
 			to = r.version
 		}
 	}
 
-	if left.reach(d.name, to) {
+	if left.cover(raise{name: d.name, to: to}) {
 		to = low // and a fix may still be due
 	}
 
@@ -179,14 +180,6 @@ func (n notes) cover(r raise) bool {
 	})
 }
 
-// reach is whether the project left out that version of a dependency, or a newer one.
-func (n notes) reach(name string, v version) bool {
-	return slices.ContainsFunc(n, func(note string) bool {
-		noted, _, ok := parseNote(note)
-		return ok && strings.HasPrefix(note, name+" ") && v.compare(noted) <= 0
-	})
-}
-
 // String is the line that the check prints. It changes only with the work, since kiln knows work by its text.
 func (r raise) String() string {
 	line := r.name + " " + r.to.text
@@ -202,7 +195,8 @@ func (r raise) String() string {
 	return line + " (" + strings.Join(from, ", ") + ")"
 }
 
-// endOfDay is when a version is out for sure of which only the day is known. It is zero for what is no day.
+// endOfDay is when a day such as 2026-12-28 ends, in UTC. Where only the day of a version is known, it is out by then
+// for sure. It is zero for text that is no date.
 func endOfDay(day string) time.Time {
 	t, err := time.Parse(time.DateOnly, day)
 	if err != nil {

@@ -16,8 +16,8 @@ import (
 
 const miseFile = "mise.toml"
 
-// audited is a vulnerability that mise audit lists.
-type audited struct {
+// auditFinding is a vulnerability that mise audit lists.
+type auditFinding struct {
 	Tool, Version, ID string
 	Fixed             []string
 }
@@ -49,7 +49,7 @@ func (l look) tools(ctx context.Context) ([]dependency, error) {
 	m := mise{l, []string{
 		"MISE_CACHE_DIR=" + cache,
 		// This is for a tool that names a line of versions, such as node 24.
-		fmt.Sprintf("MISE_MINIMUM_RELEASE_AGE=%dd", int(age.Hours()/24)),
+		fmt.Sprintf("MISE_MINIMUM_RELEASE_AGE=%dd", int(minAge.Hours()/24)),
 		// kiln runs the commands of main as they are, and so mise may read its files there.
 		"MISE_TRUSTED_CONFIG_PATHS=" + l.dir,
 		// A checkout of kiln's lies in the main one, whose files are not of this commit.
@@ -87,11 +87,11 @@ func (l look) tools(ctx context.Context) ([]dependency, error) {
 }
 
 // audit lists the vulnerabilities of the tools that args name.
-func (m mise) audit(ctx context.Context, args ...string) ([]audited, error) {
+func (m mise) audit(ctx context.Context, args ...string) ([]auditFinding, error) {
 	out, _, failed := m.run(ctx, m.env, "mise", append([]string{"audit", "--json"}, args...)...)
 
 	// It exits with 1 where it found some, and also where it could not ask. Then it prints no JSON.
-	var list *struct{ Vulnerabilities []audited }
+	var list *struct{ Vulnerabilities []auditFinding }
 	if err := json.Unmarshal([]byte(out), &list); err != nil || list == nil {
 		return nil, errors.Join(errors.New("mise audit could not look for vulnerabilities"), failed)
 	}
@@ -100,12 +100,12 @@ func (m mise) audit(ctx context.Context, args ...string) ([]audited, error) {
 }
 
 // flaws are those of one version of a tool that a newer one fixes.
-func (m mise) flaws(ctx context.Context, name string, is version, known []audited) []flaw {
+func (m mise) flaws(ctx context.Context, name string, is version, known []auditFinding) []flaw {
 	var all []flaw
 
 	// A fix may be in several lines of versions, so mise has to say whether a version holds it.
-	left := map[string][]audited{}
-	audit := func(v version) ([]audited, error) {
+	left := map[string][]auditFinding{}
+	audit := func(v version) ([]auditFinding, error) {
 		if list, ok := left[v.text]; ok {
 			return list, nil
 		}
@@ -140,7 +140,7 @@ func (m mise) flaws(ctx context.Context, name string, is version, known []audite
 
 			list, err := audit(v)
 
-			return slices.ContainsFunc(list, func(a audited) bool { return a.ID == k.ID }), err
+			return slices.ContainsFunc(list, func(a auditFinding) bool { return a.ID == k.ID }), err
 		}})
 	}
 

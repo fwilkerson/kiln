@@ -97,6 +97,31 @@ func TestCommandOfTheProject(t *testing.T) {
 	}
 }
 
+// TestGoInBothFiles checks that go.mod and mise.toml get the same Go, and that an older one, which mise.toml keeps beside
+// that, stays.
+func TestGoInBothFiles(t *testing.T) {
+	t.Parallel()
+
+	releases := []release{out("1.27.5", 30)}
+	modules := []dependency{{name: goName, uses: []use{at(goFile, "1.27.2")}, releases: releases}}
+	tools := []dependency{
+		{name: goName, uses: []use{at(miseFile, "1.26.1")}, releases: releases, flawsOnly: true},
+		{name: goName, uses: []use{at(miseFile, "1.27.4")}, releases: releases},
+	}
+
+	var got []string
+
+	for _, d := range mergeGo(modules, tools) {
+		if r, _ := d.raise(now, nil); r != nil {
+			got = append(got, r.String())
+		}
+	}
+
+	if want := []string{"go 1.27.5 (go.mod has 1.27.2, mise.toml has 1.27.4)"}; !slices.Equal(got, want) {
+		t.Errorf("it raises %q, want %q", got, want)
+	}
+}
+
 // TestModulesThatTheProjectChose checks which modules get a newer version: those that go.mod requires itself, and the
 // one of a tool, which go.mod marks as indirect. A proxy that does not answer is an error.
 func TestModulesThatTheProjectChose(t *testing.T) {
