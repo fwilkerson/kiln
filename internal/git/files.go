@@ -49,17 +49,9 @@ func (r *Repo) Diff(ctx context.Context, from, to string, first ...string) (stri
 	return legible(text), nil
 }
 
-// SameFiles is whether two commits hold the same.
-func (r *Repo) SameFiles(ctx context.Context, a, b string) (bool, error) {
-	trees, err := git(ctx, r.Top, "rev-parse", a+"^{tree}", b+"^{tree}")
-	one, other, _ := strings.Cut(trees, "\n")
-
-	return err == nil && one == other, err
-}
-
-// Sum stands for what changed from one commit to another in some files, or in all. Two changes with the same sum differ
-// at most in where their lines stand.
-func (r *Repo) Sum(ctx context.Context, from, to string, files ...string) (string, error) {
+// Fingerprint stands for what changed from one commit to another in some files, or in all. Two changes with the same
+// fingerprint differ at most in where their lines stand.
+func (r *Repo) Fingerprint(ctx context.Context, from, to string, files ...string) (string, error) {
 	diff := append([]string{"--literal-pathspecs"}, changes(from, to, "-p", "-U3", "--no-renames")...)
 
 	text, err := git(ctx, r.Top, slices.Concat(diff, []string{"--"}, files)...)
@@ -82,6 +74,14 @@ func (r *Repo) Sum(ctx context.Context, from, to string, files ...string) (strin
 	}
 
 	return fmt.Sprintf("%x", sum.Sum(nil)), nil
+}
+
+// SameFiles is whether two commits hold the same.
+func (r *Repo) SameFiles(ctx context.Context, a, b string) (bool, error) {
+	trees, err := git(ctx, r.Top, "rev-parse", a+"^{tree}", b+"^{tree}")
+	one, other, _ := strings.Cut(trees, "\n")
+
+	return err == nil && one == other, err
 }
 
 // Symlinks tells where each symlink in a commit leads, as it is written there.

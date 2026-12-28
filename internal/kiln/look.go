@@ -288,7 +288,7 @@ func (r *Repo) tabs(ctx context.Context, programs []rex.Program) []TabNow {
 
 	for _, p := range programs {
 		busy := p.State == rex.Blocked || p.State == rex.Working || len(p.Steps) > 0
-		if p.App != claude.App || !busy || !r.git.Holds(ctx, p.Dir) {
+		if p.App != claude.App || !busy || !r.git.HasFolder(ctx, p.Dir) {
 			continue
 		}
 

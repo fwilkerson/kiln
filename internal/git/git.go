@@ -5,13 +5,12 @@
 //
 //	main        MainTip, MainFile, MainFiles, MainHolds and MainLacks read it. CommitFile commits to it what its
 //	            checkout holds, and MoveMain has it take commits that stand on it.
-//	merges      Merge merges two commits with no checkout. With none either, Pick makes commits anew on another one,
-//	            and Squash makes one commit of them. Straight is whether they stand there already.
-//	commits     Commits, Fork, Within, BranchTip, Stamps, Removal, Subject and Describe tell of them. Keep has git
+//	merges      Merge merges two commits, and Rebase puts commits on a newer main. Neither takes a checkout.
+//	commits     Commits, Fork, Within, BranchTip, Authorship, Removal, Subject and Describe tell of them. Keep has git
 //	            keep one, and Forget lets go of it, or of a branch.
 //	files       Version and Versions name what a commit holds of files, and Text returns that. Changed, Deleted,
-//	            SameFiles, Diff and Sum compare two commits, and Symlinks tells where links lead.
-//	worktrees   Holds is whether a folder is in one, and [Repo.Worktree] has the methods to make, read, change and
+//	            SameFiles, Diff and Fingerprint compare two commits, and Symlinks tells where links lead.
+//	worktrees   HasFolder is whether a folder is in one, and [Repo.Worktree] has the methods to make, read, change and
 //	            remove one.
 //
 // A commit may be given by its ID or by a name such as [Main], and a branch by its full name, which no tag can stand in
@@ -54,6 +53,17 @@ type Repo struct {
 	// homes holds for each folder in a repository whether it is in this one.
 	homes sync.Map
 	lacks lacks
+}
+
+// Authorship tells who wrote each commit up to one that another lacks, and when. git keeps that as it amends a commit
+// or puts it elsewhere.
+func (r *Repo) Authorship(ctx context.Context, lacks, to string) ([]string, error) {
+	out, err := git(ctx, r.Top, "log", "--format=%at %ae", lacks+".."+to)
+	if err != nil || out == "" {
+		return nil, err
+	}
+
+	return strings.Split(out, "\n"), nil
 }
 
 // BranchTip is the ID of a branch's last commit.
@@ -107,17 +117,6 @@ func (r *Repo) Keep(ctx context.Context, name, commit string) error {
 func (r *Repo) Removal(ctx context.Context, commit, file string) (string, error) {
 	return git(ctx, r.Top, "--literal-pathspecs", "rev-list", "-1", "--first-parent", "--no-commit-header",
 		"--format=%at %ae %s", commit, "--", file)
-}
-
-// Stamps tell who wrote each commit up to one that another lacks, and when. git keeps that as it amends a commit or
-// puts it elsewhere.
-func (r *Repo) Stamps(ctx context.Context, lacks, to string) ([]string, error) {
-	out, err := git(ctx, r.Top, "log", "--format=%at %ae", lacks+".."+to)
-	if err != nil || out == "" {
-		return nil, err
-	}
-
-	return strings.Split(out, "\n"), nil
 }
 
 // Subject is the first paragraph of a commit's message, on one line.

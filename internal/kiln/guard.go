@@ -112,7 +112,7 @@ func (r *Repo) guard(ctx context.Context, c Config, m Monitor, j *Job) (g guarde
 		shown = nil // which is all of them
 	}
 
-	g.Sum, err = r.git.Sum(ctx, j.Base, j.Moved, shown...)
+	g.Sum, err = r.git.Fingerprint(ctx, j.Base, j.Moved, shown...)
 
 	return g, err
 }

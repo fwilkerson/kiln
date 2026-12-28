@@ -309,47 +309,6 @@ func (r *Repo) noteUnrecordedLanding(ctx context.Context, j *Job) error {
 	})
 }
 
-// onto puts what a job's work changed since from on a commit of main. It returns the last commit there, or the files
-// in which the two conflict.
-//
-// The session's own commits go to main where they come to the same as one merge of all of its work. They do not where
-// it changed a commit that landed, or merged main and resolved a conflict there. Then all goes in one commit.
-func (r *Repo) onto(ctx context.Context, j *Job, from, work, base string) (head string, conflicts []string, err error) {
-	want, conflicts, err := r.git.Merge(ctx, from, base, work)
-	if err != nil || len(conflicts) > 0 {
-		return "", conflicts, err
-	}
-
-	same, err := r.git.SameFiles(ctx, work, want)
-	if err != nil {
-		return "", nil, err
-	}
-
-	straight, err := r.git.Straight(ctx, base, work)
-	if err != nil {
-		return "", nil, err
-	}
-
-	if same && straight {
-		return work, nil, nil // it stands there already
-	}
-
-	head, err = r.git.Pick(ctx, base, work, j.Took)
-	if err != nil {
-		return "", nil, err
-	}
-
-	if head != "" {
-		if same, err := r.git.SameFiles(ctx, head, want); err != nil || same {
-			return head, nil, err
-		}
-	}
-
-	head, err = r.git.Squash(ctx, want, base, work, j.Took, "revert("+j.From+"): take back a part of what landed")
-
-	return head, nil, err
-}
-
 // pass runs the gate and the monitor's check in kiln's checkout, which holds the work. It returns what the session has
 // to do, or "".
 func (r *Repo) pass(ctx context.Context, c Config, m Monitor, j *Job) (tell string, err error) {
@@ -430,17 +389,17 @@ func (r *Repo) rewrites(ctx context.Context, j *Job, work string) (bool, error) 
 		return true, nil // it still stands on a commit of its own that landed in another form
 	}
 
-	was, err := r.git.Stamps(ctx, fork, j.Took)
+	was, err := r.git.Authorship(ctx, fork, j.Took)
 	if err != nil {
 		return false, err
 	}
 
-	is, err := r.git.Stamps(ctx, fork, work)
+	is, err := r.git.Authorship(ctx, fork, work)
 	if err != nil {
 		return false, err
 	}
 
-	if slices.ContainsFunc(is, func(stamp string) bool { return slices.Contains(was, stamp) }) {
+	if slices.ContainsFunc(is, func(who string) bool { return slices.Contains(was, who) }) {
 		return true, nil
 	}
 
@@ -588,7 +547,9 @@ func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
 
 	// The same work has passed already, as when the developer accepts it, and need not pass again.
 	if work != j.Work || base != j.Base {
-		moved, conflicts, err := r.onto(ctx, j, from, work, base)
+		why := "revert(" + j.From + "): take back a part of what landed" // where it only dropped commits that landed
+
+		moved, conflicts, err := r.git.Rebase(ctx, base, from, work, j.Took, why)
 		if err != nil {
 			return v, err
 		}

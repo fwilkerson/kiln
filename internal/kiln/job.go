@@ -671,7 +671,7 @@ func (r *Repo) place(ctx context.Context, b *book) (string, error) {
 		switch {
 		case ours[p.Block] || strings.HasPrefix(p.Dir, r.Tree("")+"/"): // a job may open more tabs in its worktree
 			holds[p.Place] |= jobs
-		case !r.git.Holds(ctx, p.Dir):
+		case !r.git.HasFolder(ctx, p.Dir):
 		case p.App == App:
 			holds[p.Place] |= board
 		default:

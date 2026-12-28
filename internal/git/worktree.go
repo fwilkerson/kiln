@@ -17,9 +17,9 @@ type Worktree struct {
 	repo *Repo
 }
 
-// Holds is whether a folder is in this repository, in whichever worktree. The folder may be gone, or in no repository.
-// git names the repository of a folder once, since a folder stays in it.
-func (r *Repo) Holds(ctx context.Context, dir string) bool {
+// HasFolder is whether a folder is in this repository, in whichever worktree. The folder may be gone, or in no
+// repository. git names the repository of a folder once, since a folder stays in it.
+func (r *Repo) HasFolder(ctx context.Context, dir string) bool {
 	if dir == "" {
 		return false
 	}

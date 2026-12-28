@@ -38,55 +38,50 @@ func (r *Repo) Merge(ctx context.Context, from, ours, theirs string) (tree strin
 	return tree, nil, nil
 }
 
-// Pick makes the commits up to one anew on base, one on the other. It takes none that base or without holds, no merge,
-// and none that changes nothing there. without may be "". It returns the last one, or "" where one of them conflicts.
-func (r *Repo) Pick(ctx context.Context, base, to, without string) (head string, err error) {
+// Rebase puts on base what the commits up to one changed since from, which may be a tree. It returns the last commit
+// there, or the files in which the two conflict. Work that stands on base already stays as it is.
+//
+// base may have got a part of the work before, in commits of its own. without is the last commit of that part, or "".
+// It and those before it do not go to base again.
+//
+// Each other commit is made anew there, where they come to the same as one merge of all of the work. They do not where
+// the work changed a commit of that part, or merged base and resolved a conflict there. Then all goes in one commit,
+// with the last author and all the messages of those commits. Where there are none, its message is why.
+func (r *Repo) Rebase(ctx context.Context, base, from, to, without, why string) (
+	head string, conflicts []string, err error,
+) {
+	want, conflicts, err := r.Merge(ctx, from, base, to)
+	if err != nil || len(conflicts) > 0 {
+		return "", conflicts, err
+	}
+
+	if there, err := r.straight(ctx, base, to); err != nil {
+		return "", nil, err
+	} else if there {
+		if same, err := r.SameFiles(ctx, to, want); err != nil || same {
+			return to, nil, err
+		}
+	}
+
 	commits, err := r.own(ctx, base, to, without)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 
-	tree, err := git(ctx, r.Top, "rev-parse", base+"^{tree}")
+	head, err = r.pick(ctx, base, commits)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 
-	head = base
-	for _, commit := range commits {
-		next, conflicts, err := r.Merge(ctx, commit+"^", head, commit)
-		if err != nil || len(conflicts) > 0 {
-			return "", err
+	if head != "" {
+		if same, err := r.SameFiles(ctx, head, want); err != nil || same {
+			return head, nil, err
 		}
-
-		if next == tree {
-			continue
-		}
-
-		if head, err = r.commit(ctx, next, head, "", commit); err != nil {
-			return "", err
-		}
-
-		tree = next
 	}
 
-	return head, nil
-}
+	head, err = r.commit(ctx, want, base, why, commits...)
 
-// Squash makes one commit on base that holds a tree, with the author and the messages of the commits that [Repo.Pick]
-// would take. Where there are none, its message is why.
-func (r *Repo) Squash(ctx context.Context, tree, base, to, without, why string) (string, error) {
-	commits, err := r.own(ctx, base, to, without)
-	if err != nil {
-		return "", err
-	}
-
-	return r.commit(ctx, tree, base, why, commits...)
-}
-
-// Straight is whether the commits up to one stand on base, with no merge among them.
-func (r *Repo) Straight(ctx context.Context, base, to string) (bool, error) {
-	merges, err := git(ctx, r.Top, "rev-list", "-1", "--merges", to, "^"+base)
-	return err == nil && merges == "" && r.Within(ctx, base, to), err
+	return head, nil, err
 }
 
 // commit makes a commit of a tree on a parent, with no checkout. It takes its author and its message from others, the
@@ -129,7 +124,8 @@ func (r *Repo) commit(ctx context.Context, tree, parent, why string, of ...strin
 	return run(cmd)
 }
 
-// own names the commits that [Repo.Pick] takes, the oldest first.
+// own names the commits up to one that neither base nor without holds, the oldest first, and no merge. without may be
+// "".
 func (r *Repo) own(ctx context.Context, base, to, without string) ([]string, error) {
 	args := []string{"rev-list", "--reverse", "--topo-order", "--no-merges", to, "^" + base}
 	if without != "" {
@@ -139,4 +135,39 @@ func (r *Repo) own(ctx context.Context, base, to, without string) ([]string, err
 	list, err := git(ctx, r.Top, args...)
 
 	return strings.Fields(list), err
+}
+
+// pick makes commits anew on base, one on the other, but for those that change nothing there. It returns the last one,
+// or "" where one of them conflicts.
+func (r *Repo) pick(ctx context.Context, base string, commits []string) (head string, err error) {
+	tree, err := git(ctx, r.Top, "rev-parse", base+"^{tree}")
+	if err != nil {
+		return "", err
+	}
+
+	head = base
+	for _, commit := range commits {
+		next, conflicts, err := r.Merge(ctx, commit+"^", head, commit)
+		if err != nil || len(conflicts) > 0 {
+			return "", err
+		}
+
+		if next == tree {
+			continue
+		}
+
+		if head, err = r.commit(ctx, next, head, "", commit); err != nil {
+			return "", err
+		}
+
+		tree = next
+	}
+
+	return head, nil
+}
+
+// straight is whether the commits up to one stand on base, with no merge among them.
+func (r *Repo) straight(ctx context.Context, base, to string) (bool, error) {
+	merges, err := git(ctx, r.Top, "rev-list", "-1", "--merges", to, "^"+base)
+	return err == nil && merges == "" && r.Within(ctx, base, to), err
 }
