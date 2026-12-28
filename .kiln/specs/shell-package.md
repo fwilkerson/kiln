@@ -42,8 +42,9 @@
 - **Rule that is costly to break**: the shell notes who it is before it becomes the command, so the note is there though
   kiln is killed. The name and the form of that file stay, since a kiln of before may have left one. Where kiln
   cuts a command off or was killed, everything that the command started ends with it, also in groups of their own, and
-  never a program that only has the same number by now. What a command left behind as it ended by itself, such as a dev
-  server, runs on, as before this work.
+  never a program that only has the same number by now. As before this work, one in a group of its own is missed once
+  the program that started it is gone, which `bugs/server-outlives-a-gate-cut-off.md` reports. What a command left
+  behind as it ended by itself while its kiln ran, such as a dev server, runs on, also as before.
 - **Limit**: two other jobs work in `internal/kiln` at the same time: `git-rebase`, `shell-package` and
   `launchd-package` go side by side. Keep to your part, so that the three hardly meet. Where `ARCHITECTURE.md` or
   `.golangci.yml` conflicts, keep what each of them added.

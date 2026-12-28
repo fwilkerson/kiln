@@ -7,8 +7,11 @@
 //   - kiln itself is killed. The command runs on until the next kiln calls [EndLeftovers] for the same folder, which it
 //     does before it works there again.
 //
-// Where a command ends by itself, whether it did well or failed, kiln ends nothing more. A dev server that it left in
-// the background runs on, and no later kiln ends that either. So a gate has to stop what it starts.
+// A program in a group of its own is missed there once the one that started it is gone.
+//
+// Where a command ends by itself while its kiln runs, whether it did well or failed, kiln ends nothing more. A dev
+// server that it left in the background runs on, and no later kiln ends that either. So a gate has to stop what it
+// starts.
 package shell
 
 import (
