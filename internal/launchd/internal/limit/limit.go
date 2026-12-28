@@ -3,5 +3,6 @@ package limit
 
 import "time"
 
-// Wait is how long launchd may take to begin a job, or to end one that is at work. It kills one after 20 seconds.
+// Wait is how long launchd may take to begin a job, or to end one that is at work. It is more than 20 seconds, since
+// launchd gives a job that long to end by itself before it kills it.
 var Wait = 30 * time.Second
