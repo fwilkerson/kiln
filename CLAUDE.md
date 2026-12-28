@@ -25,6 +25,9 @@ You own this code and its design. The developer decides what kiln is for, and ha
   no migration and no trace of the old form.
 - **The gate takes about 5 seconds, and stays that fast.** A test earns its place where it alone fails once something
   breaks that a user would miss: break the code, and see. Tests that run git run side by side, with `t.Parallel`.
+- **Read a declaration, and not the file around it.** `go doc -u -src ./internal/kiln Repo.Land` prints one with its
+  comment, and `go doc -u ./internal/kiln` lists what a package holds. Read a file whole only to edit it. What you read
+  stays in your context, and is paid for again with each request.
 - **Run the tests with `go tool jig test`.** The commit takes its results, and runs only what changed since. It takes
   none from a plain `go test`, which sees your own environment. The gate runs in a checkout of kiln's own, and takes
   each result of `go tool jig test` from any worktree on this machine, for a package whose code and embedded files are
