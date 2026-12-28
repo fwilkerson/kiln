@@ -70,12 +70,13 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
   spec asks for the same. It looks at who calls each exported name, whether that is in the right place, and at
   `internal/launchd/internal/limit`, a package only for a test's sake, though we wanted no folder `internal` within
   another. Nothing changes for a user, and each change is a commit of its own. It asks the developer before it undoes
-  something they decided, or adds or drops a package of the table. It comes before jig v0.3.0 and `/legible`, since
+  something they decided, or adds or drops a package of the table. It comes before the new jig and `/legible`, since
   those are about how code reads where it stands. (2026-12-28)
 - Ask the developer, once all have moved: a server that a gate leaves behind as it ends by itself runs on, and may hold
   a port that the next gate needs. I would have kiln end it. (2026-12-28)
-- After that, try `/legible` on kiln's old code, with jig v0.3.0. The developer asked for it. (2026-12-28)
-  1. `go run github.com/fwilkerson/jig@v0.3.0 init`, and commit what it wrote.
+- After that, try `/legible` on kiln's old code, with the release of jig that follows v0.3.0. The developer asked for
+  it. (2026-12-28)
+  1. `go run github.com/fwilkerson/jig@<that release> init`, and commit what it wrote.
   2. `go tool jig sort`, in a commit of its own, which moves about 44 files. Name it in `.git-blame-ignore-revs`.
   3. Copy `.claude/skills/legible/SKILL.md` from jig at that tag, since `jig init` does not bring it.
   4. One job over all packages. Its spec says that the developer chose to have the finds fixed, that a find is an
@@ -84,6 +85,15 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
 
   Tell jig-c what it raised and cost, and above all which finds were refused. In jig, a look cost about $0.13 to $0.24.
   Whether kiln's everyday jobs run it too is the developer's to choose.
+- The developer wants output that suits agents, who run the gates: little of it, and no color. They wrote that to jig-c
+  of both projects. The next jig prints one line on a pass. With it, have the tasks of `mise.toml` and the commit hook
+  print nothing on a pass either. A gate that passed printed 37 lines, none in color, and kiln shows a session only the
+  end of one that failed. One output for all, with no flag. (2026-12-28)
+- Most of the time of `jig check` with nothing changed is `go test` looking whether its results still hold. jig-c puts
+  it at 2.4 of 3.1 seconds, and blames the many files that the tests of `internal/kiln` and `internal/board` touch.
+  Measure that once the packages have moved. (2026-12-28)
+- Once `book` has landed: `TestLandingGoesOnAfterAKill` starts a loop with no end, and leaves it running where the test
+  stops before the second gate. One ran for over an hour. The loop needs an end of its own. (2026-12-28)
 - The architect now asks before it files bugs. See whether its next run does, around 2027-01-02. (2026-12-27)
 - An early hunt found bugs that nobody filed. `severe.md` with the trial notes names those that still hold and are rare.
   Of the others in `reports59.md`, many are fixed. (2026-12-27)
