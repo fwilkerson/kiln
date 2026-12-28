@@ -29,11 +29,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fwilkerson/kiln/internal/ask"
+	"github.com/fwilkerson/kiln/internal/coprocess"
 )
 
-// serve is a script that answers the requests of [Server], as package ask has it. Where Rex refuses or does not answer,
-// the script ends with Rex's error, and the next request starts it again.
+// serve is a script that answers the requests of [Server], as package coprocess has it. Where Rex refuses or does not
+// answer, the script ends with Rex's error, and the next request starts it again.
 const serve = `
 -- What Rex answers, or nil for a session or a tab that is closed, as it may be since the script heard of it. Any other
 -- error says nothing of the tab, so it must not pass for a closed one.
@@ -226,7 +226,7 @@ type Program struct {
 }
 
 // Server is Rex's server, asked through one process of rex that keeps running.
-type Server struct{ asked *ask.Program }
+type Server struct{ asked *coprocess.Program }
 
 // Status is what the program in a tab last said of itself.
 type Status struct {
@@ -269,7 +269,7 @@ type record struct {
 
 // NewServer returns the server. The process starts with the first request.
 func NewServer() *Server {
-	return &Server{asked: ask.New(func() *exec.Cmd {
+	return &Server{asked: coprocess.New(func() *exec.Cmd {
 		cmd := exec.Command("rex", "do", "-e", serve)
 		// By REX_BLOCK, Rex would attach it to the session of kiln's own tab, and send it what the tabs there print.
 		cmd.Env = append(os.Environ(), "REX_BLOCK=")
@@ -342,7 +342,7 @@ func (s *Server) Fit(ctx context.Context, block string, columns, rows int) error
 // Screen returns what the tab shows, with its colors as escape sequences.
 func (s *Server) Screen(ctx context.Context, block string) (string, error) {
 	out, err := s.ask(ctx, "screen "+block)
-	if errors.Is(err, ask.ErrMissing) {
+	if errors.Is(err, coprocess.ErrMissing) {
 		return "", ErrGone
 	}
 

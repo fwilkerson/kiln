@@ -1,14 +1,14 @@
-// Package ask puts requests to a program that keeps running between them. The board asks the same things each second,
-// and a new process for each would cost far more than its answer.
+// Package coprocess keeps a program running, and puts one request after the other to it. The board asks the same things
+// each second, and a new process for each would cost far more than its answer.
 //
-//	objects := ask.New(func() *exec.Cmd { return exec.Command("git", "cat-file", "--batch") })
+//	objects := coprocess.New(func() *exec.Cmd { return exec.Command("git", "cat-file", "--batch") })
 //	head, body, err := objects.Ask(ctx, "main:README.md")
 //
 // A request is a line on the program's standard input. The program answers as git cat-file --batch does. A first line
 // ends in the size of what follows it: that many bytes, and a line break. Where the program has nothing by that name,
 // the first line ends in "missing" instead, and nothing follows. The program has to end once its input does, so it
 // never outlives the one who asks.
-package ask
+package coprocess
 
 import (
 	"bufio"

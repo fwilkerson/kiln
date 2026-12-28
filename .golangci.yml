@@ -18,7 +18,7 @@ linters:
           files: ["**/internal/git/*.go"]
           list-mode: lax
           allow:
-            - github.com/fwilkerson/kiln/internal/ask
+            - github.com/fwilkerson/kiln/internal/coprocess
           deny:
             - pkg: github.com/fwilkerson/kiln
               desc: internal/git knows git alone, and nothing of what kiln wants with it. Have the caller pass it in

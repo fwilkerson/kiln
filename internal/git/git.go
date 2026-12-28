@@ -34,7 +34,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/fwilkerson/kiln/internal/ask"
+	"github.com/fwilkerson/kiln/internal/coprocess"
 )
 
 // Main names the last commit of main.
@@ -55,7 +55,7 @@ type Repo struct {
 	Top, Dir string
 
 	// objects is a git that keeps running, and answers what an object holds.
-	objects *ask.Program
+	objects *coprocess.Program
 	// homes holds for each folder in a repository whether it is in this one.
 	homes sync.Map
 	lacks lacks
@@ -156,7 +156,7 @@ func (r *Repo) Within(ctx context.Context, commit, of string) bool {
 // symlinks there. One that leads out of the repository, or nowhere, is missing.
 func (r *Repo) object(ctx context.Context, name string) (id string, body []byte, err error) {
 	head, body, err := r.objects.Ask(ctx, name)
-	if errors.Is(err, ask.ErrMissing) {
+	if errors.Is(err, coprocess.ErrMissing) {
 		return "", nil, fmt.Errorf("%s: %w", name, ErrMissing)
 	}
 
@@ -176,7 +176,7 @@ func Find(ctx context.Context, dir string) (*Repo, error) {
 	}
 
 	r := &Repo{Top: filepath.Dir(common), Dir: common}
-	r.objects = ask.New(func() *exec.Cmd {
+	r.objects = coprocess.New(func() *exec.Cmd {
 		cmd := exec.Command("git", "cat-file", "--batch", "--follow-symlinks")
 		cmd.Dir, cmd.Env = r.Top, environ()
 
