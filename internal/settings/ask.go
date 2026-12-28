@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -41,43 +44,37 @@ func (c Config) CheckAsk(ctx context.Context, main *git.Repo) error {
 
 // Sensitive returns the paths whose change waits for the developer, as they are at a commit. They are the names in Ask,
 // and the folders that hold the gate and what sessions are told. Where one of them is a symlink or holds some, the
-// paths that these lead to are among them too, and so is each symlink on the way. The paths are in lower case, as
-// [Under] takes them, and those outside the repository are left out.
+// paths that these lead to are among them too, and so is each symlink on the way. Those outside the repository are left
+// out, and kiln does not search a folder there for symlinks that lead back.
 func (c Config) Sensitive(ctx context.Context, repo *git.Repo, commit string) ([]string, error) {
-	held, err := repo.Symlinks(ctx, commit)
+	at, err := checkoutAt(ctx, repo, commit)
 	if err != nil {
 		return nil, err
 	}
 
-	top := strings.ToLower(repo.Top)
-	links := map[string]string{} // where each leads, in lower case as in [Under]
-
-	for link, target := range held {
-		links[path.Join(top, strings.ToLower(link))] = strings.ToLower(target)
-	}
-
-	inside := func(place string) bool { return place == top || strings.HasPrefix(place, top+"/") }
-
 	var todo, all []string
 	for _, name := range slices.Concat(rulesDirs, c.Ask) {
-		todo = append(todo, path.Join(top, strings.ToLower(gitPath(name))))
+		todo = append(todo, gitPath(name))
 	}
 
 	// A name may lead to a folder that holds more symlinks. Each goes on the list too, so the list grows on the way.
 	for i := 0; i < len(todo); i++ {
-		passed, end := follow(links, todo[i])
-		for _, place := range append(passed, end) {
-			if inside(place) {
-				all = append(all, strings.TrimPrefix(place[len(top):], "/"))
-			}
+		passed, end, err := at.follow(ctx, todo[i])
+		if err != nil {
+			return nil, err
 		}
 
-		if !inside(end) {
+		all = append(all, passed...)
+
+		folder, inside := at.file(end)
+		if !inside {
 			continue
 		}
 
-		for link := range links {
-			if strings.HasPrefix(link, end+"/") && !slices.Contains(todo, link) {
+		all = append(all, folder)
+
+		for link := range at.links {
+			if Under(link, folder) && !slices.Contains(todo, link) {
 				todo = append(todo, link)
 			}
 		}
@@ -96,35 +93,105 @@ func Under(file, name string) bool {
 // rulesDirs hold the gate and what sessions are told. So a change there waits for the developer in each project.
 var rulesDirs = []string{".kiln", claude.Folder}
 
-// follow goes along an absolute path as the system does. It returns the symlinks that it passed, and where it ended,
-// which is "" where symlinks lead in a circle.
-func follow(links map[string]string, name string) (passed []string, end string) {
+// checkout is the main checkout as it is with a commit in it. The commit tells what is at each path that it holds, and
+// the disk tells of all others: those outside the repository, and those that git does not track.
+type checkout struct {
+	repo   *git.Repo
+	commit string
+	top    fs.FileInfo
+	links  map[string]string // where each symlink in the commit leads, by its path in lower case, as [Under] has it
+}
+
+// file is the path in the repository of a place on the disk, and whether the place is in there.
+func (c checkout) file(place string) (string, bool) {
+	if place == c.repo.Top {
+		return "", true
+	}
+
+	return strings.CutPrefix(place, c.repo.Top+"/")
+}
+
+// follow goes along a path in the repository as the system does. It returns the symlinks in the repository that it
+// passed, and the place on the disk where it ended, which is "" where symlinks lead in a circle.
+func (c checkout) follow(ctx context.Context, name string) (passed []string, end string, err error) {
 	const most = 40 // as Linux has it, and macOS stops before that
 
-	end = "/"
+	end = c.repo.Top
+	links := 0
 
 	for left := strings.Split(name, "/"); len(left) > 0; {
-		next := path.Join(end, left[0])
+		next := filepath.Join(end, left[0])
 		left = left[1:]
 
-		target, link := links[next]
-		if !link {
+		target, err := c.readlink(ctx, next)
+		if err != nil {
+			return nil, "", err
+		}
+
+		if target == "" {
 			end = next
+			// The disk may know the repository by other paths too, such as one in another case.
+			if is, err := os.Stat(next); err == nil && os.SameFile(is, c.top) {
+				end = c.repo.Top
+			}
+
 			continue
 		}
 
-		if passed = append(passed, next); len(passed) > most {
-			return passed, ""
+		if file, inside := c.file(next); inside {
+			passed = append(passed, file)
 		}
 
-		if path.IsAbs(target) {
+		if links++; links > most {
+			return passed, "", nil
+		}
+
+		if filepath.IsAbs(target) {
 			end = "/"
 		}
 
 		left = slices.Concat(strings.Split(target, "/"), left)
 	}
 
-	return passed, end
+	return passed, end, nil
+}
+
+// readlink is where the symlink at a place leads, or "" where there is none.
+func (c checkout) readlink(ctx context.Context, place string) (string, error) {
+	file, inside := c.file(place)
+	if target, link := c.links[strings.ToLower(file)]; inside && link {
+		return target, nil
+	}
+
+	target, err := os.Readlink(place)
+	if err != nil || !inside {
+		return target, nil //nolint:nilerr // It fails where no symlink is.
+	}
+
+	// The checkout may be on another commit, which has a symlink where this one has a folder or a file.
+	held, err := c.repo.Versions(ctx, c.commit, file)
+	if err != nil || len(held) > 0 {
+		return "", err
+	}
+
+	return target, nil
+}
+
+func checkoutAt(ctx context.Context, repo *git.Repo, commit string) (checkout, error) {
+	c := checkout{repo: repo, commit: commit, links: map[string]string{}}
+
+	held, err := repo.Symlinks(ctx, commit)
+	if err != nil {
+		return c, err
+	}
+
+	for link, target := range held {
+		c.links[strings.ToLower(link)] = target
+	}
+
+	c.top, err = os.Stat(repo.Top)
+
+	return c, err
 }
 
 // gitPath writes a name from the setting "ask" as git writes a path. It is "" for the whole repository.

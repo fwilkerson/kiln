@@ -1059,6 +1059,43 @@ func TestReadyWorkIsReadOnTheBoard(t *testing.T) {
 	}
 }
 
+// TestSensitiveWorkGoesByMain checks that work waits behind the symlinks of main, also while the developer has another
+// branch checked out, with a symlink where main has a folder.
+func TestSensitiveWorkGoesByMain(t *testing.T) {
+	t.Parallel()
+	s := newShop(t)
+	s.put(s.repo.Top, map[string]string{"taxes/tax.go": tax("5"), "rates/tax.go": tax("5"), "eu/tax.go": tax("5")})
+
+	for link, to := range map[string]string{"a": "taxes/eu", "taxes/eu": "../eu"} {
+		if err := os.Symlink(to, filepath.Join(s.repo.Top, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	s.change("chore: link", map[string]string{".kiln/kiln.json": kilnJSON("a/")})
+
+	if _, err := s.repo.Build(t.Context(), "checkout"); err != nil {
+		t.Fatal(err)
+	}
+
+	s.job = "checkout"
+
+	s.git("switch", "--quiet", "-c", "other")
+	s.git("rm", "--quiet", "-r", "taxes")
+
+	if err := os.Symlink("rates", filepath.Join(s.repo.Top, "taxes")); err != nil {
+		t.Fatal(err)
+	}
+
+	s.change("chore: move the taxes", nil)
+	s.commit("feat: change it", map[string]string{"eu/tax.go": "new\n"})
+	s.turn()
+
+	if s.holds("main", "eu/tax.go", "new") {
+		t.Error("the work landed, and nobody was asked")
+	}
+}
+
 // TestSensitiveWorkWaits checks that work waits for the developer where it touches what the project or kiln calls
 // sensitive, and says which file. All other work lands.
 func TestSensitiveWorkWaits(t *testing.T) {
@@ -1132,6 +1169,9 @@ func TestSensitiveWorkWaitsBehindASymlink(t *testing.T) {
 		"one with .. behind another":       {"a/", map[string]string{"a": "deep/../tax.go", "deep": "rates/eu"}, "rates/tax.go", false},
 		"one on the way":                   {"a/tax.go", map[string]string{"a": "rates"}, "a", false},
 		"one out and back in":              {"a/", map[string]string{"a": "../$SHOP/rates"}, "rates/tax.go", false},
+		"one back in by another path":      {"a/", map[string]string{"a": "../alias/$SHOP/rates", "../alias": "."}, "rates/tax.go", false},
+		"one in .claude by another path":   {"", map[string]string{".claude/skills/ours": "../../../alias/$SHOP/skills/ours", "../alias": "."}, "skills/ours/SKILL.md", false},
+		"one behind one that git ignores":  {"a/", map[string]string{"a": "node_modules/tax", "node_modules/tax": "../rates"}, "rates/tax.go", false},
 		"one that leads out":               {"a/", map[string]string{"a": "../../rates", ".claude/b": "/rates"}, "rates/tax.go", true},
 		"one to what holds the repository": {"a/", map[string]string{"a": "../..", "b": "rates"}, "rates/tax.go", true},
 		"one that leads to itself":         {"a/x", map[string]string{"a": "a/b", ".claude/b": "c", ".claude/c": "b"}, "rates/tax.go", true},
@@ -1158,7 +1198,7 @@ func TestSensitiveWorkWaitsBehindASymlink(t *testing.T) {
 			}
 
 			s.change("chore: link", map[string]string{".kiln/kiln.json": kilnJSON(ask...), "rates/tax.go": tax("5"),
-				"rates/eu/tax.go": tax("5"), "todos.md": "---\ncheck: \"true\"\n---\nDo them.\n"})
+				".gitignore": "node_modules\n", "rates/eu/tax.go": tax("5"), "todos.md": "---\ncheck: \"true\"\n---\nDo them.\n"})
 
 			if _, err := s.repo.Build(t.Context(), "checkout"); err != nil {
 				t.Fatal(err)
@@ -1189,6 +1229,45 @@ func TestSensitiveWorkWaitsBehindASymlink(t *testing.T) {
 
 			if err := s.accept(); err != nil || !s.holds("main", c.changes, "new") {
 				t.Errorf("the accept does not land the work: %v", err)
+			}
+		})
+	}
+}
+
+// TestSensitiveWorkWaitsByAnyPathOfTheDisk checks that work waits behind a symlink that names the repository in a way
+// which the disk takes for the same, such as one in another case on a Mac.
+func TestSensitiveWorkWaitsByAnyPathOfTheDisk(t *testing.T) {
+	t.Parallel()
+
+	for name, path := range map[string]func(string) string{
+		"another case": strings.ToUpper,
+		"a firmlink":   func(top string) string { return "/System/Volumes/Data" + top },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newShop(t)
+			top := path(s.repo.Top)
+
+			if _, err := os.Stat(top); err != nil {
+				t.Skip("this disk has no such path")
+			}
+
+			if err := os.Symlink(filepath.Join(top, "rates"), filepath.Join(s.repo.Top, "a")); err != nil {
+				t.Fatal(err)
+			}
+
+			s.change("chore: link", map[string]string{".kiln/kiln.json": kilnJSON("a/")})
+
+			if _, err := s.repo.Build(t.Context(), "checkout"); err != nil {
+				t.Fatal(err)
+			}
+
+			s.job = "checkout"
+			s.commit("feat: change it", map[string]string{"rates/tax.go": "new\n"})
+			s.turn()
+
+			if s.holds("main", "rates/tax.go", "new") {
+				t.Error("the work landed, and nobody was asked")
 			}
 		})
 	}
