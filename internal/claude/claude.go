@@ -8,8 +8,7 @@
 // By what one looks for:
 //
 //	how a session starts      Session is the command, InTab puts it in a tab, and ExportTab tells the session which
-//	                          one. LacksAgent is why one did not start. Effort reads the file of an agent.
-//	                          SuggestPrompt has it suggest the next prompt or not
+//	                          one. LacksAgent is why one did not start. Effort reads the file of an agent
 //	what it tells             Hear reads an Event, and an Answer goes back
 //	what one says to it       Say, Reply and Press, and TakesWords is whether it would hear
 //	what its tab shows        Part is the question there, and Topic, SameQuestion and Submits tell one from another.
@@ -54,11 +53,6 @@ const Session = `exec claude --permission-mode auto --name "$KILN_TITLE" ` +
 // after what is in there.
 const EnvFile = "CLAUDE_ENV_FILE"
 
-// SuggestPrompt is the variable that says whether Claude Code suggests the next prompt. After each turn, that costs a
-// request over the whole conversation. "false" wins over the developer's settings:
-// https://code.claude.com/docs/en/env-vars
-const SuggestPrompt = "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"
-
 // Asked is the question in the line of a session's status, without the "answer: " before it.
 func Asked(says string) string { return strings.TrimPrefix(says, "answer: ") }
 
@@ -99,8 +93,16 @@ func ExportTab(env, block string) error {
 // rename. That one is the developer's, or is shared with other jobs. So Claude Code does not get to know its tab, which
 // is in KILN_BLOCK. [ExportTab] tells the session's own shell, where rex would otherwise act on a tab of the
 // developer's.
+//
+// By OSC7577_TOKEN, a hook of Rex tells it how to resume the session after a restart. Rex would do so without this
+// command, and so without all that it sets up, and the session would wait for words. So the token is not passed on, and
+// kiln alone goes on with a session: https://www.superlogical.com/rex/docs/build/program-resume
+//
+// Hardly anyone types in the tab of a job. So Claude Code suggests no prompt there, which would cost a request over the
+// whole conversation after each turn: https://code.claude.com/docs/en/env-vars
 func InTab(session string) string {
-	return `PATH="${KILN%/*}:$PATH"; KILN_BLOCK="$REX_BLOCK"; export PATH KILN_BLOCK; unset REX_BLOCK; (` +
+	return `PATH="${KILN%/*}:$PATH"; KILN_BLOCK="$REX_BLOCK"; CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false; ` +
+		`export PATH KILN_BLOCK CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION; unset REX_BLOCK OSC7577_TOKEN; (` +
 		session + "\n) || echo '" + died + `' | "$KILN" hook`
 }
 

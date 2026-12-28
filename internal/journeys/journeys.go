@@ -88,6 +88,29 @@ var journeys = []journey{
 		},
 	},
 	{
+		name: "a session that a restart of Rex cut off goes on where it was, and its work lands",
+		scripts: []script{{
+			{hears: "specs/cart.md", turns: append(writeAndCommit("cart.go", "feat: add a cart"),
+				turn{says: "I count the carts.", stays: true})},
+			{hears: "You were cut off.", turns: work("The carts are counted.", "count.go", "feat: count the carts")},
+		}},
+		steps: func(s *stage) {
+			s.openBoard()
+			s.writeSpec("cart")
+			s.run(s.kiln, "build", "cart")
+			s.shows("cart", "I count the carts.")
+			s.restartRex()
+			s.openBoard()
+			s.wait("the board to say that the tab of cart is closed", func(board string) bool {
+				return strings.Contains(under(board, waiting), "its tab is closed")
+			})
+
+			s.pick("cart")
+			s.press("enter")
+			s.lands("cart", "count.go", ".kiln/specs/cart.md")
+		},
+	},
+	{
 		name: "two jobs in two Rex sessions both show on the board as at work, with their screens",
 		scripts: []script{
 			{{hears: "specs/cart.md", turns: []turn{{says: "I count the carts.", stays: true}}}},

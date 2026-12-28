@@ -6,79 +6,82 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/job"
-	"github.com/fwilkerson/kiln/internal/job/jobtest"
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
-// TestJobSuggestsNoPrompt checks that Rex keeps, with the tab of a job, that Claude Code suggests no prompt there. The
-// command of the tab could not say so: Rex goes on with the session without it after a restart.
-func TestJobSuggestsNoPrompt(t *testing.T) {
-	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
-
-	j, err := r.Job(id)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	log := rextest.Fake(t, `case "$1" in session) exit 3 ;; run|new) echo '{"block_ids":["block:2"]}' ;; esac`)
-
-	if err := r.open(t.Context(), &j, ""); err != nil {
-		t.Fatal(err)
-	}
-
-	calls, err := os.ReadFile(log)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if want := "--env CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false"; !strings.Contains(string(calls), want) {
-		t.Errorf("Rex is asked for %s, want %s in it", calls, want)
-	}
-}
-
-// TestRevive checks that kiln goes on with a session only once Rex says that its tab is gone, and in a worktree. A
-// second session would work against the first, and one without a worktree would change the developer's checkout.
+// TestRevive checks that kiln goes on with a session only once Rex says that its tab is gone, or has only a shell in it
+// since Rex restarted, and in a worktree. A second session would work against the first, and one without a worktree
+// would change the developer's checkout.
 func TestRevive(t *testing.T) {
 	for _, c := range []struct {
-		name, inspect string
-		opens         bool
-	}{{"no answer", "exit 1", false}, {"a tab that is open", "echo '{}'", false}, {"a closed tab", "exit 3", true}} {
+		name, all string
+		opens     bool
+	}{
+		{"no answer", "exit 1", false},
+		{"a tab that is open", `echo '[{"block":"block:1"}]'`, false},
+		{"a closed tab", "echo '[]'", true},
+		{"a tab that Rex brought back", `echo '[{"block":"block:1","restored":true}]'`, true},
+	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
-
-			err := r.book.Update(t.Context(), func(b *book.Book) error {
-				jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.Block = "block:1" })
-				return nil
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			change(t, r, id, func(j *job.Facts) { j.Block, j.Session = "block:1", "mine" })
 
 			if err := os.Remove(filepath.Join(r.Tree(id), ".git")); err != nil {
 				t.Fatal(err)
 			}
 
-			rextest.Fake(t, `case "$1" in session) `+c.inspect+` ;; run|new) echo '{"block_ids":["block:2"]}' ;; esac`)
+			log := rextest.Fake(t, `case "$1" in all) `+c.all+` ;; run|new) echo '{"block_ids":["block:2"]}' ;; esac`)
 
-			if err := r.revive(t.Context()); (err != nil) != (c.inspect == "exit 1") {
+			if err := r.revive(t.Context()); (err != nil) != (c.all == "exit 1") {
 				t.Errorf("revive returns %v", err)
 			}
 
-			b, err := r.book.Read()
+			j, err := r.Job(id)
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			if opened := jobIn(t, b, id).Facts().Block == "block:2"; opened != c.opens {
+			if opened := j.Block == "block:2"; opened != c.opens {
 				t.Errorf("a tab was opened: %t, want %t", opened, c.opens)
 			}
 
 			if c.opens && !r.worktree(id).Exists() {
 				t.Error("the session has no worktree")
 			}
+
+			ran, err := os.ReadFile(log)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if goesOn := strings.Contains(string(ran), "KILN_PROMPT="+cutOff); goesOn != c.opens {
+				t.Errorf("the session hears that it was cut off: %t, want %t. Rex ran:\n%s", goesOn, c.opens, ran)
+			}
+
+			if closed := strings.Contains(string(ran), "block close -s block:1 block:1"); closed != c.opens {
+				t.Errorf("the old tab was closed: %t, want %t. Rex ran:\n%s", closed, c.opens, ran)
+			}
 		})
+	}
+}
+
+// TestSayAfterARestart checks that words for a job go to its session, and not to the shell that Rex left in its tab.
+func TestSayAfterARestart(t *testing.T) {
+	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
+	change(t, r, id, func(j *job.Facts) { j.Block, j.Session = "block:1", "mine" })
+
+	log := rextest.Fake(t, `case "$1" in
+all) echo '[{"block":"block:1","restored":true}]' ;;
+run|new) echo '{"block_ids":["block:2"]}' ;;
+esac`)
+
+	if err := r.Say(t.Context(), id, "Round half up."); err != nil {
+		t.Fatal(err)
+	}
+
+	if ran, err := os.ReadFile(log); err != nil || !strings.Contains(string(ran), "KILN_PROMPT=Round half up.") {
+		t.Errorf("no session starts with the words (%v). Rex ran:\n%s", err, ran)
 	}
 }

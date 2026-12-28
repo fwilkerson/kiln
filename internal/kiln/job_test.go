@@ -97,7 +97,7 @@ func TestApproveLeavesWhatMainHolds(t *testing.T) {
 func TestBuild(t *testing.T) {
 	r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	commit(t, r.Top, map[string]string{pluginDir + "/agents/builder.md": "---\neffort: high\n---\nBuild it.\n"})
-	log := rextest.Fake(t, `case "$1" in session|send) exit 3 ;; run|new) echo '{"block_ids":["block:2"]}' ;; esac`)
+	log := rextest.Fake(t, `case "$1" in send) exit 3 ;; run|new) echo '{"block_ids":["block:2"]}' ;; esac`)
 	spec := settings.Specs + "/checkout.md"
 
 	put(t, r.Top, "mine.go", "package mine\n")

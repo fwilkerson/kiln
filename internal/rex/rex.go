@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -64,6 +65,9 @@ type Program struct {
 	// Title is what the program calls its tab. Label is what a person called it, and Session the label of the Rex
 	// session it is in. Each may be "".
 	Title, Label, Session string
+	// Restored is whether Rex itself brought the tab back after a restart. It has the ID, the label and the text from
+	// before, and only a shell runs in it, with whatever was started there since.
+	Restored bool
 }
 
 // Server is Rex's server, asked through one process of rex that keeps running.
@@ -88,10 +92,9 @@ type Tab struct {
 	Place string
 	Label string
 	Dir   string
-	// Command runs with sh -c.
+	// Command runs with sh -c. Rex does not run it again after a restart, as [Server.Runs] tells.
 	Command string
-	// Env holds for the tab alone. Rex sets it again where it goes on with the tab's session after a restart, which it
-	// does without Command.
+	// Env holds for the tab alone.
 	Env map[string]string
 }
 
@@ -114,14 +117,15 @@ func (s *Server) All(ctx context.Context) ([]Program, error) {
 	}
 
 	var tabs []struct {
-		Block   string   `json:"block"`
-		Dir     string   `json:"dir"`
-		Label   string   `json:"label"`
-		Place   string   `json:"place"`
-		Session string   `json:"session"`
-		Title   string   `json:"title"`
-		Window  string   `json:"window"`
-		Records []record `json:"records"`
+		Block    string   `json:"block"`
+		Dir      string   `json:"dir"`
+		Label    string   `json:"label"`
+		Place    string   `json:"place"`
+		Session  string   `json:"session"`
+		Title    string   `json:"title"`
+		Window   string   `json:"window"`
+		Restored bool     `json:"restored"`
+		Records  []record `json:"records"`
 	}
 	if err := json.Unmarshal(out, &tabs); err != nil {
 		return nil, fmt.Errorf("rex do: %w", err)
@@ -130,7 +134,7 @@ func (s *Server) All(ctx context.Context) ([]Program, error) {
 	programs := make([]Program, len(tabs))
 	for i, t := range tabs {
 		p := Program{Block: t.Block, Place: t.Place, Dir: t.Dir, Title: t.Title, Label: t.Label,
-			Session: t.Session}
+			Session: t.Session, Restored: t.Restored}
 		// Rex labels a tab that nobody named by the end of its ID.
 		if end, ok := strings.CutPrefix(t.Label, "Window "); ok && strings.HasSuffix(t.Window, end) {
 			p.Label = ""
@@ -175,6 +179,14 @@ func (s *Server) Fit(ctx context.Context, block string, columns, rows int) error
 	}
 }
 
+// Runs is whether a tab is open, and still runs what [Open] started there. A Rex that does not answer is an error, and
+// no closed tab.
+func (s *Server) Runs(ctx context.Context, block string) (bool, error) {
+	programs, err := s.All(ctx)
+
+	return slices.ContainsFunc(programs, func(p Program) bool { return p.Block == block && !p.Restored }), err
+}
+
 // Screen returns all that the tab shows and showed, with its colors as escape sequences. [Text] is the same without
 // colors.
 func (s *Server) Screen(ctx context.Context, block string) (string, error) {
@@ -201,10 +213,9 @@ func Close(ctx context.Context, block string) error {
 	return err
 }
 
-// Exists reports whether the tab is open, or the Rex session is there. A Rex that does not answer is an error, and no
-// closed tab.
-func Exists(ctx context.Context, id string) (bool, error) {
-	_, err := session(ctx, id)
+// Exists reports whether a Rex session is there. A Rex that does not answer is an error. [Server.Runs] is for a tab.
+func Exists(ctx context.Context, place string) (bool, error) {
+	_, err := session(ctx, place)
 	if errors.Is(err, ErrGone) {
 		return false, nil
 	}
@@ -314,7 +325,9 @@ call("session.attach_all", { event_scope = "session" })
 
 local answers = {}
 
--- What runs in each tab of each session. A tab that closes meanwhile is left out.
+-- What runs in each tab of each session. A tab that closes meanwhile is left out. Rex starts a command as the tab's own
+-- process, whatever the developer's shell is. In a tab that it brings back after a restart, that process is a login
+-- shell, whose name starts with a dash, or on macOS login, which starts the shell.
 function answers.all()
   local tabs = {}
   for _, s in ipairs(call("session.list").sessions or {}) do
@@ -328,7 +341,10 @@ function answers.all()
       if status ~= nil then
         local tab = { block = b.block_id, place = id, session = s.label, window = b.window_id }
         tab.label = labels[b.window_id]
-        tab.dir = ((ask(id, b.block_id, "process") or {}).foreground or {}).cwd
+        local process = ask(id, b.block_id, "process") or {}
+        local first = process.child or {}
+        tab.dir = (process.foreground or {}).cwd
+        tab.restored = first.name == "login" or (first.argv0 or ""):sub(1, 1) == "-"
         -- An empty table would become an object, and not a list.
         if status.records and #status.records > 0 then
           tab.records = status.records

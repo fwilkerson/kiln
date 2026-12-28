@@ -21,9 +21,9 @@ import (
 // TestASessionHearsAfterAKill checks that a session hears once why its work was refused where kiln was killed as it was
 // about to say so, and that the developer is not asked for anything until the session had its chance.
 func TestASessionHearsAfterAKill(t *testing.T) {
-	for name, tab := range map[string]struct{ all, inspect string }{
-		"an open tab":  {tabThat(`"state":"idle",` + stamped(time.Hour)), "echo '{}'"},
-		"a closed tab": {"[]", "exit 3"},
+	for name, tab := range map[string]string{
+		"an open tab":  tabThat(`"state":"idle",` + stamped(time.Hour)),
+		"a closed tab": "[]",
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, id := shop(t, settings.Config{Gate: []string{"echo page.go:7 is wrong; exit 1"}, Rounds: 5}, "")
@@ -44,8 +44,7 @@ func TestASessionHearsAfterAKill(t *testing.T) {
 	exit
 }
 case "$1" in
-all) if [ -e '`+busy+`' ]; then . '`+busy+`'; else echo '`+tab.all+`'; fi ;;
-session) `+tab.inspect+` ;;
+all) if [ -e '`+busy+`' ]; then . '`+busy+`'; else echo '`+tab+`'; fi ;;
 screen) printf '`+claudetest.Input("%s")+`' "$(cat "$0.typed" 2>/dev/null)" ;;
 send) printf %s "$6" | tr -d '\033' | sed 's/\[20[01]~//g' >"$0.typed" ;;
 run|new) echo '{"block_ids":["block:2"]}' ;;
@@ -136,7 +135,6 @@ func TestOneKilnTellsTheSession(t *testing.T) {
 	log := rextest.Fake(t, `if mkdir '`+slow+`' 2>/dev/null; then until [ -e '`+goOn+`' ]; do sleep 0.01; done; fi
 case "$1" in
 all) echo '[]' ;;
-session) exit 3 ;;
 run|new) echo '{"block_ids":["block:2"]}' ;;
 esac`)
 	told := make(chan error, 1)

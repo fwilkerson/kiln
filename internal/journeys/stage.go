@@ -38,6 +38,9 @@ type stage struct {
 	env  []string
 	// board is the tab of the board, or of a shell where no board is open yet.
 	board string
+	// dir holds all of the stage, and rex gets the end of Rex's server.
+	dir string
+	rex chan error
 }
 
 // command runs a program in the checkout of main, and returns what it prints. It ends one that hangs after a minute.
@@ -133,6 +136,19 @@ func (s *stage) pick(name string) {
 // press presses a key on the board.
 func (s *stage) press(key string) { s.run("rex", "send-key", "-b", s.board, key) }
 
+// restartRex ends Rex's server and starts it again, as a new version of Rex or a restart of the Mac does.
+func (s *stage) restartRex() {
+	s.run("rex", "server", "stop")
+
+	if s.err == nil {
+		s.err = <-s.rex
+	}
+
+	if s.err == nil {
+		s.startRex()
+	}
+}
+
 // run runs a program in the checkout of main, as a person would in the board's session, and returns what it prints.
 func (s *stage) run(program string, args ...string) string {
 	if s.err != nil {
@@ -155,6 +171,35 @@ func (s *stage) screen(tab string) string {
 	}
 
 	return out
+}
+
+// startRex starts Rex's server, and returns once it answers. The developer's own server is another, and so is its
+// config.
+func (s *stage) startRex() {
+	var said bytes.Buffer
+
+	server := exec.CommandContext(s.ctx, "rex", "server", "run", "--listen", "unix://"+filepath.Join(s.dir, "rex"),
+		"--state-dir", filepath.Join(s.dir, "state"), "--config", filepath.Join(s.dir, "rex.lua"),
+		"--log-level", "error")
+	server.Dir, server.Env, server.Stdout, server.Stderr = s.dir, s.env, &said, &said
+	if s.err = server.Start(); s.err != nil {
+		return
+	}
+
+	ended := make(chan error, 1)
+	s.rex = ended
+
+	go func() { ended <- server.Wait() }()
+
+	s.wait("Rex's server to answer", func(string) bool {
+		select {
+		case err := <-ended:
+			s.err = fmt.Errorf("Rex's server ended: %w\n%s", err, said.String())
+		default:
+		}
+
+		return s.succeeds("rex", "ls", "--autostart=false")
+	})
 }
 
 // succeeds runs a program, and tells whether it exits without an error.
@@ -195,8 +240,8 @@ func (s *stage) write(file, text string) {
 
 // newStage sets up a stage in dir. What it starts there goes with dir, as [startCleaner] has it.
 func newStage(ctx context.Context, dir, program string, scripts ...script) *stage {
-	s := &stage{ctx: ctx, kiln: program, repo: filepath.Join(dir, "shop")}
-	settings, config := filepath.Join(dir, "claude"), filepath.Join(dir, "rex.lua")
+	s := &stage{ctx: ctx, kiln: program, repo: filepath.Join(dir, "shop"), dir: dir}
+	settings := filepath.Join(dir, "claude")
 
 	temporary := filepath.Join(dir, "tmp")
 	if err := os.MkdirAll(temporary, 0o755); err != nil {
@@ -231,39 +276,20 @@ func newStage(ctx context.Context, dir, program string, scripts ...script) *stag
 		"projects":               map[string]any{s.repo: map[string]any{"hasTrustDialogAccepted": true}},
 	})
 	s.write(filepath.Join(settings, ".claude.json"), string(answers))
-	// Auto mode asks a model of Anthropic's about any other command that changes something.
+	// Auto mode asks a model of Anthropic's about any other command that changes something. The hook is the one that
+	// rex skill setup installs, by which Rex learns how to resume a session.
 	s.write(filepath.Join(settings, "settings.json"),
-		`{"permissions": {"allow": ["Bash(git add *)", "Bash(git commit *)", "Bash(git rm *)", "Skill(code-review)"]}}`)
-	s.write(config, "")
+		`{"permissions": {"allow": ["Bash(git add *)", "Bash(git commit *)", "Bash(git rm *)", "Skill(code-review)"]},
+		"hooks": {"SessionStart": [{"hooks": [
+			{"type": "command", "command": "rex __internal session-start --agent claude"}]}]}}`)
+	s.write(filepath.Join(dir, "rex.lua"), "")
 	s.write(filepath.Join(s.repo, "Makefile"), "test:\n\t@true\n")
 
 	if s.err != nil {
 		return s
 	}
 
-	// The developer's own server is another, and so is its config.
-	var said bytes.Buffer
-
-	rex := exec.CommandContext(ctx, "rex", "server", "run", "--listen", socket, "--state-dir",
-		filepath.Join(dir, "state"), "--restore=false", "--config", config, "--log-level", "error")
-	rex.Dir, rex.Env, rex.Stdout, rex.Stderr = dir, s.env, &said, &said
-	if s.err = rex.Start(); s.err != nil {
-		return s
-	}
-
-	ended := make(chan error, 1)
-	go func() { ended <- rex.Wait() }()
-
-	s.wait("Rex's server to answer", func(string) bool {
-		select {
-		case err := <-ended:
-			s.err = fmt.Errorf("Rex's server ended: %w\n%s", err, said.String())
-		default:
-		}
-
-		return s.succeeds("rex", "ls", "--autostart=false")
-	})
-
+	s.startRex()
 	s.run("git", "init", "--quiet", "--initial-branch=main")
 	// kiln drops what a variable tells git, so only the repository can keep out the developer's name, key and hooks.
 	for _, set := range [][2]string{{"user.name", "Journeys"}, {"user.email", "journeys@example.com"},

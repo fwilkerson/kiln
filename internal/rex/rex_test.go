@@ -28,7 +28,7 @@ func TestARexThatHangsIsAnError(t *testing.T) {
 	server := NewServer()
 
 	_, all := server.All(t.Context())
-	_, here := Exists(t.Context(), "block:1")
+	_, here := Exists(t.Context(), "session:1")
 	for _, err := range []error{all, here} {
 		if err == nil || !strings.Contains(err.Error(), "no answer") {
 			t.Errorf("a rex that hangs fails with %v", err)

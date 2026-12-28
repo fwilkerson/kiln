@@ -362,7 +362,7 @@ func isKilnFile(file string) bool {
 func jobsNow(b *book.Book, programs []rex.Program, alone func() bool) (jobs []JobNow, others []rex.Program) {
 	for _, j := range b.Jobs() {
 		live := JobNow{Facts: j}
-		at := slices.IndexFunc(programs, func(p rex.Program) bool { return p.Block == live.Block })
+		at := slices.IndexFunc(programs, func(p rex.Program) bool { return p.Block == live.Block && !p.Restored })
 		if at >= 0 {
 			live.Live, live.Open = programs[at].Status, true
 			programs = slices.Delete(programs, at, at+1)

@@ -1585,7 +1585,6 @@ do)
 		text=$("$what" "$id")
 		printf '%s %d\n%s\n' "$what" "$(printf %s "$text" | wc -c)" "$text"
 	done ;;
-session) [ -e "$3/open" ] || exit 3; echo '{}' ;;
 send) [ ! -e "$3/deaf" ] || exit 1; printf %s "$6" | tr -d '\033' | sed 's/\[20[01]~//g' >"$3/input" ;;
 send-key) mv "$3/input" "$3/told"; : >"$3/works" ;;
 esac

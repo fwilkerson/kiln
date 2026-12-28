@@ -1,0 +1,36 @@
+package claude
+
+import (
+	"os/exec"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// TestInTab checks what a session gets of its tab. By REX_BLOCK, it would rename the developer's Rex session. By the
+// token, Rex would go on with it after a restart by itself, without all that kiln sets up here.
+func TestInTab(t *testing.T) {
+	t.Parallel()
+
+	tab := exec.CommandContext(t.Context(), "sh", "-c", InTab("env"))
+	tab.Env = []string{"PATH=/usr/bin:/bin", "KILN=/opt/kiln", "REX_BLOCK=block:7", "OSC7577_TOKEN=secret"}
+
+	out, err := tab.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := strings.Split(string(out), "\n")
+	for _, want := range []string{"KILN_BLOCK=block:7", "PATH=/opt:/usr/bin:/bin",
+		"CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("the session gets %q, want %s among it", got, want)
+		}
+	}
+
+	for _, v := range got {
+		if strings.HasPrefix(v, "REX_BLOCK=") || strings.HasPrefix(v, "OSC7577_TOKEN=") {
+			t.Errorf("the session gets %s", v)
+		}
+	}
+}

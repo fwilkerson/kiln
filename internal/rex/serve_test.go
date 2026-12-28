@@ -104,6 +104,36 @@ func TestOnlyAClosedTabIsLeftOut(t *testing.T) {
 	}
 }
 
+// TestOnlyAShellIsRestored checks that kiln tells a tab that Rex brought back with a shell in it from one that still
+// runs what it was opened for. A session at work must not pass for a shell, or a second one would start beside it.
+func TestOnlyAShellIsRestored(t *testing.T) {
+	for _, c := range []struct {
+		name, process string
+		want          bool
+	}{
+		{"kiln's command", `{"child":{"name":"bash","argv0":"sh"},"foreground":{"name":"claude"}}`, false},
+		{"a shell on macOS", `{"child":{"name":"login"},"foreground":{"name":"zsh","argv0":"-zsh"}}`, true},
+		{"a shell elsewhere", `{"child":{"name":"zsh","argv0":"-zsh"}}`, true},
+		{"what Rex cannot tell", `{}`, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			playRex(t, "", "")
+			t.Setenv(process, c.process)
+
+			server := NewServer()
+
+			programs, err := server.All(t.Context())
+			if err != nil || len(programs) == 0 || programs[0].Restored != c.want {
+				t.Fatalf("the tabs are %+v (%v), want the first restored: %t", programs, err, c.want)
+			}
+
+			if runs, err := server.Runs(t.Context(), "block:1"); err != nil || runs == c.want {
+				t.Errorf("the tab still runs what it was opened for: %t (%v), want %t", runs, err, !c.want)
+			}
+		})
+	}
+}
+
 // TestTabsOfEverySession checks that kiln sees the tabs of each Rex session from wherever it runs, and their screens.
 func TestTabsOfEverySession(t *testing.T) {
 	for _, from := range []string{"block:1", ""} { // in a tab of the first session, or in none, as from launchd
@@ -127,6 +157,9 @@ func TestTabsOfEverySession(t *testing.T) {
 
 // shown is the tab that an app shows.
 const shown = "block:1"
+
+// process holds what Rex answers a test of the processes in each tab.
+const process = "PROCESS"
 
 // refuse names what Rex refuses to a test, as "<method> <session> <code>".
 const refuse = "REFUSE"
@@ -152,6 +185,8 @@ func fromLua(v lua.LValue) any {
 	switch {
 	case !ok && v == lua.LNil:
 		return nil
+	case v.Type() == lua.LTBool:
+		return lua.LVAsBool(v)
 	case !ok:
 		return v.String()
 	case table.Len() > 0:
@@ -219,6 +254,8 @@ func play(script string) error {
 			}
 
 			return "{}", ""
+		case method == "process" && os.Getenv(process) != "":
+			return os.Getenv(process), ""
 		case method == "format":
 			return `{"content":"the screen of ","id":"rest"}`, ""
 		case method == "blob_read":

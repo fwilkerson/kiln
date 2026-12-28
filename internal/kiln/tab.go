@@ -14,7 +14,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
-// Focus shows the tab of a job, and opens it again if it was closed. id may be a session's tab too.
+// Focus shows the tab of a job, and opens it again if it was closed or Rex restarted. id may be a session's tab too.
 func (r *Repo) Focus(ctx context.Context, id string) error {
 	if rex.IsBlock(id) {
 		return rex.Focus(ctx, id)
@@ -30,12 +30,12 @@ func (r *Repo) Focus(ctx context.Context, id string) error {
 		return err
 	}
 
-	here, err := rex.Exists(ctx, j.Block)
+	runs, err := r.rex.Runs(ctx, j.Block)
 	if err != nil {
 		return err
 	}
 
-	if !here {
+	if !runs {
 		prompt := ""
 		if j.NeedsSession() {
 			prompt = cutOff
@@ -63,7 +63,7 @@ func (r *Repo) Reply(ctx context.Context, id, words string, asked rex.Status, sa
 	})
 }
 
-// Say sends the developer's words to the session of a job, and opens its tab again if it was closed. id may be a
+// Say sends the developer's words to the session of a job, and opens its tab again as [Repo.Focus] does. id may be a
 // session's tab too. A session that asks a question takes the words for the answer. Say fails where the session shows
 // something that takes no words, such as a permission to give.
 func (r *Repo) Say(ctx context.Context, id, words string) error {
@@ -112,9 +112,9 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 		return job.ErrDropped
 	}
 
-	if here, err := rex.Exists(ctx, kept.Block); err != nil {
+	if runs, err := r.rex.Runs(ctx, kept.Block); err != nil {
 		return err
-	} else if here {
+	} else if runs {
 		j.Block = kept.Block
 
 		if words == "" || words == cutOff {
@@ -156,10 +156,7 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 		Command: claude.InTab(c.Session),
 		Env: map[string]string{"KILN": self, "KILN_REPO": r.Top, "KILN_JOB": j.ID, "KILN_TITLE": j.ID,
 			"KILN_AGENT": j.Agent, "KILN_EFFORT": r.effort(ctx, j.Agent), "KILN_SESSION": j.Session,
-			"KILN_PROMPT": openingPrompt(j, words),
-			// Hardly anyone types in the tab of a job. This stands here and not in the command, since Rex goes on with
-			// the session by itself after a restart, and then keeps only these variables.
-			claude.SuggestPrompt: "false"}}
+			"KILN_PROMPT": openingPrompt(j, words)}}
 	// Once Rex has opened the tab, the book has to say so, even where the developer stops this kiln.
 	ctx = context.WithoutCancel(ctx)
 	made := b.Place
@@ -173,7 +170,7 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 		return err
 	}
 
-	return r.book.Update(ctx, func(b *book.Book) error {
+	err = r.book.Update(ctx, func(b *book.Book) error {
 		b.Place = made
 
 		kept, err := b.Job(j.ID)
@@ -183,6 +180,17 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 
 		return err
 	})
+	if err != nil {
+		return err
+	}
+
+	// After a restart of Rex, the old tab is still there. This comes last, since the developer may run this kiln in the
+	// shell there. A tab that cannot be closed only stays beside the new one.
+	if kept.Block != "" {
+		_ = rex.Close(ctx, kept.Block)
+	}
+
+	return nil
 }
 
 // place is the ID of the Rex session where a job's tab opens, or "" where kiln has to make one. The board comes first,
@@ -233,7 +241,7 @@ func (r *Repo) place(ctx context.Context, b *book.Book) (string, error) {
 	return b.Place, nil
 }
 
-// revive goes on with each session that was at work when its tab closed, as when the laptop restarts.
+// revive goes on with each session that was at work when its tab closed, or when Rex or the laptop restarted.
 func (r *Repo) revive(ctx context.Context) error {
 	b, err := r.book.Read()
 	if err != nil {
@@ -248,7 +256,7 @@ func (r *Repo) revive(ctx context.Context) error {
 		}
 
 		// A rex that fails says nothing of the tab. A second session in the same worktree would do harm.
-		if here, err := rex.Exists(ctx, j.Block); err != nil || here {
+		if runs, err := r.rex.Runs(ctx, j.Block); err != nil || runs {
 			failed = append(failed, err)
 			continue
 		}
@@ -294,7 +302,17 @@ func (r *Repo) say(ctx context.Context, id, words string,
 	}
 
 	limit := hearTime
-	err = say(ctx, r.rex, j.Block, words)
+
+	runs, err := r.rex.Runs(ctx, j.Block)
+	if err != nil {
+		return err
+	}
+
+	err = rex.ErrGone
+	if runs {
+		err = say(ctx, r.rex, j.Block, words)
+	}
+
 	if errors.Is(err, rex.ErrGone) {
 		limit = startupTime
 		err = r.open(ctx, j, words)
