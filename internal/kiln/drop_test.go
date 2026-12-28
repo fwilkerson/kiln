@@ -109,7 +109,7 @@ esac`)
 				t.Errorf("the jobs are %v, and the worktree is there: %t, want neither", b.Jobs(), r.worktree(id).Exists())
 			}
 
-			if _, err := runGit(t.Context(), r.Top, "rev-parse", "--verify", job.Branch(id)); err == nil {
+			if _, err := tryGit(t.Context(), r.Top, "rev-parse", "--verify", job.Branch(id)); err == nil {
 				t.Error("the branch is still there")
 			}
 

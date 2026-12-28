@@ -69,7 +69,7 @@ func TestDoneHasNewWorkReviewed(t *testing.T) {
 	commit(t, tree, fixed)
 	hears(claudetest.Uses("code-review"))
 	commit(t, r.Top, map[string]string{"bugs/gone.md": "# It is gone, and so is the menu\n"})
-	run(t, tree, "reset", "--quiet", "--hard", "main")
+	mustGit(t, tree, "reset", "--quiet", "--hard", "main")
 
 	if err := r.Done(t.Context(), id, "no bug"); err == nil || !strings.Contains(err.Error(), "have not read") {
 		t.Fatalf("kiln done says %v, want it to have the session read the report", err)
@@ -142,13 +142,13 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 			t.Fatalf("kiln answers %q, want it to have the session read %s", got, spec)
 		}
 
-		run(t, s.tree, "rebase", "--quiet", "main")
+		mustGit(t, s.tree, "rebase", "--quiet", "main")
 	}
 
 	// The session puts its work on the changed spec by itself, before kiln has it read that.
 	rebases := func(t *testing.T, s session) {
 		commit(t, s.main, map[string]string{spec: "# Checkout, with a menu\n"})
-		run(t, s.tree, "rebase", "--quiet", "main")
+		mustGit(t, s.tree, "rebase", "--quiet", "main")
 	}
 	cart := map[string]string{"cart.go": "package shop\n"}
 
@@ -183,7 +183,7 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 		"what is new in a spec, after a review that came before the session got it": {func(t *testing.T, s session) {
 			commit(t, s.main, map[string]string{spec: "# Checkout, with a menu\n"})
 			s.hears(stop, reviewed)
-			run(t, s.tree, "rebase", "--quiet", "main")
+			mustGit(t, s.tree, "rebase", "--quiet", "main")
 			commit(t, s.tree, menu)
 		}, true},
 		"what is new in a spec that the session found by itself": {func(t *testing.T, s session) {
@@ -225,10 +225,10 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 			s.hears(claudetest.BackgroundEnded("a1", claudetest.Completed))
 		}, true},
 		"what they ask for while the branch has another name": {func(t *testing.T, s session) {
-			run(t, s.tree, "branch", "--move", "menu")
+			mustGit(t, s.tree, "branch", "--move", "menu")
 			s.hears(asked)
 			commit(t, s.tree, menu)
-			run(t, s.tree, "branch", "--move", "kiln/bugs-gone")
+			mustGit(t, s.tree, "branch", "--move", "kiln/bugs-gone")
 		}, true},
 		"what is new in the spec": {func(t *testing.T, s session) {
 			changes(t, s)
@@ -242,7 +242,7 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 				t.Fatalf("kiln answers %q, want it to have the session read the report", got)
 			}
 
-			run(t, s.tree, "reset", "--quiet", "--hard", "main")
+			mustGit(t, s.tree, "reset", "--quiet", "--hard", "main")
 			commit(t, s.tree, fixed)
 		}, false},
 		"a fix of what the review found": {func(t *testing.T, s session) { commit(t, s.tree, menu) }, false},
@@ -250,7 +250,7 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 		"the same work on a newer main": {func(t *testing.T, s session) {
 			s.hears(asked)
 			commit(t, s.main, map[string]string{"pay.go": "package shop\n"})
-			run(t, s.tree, "rebase", "--quiet", "main")
+			mustGit(t, s.tree, "rebase", "--quiet", "main")
 		}, false},
 		"a repair after an answer": {func(t *testing.T, s session) {
 			s.hears(asked)
@@ -261,7 +261,7 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 				t.Fatalf("kiln answers %q, want the gate to fail", got)
 			}
 
-			run(t, s.main, "clean", "--quiet", "--force", "fails")
+			mustGit(t, s.main, "clean", "--quiet", "--force", "fails")
 			commit(t, s.tree, map[string]string{"page.go": "package shop // repaired\n"})
 		}, false},
 	} {
@@ -270,7 +270,7 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 			r, id := shop(t, settings.Config{}, "")
 			config(t, r, settings.Config{Gate: []string{"! test -e '" + r.Top + "/fails'"}, Review: "/code-review", Rounds: 5})
 			commit(t, r.Top, map[string]string{spec: "# Checkout\n"})
-			run(t, r.Tree(id), "rebase", "--quiet", "main")
+			mustGit(t, r.Tree(id), "rebase", "--quiet", "main")
 
 			err := r.book.Update(t.Context(), func(b *book.Book) error {
 				read, err := r.git.Versions(t.Context(), git.Main, settings.Specs, settings.Reports)
@@ -317,7 +317,7 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 					t.Errorf("kiln answers %q, want no review before all is committed", got)
 				}
 
-				run(t, s.tree, "clean", "--quiet", "--force")
+				mustGit(t, s.tree, "clean", "--quiet", "--force")
 				got = s.hears(claudetest.Tries("code-review"), reviewed, stop)
 			}
 
@@ -418,7 +418,7 @@ func TestHookRefusesAnEarlyReview(t *testing.T) {
 			put(t, tree, "notes.txt", "to do\n")
 		}, "notes.txt"},
 		{"work on another branch", "", "code-review", func(t *testing.T, tree string) {
-			run(t, tree, "switch", "--quiet", "-c", "fix")
+			mustGit(t, tree, "switch", "--quiet", "-c", "fix")
 			fix(t, tree)
 		}, "git checkout -B kiln/bugs-gone"},
 		{"committed work", "", "code-review", fix, ""},
@@ -583,7 +583,7 @@ func TestReviewOfAChangedReportCounts(t *testing.T) {
 	commit(t, tree, map[string]string{"cart.go": "package shop\n"})
 	hears(claudetest.Uses("code-review"))
 	commit(t, r.Top, map[string]string{"bugs/gone.md": "# It is gone, and so is the menu\n"})
-	run(t, tree, "rebase", "--quiet", "main")
+	mustGit(t, tree, "rebase", "--quiet", "main")
 	commit(t, tree, map[string]string{"menu.go": "package shop\n"})
 	hears(claudetest.Uses("code-review"))
 	commit(t, tree, map[string]string{"bugs/gone.md": ""})
@@ -605,8 +605,8 @@ func TestWordsCountWhereGitFails(t *testing.T) {
 	t.Parallel()
 
 	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
-	run(t, r.Tree(id), "checkout", "--quiet", "--orphan", "alone")
-	run(t, r.Tree(id), "commit", "--quiet", "-m", "chore: start over")
+	mustGit(t, r.Tree(id), "checkout", "--quiet", "--orphan", "alone")
+	mustGit(t, r.Tree(id), "commit", "--quiet", "-m", "chore: start over")
 
 	err := r.book.Update(t.Context(), func(b *book.Book) error {
 		jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.Lands = "its commit" })

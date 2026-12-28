@@ -45,14 +45,14 @@ func TestAnotherKilnsPlugin(t *testing.T) {
 		}
 	}
 
-	run(t, r.Top, "rm", "--quiet", settings.File)
+	mustGit(t, r.Top, "rm", "--quiet", settings.File)
 
 	if wrote, err := r.Init(); err != nil || !slices.Equal(wrote, []string{settings.File}) {
 		t.Errorf("beside a newer plugin, and without settings, kiln init wrote %q (%v)", wrote, err)
 	}
 
 	r.self = before
-	run(t, r.Top, "rm", "--quiet", "-r", "--force", pluginDir)
+	mustGit(t, r.Top, "rm", "--quiet", "-r", "--force", pluginDir)
 
 	if _, err := r.Init(); err != nil {
 		t.Fatal(err)
@@ -107,7 +107,7 @@ func TestMainLacksThePlugin(t *testing.T) {
 	}
 
 	const fixer = pluginDir + "/agents/fixer.md"
-	run(t, r.Top, "add", pluginDir)
+	mustGit(t, r.Top, "add", pluginDir)
 	commit(t, r.Top, map[string]string{fixer: strings.ReplaceAll(string(text), " ", "\n*"), pluginDir + "/a": ""})
 
 	if err := r.outdated(t.Context()); err != nil {
@@ -126,8 +126,8 @@ func TestMainLacksThePlugin(t *testing.T) {
 		t.Error("a skill that kiln no longer ships goes unseen")
 	}
 
-	run(t, r.Top, "rm", "--quiet", "-r", pluginDir)
-	run(t, r.Top, "commit", "--quiet", "-m", "chore: drop the plugin")
+	mustGit(t, r.Top, "rm", "--quiet", "-r", pluginDir)
+	mustGit(t, r.Top, "commit", "--quiet", "-m", "chore: drop the plugin")
 
 	_, err = r.Run(t.Context(), "bugs")
 	if err == nil || !strings.Contains(err.Error(), r.ToCommit(pluginDir)) {

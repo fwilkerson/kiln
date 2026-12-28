@@ -26,7 +26,7 @@ func TestFinishAsMainMoves(t *testing.T) {
 	w, id := shop(t, settings.Config{}, "")
 	move := "echo >> '" + ran + "'; cd '" + w.git.Top + "'; [ -e pay.go ] || { echo 'package shop' > pay.go; " +
 		"git add pay.go; git commit --quiet -m 'feat: pay'; }"
-	landingtest.Config(t, w.git.Top, settings.Config{Gate: []string{move}})
+	landingtest.CommitConfig(t, w.git.Top, settings.Config{Gate: []string{move}})
 	commit(t, w.worktree(id).Dir, fixed)
 
 	if tell, j := finish(t, w, id, false); tell != "" || j.State != job.Landed {
@@ -49,7 +49,7 @@ func TestFinishAsMainMoves(t *testing.T) {
 func TestFinishBesideAnotherBranch(t *testing.T) {
 	t.Parallel()
 	w, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
-	run(t, w.git.Top, "switch", "--quiet", "-c", "feature")
+	mustGit(t, w.git.Top, "switch", "--quiet", "-c", "feature")
 	commit(t, w.worktree(id).Dir, fixed)
 
 	if tell, j := finish(t, w, id, false); tell != "" || j.State != job.Landed {
@@ -60,7 +60,7 @@ func TestFinishBesideAnotherBranch(t *testing.T) {
 		t.Errorf("main lacks the work: %v", err)
 	}
 
-	if left, err := runGit(t.Context(), w.git.Top, "status", "--porcelain", "--untracked-files=no"); err != nil || left != "" {
+	if left, err := tryGit(t.Context(), w.git.Top, "status", "--porcelain", "--untracked-files=no"); err != nil || left != "" {
 		t.Errorf("the checkout of the other branch has changed: %s (%v)", left, err)
 	}
 }
@@ -87,7 +87,7 @@ func TestFinishKeepsOtherReports(t *testing.T) {
 	t.Parallel()
 	w, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	commit(t, w.git.Top, map[string]string{"bugs/same.md": "# Same\n", "bugs/other.md": "# Other\n"})
-	run(t, w.worktree(id).Dir, "rebase", "--quiet", "main")
+	mustGit(t, w.worktree(id).Dir, "rebase", "--quiet", "main")
 
 	err := w.book.Update(t.Context(), func(b *book.Book) error {
 		read, err := w.git.Versions(t.Context(), git.Main, settings.Reports)
@@ -100,14 +100,14 @@ func TestFinishKeepsOtherReports(t *testing.T) {
 	}
 
 	commit(t, w.worktree(id).Dir, map[string]string{"page.go": "package shop\n", "bugs/gone.md": "", "bugs/same.md": ""})
-	run(t, w.worktree(id).Dir, "commit", "--quiet", "--amend", "-m",
+	mustGit(t, w.worktree(id).Dir, "commit", "--quiet", "--amend", "-m",
 		"fix: keep the page\n\nFixes only the first half of bugs/other.md.\n\nFixes: docs/bugs/other.md")
 
 	if tell, j := finish(t, w, id, false); tell != "" || j.State != job.Landed {
 		t.Fatalf("the job is %s (%s), and its session is told %q", j.State, j.Note, tell)
 	}
 
-	if left, err := runGit(t.Context(), w.git.Top, "ls-files", "bugs"); err != nil || left != "bugs/other.md" {
+	if left, err := tryGit(t.Context(), w.git.Top, "ls-files", "bugs"); err != nil || left != "bugs/other.md" {
 		t.Errorf("main holds the reports %q (%v), want only bugs/other.md", left, err)
 	}
 }
@@ -237,8 +237,8 @@ func TestFinishLandsAfterAKill(t *testing.T) {
 	}
 
 	commit(t, w.worktree(id).Dir, fixed)
-	run(t, w.worktree(id).Dir, "rebase", "--quiet", "main")
-	run(t, w.git.Top, "merge", "--quiet", "--ff-only", "kiln/"+id)
+	mustGit(t, w.worktree(id).Dir, "rebase", "--quiet", "main")
+	mustGit(t, w.git.Top, "merge", "--quiet", "--ff-only", "kiln/"+id)
 
 	tip, err := w.git.MainTip(t.Context())
 	if err != nil {
@@ -308,7 +308,7 @@ func TestFinishLandsOnlyWhatPassed(t *testing.T) {
 		t.Error("main holds a commit that never passed the gate")
 	}
 
-	landingtest.Config(t, w.git.Top, settings.Config{Gate: []string{"touch made.go"}})
+	landingtest.CommitConfig(t, w.git.Top, settings.Config{Gate: []string{"touch made.go"}})
 	commit(t, w.worktree(id).Dir, map[string]string{"page.go": "package shop // again\n"})
 
 	if tell, _ := finish(t, w, id, false); !strings.Contains(tell, "made.go") {
@@ -346,14 +346,14 @@ func TestFinishSendsBack(t *testing.T) {
 			put(t, tree, "local.env", "KEY=1\n")
 		}, "lacks the files that git ignores"},
 		{"work on another branch", pass, func(t *testing.T, _ *Way, tree string) {
-			run(t, tree, "switch", "--quiet", "-c", "fix")
+			mustGit(t, tree, "switch", "--quiet", "-c", "fix")
 			commit(t, tree, fixed)
 		}, "git checkout -B kiln/bugs-gone"},
 		{"a rebase under way", pass, func(t *testing.T, w *Way, tree string) {
 			commit(t, tree, fixed)
 			commit(t, w.git.Top, map[string]string{"page.go": "package other\n"})
 
-			if _, err := runGit(t.Context(), tree, "rebase", "main"); err == nil {
+			if _, err := tryGit(t.Context(), tree, "rebase", "main"); err == nil {
 				t.Fatal("the rebase met no conflict")
 			}
 		}, "git rebase --continue"},
@@ -371,7 +371,7 @@ func TestFinishSendsBack(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			left, err := runGit(t.Context(), w.worktree(id).Dir, "status")
+			left, err := tryGit(t.Context(), w.worktree(id).Dir, "status")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -391,7 +391,7 @@ func TestFinishSendsBack(t *testing.T) {
 				t.Errorf("main moved from %s to %s (%v)", before, after, err)
 			}
 
-			if now, err := runGit(t.Context(), w.worktree(id).Dir, "status"); err != nil || now != left {
+			if now, err := tryGit(t.Context(), w.worktree(id).Dir, "status"); err != nil || now != left {
 				t.Errorf("the session left its worktree so:\n%s\nNow it says:\n%s (%v)", left, now, err)
 			}
 
@@ -409,7 +409,7 @@ func TestFinishTogether(t *testing.T) {
 	ran := filepath.Join(t.TempDir(), "ran")
 	w, id := shop(t, settings.Config{Gate: []string{"echo >> '" + ran + "'; sleep 0.1"}}, "")
 	other := "bugs-other"
-	run(t, w.git.Top, "worktree", "add", "--quiet", "-b", "kiln/"+other, w.worktree(other).Dir, "main")
+	mustGit(t, w.git.Top, "worktree", "add", "--quiet", "-b", "kiln/"+other, w.worktree(other).Dir, "main")
 
 	err := w.book.Update(t.Context(), func(b *book.Book) error {
 		b.Add(jobtest.New(t, job.Facts{ID: other, From: "bugs", Item: "other", State: job.Working}))
@@ -456,7 +456,7 @@ func TestFinishWaitsForAnotherGit(t *testing.T) {
 	t.Parallel()
 	held := filepath.Join(t.TempDir(), "held")
 	w, id := shop(t, settings.Config{}, "")
-	landingtest.Config(t, w.git.Top, settings.Config{Gate: []string{"cd '" + w.git.Top + "'; [ ! -e pay.go ] || exit 0; echo 'package shop' > pay.go; " +
+	landingtest.CommitConfig(t, w.git.Top, settings.Config{Gate: []string{"cd '" + w.git.Top + "'; [ ! -e pay.go ] || exit 0; echo 'package shop' > pay.go; " +
 		"git add pay.go; git commit -qm 'feat: pay' -- pay.go >/dev/null 2>&1 & " +
 		"until [ -e '" + held + "' ]; do sleep 0.01; done"}})
 	commit(t, w.worktree(id).Dir, fixed)
@@ -505,12 +505,12 @@ func TestFinishWaitsForTheDeveloper(t *testing.T) {
 
 // These are for each test here, under a short name.
 var (
-	fixed  = landingtest.Fixed
-	commit = landingtest.Commit
-	jobIn  = landingtest.In
-	put    = landingtest.Put
-	run    = landingtest.Run
-	runGit = landingtest.Git
+	fixed   = landingtest.Fixed
+	commit  = landingtest.Commit
+	jobIn   = landingtest.JobIn
+	put     = landingtest.Put
+	mustGit = landingtest.MustGit
+	tryGit  = landingtest.Git
 )
 
 // said is what a session says last.
@@ -574,7 +574,7 @@ func review(t *testing.T, w *Way, id string) {
 // shop is a project with these settings, and with a job at work.
 func shop(t *testing.T, c settings.Config, keys string) (w *Way, id string) {
 	t.Helper()
-	top := landingtest.Shop(t, c, keys)
+	top := landingtest.ConfiguredProject(t, c, keys)
 
 	repo, err := git.Find(t.Context(), top)
 	if err != nil {

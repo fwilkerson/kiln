@@ -19,15 +19,15 @@ func TestLandsWhatIsNew(t *testing.T) {
 	amend := func(t *testing.T, tree string, files map[string]string) {
 		t.Helper()
 		commit(t, tree, files)
-		run(t, tree, "reset", "--quiet", "--soft", "HEAD^")
-		run(t, tree, "commit", "--quiet", "--amend", "--no-edit")
+		mustGit(t, tree, "reset", "--quiet", "--soft", "HEAD^")
+		mustGit(t, tree, "commit", "--quiet", "--amend", "--no-edit")
 	}
 
 	revert := func(t *testing.T, w *Way) {
 		t.Helper()
-		run(t, w.git.Top, "revert", "--no-commit", "HEAD")
-		run(t, w.git.Top, "rm", "--quiet", "--force", "bugs/gone.md")
-		run(t, w.git.Top, "commit", "--quiet", "-m", "revert: take it back")
+		mustGit(t, w.git.Top, "revert", "--no-commit", "HEAD")
+		mustGit(t, w.git.Top, "rm", "--quiet", "--force", "bugs/gone.md")
+		mustGit(t, w.git.Top, "commit", "--quiet", "-m", "revert: take it back")
 	}
 
 	for _, c := range []struct {
@@ -47,8 +47,8 @@ func TestLandsWhatIsNew(t *testing.T) {
 		}, map[string]string{"a.go": "a\n", "b.go": ""}, 1},
 		{"all in one new commit", func(t *testing.T, w *Way, tree string) {
 			commit(t, tree, map[string]string{"b.go": "", "c.go": "c\n"})
-			run(t, tree, "reset", "--quiet", "--soft", "main~2")
-			run(t, tree, "commit", "--quiet", "-m", "feat: all of it", "--date", "2001-01-01T00:00:00")
+			mustGit(t, tree, "reset", "--quiet", "--soft", "main~2")
+			mustGit(t, tree, "commit", "--quiet", "-m", "feat: all of it", "--date", "2001-01-01T00:00:00")
 		}, map[string]string{"a.go": "a\n", "b.go": "", "c.go": "c\n"}, 1},
 		{"what the developer reverted", func(t *testing.T, w *Way, tree string) {
 			revert(t, w)
@@ -56,31 +56,31 @@ func TestLandsWhatIsNew(t *testing.T) {
 		}, map[string]string{"a.go": "", "b.go": "", "c.go": "c\n"}, 1},
 		{"that, after a merge of main", func(t *testing.T, w *Way, tree string) {
 			revert(t, w)
-			run(t, tree, "merge", "--quiet", "--no-edit", "main")
+			mustGit(t, tree, "merge", "--quiet", "--no-edit", "main")
 			commit(t, tree, map[string]string{"c.go": "c\n"})
 		}, map[string]string{"a.go": "", "b.go": "", "c.go": "c\n"}, 1},
 		{"what they reverted since a merge of main", func(t *testing.T, w *Way, tree string) {
 			commit(t, w.git.Top, map[string]string{"late.go": "late\n"})
-			run(t, tree, "merge", "--quiet", "--no-edit", "main")
-			run(t, w.git.Top, "revert", "--no-edit", "HEAD")
+			mustGit(t, tree, "merge", "--quiet", "--no-edit", "main")
+			mustGit(t, w.git.Top, "revert", "--no-edit", "HEAD")
 			commit(t, tree, map[string]string{"c.go": "c\n"})
 		}, map[string]string{"a.go": "a\n", "late.go": "", "c.go": "c\n"}, 1},
 		{"that, after a rebase", func(t *testing.T, w *Way, tree string) {
 			revert(t, w)
 			commit(t, tree, map[string]string{"c.go": "c\n"})
-			run(t, tree, "rebase", "--quiet", "main")
+			mustGit(t, tree, "rebase", "--quiet", "main")
 		}, map[string]string{"a.go": "", "b.go": "", "c.go": "c\n"}, 1},
 		{"a new start from an older main", func(t *testing.T, w *Way, tree string) {
-			run(t, tree, "reset", "--quiet", "--hard", "main~2")
+			mustGit(t, tree, "reset", "--quiet", "--hard", "main~2")
 			commit(t, tree, map[string]string{"c.go": "c\n"})
 			// A session takes longer than this test, which may write both commits within a second.
-			run(t, tree, "commit", "--quiet", "--amend", "--no-edit", "--date", "2001-01-01T00:00:00")
+			mustGit(t, tree, "commit", "--quiet", "--amend", "--no-edit", "--date", "2001-01-01T00:00:00")
 		}, map[string]string{"a.go": "a\n", "b.go": "b\n", "c.go": "c\n", "other.go": "other\n"}, 1},
 		{"a merge that resolved a conflict", func(t *testing.T, w *Way, tree string) {
 			commit(t, w.git.Top, map[string]string{"a.go": "a of main\n"})
 			commit(t, tree, map[string]string{"a.go": "a of the session\n"})
 
-			if _, err := runGit(t.Context(), tree, "merge", "main"); err == nil {
+			if _, err := tryGit(t.Context(), tree, "merge", "main"); err == nil {
 				t.Fatal("the merge met no conflict")
 			}
 
@@ -92,7 +92,7 @@ func TestLandsWhatIsNew(t *testing.T) {
 			t.Parallel()
 			w, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
 			tree := w.worktree(id).Dir
-			run(t, tree, "reset", "--quiet", "--hard", "main")
+			mustGit(t, tree, "reset", "--quiet", "--hard", "main")
 			commit(t, w.git.Top, map[string]string{"other.go": "other\n"})
 			commit(t, tree, map[string]string{"a.go": "a\n", "b.go": "b\n", "bugs/gone.md": ""})
 
@@ -107,7 +107,7 @@ func TestLandsWhatIsNew(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			head, err := runGit(t.Context(), tree, "rev-parse", "HEAD")
+			head, err := tryGit(t.Context(), tree, "rev-parse", "HEAD")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -127,7 +127,7 @@ func TestLandsWhatIsNew(t *testing.T) {
 				t.Errorf("main got %d commits, want %d (%v)", len(got), c.lands, err)
 			}
 
-			if now, err := runGit(t.Context(), tree, "rev-parse", "HEAD"); err != nil || now != head {
+			if now, err := tryGit(t.Context(), tree, "rev-parse", "HEAD"); err != nil || now != head {
 				t.Errorf("the session's branch moved from %s to %s (%v)", head, now, err)
 			}
 
@@ -148,7 +148,7 @@ func TestLandsWhatWasTakenBack(t *testing.T) {
 	t.Parallel()
 	w, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	tree := w.worktree(id).Dir
-	run(t, tree, "reset", "--quiet", "--hard", "main")
+	mustGit(t, tree, "reset", "--quiet", "--hard", "main")
 	commit(t, tree, fixed)
 	commit(t, tree, map[string]string{"extra.go": "package shop\n"})
 
@@ -156,7 +156,7 @@ func TestLandsWhatWasTakenBack(t *testing.T) {
 		t.Fatalf("the job is %s: %s", j.State, j.Note)
 	}
 
-	run(t, tree, "reset", "--quiet", "--hard", "HEAD^")
+	mustGit(t, tree, "reset", "--quiet", "--hard", "HEAD^")
 	finish(t, w, id, false)
 
 	if _, err := w.git.MainFile(t.Context(), "extra.go"); err == nil {
@@ -179,7 +179,7 @@ func TestTheGateKeepsWhatHolds(t *testing.T) {
 	commit(t, w.git.Top, map[string]string{"same.go": "same\n"})
 
 	const other = "bugs-other"
-	run(t, w.git.Top, "worktree", "add", "--quiet", "-b", "kiln/"+other, w.worktree(other).Dir, "main")
+	mustGit(t, w.git.Top, "worktree", "add", "--quiet", "-b", "kiln/"+other, w.worktree(other).Dir, "main")
 
 	err := w.book.Update(t.Context(), func(b *book.Book) error {
 		b.Add(jobtest.New(t, job.Facts{ID: other, From: "bugs", Item: "other", State: job.Working}))

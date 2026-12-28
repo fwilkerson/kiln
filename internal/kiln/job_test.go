@@ -65,7 +65,7 @@ func TestApprove(t *testing.T) {
 				t.Errorf("main holds %q (%v), want %q", got, err, c.want)
 			}
 
-			left, err := runGit(t.Context(), r.Top, "status", "--porcelain", "--", spec)
+			left, err := tryGit(t.Context(), r.Top, "status", "--porcelain", "--", spec)
 			if err != nil || c.fails == "" && left != "" {
 				t.Errorf("the main checkout is left with %q (%v)", left, err)
 			}
@@ -101,7 +101,7 @@ func TestBuild(t *testing.T) {
 	spec := settings.Specs + "/checkout.md"
 
 	put(t, r.Top, "mine.go", "package mine\n")
-	run(t, r.Top, "add", "mine.go")
+	mustGit(t, r.Top, "add", "mine.go")
 
 	for _, c := range []struct{ text, told string }{
 		{"# Checkout", "KILN_EFFORT=high"},
@@ -199,7 +199,7 @@ func TestDoneKeepsWork(t *testing.T) {
 		t.Error("Done took a job whose worktree holds a deleted report")
 	}
 
-	run(t, r.Tree(id), "commit", "--quiet", "--all", "-m", "docs: delete the report")
+	mustGit(t, r.Tree(id), "commit", "--quiet", "--all", "-m", "docs: delete the report")
 
 	if err := r.Done(t.Context(), id, "gone already"); err == nil {
 		t.Error("Done took a job whose branch holds a commit that main lacks")
@@ -276,12 +276,12 @@ func TestSettleDoesNotWait(t *testing.T) {
 
 // These are for each test here, under a short name.
 var (
-	fixed  = landingtest.Fixed
-	commit = landingtest.Commit
-	jobIn  = landingtest.In
-	put    = landingtest.Put
-	run    = landingtest.Run
-	runGit = landingtest.Git
+	fixed   = landingtest.Fixed
+	commit  = landingtest.Commit
+	jobIn   = landingtest.JobIn
+	put     = landingtest.Put
+	mustGit = landingtest.MustGit
+	tryGit  = landingtest.Git
 )
 
 // said is what a session says last.
@@ -302,7 +302,7 @@ func addPlugin(t *testing.T, top string) {
 // config commits kiln.json to main, which then holds kiln's plugin too.
 func config(t *testing.T, r *Repo, c settings.Config) {
 	t.Helper()
-	landingtest.Config(t, r.Top, c)
+	landingtest.CommitConfig(t, r.Top, c)
 	addPlugin(t, r.Top)
 }
 
@@ -326,10 +326,10 @@ func repoWithJob(t *testing.T) (r *Repo, id string) {
 	return opened(t, landingtest.Project(t)), landingtest.Job
 }
 
-// shop is [landingtest.Shop], where main holds kiln's plugin too.
+// shop is [landingtest.ConfiguredProject], where main holds kiln's plugin too.
 func shop(t *testing.T, c settings.Config, keys string) (r *Repo, id string) {
 	t.Helper()
-	top := landingtest.Shop(t, c, keys)
+	top := landingtest.ConfiguredProject(t, c, keys)
 	addPlugin(t, top)
 
 	return opened(t, top), landingtest.Job

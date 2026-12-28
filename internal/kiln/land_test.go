@@ -22,14 +22,14 @@ import (
 func TestLandingGoesOnAfterAKill(t *testing.T) {
 	t.Parallel()
 	first := filepath.Join(t.TempDir(), "first")
-	// The program is in a group of its own, as mise puts each task. What started it prints for as long as that runs, and
-	// so ends by itself where the test stops too soon.
+	// The program is in a group of its own, as mise puts each task. What started it prints for as long as that runs,
+	// and so ends by itself where the test stops too soon.
 	gate := fmt.Sprintf("if [ -e '%[1]s' ]; then ! kill -0 $(cat '%[1]s'); exit; fi; set -m; sleep 60 & "+
 		"echo $! >'%[1]s.new'; mv '%[1]s.new' '%[1]s'; while kill -0 $!; do echo; sleep 0.01; done", first)
 	r, id := shop(t, settings.Config{Gate: []string{gate}}, "")
 	commit(t, r.Tree(id), fixed)
 
-	work, err := runGit(t.Context(), r.Tree(id), "rev-parse", "HEAD")
+	work, err := tryGit(t.Context(), r.Tree(id), "rev-parse", "HEAD")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestLandingGoesOnAfterAKill(t *testing.T) {
 		t.Errorf("the job is %s with the commits %q (%v): %s", j.State, j.Commits, err, j.Note)
 	}
 
-	if now, err := runGit(t.Context(), r.Tree(id), "rev-parse", "HEAD"); err != nil || now != work {
+	if now, err := tryGit(t.Context(), r.Tree(id), "rev-parse", "HEAD"); err != nil || now != work {
 		t.Errorf("the session's branch is at %s, and it left it at %s (%v)", now, work, err)
 	}
 }

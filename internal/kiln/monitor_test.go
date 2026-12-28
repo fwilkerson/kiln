@@ -123,7 +123,7 @@ func TestLookAfterAKill(t *testing.T) {
 		"a lock of git": func(t *testing.T, r *Repo) {
 			t.Helper()
 
-			dir, err := runGit(t.Context(), r.Tree(".main"), "rev-parse", "--absolute-git-dir")
+			dir, err := tryGit(t.Context(), r.Tree(".main"), "rev-parse", "--absolute-git-dir")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -377,7 +377,7 @@ func TestSinceWaitsForASession(t *testing.T) {
 			t.Parallel()
 			r, id := repoWithJob(t)
 			config(t, r, settings.Config{Gate: []string{"true"}})
-			run(t, r.Top, "branch", "kiln/bugs/taken") // git then has no place for the branch kiln/bugs of a session
+			mustGit(t, r.Top, "branch", "kiln/bugs/taken") // git then has no place for the branch kiln/bugs of a session
 
 			since, err := r.git.MainTip(t.Context())
 			if err != nil {
@@ -402,7 +402,7 @@ func TestSinceWaitsForASession(t *testing.T) {
 			c.m.Name, c.m.Check = "bugs", commits
 
 			for _, subject := range []string{"one", "two"} {
-				run(t, r.Top, "commit", "--quiet", "--allow-empty", "-m", subject)
+				mustGit(t, r.Top, "commit", "--quiet", "--allow-empty", "-m", subject)
 			}
 
 			now, err := r.look(t.Context(), c.m)
@@ -410,7 +410,7 @@ func TestSinceWaitsForASession(t *testing.T) {
 				t.Fatalf("the look ends with %v, and the board shows %s: %s", err, now.What, now.Note)
 			}
 
-			run(t, r.Top, "commit", "--quiet", "--allow-empty", "-m", "three")
+			mustGit(t, r.Top, "commit", "--quiet", "--allow-empty", "-m", "three")
 
 			b, err := r.book.Read()
 			if err != nil {

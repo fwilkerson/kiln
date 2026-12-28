@@ -22,7 +22,7 @@ import (
 // Job is the ID of the job in a [Project]. Its monitor is bugs, and it is for the report bugs/gone.md.
 const Job = "bugs-gone"
 
-// Fixed is what a session does that fixes the bug.
+// Fixed holds the files that a session commits to fix the bug, for [Commit]: it adds page.go and deletes the report.
 var Fixed = map[string]string{"page.go": "package shop\n", "bugs/gone.md": ""}
 
 // Book is the book of a project, where kiln keeps it.
@@ -37,19 +37,20 @@ func Commit(t *testing.T, dir string, files map[string]string) {
 
 	for name, text := range files {
 		if text == "" {
-			Run(t, dir, "rm", "--quiet", name)
+			MustGit(t, dir, "rm", "--quiet", name)
 			continue
 		}
 
 		Put(t, dir, name, text)
-		Run(t, dir, "add", name)
+		MustGit(t, dir, "add", name)
 	}
 
-	Run(t, dir, "commit", "--quiet", "-m", "chore: change files")
+	MustGit(t, dir, "commit", "--quiet", "-m", "chore: change files")
 }
 
-// Config commits kiln.json to main. Main holds no plugin of kiln's.
-func Config(t *testing.T, top string, c settings.Config) {
+// CommitConfig commits c to main as kiln.json. Rounds is 1 if c does not set it. It does not add kiln's plugin, which a
+// test of package kiln has to do itself.
+func CommitConfig(t *testing.T, top string, c settings.Config) {
 	t.Helper()
 
 	c.Rounds = max(c.Rounds, 1)
@@ -60,6 +61,20 @@ func Config(t *testing.T, top string, c settings.Config) {
 	}
 
 	Commit(t, top, map[string]string{settings.File: string(text)})
+}
+
+// ConfiguredProject makes a repository with a job at work on a bug report, as [Project] does. It then commits kiln.json
+// and the monitor bugs to main, so the job's branch is behind main. monitorKeys are more lines for the front matter of
+// that monitor.
+func ConfiguredProject(t *testing.T, c settings.Config, monitorKeys string) (top string) {
+	t.Helper()
+	top = Project(t)
+	CommitConfig(t, top, c)
+
+	monitorKeys = "---\ncheck: git ls-files 'bugs/*.md'\neach: line\n" + monitorKeys
+	Commit(t, top, map[string]string{settings.Monitors + "/bugs.md": monitorKeys + "---\nFix {{found}}.\n"})
+
+	return top
 }
 
 // Git runs git as the developer or a session does.
@@ -81,8 +96,8 @@ func Git(ctx context.Context, dir string, args ...string) (string, error) {
 	return strings.TrimSuffix(string(out), "\n"), nil
 }
 
-// In returns a job of the book, for a test to change.
-func In(t *testing.T, b *book.Book, id string) *job.Job {
+// JobIn returns a job of the book, for a test to change.
+func JobIn(t *testing.T, b *book.Book, id string) *job.Job {
 	t.Helper()
 
 	j, err := b.Job(id)
@@ -93,17 +108,26 @@ func In(t *testing.T, b *book.Book, id string) *job.Job {
 	return j
 }
 
+// MustGit runs [Git], and fails the test if git fails.
+func MustGit(t *testing.T, dir string, args ...string) {
+	t.Helper()
+
+	if _, err := Git(t.Context(), dir, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Project makes a repository with one bug report, and a job of the monitor bugs at work on it. It returns the top
 // folder.
 func Project(t *testing.T) (top string) {
 	t.Helper()
 	top = t.TempDir()
-	Run(t, top, "init", "--quiet", "-b", "main")
-	Run(t, top, "config", "user.name", "Test")
-	Run(t, top, "config", "user.email", "test@example.com")
-	Run(t, top, "config", "commit.gpgsign", "false")
+	MustGit(t, top, "init", "--quiet", "-b", "main")
+	MustGit(t, top, "config", "user.name", "Test")
+	MustGit(t, top, "config", "user.email", "test@example.com")
+	MustGit(t, top, "config", "commit.gpgsign", "false")
 	Commit(t, top, map[string]string{"bugs/gone.md": "# Gone\n"})
-	Run(t, top, "worktree", "add", "--quiet", "-b", "kiln/"+Job, job.Worktree(Job), "main")
+	MustGit(t, top, "worktree", "add", "--quiet", "-b", "kiln/"+Job, job.Worktree(Job), "main")
 
 	repo, err := git.Find(t.Context(), top)
 	if err != nil {
@@ -145,26 +169,4 @@ func Put(t *testing.T, dir, name, text string) {
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// Run runs git, which must do well.
-func Run(t *testing.T, dir string, args ...string) {
-	t.Helper()
-
-	if _, err := Git(t.Context(), dir, args...); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// Shop is [Project] with the settings of a project and of its monitor bugs, which main got after the job started. keys
-// are more settings of that monitor.
-func Shop(t *testing.T, c settings.Config, keys string) (top string) {
-	t.Helper()
-	top = Project(t)
-	Config(t, top, c)
-
-	keys = "---\ncheck: git ls-files 'bugs/*.md'\neach: line\n" + keys
-	Commit(t, top, map[string]string{settings.Monitors + "/bugs.md": keys + "---\nFix {{found}}.\n"})
-
-	return top
 }

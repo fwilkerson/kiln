@@ -38,8 +38,8 @@ func TestOffDuringTick(t *testing.T) {
 		}
 	}
 
-	run(t, r.Top, "add", "--all", settings.Monitors)
-	run(t, r.Top, "commit", "--quiet", "-m", "chore: add monitors")
+	mustGit(t, r.Top, "add", "--all", settings.Monitors)
+	mustGit(t, r.Top, "commit", "--quiet", "-m", "chore: add monitors")
 
 	if err := r.Tick(t.Context()); err != nil {
 		t.Fatal(err)

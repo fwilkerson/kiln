@@ -149,7 +149,7 @@ esac`)
 		t.Errorf("main lacks %q, though the new monitor is gone", now.Lacking)
 	}
 
-	want, err := runGit(t.Context(), r.Top, "log", "-1", "--format=%s", git.Main)
+	want, err := tryGit(t.Context(), r.Top, "log", "-1", "--format=%s", git.Main)
 	if err != nil {
 		t.Fatal(err)
 	}
