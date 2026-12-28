@@ -48,6 +48,17 @@ var (
 	onLoss = fate{ends, stays, stays, stays, stays, ends}
 )
 
+// part says what becomes of a part of a job.
+type part int
+
+const (
+	stays part = iota
+	ends
+	begins
+	closes  // only for a review: it covers what the session did so far, and nothing after that
+	resumes // only for a review: one that closed covers again all that the session does
+)
+
 // fate says what becomes of each part of a job as something happens to it. Each is written without the names of the
 // parts, since Go then builds none that leaves one out.
 type fate struct {
@@ -65,17 +76,6 @@ type first struct {
 	held   *Change // the change with which the job begins to wait
 	unsaid *Unsaid
 }
-
-// part says what becomes of a part of a job.
-type part int
-
-const (
-	stays part = iota
-	ends
-	begins
-	closes  // only for a review: it covers what the session did so far, and nothing after that
-	resumes // only for a review: one that closed covers again all that the session does
-)
 
 // applyFate changes each part of the job as its fate says. Nothing begins again for a job that was dropped.
 func (j *Job) applyFate(f fate, with first) {

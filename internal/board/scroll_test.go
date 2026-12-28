@@ -17,9 +17,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/kiln"
 )
 
-// stalled is a repository that never answers.
-type stalled struct{ Repo }
-
 // TestAGestureReadsOneRowAtATime checks that a gesture over the list starts no read for each row that it passes. The
 // reads would run side by side, and hold up the one that matters.
 func TestAGestureReadsOneRowAtATime(t *testing.T) {
@@ -147,6 +144,9 @@ func TestWheelMovesALine(t *testing.T) {
 		}
 	}
 }
+
+// stalled is a repository that never answers.
+type stalled struct{ Repo }
 
 // Spec implements [Repo].
 func (stalled) Spec(ctx context.Context, _ string) (string, error) {

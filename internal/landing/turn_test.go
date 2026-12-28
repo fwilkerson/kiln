@@ -18,19 +18,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
-// These are for each test here, under a short name.
-var (
-	fixed  = landingtest.Fixed
-	commit = landingtest.Commit
-	jobIn  = landingtest.In
-	put    = landingtest.Put
-	run    = landingtest.Run
-	runGit = landingtest.Git
-)
-
-// said is what a session says last.
-const said = "I fixed it."
-
 // TestFinishAsMainMoves checks that work passes the gate together with what the developer committed to main while the
 // gate ran.
 func TestFinishAsMainMoves(t *testing.T) {
@@ -515,6 +502,19 @@ func TestFinishWaitsForTheDeveloper(t *testing.T) {
 		t.Errorf("the gate ran %d times on one commit", n)
 	}
 }
+
+// These are for each test here, under a short name.
+var (
+	fixed  = landingtest.Fixed
+	commit = landingtest.Commit
+	jobIn  = landingtest.In
+	put    = landingtest.Put
+	run    = landingtest.Run
+	runGit = landingtest.Git
+)
+
+// said is what a session says last.
+const said = "I fixed it."
 
 // finish ends a turn of the job's session, or has the developer accept its work, and leaves its worktree there. The
 // session hears what it is told.

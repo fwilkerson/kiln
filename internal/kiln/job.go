@@ -18,10 +18,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
-// settles is how long a landed job's tab stays open, for whoever is reading it. A job that is just starting has no tab
-// for a moment either.
-const settles = time.Minute
-
 // Accept lands the work of a job that is [job.Ready], and ends the job. The accept is for the change as it was when the
 // job began to wait, also where the session first has to repair the work. It ends once the job comes to another state,
 // or a person says more to the session. seen is the job as the developer saw it.
@@ -257,6 +253,10 @@ func (r *Repo) Source(ctx context.Context, j job.Facts) (string, error) {
 
 // Tree is the job's worktree.
 func (r *Repo) Tree(id string) string { return r.worktree(id).Dir }
+
+// settles is how long a landed job's tab stays open, for whoever is reading it. A job that is just starting has no tab
+// for a moment either.
+const settles = time.Minute
 
 // approve commits a spec as the main checkout holds it, unless main holds that.
 func (r *Repo) approve(ctx context.Context, spec, file string) error {

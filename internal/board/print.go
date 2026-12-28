@@ -14,12 +14,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/kiln"
 )
 
-// most is how many letters a line gives to what is only good to know. All of it is in the event.
-const most = 200
-
-// sentence matches the first sentence of a text on one line.
-var sentence = regexp.MustCompile(`^.*?[.!?](?: |$)`)
-
 // Line is what happened on one line, for an agent that watches jobs to read. What a session asks stands there in full,
 // since whoever answers has to know it.
 func Line(e book.Event) string {
@@ -109,6 +103,12 @@ func Print(out io.Writer, now kiln.Now) {
 		line("wrong: %v", now.Wrong)
 	}
 }
+
+// most is how many letters a line gives to what is only good to know. All of it is in the event.
+const most = 200
+
+// sentence matches the first sentence of a text on one line.
+var sentence = regexp.MustCompile(`^.*?[.!?](?: |$)`)
 
 // first is the first sentence of a report.
 func first(report string) string {

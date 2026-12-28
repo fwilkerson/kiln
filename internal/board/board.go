@@ -30,16 +30,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
-// every is the time between two looks at the repository.
-const every = time.Second
-
-// late is how old what the board shows may be before the board says so. A look takes far less.
-const late = 5 * time.Second
-
-// readTime is the most that a read of one row may take, since the next one waits for it. Rex gives up sooner by itself,
-// and says so.
-const readTime = 30 * time.Second
-
 // Repo is what the board shows and changes. A [kiln.Repo] is one.
 type Repo interface {
 	Now(ctx context.Context) (kiln.Now, error)
@@ -60,6 +50,29 @@ type Repo interface {
 	Run(ctx context.Context, monitor string) (book.Watch, error)
 	Settle(ctx context.Context) error
 }
+
+// Show draws the board until the person quits it.
+func Show(ctx context.Context, repo *kiln.Repo) error {
+	p := tea.NewProgram(newModel(ctx, repo), tea.WithContext(ctx))
+	repo.Waits = func(what string) { p.Send(waits(what)) }
+
+	_, err := p.Run()
+	if errors.Is(err, tea.ErrProgramKilled) && ctx.Err() != nil {
+		return nil
+	}
+
+	return err
+}
+
+// every is the time between two looks at the repository.
+const every = time.Second
+
+// late is how old what the board shows may be before the board says so. A look takes far less.
+const late = 5 * time.Second
+
+// readTime is the most that a read of one row may take, since the next one waits for it. Rex gives up sooner by itself,
+// and says so.
+const readTime = 30 * time.Second
 
 // draft holds words that were not sent to the session of a row.
 type draft struct {
@@ -652,19 +665,6 @@ func (m model) wheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 	}
 
 	return m.scroll(by), nil
-}
-
-// Show draws the board until the person quits it.
-func Show(ctx context.Context, repo *kiln.Repo) error {
-	p := tea.NewProgram(newModel(ctx, repo), tea.WithContext(ctx))
-	repo.Waits = func(what string) { p.Send(waits(what)) }
-
-	_, err := p.Run()
-	if errors.Is(err, tea.ErrProgramKilled) && ctx.Err() != nil {
-		return nil
-	}
-
-	return err
 }
 
 // clock is the time by the clock on the wall. time.Since would otherwise leave out how long the laptop slept.

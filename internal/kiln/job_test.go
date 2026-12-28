@@ -17,22 +17,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
-// These are for each test here, under a short name.
-var (
-	fixed  = landingtest.Fixed
-	commit = landingtest.Commit
-	jobIn  = landingtest.In
-	put    = landingtest.Put
-	run    = landingtest.Run
-	runGit = landingtest.Git
-)
-
-// said is what a session says last.
-const said = "I fixed it."
-
-// aWait is less than the minute for which kiln waits for another git, and more than it needs without a lock.
-const aWait = 15 * time.Second
-
 // TestApprove checks that a spec gets to main as the project's commit hook leaves it, whichever way the hook fixes it.
 // A hook that goes on refusing the spec is the error, in its own words.
 func TestApprove(t *testing.T) {
@@ -289,6 +273,22 @@ func TestSettleDoesNotWait(t *testing.T) {
 		t.Errorf("with the lock gone, the job is still there: %v (%v)", b.Jobs(), err)
 	}
 }
+
+// These are for each test here, under a short name.
+var (
+	fixed  = landingtest.Fixed
+	commit = landingtest.Commit
+	jobIn  = landingtest.In
+	put    = landingtest.Put
+	run    = landingtest.Run
+	runGit = landingtest.Git
+)
+
+// said is what a session says last.
+const said = "I fixed it."
+
+// aWait is less than the minute for which kiln waits for another git, and more than it needs without a lock.
+const aWait = 15 * time.Second
 
 // addPlugin commits a file of kiln's plugin to main, which stands for all of it, unless one is there.
 func addPlugin(t *testing.T, top string) {

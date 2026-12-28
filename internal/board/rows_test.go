@@ -18,14 +18,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
-// shelf is a repository that holds one commit and no specs.
-type shelf struct {
-	Repo
-
-	commit string
-	went   *string // the job whose tab was shown last
-}
-
 // TestDetailsKeepWhatWasPrinted checks that what a program printed is shown line by line, with each character.
 func TestDetailsKeepWhatWasPrinted(t *testing.T) {
 	long := strings.Repeat("word ", 40) + "and the end"
@@ -190,6 +182,14 @@ func TestReturnGoesToATab(t *testing.T) {
 			}
 		})
 	}
+}
+
+// shelf is a repository that holds one commit and no specs.
+type shelf struct {
+	Repo
+
+	commit string
+	went   *string // the job whose tab was shown last
 }
 
 func (s shelf) Commits(context.Context, []string) (string, error) { return s.commit, nil }

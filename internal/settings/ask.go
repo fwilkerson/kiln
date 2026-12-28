@@ -12,9 +12,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/git"
 )
 
-// rulesDirs hold the gate and what sessions are told. So a change there waits for the developer in each project.
-var rulesDirs = []string{".kiln", claude.Folder}
-
 // CheckAsk says which names in Ask are of nothing that main holds, such as a misspelled one. The board asks at each
 // look, so this starts no process.
 func (c Config) CheckAsk(ctx context.Context, main *git.Repo) error {
@@ -94,6 +91,9 @@ func Under(file, name string) bool {
 	file, name = strings.ToLower(file), strings.ToLower(inTop(name))
 	return name == "" || file == name || strings.HasPrefix(file, name+"/")
 }
+
+// rulesDirs hold the gate and what sessions are told. So a change there waits for the developer in each project.
+var rulesDirs = []string{".kiln", claude.Folder}
 
 // follow goes along an absolute path as the system does. It returns the symlinks that it passed, and where it ended,
 // which is "" where symlinks lead in a circle.

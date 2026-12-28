@@ -26,9 +26,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/shell"
 )
 
-// limit bounds one run of a check.
-const limit = time.Hour
-
 // Check runs the check of a monitor in dir, and returns the pieces of work that it found. since is the commit that the
 // check gets as KILN_SINCE, or "".
 func Check(ctx context.Context, m settings.Monitor, dir, since string) ([]string, error) {
@@ -48,6 +45,9 @@ func Check(ctx context.Context, m settings.Monitor, dir, since string) ([]string
 
 	return foundIn(m, out.String()), nil
 }
+
+// limit bounds one run of a check.
+const limit = time.Hour
 
 // foundIn splits what the check of a monitor printed into pieces of work. It leaves out colors, and makes the rest
 // valid UTF-8, which the book can give back as it is.

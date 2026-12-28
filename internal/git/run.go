@@ -16,16 +16,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// lockTime is how long kiln waits for another git. A commit may hold the lock while the project's hooks run.
-const lockTime = time.Minute
-
-// locked finds what git says where another git holds the lock of the index, of a branch or of the settings.
-var locked = regexp.MustCompile(`(\.lock'|could not lock config file .+): File exists`)
-
-// hookVars name the repository of a git hook to all that the hook runs.
-var hookVars = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
-	"GIT_PREFIX"}
-
 // OutsideHook is an environment without what a git hook adds to it. A program that runs git would otherwise act on the
 // repository of the hook, and not on the one it runs in.
 func OutsideHook(env []string) []string {
@@ -74,6 +64,16 @@ func PlainPaths(env []string) []string {
 	return []string{fmt.Sprintf("GIT_CONFIG_COUNT=%d", n+1), fmt.Sprintf("GIT_CONFIG_KEY_%d=core.quotePath", n),
 		fmt.Sprintf("GIT_CONFIG_VALUE_%d=false", n)}
 }
+
+// lockTime is how long kiln waits for another git. A commit may hold the lock while the project's hooks run.
+const lockTime = time.Minute
+
+// locked finds what git says where another git holds the lock of the index, of a branch or of the settings.
+var locked = regexp.MustCompile(`(\.lock'|could not lock config file .+): File exists`)
+
+// hookVars name the repository of a git hook to all that the hook runs.
+var hookVars = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
+	"GIT_PREFIX"}
 
 // command is git with arguments, to run in dir. Once ctx ends, it is asked to end. A git that is killed leaves its lock
 // files behind, and no other git then works there.

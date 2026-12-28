@@ -10,15 +10,22 @@ import (
 	"strings"
 )
 
-// died is the event that a job's tab gives kiln itself, once Claude Code failed there.
-const died = `{"hook_event_name": "Died"}`
+// Kind is what an [Event] is about.
+type Kind int
 
-// notified starts the prompt by which Claude Code tells a session that its background work ended.
-const notified = "<task-notification>"
-
-// taskEnd matches the start of that prompt, which says what ended, and how.
-var taskEnd = regexp.MustCompile(`^` + notified +
-	`\s*<task-id>([^<]+)</task-id>(?s:.*?)<status>([^<]+)</status>`)
+// The kinds of [Event]. Other is one that kiln has no use for.
+const (
+	Other   Kind = iota
+	Started      // the session started, or goes on in a new process or a shorter context
+	Told         // it got words, from a person or from kiln, also as the answer to a question
+	Heard        // it heard that work of its own in the background ended
+	Tries        // it is about to use a skill
+	Used         // it used a tool
+	Stopped      // it ended its turn
+	Failed       // its turn broke off
+	Closed       // a person ended it
+	Died         // Claude Code failed in its tab, or never started there
+)
 
 // Answer is what kiln has to say to an event. At most one of its fields is set.
 type Answer struct {
@@ -55,78 +62,12 @@ type Event struct {
 	Error string
 }
 
-// Kind is what an [Event] is about.
-type Kind int
-
-// The kinds of [Event]. Other is one that kiln has no use for.
-const (
-	Other   Kind = iota
-	Started      // the session started, or goes on in a new process or a shorter context
-	Told         // it got words, from a person or from kiln, also as the answer to a question
-	Heard        // it heard that work of its own in the background ended
-	Tries        // it is about to use a skill
-	Used         // it used a tool
-	Stopped      // it ended its turn
-	Failed       // its turn broke off
-	Closed       // a person ended it
-	Died         // Claude Code failed in its tab, or never started there
-)
-
 // Task is work that a session has in the background, such as a workflow.
 type Task struct {
 	ID    string
 	About string
 	// Command is whether it is a shell command, which may never end by itself.
 	Command bool
-}
-
-// hookEvent holds what kiln reads of an event that Claude Code gives a hook:
-// https://code.claude.com/docs/en/hooks
-type hookEvent struct {
-	Name    string `json:"hook_event_name"`
-	Session string `json:"session_id"`
-	Source  string `json:"source"` // what a session started from: startup, resume, clear, compact or fork
-	Prompt  string `json:"prompt"`
-	Reason  string `json:"reason"`
-	Error   string `json:"error"`
-	Agent   string `json:"agent_id"` // the agent that the event is of, and "" for the session itself
-	Tool    string `json:"tool_name"`
-	Input   struct {
-		Skill string `json:"skill"`
-	} `json:"tool_input"`
-	Result struct {
-		Status     string `json:"status"`
-		Background bool   `json:"background"`
-		Agent      string `json:"agentId"`
-		Resumed    string `json:"resumedAgentId"` // the agent that had ended, and goes on by a message
-		Workflow   string `json:"taskId"`
-		// Answers holds the answer to each part of a question, by that part.
-		Answers map[string]string `json:"answers"`
-	} `json:"tool_response"`
-	Said  string `json:"last_assistant_message"`
-	Tasks []struct {
-		ID     string `json:"id"`
-		Type   string `json:"type"` // a command is of the type shell
-		Status string `json:"status"`
-		About  string `json:"description"`
-	} `json:"background_tasks"`
-}
-
-// hookReply is what a hook answers a Stop event. Block makes the session go on, with Reason as its next message.
-// Message is for the developer.
-type hookReply struct {
-	Decision string `json:"decision,omitempty"`
-	Reason   string `json:"reason,omitempty"`
-	Message  string `json:"systemMessage,omitempty"`
-}
-
-// toolReply is what a hook answers a PreToolUse event to refuse the tool. The session gets Reason as the tool's result.
-type toolReply struct {
-	Output struct {
-		Name     string `json:"hookEventName"`
-		Decision string `json:"permissionDecision"`
-		Reason   string `json:"permissionDecisionReason"`
-	} `json:"hookSpecificOutput"`
 }
 
 // Write gives Claude Code the answer, as the output of its hook. No answer takes none.
@@ -145,15 +86,6 @@ func (a Answer) Write(out io.Writer) error {
 	}
 
 	return nil
-}
-
-// skill is the skill that the event's tool runs, or "" for another tool.
-func (h hookEvent) skill() string {
-	if h.Tool != "Skill" {
-		return ""
-	}
-
-	return strings.TrimPrefix(h.Input.Skill, "/")
 }
 
 // Hear reads an event, in the JSON that Claude Code gives a hook.
@@ -208,4 +140,72 @@ func Hear(in io.Reader) (Event, error) {
 	}
 
 	return e, nil
+}
+
+// died is the event that a job's tab gives kiln itself, once Claude Code failed there.
+const died = `{"hook_event_name": "Died"}`
+
+// notified starts the prompt by which Claude Code tells a session that its background work ended.
+const notified = "<task-notification>"
+
+// taskEnd matches the start of that prompt, which says what ended, and how.
+var taskEnd = regexp.MustCompile(`^` + notified +
+	`\s*<task-id>([^<]+)</task-id>(?s:.*?)<status>([^<]+)</status>`)
+
+// hookEvent holds what kiln reads of an event that Claude Code gives a hook:
+// https://code.claude.com/docs/en/hooks
+type hookEvent struct {
+	Name    string `json:"hook_event_name"`
+	Session string `json:"session_id"`
+	Source  string `json:"source"` // what a session started from: startup, resume, clear, compact or fork
+	Prompt  string `json:"prompt"`
+	Reason  string `json:"reason"`
+	Error   string `json:"error"`
+	Agent   string `json:"agent_id"` // the agent that the event is of, and "" for the session itself
+	Tool    string `json:"tool_name"`
+	Input   struct {
+		Skill string `json:"skill"`
+	} `json:"tool_input"`
+	Result struct {
+		Status     string `json:"status"`
+		Background bool   `json:"background"`
+		Agent      string `json:"agentId"`
+		Resumed    string `json:"resumedAgentId"` // the agent that had ended, and goes on by a message
+		Workflow   string `json:"taskId"`
+		// Answers holds the answer to each part of a question, by that part.
+		Answers map[string]string `json:"answers"`
+	} `json:"tool_response"`
+	Said  string `json:"last_assistant_message"`
+	Tasks []struct {
+		ID     string `json:"id"`
+		Type   string `json:"type"` // a command is of the type shell
+		Status string `json:"status"`
+		About  string `json:"description"`
+	} `json:"background_tasks"`
+}
+
+// hookReply is what a hook answers a Stop event. Block makes the session go on, with Reason as its next message.
+// Message is for the developer.
+type hookReply struct {
+	Decision string `json:"decision,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+	Message  string `json:"systemMessage,omitempty"`
+}
+
+// toolReply is what a hook answers a PreToolUse event to refuse the tool. The session gets Reason as the tool's result.
+type toolReply struct {
+	Output struct {
+		Name     string `json:"hookEventName"`
+		Decision string `json:"permissionDecision"`
+		Reason   string `json:"permissionDecisionReason"`
+	} `json:"hookSpecificOutput"`
+}
+
+// skill is the skill that the event's tool runs, or "" for another tool.
+func (h hookEvent) skill() string {
+	if h.Tool != "Skill" {
+		return ""
+	}
+
+	return strings.TrimPrefix(h.Input.Skill, "/")
 }

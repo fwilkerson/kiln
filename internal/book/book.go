@@ -88,15 +88,6 @@ type Watch struct {
 	Met time.Time `json:"met,omitzero"`
 }
 
-// page is a [Book] as the disk holds it.
-type page struct {
-	Jobs     map[string]*job.Job `json:"jobs"`
-	Monitors map[string]*Watch   `json:"monitors"`
-	On       map[string]bool     `json:"on"`
-	Ticks    bool                `json:"ticks"`
-	Place    string              `json:"place"`
-}
-
 // Add enters a job, in place of any that has its ID.
 func (b *Book) Add(j *job.Job) {
 	id := j.Facts().ID
@@ -172,17 +163,6 @@ func (b *Book) Watch(monitor string) *Watch {
 	}
 
 	return b.monitors[monitor]
-}
-
-// take logs what the changes of a job add to the log.
-func (b *Book) take(j *job.Job) {
-	f := j.Facts()
-
-	for _, l := range j.TakeLines() {
-		e := EventOf(&f, l.What, l.Note)
-		e.At, e.Commits = l.At, l.Commits
-		b.events = append(b.events, e)
-	}
 }
 
 // New is what kiln keeps in a folder, which need not be there yet. waits is told what a call waits for, where another
@@ -273,6 +253,26 @@ func (s *Store) Update(ctx context.Context, change func(*Book) error) error {
 	}
 
 	return os.Rename(s.path("book.json.new"), s.path("book.json"))
+}
+
+// page is a [Book] as the disk holds it.
+type page struct {
+	Jobs     map[string]*job.Job `json:"jobs"`
+	Monitors map[string]*Watch   `json:"monitors"`
+	On       map[string]bool     `json:"on"`
+	Ticks    bool                `json:"ticks"`
+	Place    string              `json:"place"`
+}
+
+// take logs what the changes of a job add to the log.
+func (b *Book) take(j *job.Job) {
+	f := j.Facts()
+
+	for _, l := range j.TakeLines() {
+		e := EventOf(&f, l.What, l.Note)
+		e.At, e.Commits = l.At, l.Commits
+		b.events = append(b.events, e)
+	}
 }
 
 func (s *Store) path(name string) string { return filepath.Join(s.dir, name) }

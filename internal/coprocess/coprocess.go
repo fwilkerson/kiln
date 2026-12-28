@@ -34,14 +34,6 @@ type Program struct {
 	free chan *process
 }
 
-type process struct {
-	cmd    *exec.Cmd
-	in     io.WriteCloser
-	out    io.ReadCloser
-	lines  *bufio.Reader
-	failed bytes.Buffer
-}
-
 // New returns a program that command makes each time it has to start.
 func New(command func() *exec.Cmd) *Program {
 	p := &Program{command: command, free: make(chan *process, 1)}
@@ -91,6 +83,14 @@ func (p *Program) Ask(ctx context.Context, request string) (head string, body []
 			return "", nil, err
 		}
 	}
+}
+
+type process struct {
+	cmd    *exec.Cmd
+	in     io.WriteCloser
+	out    io.ReadCloser
+	lines  *bufio.Reader
+	failed bytes.Buffer
 }
 
 func (p *process) ask(ctx context.Context, request string) (head string, body []byte, err error) {

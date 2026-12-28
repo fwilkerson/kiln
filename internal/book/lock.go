@@ -11,9 +11,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// tickLock is the lock of both [Ticking] and [Looking].
-const tickLock = "tick.lock"
-
 // Act is what a kiln is about to do, and no other may do meanwhile.
 type Act struct {
 	file string
@@ -128,6 +125,9 @@ func Scheduling() Act { return Act{file: "launchd.lock"} }
 
 // Ticking is to do all that is due.
 func Ticking() Act { return Act{tickLock, "kiln tick"} }
+
+// tickLock is the lock of both [Ticking] and [Looking].
+const tickLock = "tick.lock"
 
 func landLock(job string) string { return "land-" + job + ".lock" }
 

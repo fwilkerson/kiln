@@ -13,15 +13,6 @@ import (
 	lua "github.com/yuin/gopher-lua"
 )
 
-// shown is the tab that an app shows.
-const shown = "block:1"
-
-// refuse names what Rex refuses to a test, as "<method> <session> <code>".
-const refuse = "REFUSE"
-
-// sizes names the folder with the size of each tab that got one. All that play rex in a test share it.
-const sizes = "SIZES"
-
 // TestATabGetsTheRoomThereIs checks that a tab which no app shows takes the size that the board has for it. Any other
 // tab stays as it is, and none gets smaller than Rex opens it.
 func TestATabGetsTheRoomThereIs(t *testing.T) {
@@ -133,6 +124,15 @@ func TestTabsOfEverySession(t *testing.T) {
 		}
 	}
 }
+
+// shown is the tab that an app shows.
+const shown = "block:1"
+
+// refuse names what Rex refuses to a test, as "<method> <session> <code>".
+const refuse = "REFUSE"
+
+// sizes names the folder with the size of each tab that got one. All that play rex in a test share it.
+const sizes = "SIZES"
 
 func blocks(t *testing.T, server *Server) ([]string, error) {
 	t.Helper()

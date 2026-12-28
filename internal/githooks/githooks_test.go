@@ -15,12 +15,6 @@ import (
 	"github.com/fwilkerson/kiln/plugin"
 )
 
-// clone is a repository with this one's checks and plugin, and none of its other code.
-type clone struct {
-	dir string
-	env []string
-}
-
 // TestFreshCloneChecksItsCommits checks that all checks pass in a clone and as it commits, and that the commit then says
 // nothing of them. The shell has mise on its PATH, and neither mise's shims nor any tool that mise pins.
 func TestFreshCloneChecksItsCommits(t *testing.T) {
@@ -272,6 +266,12 @@ func TestWhatTheSandboxLacksIsRefused(t *testing.T) {
 	if !holds(types+lint, words) {
 		t.Errorf("the checks miss one of %q:\n%s\n%s", words, types, lint)
 	}
+}
+
+// clone is a repository with this one's checks and plugin, and none of its other code.
+type clone struct {
+	dir string
+	env []string
 }
 
 func (c clone) commit(t *testing.T) (said string, err error) {

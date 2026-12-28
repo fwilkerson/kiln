@@ -21,27 +21,6 @@ import (
 	"github.com/fwilkerson/kiln/plugin"
 )
 
-// pluginDir holds kiln's plugin for Claude Code.
-const pluginDir = claude.Skills + "/kiln"
-
-// stamp holds the version of the kiln that wrote a plugin. kiln's own repository makes the plugin from its source, and
-// so the stamp there is fromSource. A kiln that differs from what main holds there is the older one.
-const (
-	stamp      = pluginDir + "/.version"
-	fromSource = "source"
-)
-
-//go:embed monitors/*.md
-var shipped embed.FS
-
-// firstConfig is the kiln.json that a project starts with. Its gate fails, since what it means that a project works is
-// for the project to say.
-const firstConfig = `{
-  "gate": ["false # name the commands that must pass before work lands"],
-  "review": "/code-review medium"
-}
-`
-
 // Add copies a monitor that kiln ships into the working tree, for the developer to change and commit.
 func (r *Repo) Add(monitor string) (file string, err error) {
 	text, err := shipped.ReadFile("monitors/" + monitor + ".md")
@@ -115,6 +94,51 @@ func (r *Repo) Init() (wrote []string, err error) {
 
 // ToCommit is [git.Repo.ToCommit].
 func (r *Repo) ToCommit(files ...string) string { return r.git.ToCommit(files...) }
+
+// Shipped names the monitors that kiln ships.
+func Shipped() []string {
+	files, err := shipped.ReadDir("monitors")
+	if err != nil {
+		panic(err) // embedded, so it is there
+	}
+
+	var names []string
+	for _, f := range files {
+		names = append(names, strings.TrimSuffix(f.Name(), ".md"))
+	}
+
+	return names
+}
+
+// Version is the tag or the commit that this kiln was built at, as Go stamps a build with it.
+func Version() string {
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
+		return info.Main.Version
+	}
+
+	return "of an unknown version"
+}
+
+// pluginDir holds kiln's plugin for Claude Code.
+const pluginDir = claude.Skills + "/kiln"
+
+// stamp holds the version of the kiln that wrote a plugin. kiln's own repository makes the plugin from its source, and
+// so the stamp there is fromSource. A kiln that differs from what main holds there is the older one.
+const (
+	stamp      = pluginDir + "/.version"
+	fromSource = "source"
+)
+
+//go:embed monitors/*.md
+var shipped embed.FS
+
+// firstConfig is the kiln.json that a project starts with. Its gate fails, since what it means that a project works is
+// for the project to say.
+const firstConfig = `{
+  "gate": ["false # name the commands that must pass before work lands"],
+  "review": "/code-review medium"
+}
+`
 
 // olderThan is whether this kiln is older than the one that wrote a plugin with that stamp.
 func (r *Repo) olderThan(by string) bool {
@@ -212,30 +236,6 @@ func (r *Repo) writePlugin() error {
 	}
 
 	return r.put(stamp, []byte(r.self+"\n"))
-}
-
-// Shipped names the monitors that kiln ships.
-func Shipped() []string {
-	files, err := shipped.ReadDir("monitors")
-	if err != nil {
-		panic(err) // embedded, so it is there
-	}
-
-	var names []string
-	for _, f := range files {
-		names = append(names, strings.TrimSuffix(f.Name(), ".md"))
-	}
-
-	return names
-}
-
-// Version is the tag or the commit that this kiln was built at, as Go stamps a build with it.
-func Version() string {
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
-		return info.Main.Version
-	}
-
-	return "of an unknown version"
 }
 
 // worded is text without all but its ASCII letters and digits, which a formatter leaves alone.

@@ -10,6 +10,37 @@ import (
 // Rule matches a rule, which Claude Code draws across the whole tab. It gets shorter where there is less room.
 var Rule = regexp.MustCompile(`[─▔]{10,}`)
 
+// Mark is what Claude Code puts before the choice of a question that a return would take, and before its input.
+const Mark = "❯"
+
+// Part is the part of a question that a session's screen shows, with its answers and without the keys. It is "" for a
+// screen that shows none.
+func Part(screen string) string {
+	return strings.TrimSpace(keysLine.ReplaceAllString(question(screen), ""))
+}
+
+// SameQuestion is whether two screens of a session ask the same, or both ask nothing. A question has other line breaks
+// and rules once its tab gets another width.
+func SameQuestion(a, b string) bool { return unwrapped(question(a)) == unwrapped(question(b)) }
+
+// Submits is whether a session's screen, without colors, ends with the last step of a question. That step only submits
+// the answers or cancels, so it drops words. The session's status names the question's first part throughout, so only
+// the screen tells.
+func Submits(screen string) bool {
+	at := strings.LastIndex(screen, "1. "+submits)
+	return at >= 0 && submitStep.MatchString(screen[at:])
+}
+
+// Topic is what tells one [Part] of a question from the next. It leaves out the answers, since those change while the
+// developer chooses.
+func Topic(part string) string {
+	if at := firstChoice.FindStringIndex(part); at != nil {
+		part = part[:at[0]]
+	}
+
+	return squeezed(ticked.ReplaceAllString(part, ""))
+}
+
 // ruler matches the line across the whole tab that Claude Code draws above a question, and below it around the input.
 // Rules within a question are indented. inputTop matches the one above the input, which may also hold how many lines
 // are scrolled out of it, and the name of the session. That one stays on the screen below a question too.
@@ -28,9 +59,6 @@ var (
 
 // submits is the choice of a question's last step that sends off the answers.
 const submits = "Submit answers"
-
-// Mark is what Claude Code puts before the choice of a question that a return would take, and before its input.
-const Mark = "❯"
 
 // mark matches a line with a [Mark]. choice matches what stands between that and the text of a numbered answer.
 var (
@@ -74,34 +102,6 @@ func (f field) took(words string, was field) bool {
 	first, _, _ := strings.Cut(strings.TrimSpace(bare(words)), "\n\n")
 
 	return strings.Contains(squeezed(f.text), squeezed(first))
-}
-
-// Part is the part of a question that a session's screen shows, with its answers and without the keys. It is "" for a
-// screen that shows none.
-func Part(screen string) string {
-	return strings.TrimSpace(keysLine.ReplaceAllString(question(screen), ""))
-}
-
-// SameQuestion is whether two screens of a session ask the same, or both ask nothing. A question has other line breaks
-// and rules once its tab gets another width.
-func SameQuestion(a, b string) bool { return unwrapped(question(a)) == unwrapped(question(b)) }
-
-// Submits is whether a session's screen, without colors, ends with the last step of a question. That step only submits
-// the answers or cancels, so it drops words. The session's status names the question's first part throughout, so only
-// the screen tells.
-func Submits(screen string) bool {
-	at := strings.LastIndex(screen, "1. "+submits)
-	return at >= 0 && submitStep.MatchString(screen[at:])
-}
-
-// Topic is what tells one [Part] of a question from the next. It leaves out the answers, since those change while the
-// developer chooses.
-func Topic(part string) string {
-	if at := firstChoice.FindStringIndex(part); at != nil {
-		part = part[:at[0]]
-	}
-
-	return squeezed(ticked.ReplaceAllString(part, ""))
 }
 
 // bare is a screen without colors, and without the spaces that end its lines.

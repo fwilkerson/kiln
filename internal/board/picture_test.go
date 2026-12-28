@@ -19,10 +19,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
-const picture = "../../docs/board.svg"
-
-var update = flag.Bool("update", false, "draw "+picture+" anew")
-
 // TestPictureShowsTheBoard checks that the README's picture is what the board draws today.
 func TestPictureShowsTheBoard(t *testing.T) {
 	want := svg(sample(t).draw())
@@ -38,6 +34,10 @@ func TestPictureShowsTheBoard(t *testing.T) {
 		t.Error("docs/board.svg is not what the board draws: run go test ./internal/board -update, and look at it")
 	}
 }
+
+const picture = "../../docs/board.svg"
+
+var update = flag.Bool("update", false, "draw "+picture+" anew")
 
 func hex(c color.Color) string {
 	r, g, b, _ := c.RGBA()

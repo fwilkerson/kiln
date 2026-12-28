@@ -10,9 +10,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
-// drawn is the most that Claude Code may take to show what a key or a paste did. A test shortens it.
-var drawn = time.Second
-
 // Press presses a key in a session's tab, such as "2" for the second answer to a question. It returns once the tab
 // shows what the key did.
 //
@@ -53,6 +50,9 @@ func Reply(ctx context.Context, server *rex.Server, block, words string, asked r
 func Say(ctx context.Context, server *rex.Server, block, words string) error {
 	return say(ctx, server, block, words, func(rex.Program, string) bool { return true })
 }
+
+// drawn is the most that Claude Code may take to show what a key or a paste did. A test shortens it.
+var drawn = time.Second
 
 // answer presses return on a question, and returns once the tab shows what that did, or soon after.
 func answer(ctx context.Context, server *rex.Server, block string) error {

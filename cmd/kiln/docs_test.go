@@ -21,72 +21,6 @@ import (
 	"github.com/fwilkerson/kiln/plugin"
 )
 
-// fakeRex plays Rex. A tab is a process in the background, and every tab is closed to whoever asks.
-const fakeRex = `#!/bin/sh
-case "$1" in
-do)
-	while read -r what _; do printf '%s 0\n\n' "$what"; done
-	exit ;;
-new) ;;
-*) exit 3 ;;
-esac
-export REX_BLOCK=tab
-while [ "$1" != -- ]; do
-	case "$1" in
-	-c) cd "$2" || exit 1 ;;
-	--env) export "$2" ;;
-	esac
-	shift
-done
-shift
-"$@" >"$OUT/tab.log" 2>&1 </dev/null &
-echo '{"block_ids": ["tab"]}'
-`
-
-// fakeClaude plays Claude Code: it files the bug it is told of, or fixes the one that kiln starts it on.
-var fakeClaude = `#!/bin/sh
-set -e
-case "$1" in
-/kiln:bug*)
-	test -f .claude/skills/kiln/skills/bug/SKILL.md
-	mkdir bugs
-	echo "# ${1#/kiln:bug }" >bugs/last-page.md
-	git add bugs
-	git commit --quiet -m "docs(bugs): report the lost last page"
-	exit ;;
-esac
-case "$KILN_PROMPT" in *bugs/last-page.md*) ;; *) exit 1 ;; esac
-hook() { echo "$1" | "$KILN" hook; }
-hook '` + claudetest.Starts(claudetest.New).In("one").String() + `'
-echo '// Fixed is what the session wrote.
-const Fixed = true' >>page.go
-rm bugs/last-page.md
-git commit --quiet --all -m "fix: keep the last page"
-hook '` + claudetest.Uses("code-review").String() + `'
-hook '` + claudetest.Stops("The last page is there.").String() + `'
-`
-
-// promptClaude plays a session that only notes what it was told. Rex's own hook tells it to rename the Rex session,
-// where it finds a REX_BLOCK.
-const promptClaude = `#!/bin/sh
-printf %s "$KILN_PROMPT${REX_BLOCK:+ rex session rename}" >"$OUT/prompt.new"
-mv "$OUT/prompt.new" "$OUT/prompt"
-`
-
-var (
-	inline      = regexp.MustCompile("`([^`]+)`")
-	setting     = regexp.MustCompile(`^"[A-Za-z]+": .`)
-	frontMatter = regexp.MustCompile(`^[a-z]+: .`)
-)
-
-// snippet is code in a Markdown file.
-type snippet struct {
-	file string
-	line int
-	// lang is the language of a block, and "" for code within a sentence.
-	lang, text string
-}
-
 // TestDocsNameWhatIsReal checks that kiln takes each command and each setting that the docs name.
 func TestDocsNameWhatIsReal(t *testing.T) {
 	var all []snippet
@@ -238,6 +172,72 @@ func TestReadmeMonitorStartsASession(t *testing.T) {
 	if strings.Contains(told, "rex session rename") {
 		t.Error("the session is told to rename the Rex session, which may be the developer's own")
 	}
+}
+
+// fakeRex plays Rex. A tab is a process in the background, and every tab is closed to whoever asks.
+const fakeRex = `#!/bin/sh
+case "$1" in
+do)
+	while read -r what _; do printf '%s 0\n\n' "$what"; done
+	exit ;;
+new) ;;
+*) exit 3 ;;
+esac
+export REX_BLOCK=tab
+while [ "$1" != -- ]; do
+	case "$1" in
+	-c) cd "$2" || exit 1 ;;
+	--env) export "$2" ;;
+	esac
+	shift
+done
+shift
+"$@" >"$OUT/tab.log" 2>&1 </dev/null &
+echo '{"block_ids": ["tab"]}'
+`
+
+// fakeClaude plays Claude Code: it files the bug it is told of, or fixes the one that kiln starts it on.
+var fakeClaude = `#!/bin/sh
+set -e
+case "$1" in
+/kiln:bug*)
+	test -f .claude/skills/kiln/skills/bug/SKILL.md
+	mkdir bugs
+	echo "# ${1#/kiln:bug }" >bugs/last-page.md
+	git add bugs
+	git commit --quiet -m "docs(bugs): report the lost last page"
+	exit ;;
+esac
+case "$KILN_PROMPT" in *bugs/last-page.md*) ;; *) exit 1 ;; esac
+hook() { echo "$1" | "$KILN" hook; }
+hook '` + claudetest.Starts(claudetest.New).In("one").String() + `'
+echo '// Fixed is what the session wrote.
+const Fixed = true' >>page.go
+rm bugs/last-page.md
+git commit --quiet --all -m "fix: keep the last page"
+hook '` + claudetest.Uses("code-review").String() + `'
+hook '` + claudetest.Stops("The last page is there.").String() + `'
+`
+
+// promptClaude plays a session that only notes what it was told. Rex's own hook tells it to rename the Rex session,
+// where it finds a REX_BLOCK.
+const promptClaude = `#!/bin/sh
+printf %s "$KILN_PROMPT${REX_BLOCK:+ rex session rename}" >"$OUT/prompt.new"
+mv "$OUT/prompt.new" "$OUT/prompt"
+`
+
+var (
+	inline      = regexp.MustCompile("`([^`]+)`")
+	setting     = regexp.MustCompile(`^"[A-Za-z]+": .`)
+	frontMatter = regexp.MustCompile(`^[a-z]+: .`)
+)
+
+// snippet is code in a Markdown file.
+type snippet struct {
+	file string
+	line int
+	// lang is the language of a block, and "" for code within a sentence.
+	lang, text string
 }
 
 func (s snippet) String() string { return fmt.Sprintf("%s:%d: %s", s.file, s.line, s.text) }

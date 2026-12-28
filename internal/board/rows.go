@@ -26,6 +26,16 @@ const (
 	past    = "LATELY"
 )
 
+// sheet is a text that belongs to a row.
+type sheet int
+
+// The sheets are what a person can read of work that is ready.
+const (
+	reportSheet sheet = iota
+	diffSheet
+	sourceSheet
+)
+
 // leaf is a sheet that a key opens.
 type leaf struct {
 	is        sheet
@@ -45,16 +55,6 @@ type row struct {
 	spec    string
 	event   *book.Event
 }
-
-// sheet is a text that belongs to a row.
-type sheet int
-
-// The sheets are what a person can read of work that is ready.
-const (
-	reportSheet sheet = iota
-	diffSheet
-	sourceSheet
-)
 
 // answers returns the key that answers a session's question where a person presses key on the board, or "" for none. A
 // question may have several parts, and one that takes several choices has to be confirmed.

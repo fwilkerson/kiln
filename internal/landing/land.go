@@ -18,6 +18,16 @@ import (
 	"github.com/fwilkerson/kiln/internal/shell"
 )
 
+// Reread is what a job's session has to do before main can lose some specs or reports: read what main holds of them.
+func (w *Way) Reread(ctx context.Context, id string, files ...string) (tell string, err error) {
+	j, err := w.book.Job(id)
+	if err != nil {
+		return "", err
+	}
+
+	return reread(w.rebase(ctx, &j, job.Branch(id)), files...), nil
+}
+
 // gateID names the checkout in which kiln has work pass, as an ID names the worktree of a job. Only the kiln that holds
 // the lock for [book.MovingMain] works there. It stays from one gate to the next, with the files that git ignores.
 const gateID = ".gate"
@@ -33,16 +43,6 @@ var errUnread = errors.New("its session has not read what main holds")
 
 // errMoved is why work has to pass once more: main moved while it did.
 var errMoved = errors.New("main moved")
-
-// Reread is what a job's session has to do before main can lose some specs or reports: read what main holds of them.
-func (w *Way) Reread(ctx context.Context, id string, files ...string) (tell string, err error) {
-	j, err := w.book.Job(id)
-	if err != nil {
-		return "", err
-	}
-
-	return reread(w.rebase(ctx, &j, job.Branch(id)), files...), nil
-}
 
 // bring takes the work in a job's Lands to main, if there is any, or finds what keeps it from there. It goes by the
 // book, so it goes on where a kiln was killed. It returns what the session has to do, or "". The caller holds the lock

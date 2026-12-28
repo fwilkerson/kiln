@@ -31,24 +31,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/launchd/internal/limit"
 )
 
-// agentFile runs kiln by a variable, since shells differ in how they quote a path and in what they call an argument.
-const agentFile = `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-	<key>Label</key><string>%s</string>
-	<key>ProgramArguments</key>
-	<array><string>%s</string><string>-lc</string><string>exec "$KILN" %s</string></array>
-	<key>EnvironmentVariables</key><dict><key>KILN</key><string>%s</string></dict>
-	<key>WorkingDirectory</key><string>%s</string>
-	<key>StartInterval</key><integer>%d</integer>
-	<key>RunAtLoad</key><true/>
-	<key>StandardOutPath</key><string>%s</string>
-	<key>StandardErrorPath</key><string>%s</string>
-</dict>
-</plist>
-`
-
 // ErrNotMac is the error where there is no launchd.
 var ErrNotMac = errors.New("only macOS has launchd")
 
@@ -150,6 +132,30 @@ func (j Job) Stop(ctx context.Context) error {
 	return errors.Join(failed...)
 }
 
+func (n *NotBegun) Error() string {
+	return fmt.Sprintf("launchd took the job, but it did not begin: %v. It printed: %s", n.Err, n.Printed)
+}
+
+func (n *NotBegun) Unwrap() error { return n.Err }
+
+// agentFile runs kiln by a variable, since shells differ in how they quote a path and in what they call an argument.
+const agentFile = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key><string>%s</string>
+	<key>ProgramArguments</key>
+	<array><string>%s</string><string>-lc</string><string>exec "$KILN" %s</string></array>
+	<key>EnvironmentVariables</key><dict><key>KILN</key><string>%s</string></dict>
+	<key>WorkingDirectory</key><string>%s</string>
+	<key>StartInterval</key><integer>%d</integer>
+	<key>RunAtLoad</key><true/>
+	<key>StandardOutPath</key><string>%s</string>
+	<key>StandardErrorPath</key><string>%s</string>
+</dict>
+</plist>
+`
+
 // file is where launchd looks for the job at each login.
 func (j Job) file() (string, error) {
 	if runtime.GOOS != "darwin" {
@@ -219,12 +225,6 @@ func (j Job) wait(ctx context.Context, began func() (bool, error)) error {
 		}
 	}
 }
-
-func (n *NotBegun) Error() string {
-	return fmt.Sprintf("launchd took the job, but it did not begin: %v. It printed: %s", n.Err, n.Printed)
-}
-
-func (n *NotBegun) Unwrap() error { return n.Err }
 
 // domain is where launchd keeps the jobs of this user.
 func domain() string { return fmt.Sprintf("gui/%d", os.Getuid()) }

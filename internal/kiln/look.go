@@ -26,9 +26,6 @@ const (
 	steady = 5 * time.Second
 )
 
-// kilns are the places of all that kiln reads from main.
-var kilns = []string{settings.File, settings.Monitors, settings.Specs, agents, pluginDir}
-
 // JobNow is a job with what its tab says at the moment.
 type JobNow struct {
 	job.Facts
@@ -129,33 +126,6 @@ func (j JobNow) Says() (words string, live bool) {
 // Waits is whether the job waits for the developer.
 func (j JobNow) Waits() bool { return j.Needs() != "" }
 
-// opens is whether the job has no tab since one is about to open, or did after Rex was asked. A kiln that was killed
-// there never opens it.
-func (j JobNow) opens() bool {
-	limit := steady
-	if j.Block == "" {
-		limit = settles
-	}
-
-	return !j.Open && time.Since(j.Changed) < limit
-}
-
-// still is the job's Still. alone is whether no kiln looks by itself.
-func (j JobNow) still(alone func() bool) bool {
-	switch {
-	case j.State != job.Working || j.opens():
-		return false
-	case !j.Open:
-		return alone()
-	case len(j.Live.Steps) > 0:
-		return false // it has ended its own turn, and a workflow of its own is at work
-	}
-
-	// A job that was just put back to work has a session that is yet to hear so.
-	return slices.Contains([]string{rex.Idle, rex.Done, rex.Failed}, j.Live.State) &&
-		min(time.Since(j.Live.Since), time.Since(j.Changed)) >= steady
-}
-
 // Commits describes commits: the message of each, and the files it changed.
 func (r *Repo) Commits(ctx context.Context, commits []string) (string, error) {
 	return r.git.Describe(ctx, commits)
@@ -227,6 +197,42 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 // Spec returns a spec as main holds it.
 func (r *Repo) Spec(ctx context.Context, name string) (string, error) {
 	return r.git.MainFile(ctx, path.Join(settings.Specs, name+".md"))
+}
+
+// Says is one line on what the session does or asks, as its program says it.
+func (t TabNow) Says() string { return doing(t.Live) }
+
+// Waits is whether the session waits for the developer.
+func (t TabNow) Waits() bool { return t.Live.State == rex.Blocked }
+
+// kilns are the places of all that kiln reads from main.
+var kilns = []string{settings.File, settings.Monitors, settings.Specs, agents, pluginDir}
+
+// opens is whether the job has no tab since one is about to open, or did after Rex was asked. A kiln that was killed
+// there never opens it.
+func (j JobNow) opens() bool {
+	limit := steady
+	if j.Block == "" {
+		limit = settles
+	}
+
+	return !j.Open && time.Since(j.Changed) < limit
+}
+
+// still is the job's Still. alone is whether no kiln looks by itself.
+func (j JobNow) still(alone func() bool) bool {
+	switch {
+	case j.State != job.Working || j.opens():
+		return false
+	case !j.Open:
+		return alone()
+	case len(j.Live.Steps) > 0:
+		return false // it has ended its own turn, and a workflow of its own is at work
+	}
+
+	// A job that was just put back to work has a session that is yet to hear so.
+	return slices.Contains([]string{rex.Idle, rex.Done, rex.Failed}, j.Live.State) &&
+		min(time.Since(j.Live.Since), time.Since(j.Changed)) >= steady
 }
 
 // filesMainLacks names each file of kiln's that the main checkout changed, where main does not have that change. The
@@ -319,12 +325,6 @@ func (r *Repo) waiting(ctx context.Context, b *book.Book) ([]string, error) {
 
 	return names, err
 }
-
-// Says is one line on what the session does or asks, as its program says it.
-func (t TabNow) Says() string { return doing(t.Live) }
-
-// Waits is whether the session waits for the developer.
-func (t TabNow) Waits() bool { return t.Live.State == rex.Blocked }
 
 // doing is one line on what a session does, or on what it asks.
 func doing(s rex.Status) string {

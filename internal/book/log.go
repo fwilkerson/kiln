@@ -40,14 +40,6 @@ type Event struct {
 	Seconds float64 `json:"seconds,omitempty"`
 }
 
-// journal is what [Store.Log] has read of the log so far.
-type journal struct {
-	sync.Mutex
-
-	events []Event
-	read   int64 // bytes
-}
-
 // Log returns what happened, the oldest first. The file grows for as long as the project does, and each line in it
 // stays as it is. So Log reads only those that are new since its last call.
 func (s *Store) Log() ([]Event, error) {
@@ -83,28 +75,6 @@ func (s *Store) Log() ([]Event, error) {
 			log.events = append(log.events, e)
 		}
 	}
-}
-
-func (s *Store) write(events []Event) error {
-	var lines []byte
-
-	for _, e := range events {
-		line, err := json.Marshal(e)
-		if err != nil {
-			return err
-		}
-
-		lines = append(append(lines, line...), '\n')
-	}
-
-	f, err := os.OpenFile(s.path("log.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-
-	_, err = f.Write(lines)
-
-	return errors.Join(err, f.Close())
 }
 
 // End is how the last job with an ID ended, going by what happened since a time. It is false where none ended since.
@@ -158,4 +128,34 @@ func Since(log []Event, at time.Time) []Event {
 	}
 
 	return log[first:]
+}
+
+// journal is what [Store.Log] has read of the log so far.
+type journal struct {
+	sync.Mutex
+
+	events []Event
+	read   int64 // bytes
+}
+
+func (s *Store) write(events []Event) error {
+	var lines []byte
+
+	for _, e := range events {
+		line, err := json.Marshal(e)
+		if err != nil {
+			return err
+		}
+
+		lines = append(append(lines, line...), '\n')
+	}
+
+	f, err := os.OpenFile(s.path("log.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+
+	_, err = f.Write(lines)
+
+	return errors.Join(err, f.Close())
 }

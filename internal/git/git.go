@@ -40,12 +40,6 @@ import (
 // Main names the last commit of main.
 const Main = branches + "main"
 
-// branches starts the full name of each branch.
-const branches = "refs/heads/"
-
-// nameable is stricter than git, whose rules for a branch have more exceptions than anyone recalls.
-var nameable = regexp.MustCompile(`^[\pL\pM\pN_-]+(\.[\pL\pM\pN_-]+)*$`)
-
 // ErrMissing is the error for a file or a commit that is not there.
 var ErrMissing = errors.New("missing")
 
@@ -152,22 +146,6 @@ func (r *Repo) Within(ctx context.Context, commit, of string) bool {
 	return err == nil
 }
 
-// object returns the ID of an object that git knows by a name, and what it holds. A path in a commit goes through the
-// symlinks there. One that leads out of the repository, or nowhere, is missing.
-func (r *Repo) object(ctx context.Context, name string) (id string, body []byte, err error) {
-	head, body, err := r.objects.Ask(ctx, name)
-	if errors.Is(err, coprocess.ErrMissing) {
-		return "", nil, fmt.Errorf("%s: %w", name, ErrMissing)
-	}
-
-	id, _, found := strings.Cut(head, " ")
-	if err == nil && !found { // git says in one word where the path leads instead
-		return "", nil, fmt.Errorf("a symlink there leads out of the repository, or nowhere: %w", ErrMissing)
-	}
-
-	return id, body, err
-}
-
 // Find finds the repository that holds a folder, which may be in one of its worktrees.
 func Find(ctx context.Context, dir string) (*Repo, error) {
 	common, err := commonDir(ctx, dir)
@@ -195,6 +173,28 @@ func ValidateName(name string) error {
 	}
 
 	return nil
+}
+
+// branches starts the full name of each branch.
+const branches = "refs/heads/"
+
+// nameable is stricter than git, whose rules for a branch have more exceptions than anyone recalls.
+var nameable = regexp.MustCompile(`^[\pL\pM\pN_-]+(\.[\pL\pM\pN_-]+)*$`)
+
+// object returns the ID of an object that git knows by a name, and what it holds. A path in a commit goes through the
+// symlinks there. One that leads out of the repository, or nowhere, is missing.
+func (r *Repo) object(ctx context.Context, name string) (id string, body []byte, err error) {
+	head, body, err := r.objects.Ask(ctx, name)
+	if errors.Is(err, coprocess.ErrMissing) {
+		return "", nil, fmt.Errorf("%s: %w", name, ErrMissing)
+	}
+
+	id, _, found := strings.Cut(head, " ")
+	if err == nil && !found { // git says in one word where the path leads instead
+		return "", nil, fmt.Errorf("a symlink there leads out of the repository, or nowhere: %w", ErrMissing)
+	}
+
+	return id, body, err
 }
 
 // commonDir is the .git directory of the repository that holds dir. All worktrees of a repository share it.

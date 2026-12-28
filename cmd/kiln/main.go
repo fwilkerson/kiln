@@ -33,6 +33,25 @@ import (
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+
+	err := run(ctx, ".", os.Args[1:], os.Stdout)
+
+	var end ended
+	switch {
+	case errors.As(err, &end):
+		os.Exit(int(end))
+	case errors.Is(err, errUsage):
+		fmt.Fprintln(os.Stderr, "kiln:", err)
+		os.Exit(2)
+	case err != nil:
+		fmt.Fprintln(os.Stderr, "kiln:", err)
+		os.Exit(1)
+	}
+}
+
 const usage = `kiln builds specs and maintains a codebase, with Claude Code sessions in tabs of Rex.
 
   kiln                    show the board
@@ -139,35 +158,16 @@ var commands = map[string]command{
 	}},
 }
 
-// command runs with the words after its name. least and most bound how many it takes, and most < 0 is no bound.
-type command struct {
-	least, most int
-	run         func(ctx context.Context, r *kiln.Repo, args []string) error
-}
-
 // ended is the status that kiln ends with where a command has said all there is to say.
 type ended int
 
 // landedNothing is what kiln wait ends with where the work did not land.
 const landedNothing ended = 4
 
-func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	defer stop()
-
-	err := run(ctx, ".", os.Args[1:], os.Stdout)
-
-	var end ended
-	switch {
-	case errors.As(err, &end):
-		os.Exit(int(end))
-	case errors.Is(err, errUsage):
-		fmt.Fprintln(os.Stderr, "kiln:", err)
-		os.Exit(2)
-	case err != nil:
-		fmt.Fprintln(os.Stderr, "kiln:", err)
-		os.Exit(1)
-	}
+// command runs with the words after its name. least and most bound how many it takes, and most < 0 is no bound.
+type command struct {
+	least, most int
+	run         func(ctx context.Context, r *kiln.Repo, args []string) error
 }
 
 func (e ended) Error() string { return fmt.Sprintf("it ended with %d", int(e)) }

@@ -16,13 +16,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
-// desk is a board under test, with the calls that reach its sessions.
-type desk struct {
-	model
-
-	calls *[]string
-}
-
 // TestADiffIsReadOnce checks that git does not start each second for a diff that stays open. Once the job changed, the
 // board reads the diff again, since that is what the developer accepts.
 func TestADiffIsReadOnce(t *testing.T) {
@@ -271,6 +264,13 @@ func TestThePastIsReadOnce(t *testing.T) {
 			t.Errorf("after a read that failed: %t, the board reads it again: %t", failed, !failed)
 		}
 	}
+}
+
+// desk is a board under test, with the calls that reach its sessions.
+type desk struct {
+	model
+
+	calls *[]string
 }
 
 func (d *desk) look(tabs ...kiln.TabNow) {

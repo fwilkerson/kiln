@@ -17,9 +17,6 @@ import (
 // Monitors is the folder that holds a file for each [Monitor].
 const Monitors = ".kiln/monitors"
 
-// keys are the settings of a monitor.
-var keys = []string{"check", "every", "between", "each", "sessions", "agent", "ask", "recheck", "review"}
-
 // Monitor looks for work on a schedule, and starts a session on what it finds. It is one file, such as
 // .kiln/monitors/bugs.md:
 //
@@ -67,6 +64,60 @@ type Monitor struct {
 	// stands for what the check found.
 	Prompt string
 }
+
+// ReadMonitor reads one monitor at main's last commit.
+func ReadMonitor(ctx context.Context, main *git.Repo, name string) (Monitor, error) {
+	all, err := ReadMonitors(ctx, main)
+
+	i := slices.IndexFunc(all, func(m Monitor) bool { return m.Name == name })
+	if i < 0 {
+		none := fmt.Errorf("main holds no %s/%s.md, and what is not committed there does not count", Monitors, name)
+		return Monitor{}, cmp.Or(err, none)
+	}
+
+	return all[i], nil
+}
+
+// ReadMonitors reads each monitor at main's last commit. It returns those it can read beside an error for the rest.
+func ReadMonitors(ctx context.Context, main *git.Repo) ([]Monitor, error) {
+	files, err := main.MainFiles(ctx, Monitors)
+	if err != nil {
+		return nil, err
+	}
+
+	var (
+		all []Monitor
+		bad []error
+	)
+
+	for _, file := range files {
+		name, ok := strings.CutSuffix(path.Base(file), ".md")
+		if !ok {
+			continue
+		}
+
+		text, err := main.MainFile(ctx, file)
+		if errors.Is(err, git.ErrMissing) { // a symlink that leads out of the repository, or nowhere
+			bad = append(bad, fmt.Errorf("%s: %w", file, err))
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+
+		m, err := parseMonitor(name, text)
+		if err = cmp.Or(git.ValidateName(name), err); err != nil {
+			bad = append(bad, fmt.Errorf("%s: %w", file, err))
+			continue
+		}
+
+		all = append(all, m)
+	}
+
+	return all, errors.Join(bad...)
+}
+
+// keys are the settings of a monitor.
+var keys = []string{"check", "every", "between", "each", "sessions", "agent", "ask", "recheck", "review"}
 
 func (m *Monitor) set(key, value string) error {
 	var err error
@@ -119,57 +170,6 @@ func (m *Monitor) set(key, value string) error {
 	}
 
 	return nil
-}
-
-// ReadMonitor reads one monitor at main's last commit.
-func ReadMonitor(ctx context.Context, main *git.Repo, name string) (Monitor, error) {
-	all, err := ReadMonitors(ctx, main)
-
-	i := slices.IndexFunc(all, func(m Monitor) bool { return m.Name == name })
-	if i < 0 {
-		none := fmt.Errorf("main holds no %s/%s.md, and what is not committed there does not count", Monitors, name)
-		return Monitor{}, cmp.Or(err, none)
-	}
-
-	return all[i], nil
-}
-
-// ReadMonitors reads each monitor at main's last commit. It returns those it can read beside an error for the rest.
-func ReadMonitors(ctx context.Context, main *git.Repo) ([]Monitor, error) {
-	files, err := main.MainFiles(ctx, Monitors)
-	if err != nil {
-		return nil, err
-	}
-
-	var (
-		all []Monitor
-		bad []error
-	)
-
-	for _, file := range files {
-		name, ok := strings.CutSuffix(path.Base(file), ".md")
-		if !ok {
-			continue
-		}
-
-		text, err := main.MainFile(ctx, file)
-		if errors.Is(err, git.ErrMissing) { // a symlink that leads out of the repository, or nowhere
-			bad = append(bad, fmt.Errorf("%s: %w", file, err))
-			continue
-		} else if err != nil {
-			return nil, err
-		}
-
-		m, err := parseMonitor(name, text)
-		if err = cmp.Or(git.ValidateName(name), err); err != nil {
-			bad = append(bad, fmt.Errorf("%s: %w", file, err))
-			continue
-		}
-
-		all = append(all, m)
-	}
-
-	return all, errors.Join(bad...)
 }
 
 func parseMonitor(name, text string) (Monitor, error) {

@@ -43,12 +43,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
-// tells is how long a kiln may take to tell a session why its work was refused.
-const tells = time.Minute
-
-// toLand is what a session has to do that says there is nothing to land.
-const toLand = "this worktree holds work to land. Commit it, and end your turn"
-
 // Way is the way to main in one repository.
 type Way struct {
 	git  *git.Repo
@@ -261,6 +255,12 @@ func (w *Way) NothingToLand(ctx context.Context, id, why string) (tell string, e
 
 	return tell, err
 }
+
+// tells is how long a kiln may take to tell a session why its work was refused.
+const tells = time.Minute
+
+// toLand is what a session has to do that says there is nothing to land.
+const toLand = "this worktree holds work to land. Commit it, and end your turn"
 
 // worktree is what git does in a job's worktree, or in a checkout of kiln's own.
 func (w *Way) worktree(id string) git.Worktree { return w.git.Worktree(job.Worktree(id)) }

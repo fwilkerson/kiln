@@ -19,11 +19,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/shell"
 )
 
-// report matches the path of a report.
-var report = regexp.MustCompile(`^` + settings.Reports + `/[^/\n]+\.md$`)
-
-var unsafe = regexp.MustCompile(`[^a-z0-9]+`)
-
 // Run has a monitor look for work now, whether it is due or not, and also when it is off. It takes up what the
 // developer dropped too. It returns what it found.
 func (r *Repo) Run(ctx context.Context, monitor string) (book.Watch, error) {
@@ -49,6 +44,11 @@ func (r *Repo) Run(ctx context.Context, monitor string) (book.Watch, error) {
 
 	return r.look(ctx, m)
 }
+
+// report matches the path of a report.
+var report = regexp.MustCompile(`^` + settings.Reports + `/[^/\n]+\.md$`)
+
+var unsafe = regexp.MustCompile(`[^a-z0-9]+`)
 
 // look runs a monitor's check at main's tip, and starts sessions on what it finds. A look that was cut off before it
 // started any never took place, so the next [Repo.Tick] looks again.

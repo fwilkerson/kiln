@@ -12,70 +12,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
 )
 
-// lastStep and part are what Claude Code 2.1.358 shows at the end of a question's tab.
-const (
-	lastStep = `❯ Ask me how many, and which toppings.
-
-────────────────────────────────────────────────────────────────────────────────
-  Ask  Count ✔   Toppings ✔   Submit
-
-  Count:     2
-  Toppings:  basil
-
-  ❯ 1. Submit answers
-    2. Cancel
-
-  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel
-`
-	part = `────────────────────────────────────────────────────────────────────────────────
-  Ask  Count   Toppings   Submit
-
-  How many?
-  ❯ 1. One
-       A single one.
-    2. Two
-       Two of them.
-    3. Type something else
-
-  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel
-`
-	// toppings is a part that takes several choices, with words pasted into it.
-	toppings = `────────────────────────────────────────────────────────────────────────────────
-  Ask  Count ✔   Toppings ✔   Submit
-
-  Which toppings?
-    1. [ ] Basil
-    2. [ ] Onion
-  ❯ 3. [✔] no onions, but
-           garlic
-       Next
-
-  ↑/↓ to navigate · enter to confirm · ctrl+g to edit in Nvim · esc to cancel
-`
-	// allow is a permission where the developer pressed tab, once words were pasted.
-	allow = `────────────────────────────────────────────────────────────────────────────────
- Bash command
-
- touch made.txt
-
- Do you want to proceed?
- ❯ 1. Yes, no
-   2. Yes, and always allow access to shop from this project
-   3. No
-
- esc to cancel
-`
-	// models is what /model shows, while the session says that it is idle.
-	models = `▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-  Select model
-
-    1.  Default (recommended)
-  ❯ 2.  Haiku
-
-  ↑/↓ to navigate · enter to save · esc to cancel
-`
-)
-
 // TestSayLosesNoWords checks that kiln presses return only where that sends the words, and that the developer reads it
 // where it did not. Return would otherwise allow a command, or answer with whatever choice is marked.
 func TestSayLosesNoWords(t *testing.T) {
@@ -198,6 +134,70 @@ func TestUnsaid(t *testing.T) {
 		}
 	}
 }
+
+// lastStep and part are what Claude Code 2.1.358 shows at the end of a question's tab.
+const (
+	lastStep = `❯ Ask me how many, and which toppings.
+
+────────────────────────────────────────────────────────────────────────────────
+  Ask  Count ✔   Toppings ✔   Submit
+
+  Count:     2
+  Toppings:  basil
+
+  ❯ 1. Submit answers
+    2. Cancel
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel
+`
+	part = `────────────────────────────────────────────────────────────────────────────────
+  Ask  Count   Toppings   Submit
+
+  How many?
+  ❯ 1. One
+       A single one.
+    2. Two
+       Two of them.
+    3. Type something else
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel
+`
+	// toppings is a part that takes several choices, with words pasted into it.
+	toppings = `────────────────────────────────────────────────────────────────────────────────
+  Ask  Count ✔   Toppings ✔   Submit
+
+  Which toppings?
+    1. [ ] Basil
+    2. [ ] Onion
+  ❯ 3. [✔] no onions, but
+           garlic
+       Next
+
+  ↑/↓ to navigate · enter to confirm · ctrl+g to edit in Nvim · esc to cancel
+`
+	// allow is a permission where the developer pressed tab, once words were pasted.
+	allow = `────────────────────────────────────────────────────────────────────────────────
+ Bash command
+
+ touch made.txt
+
+ Do you want to proceed?
+ ❯ 1. Yes, no
+   2. Yes, and always allow access to shop from this project
+   3. No
+
+ esc to cancel
+`
+	// models is what /model shows, while the session says that it is idle.
+	models = `▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Select model
+
+    1.  Default (recommended)
+  ❯ 2.  Haiku
+
+  ↑/↓ to navigate · enter to save · esc to cancel
+`
+)
 
 func put(t *testing.T, dir, name, text string) {
 	t.Helper()

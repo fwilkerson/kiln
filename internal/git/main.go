@@ -25,14 +25,6 @@ type Refusal struct {
 	Why error
 }
 
-// lacks is what [Repo.MainLacks] found last, and what [Repo.stands] was then.
-type lacks struct {
-	sync.Mutex
-
-	at    string
-	files []string
-}
-
 // CommitFile commits a file to main as the main checkout holds it, unless main holds that. It commits nothing else that
 // is staged. Where another branch is checked out, it fails with [ErrOffMain].
 //
@@ -176,6 +168,14 @@ func (r *Repo) MoveMain(ctx context.Context, head string) (moved bool, refused *
 	}
 
 	return false, &Refusal{Dir: dir, Why: failed}, nil
+}
+
+// lacks is what [Repo.MainLacks] found last, and what [Repo.stands] was then.
+type lacks struct {
+	sync.Mutex
+
+	at    string
+	files []string
 }
 
 // compare asks git for what [Repo.MainLacks] returns.

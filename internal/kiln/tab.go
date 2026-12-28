@@ -14,13 +14,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
-const (
-	// goesOn is how long a session may take to tell kiln of words that it got.
-	goesOn = 5 * time.Second
-	// starts is goesOn for a session that has to start first.
-	starts = 20 * time.Second
-)
-
 // Focus shows the tab of a job, and opens it again if it was closed. id may be a session's tab too.
 func (r *Repo) Focus(ctx context.Context, id string) error {
 	if rex.IsBlock(id) {
@@ -82,6 +75,13 @@ func (r *Repo) Screen(ctx context.Context, block string, columns, rows int) (str
 	_ = r.rex.Fit(ctx, block, columns, rows) // without the room, the tab can still be read
 	return r.rex.Screen(ctx, block)
 }
+
+const (
+	// goesOn is how long a session may take to tell kiln of words that it got.
+	goesOn = 5 * time.Second
+	// starts is goesOn for a session that has to start first.
+	starts = 20 * time.Second
+)
 
 // open opens a tab for a job, and starts its session there or goes on with it. Another kiln may have opened it since
 // the caller looked. Then the session there gets the words.

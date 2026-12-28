@@ -9,9 +9,6 @@ import (
 	"unicode/utf8"
 )
 
-// wholeModules has git tell of each submodule that moved, also where .gitmodules has it ignore that.
-const wholeModules = "--ignore-submodules=none"
-
 // Changed names the files that differ between two commits, at or below some paths, or all. One that has another name by
 // now counts as two.
 func (r *Repo) Changed(ctx context.Context, from, to string, paths ...string) ([]string, error) {
@@ -132,6 +129,9 @@ func (r *Repo) Versions(ctx context.Context, commit string, paths ...string) (ma
 
 	return is, err
 }
+
+// wholeModules has git tell of each submodule that moved, also where .gitmodules has it ignore that.
+const wholeModules = "--ignore-submodules=none"
 
 // blob is the ID in a version, which is a mode, a kind and that. It is "" where the version is "".
 func blob(version string) string { return version[strings.LastIndex(version, " ")+1:] }

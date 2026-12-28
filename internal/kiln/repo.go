@@ -61,9 +61,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
-// agents holds the developer's own agents.
-const agents = claude.Agents
-
 // Repo is a git repository that kiln works in.
 type Repo struct {
 	// Top is the top directory of the repository's main checkout.
@@ -87,39 +84,6 @@ type Repo struct {
 func (r *Repo) Monitors(ctx context.Context) ([]settings.Monitor, error) {
 	return settings.ReadMonitors(ctx, r.git)
 }
-
-// configToWork is what .kiln/kiln.json holds at main's tip. Unlike [settings.ReadConfig], it fails too where main lacks
-// kiln's plugin, since a session's worktree holds only what main does, and no session works without the plugin.
-func (r *Repo) configToWork(ctx context.Context) (settings.Config, error) {
-	c, err := settings.ReadConfig(ctx, r.git)
-	if err != nil {
-		return settings.Config{}, err
-	}
-
-	if there, err := r.git.MainHolds(ctx, pluginDir); err != nil {
-		return settings.Config{}, err
-	} else if !there {
-		return settings.Config{}, fmt.Errorf("main holds no %s. Run kiln init, and commit it on main: %s", pluginDir,
-			r.ToCommit(pluginDir))
-	}
-
-	return c, nil
-}
-
-// effort is what an agent's file at main's tip sets, or "" for the developer's own.
-func (r *Repo) effort(ctx context.Context, agent string) string {
-	file := agents + "/" + agent + ".md"
-	if name, ours := strings.CutPrefix(agent, "kiln:"); ours {
-		file = pluginDir + "/agents/" + name + ".md"
-	}
-
-	text, _ := r.git.MainFile(ctx, file) // the agent may be the developer's own, or a plugin's
-
-	return claude.Effort(text)
-}
-
-// name is the repository's name.
-func (r *Repo) name() string { return filepath.Base(r.Top) }
 
 // Find finds the repository that holds dir, which may be in one of its worktrees. kiln may not be able to work there,
 // which only [Repo.Off] does without.
@@ -162,3 +126,39 @@ func Open(ctx context.Context, dir string) (*Repo, error) {
 
 	return r, r.book.Make()
 }
+
+// agents holds the developer's own agents.
+const agents = claude.Agents
+
+// configToWork is what .kiln/kiln.json holds at main's tip. Unlike [settings.ReadConfig], it fails too where main lacks
+// kiln's plugin, since a session's worktree holds only what main does, and no session works without the plugin.
+func (r *Repo) configToWork(ctx context.Context) (settings.Config, error) {
+	c, err := settings.ReadConfig(ctx, r.git)
+	if err != nil {
+		return settings.Config{}, err
+	}
+
+	if there, err := r.git.MainHolds(ctx, pluginDir); err != nil {
+		return settings.Config{}, err
+	} else if !there {
+		return settings.Config{}, fmt.Errorf("main holds no %s. Run kiln init, and commit it on main: %s", pluginDir,
+			r.ToCommit(pluginDir))
+	}
+
+	return c, nil
+}
+
+// effort is what an agent's file at main's tip sets, or "" for the developer's own.
+func (r *Repo) effort(ctx context.Context, agent string) string {
+	file := agents + "/" + agent + ".md"
+	if name, ours := strings.CutPrefix(agent, "kiln:"); ours {
+		file = pluginDir + "/agents/" + name + ".md"
+	}
+
+	text, _ := r.git.MainFile(ctx, file) // the agent may be the developer's own, or a plugin's
+
+	return claude.Effort(text)
+}
+
+// name is the repository's name.
+func (r *Repo) name() string { return filepath.Base(r.Top) }

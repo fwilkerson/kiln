@@ -5,9 +5,6 @@ import (
 	"strings"
 )
 
-// ticks matches the backticks that begin and end code in Markdown.
-var ticks = regexp.MustCompile("`+")
-
 // Fence quotes text as a block of code in Markdown, whatever the text holds. The note of a job is Markdown, so what a
 // program printed has to stand in quotes there.
 func Fence(language, text string) string {
@@ -50,3 +47,6 @@ func Span(text string) string {
 
 	return mark + text + mark
 }
+
+// ticks matches the backticks that begin and end code in Markdown.
+var ticks = regexp.MustCompile("`+")

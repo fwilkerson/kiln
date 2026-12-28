@@ -15,48 +15,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
-// lookEvery is the time between two looks of [Repo.Wait] and [Repo.Events], as on the board.
-const lookEvery = time.Second
-
-// digits differ from one failure of a check to the next for the same reason, as in a time or the number of a process.
-var digits = regexp.MustCompile(`[0-9]+`)
-
-// eye looks at jobs once and again, for one who waits for news of them.
-type eye struct {
-	repo *Repo
-	// blind is whether the last look could not see into Rex. Jobs at work then say nothing of what they need.
-	blind bool
-	// stalled is whether the last look could not go on with what another kiln left.
-	stalled bool
-	// shown is what the tab of each job that asks showed when it was last read.
-	shown map[string]shown
-}
-
-// news tells what is new since the last look.
-type news struct {
-	all   bool
-	since time.Time
-	begun bool
-	read  int // how many events of the log it has told of, or passed over
-	// broken is the last look of each monitor that is broken.
-	broken map[string]book.Event
-	told   told
-	// landed holds each job whose work landed, until its session gets more to do. It is over already, so its end tells
-	// nothing new.
-	landed map[string]bool
-}
-
-// shown is a part of a question, as a tab showed it at a time. status is what the session said then.
-type shown struct {
-	at     time.Time
-	status rex.Status
-	part   string
-	since  time.Time // since when the tab shows no part, where it shows none
-}
-
-// told is what each job needed when the last line on that came. See [topic].
-type told map[string]string
-
 // Events tells of each job that ends or needs the developer, and of each monitor that broke, until ctx ends. all has it
 // tell of each other step too. It begins with what ended since a time, and with each job that is not over. Then
 // the event's What may be [job.Working]. For a job that needs the developer, it is what [JobNow.Needs] says, and the
@@ -136,6 +94,48 @@ func (r *Repo) Wait(ctx context.Context, id string, tell func(book.Event) error)
 		}
 	}
 }
+
+// lookEvery is the time between two looks of [Repo.Wait] and [Repo.Events], as on the board.
+const lookEvery = time.Second
+
+// digits differ from one failure of a check to the next for the same reason, as in a time or the number of a process.
+var digits = regexp.MustCompile(`[0-9]+`)
+
+// eye looks at jobs once and again, for one who waits for news of them.
+type eye struct {
+	repo *Repo
+	// blind is whether the last look could not see into Rex. Jobs at work then say nothing of what they need.
+	blind bool
+	// stalled is whether the last look could not go on with what another kiln left.
+	stalled bool
+	// shown is what the tab of each job that asks showed when it was last read.
+	shown map[string]shown
+}
+
+// news tells what is new since the last look.
+type news struct {
+	all   bool
+	since time.Time
+	begun bool
+	read  int // how many events of the log it has told of, or passed over
+	// broken is the last look of each monitor that is broken.
+	broken map[string]book.Event
+	told   told
+	// landed holds each job whose work landed, until its session gets more to do. It is over already, so its end tells
+	// nothing new.
+	landed map[string]bool
+}
+
+// shown is a part of a question, as a tab showed it at a time. status is what the session said then.
+type shown struct {
+	at     time.Time
+	status rex.Status
+	part   string
+	since  time.Time // since when the tab shows no part, where it shows none
+}
+
+// told is what each job needed when the last line on that came. See [topic].
+type told map[string]string
 
 func (r *Repo) eye() *eye {
 	return &eye{repo: r, shown: map[string]shown{}}

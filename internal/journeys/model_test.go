@@ -14,6 +14,21 @@ import (
 	"github.com/fwilkerson/kiln/internal/kiln"
 )
 
+// TestScriptsDoWhatKilnTellsThem plays the script of each session without Rex and Claude Code. The gate runs no
+// journey, and a script that kiln has moved on from would fail one though kiln works.
+func TestScriptsDoWhatKilnTellsThem(t *testing.T) {
+	t.Parallel()
+
+	for _, j := range journeys {
+		for _, s := range j.scripts {
+			t.Run(j.name, func(t *testing.T) {
+				t.Parallel()
+				newPlayer(t, s[0].hears).play(s)
+			})
+		}
+	}
+}
+
 // fakeRex stands in for rex. A tab only notes what its session is told, and every tab is closed to whoever asks.
 const fakeRex = `#!/bin/sh
 case "$1" in
@@ -37,21 +52,6 @@ type player struct {
 
 	repo *kiln.Repo
 	job  string
-}
-
-// TestScriptsDoWhatKilnTellsThem plays the script of each session without Rex and Claude Code. The gate runs no
-// journey, and a script that kiln has moved on from would fail one though kiln works.
-func TestScriptsDoWhatKilnTellsThem(t *testing.T) {
-	t.Parallel()
-
-	for _, j := range journeys {
-		for _, s := range j.scripts {
-			t.Run(j.name, func(t *testing.T) {
-				t.Parallel()
-				newPlayer(t, s[0].hears).play(s)
-			})
-		}
-	}
 }
 
 // hook gives kiln an event of the session, and returns the answer.

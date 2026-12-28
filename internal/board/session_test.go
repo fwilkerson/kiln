@@ -17,17 +17,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
-// heard is a repository that notes what the board asks of it.
-type heard struct {
-	Repo
-
-	calls  *[]string
-	saw    *[]string // the text that Reply gets, unless it is nil
-	fails  error     // what Press returns
-	deaf   error     // what Reply returns
-	screen string    // what each session shows
-}
-
 // TestKeysReachASession checks what each key does to a session, and that no key ends one that kiln did not start.
 func TestKeysReachASession(t *testing.T) {
 	question := rex.Status{State: rex.Blocked, Kind: rex.Question, Says: "answer: Which size?"}
@@ -255,6 +244,17 @@ func TestWordsFollowTheKeyBeforeThem(t *testing.T) {
 			t.Errorf("where Press fails with %v, m brings back %q, want %q", c.fails, d.input.Value(), c.input)
 		}
 	}
+}
+
+// heard is a repository that notes what the board asks of it.
+type heard struct {
+	Repo
+
+	calls  *[]string
+	saw    *[]string // the text that Reply gets, unless it is nil
+	fails  error     // what Press returns
+	deaf   error     // what Reply returns
+	screen string    // what each session shows
 }
 
 func (h heard) Focus(_ context.Context, session string) error {

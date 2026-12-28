@@ -43,15 +43,21 @@ const (
 // SaidMore is why accepted work did not land, until the session ends its turn.
 const SaidMore = "you told its session more, so what you accepted did not land"
 
-// worktrees holds the worktree of each job. It lies in the repository, since Claude Code trusts what the developer
-// trusted.
-const worktrees = ".kiln/work"
-
-// reopens is how often kiln goes on with a session whose tab closed before it waits for the developer.
-const reopens = 3
-
 // ErrDropped is why nothing comes of what is asked of a job, or by its session, until kiln has taken it away.
 var ErrDropped = errors.New("the job was dropped, and kiln is taking it away")
+
+// State is where a job stands.
+type State string
+
+const (
+	Working State = "working" // its session is at work
+	Asks    State = "asks"    // its session ended its turn with nothing to land, so it told the developer something
+	Stuck   State = "stuck"   // kiln cannot go on with it, such as after it refused its work too often
+	Ready   State = "ready"   // its work passed, and lands once the developer accepts it
+	Landed  State = "landed"  // its work is on main
+	Done    State = "done"    // its session found nothing to land, and said why
+	Dropped State = "dropped" // the developer dropped it, and kiln takes it away. It never comes to another state
+)
 
 // Job is one piece of work. Only the methods here change it, each as something happens to the job. The caller says so
 // while nobody else can change the job. So words that a person says just as a turn or a landing ends come before that
@@ -70,19 +76,6 @@ type Line struct {
 	// Commits are all that the job landed so far, where the line is on a state.
 	Commits []string
 }
-
-// State is where a job stands.
-type State string
-
-const (
-	Working State = "working" // its session is at work
-	Asks    State = "asks"    // its session ended its turn with nothing to land, so it told the developer something
-	Stuck   State = "stuck"   // kiln cannot go on with it, such as after it refused its work too often
-	Ready   State = "ready"   // its work passed, and lands once the developer accepts it
-	Landed  State = "landed"  // its work is on main
-	Done    State = "done"    // its session found nothing to land, and said why
-	Dropped State = "dropped" // the developer dropped it, and kiln takes it away. It never comes to another state
-)
 
 // New is a job whose tab is about to open. read holds what main has of each spec and report.
 func New(t Task, read map[string]string) *Job {
@@ -454,6 +447,20 @@ func (j *Job) WordsArrived() {
 	}
 }
 
+// Branch is the full name of a job's branch, which no tag can stand in for.
+func Branch(id string) string { return "refs/heads/kiln/" + id }
+
+// Worktree is the folder of a job's worktree, from the top of the repository. A checkout of kiln's own lies beside them
+// under a name that no job has, such as .gate.
+func Worktree(id string) string { return worktrees + "/" + id }
+
+// worktrees holds the worktree of each job. It lies in the repository, since Claude Code trusts what the developer
+// trusted.
+const worktrees = ".kiln/work"
+
+// reopens is how often kiln goes on with a session whose tab closed before it waits for the developer.
+const reopens = 3
+
 // got notes what main got of the job by one landing.
 func (j *Job) got(m OnMain) {
 	was := j.is.OnMain
@@ -498,10 +505,3 @@ func (j *Job) wake() {
 		j.to(Working, "", "")
 	}
 }
-
-// Branch is the full name of a job's branch, which no tag can stand in for.
-func Branch(id string) string { return "refs/heads/kiln/" + id }
-
-// Worktree is the folder of a job's worktree, from the top of the repository. A checkout of kiln's own lies beside them
-// under a name that no job has, such as .gate.
-func Worktree(id string) string { return worktrees + "/" + id }

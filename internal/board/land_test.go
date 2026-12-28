@@ -27,58 +27,6 @@ import (
 	"github.com/fwilkerson/kiln/plugin"
 )
 
-// playRex stands in for rex. Each tab has a folder, which holds open while the tab is. It holds works while the tab's
-// session does, what stands in its input, and what it was told last. Nothing can be sent there while it holds deaf.
-var playRex = `#!/bin/sh
-cd "$(dirname "$0")" || exit 1
-all() {
-	sep=[
-	for tab in block:*; do
-		[ -e "$tab/open" ] || continue
-		state=idle
-		[ ! -e "$tab/works" ] || state=working
-		printf '%s{"block": "%s", "records": [{"app": "` + claude.App + `", "state": "%s"}]}' "$sep" "$tab" "$state"
-		sep=,
-	done
-	[ "$sep" = [ ] || echo ]
-}
-screen() { printf 'the screen of the session
-` + claudetest.Input("%s") + `' "$(cat "$1/input" 2>/dev/null)"; }
-clear() { echo false; }
-fit() { echo false; }
-case "$1" in
-new) mkdir -p "block:$2"; : >"block:$2/open"; : >"block:$2/works"; echo "{\"block_ids\": [\"block:$2\"]}" ;;
-block) rm -f "$5/open" ;;
-do)
-	while read -r what id; do
-		text=$("$what" "$id")
-		printf '%s %d\n%s\n' "$what" "$(printf %s "$text" | wc -c)" "$text"
-	done ;;
-session) [ -e "$3/open" ] || exit 3; echo '{}' ;;
-send) [ ! -e "$3/deaf" ] || exit 1; printf %s "$6" | tr -d '\033' | sed 's/\[20[01]~//g' >"$3/input" ;;
-send-key) mv "$3/input" "$3/told"; : >"$3/works" ;;
-esac
-`
-
-// theBug and theSpec are what the jobs of a [shop] are for.
-const (
-	theBug  = "bugs/lost-page.md"
-	theSpec = ".kiln/specs/checkout.md"
-)
-
-// rexDir holds the stand-in for rex. One serves all tests, so that they run side by side.
-var rexDir string
-
-// shop is a project with a job, its session, and the board of its developer.
-type shop struct {
-	*testing.T
-	model
-
-	repo *kiln.Repo
-	job  string
-	tab  string // the folder of its session's tab, as playRex keeps it
-}
-
 // TestABuildThatBuiltNothingWaits checks that a build whose commits come to no more than words in a spec or a report
 // waits for the developer. Its spec stays on main and its tab open, until there is something to land.
 func TestABuildThatBuiltNothingWaits(t *testing.T) {
@@ -1607,6 +1555,58 @@ func TestWorkWhoseSourceIsGoneWaits(t *testing.T) {
 			t.Error("the work landed, though its spec is gone")
 		}
 	})
+}
+
+// playRex stands in for rex. Each tab has a folder, which holds open while the tab is. It holds works while the tab's
+// session does, what stands in its input, and what it was told last. Nothing can be sent there while it holds deaf.
+var playRex = `#!/bin/sh
+cd "$(dirname "$0")" || exit 1
+all() {
+	sep=[
+	for tab in block:*; do
+		[ -e "$tab/open" ] || continue
+		state=idle
+		[ ! -e "$tab/works" ] || state=working
+		printf '%s{"block": "%s", "records": [{"app": "` + claude.App + `", "state": "%s"}]}' "$sep" "$tab" "$state"
+		sep=,
+	done
+	[ "$sep" = [ ] || echo ]
+}
+screen() { printf 'the screen of the session
+` + claudetest.Input("%s") + `' "$(cat "$1/input" 2>/dev/null)"; }
+clear() { echo false; }
+fit() { echo false; }
+case "$1" in
+new) mkdir -p "block:$2"; : >"block:$2/open"; : >"block:$2/works"; echo "{\"block_ids\": [\"block:$2\"]}" ;;
+block) rm -f "$5/open" ;;
+do)
+	while read -r what id; do
+		text=$("$what" "$id")
+		printf '%s %d\n%s\n' "$what" "$(printf %s "$text" | wc -c)" "$text"
+	done ;;
+session) [ -e "$3/open" ] || exit 3; echo '{}' ;;
+send) [ ! -e "$3/deaf" ] || exit 1; printf %s "$6" | tr -d '\033' | sed 's/\[20[01]~//g' >"$3/input" ;;
+send-key) mv "$3/input" "$3/told"; : >"$3/works" ;;
+esac
+`
+
+// theBug and theSpec are what the jobs of a [shop] are for.
+const (
+	theBug  = "bugs/lost-page.md"
+	theSpec = ".kiln/specs/checkout.md"
+)
+
+// rexDir holds the stand-in for rex. One serves all tests, so that they run side by side.
+var rexDir string
+
+// shop is a project with a job, its session, and the board of its developer.
+type shop struct {
+	*testing.T
+	model
+
+	repo *kiln.Repo
+	job  string
+	tab  string // the folder of its session's tab, as playRex keeps it
 }
 
 // accept does what kiln accept does.

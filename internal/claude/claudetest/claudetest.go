@@ -50,13 +50,6 @@ func (e Event) String() string {
 	return string(text)
 }
 
-func (e Event) with(key string, value any) Event {
-	e = maps.Clone(e)
-	e[key] = value
-
-	return e
-}
-
 // Answered is the event of a session that got answers to what it asked with the AskUserQuestion tool.
 func Answered(answers ...string) Event {
 	all := map[string]string{}
@@ -162,6 +155,13 @@ func Tries(skill string) Event {
 // Uses is the event of a session that used a skill.
 func Uses(skill string) Event {
 	return used("Skill", nil).with("tool_input", map[string]string{"skill": skill})
+}
+
+func (e Event) with(key string, value any) Event {
+	e = maps.Clone(e)
+	e[key] = value
+
+	return e
 }
 
 // used is the event of a session that used a tool.

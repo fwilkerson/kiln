@@ -155,12 +155,6 @@ type Verdict struct {
 	Read map[string]string
 }
 
-// same is whether two changes are the same to the developer. It leaves out Withdrawn, which says nothing of the change:
-// main can lose the spec while the work stays as it is. [Facts.MayLand] looks at that first, before work lands by this.
-func (c Change) same(other Change) bool {
-	return c.Sum == other.Sum && slices.Equal(c.Gone, other.Gone)
-}
-
 // AcceptCovers is what the developer's accept covers from now on, or nil where there is none: the same work with c in
 // it, as it is once kiln put it on a newer main. If main moves again before the work lands, it is compared with c. The
 // caller has asked [Facts.MayLand] about c. This is for kiln's own copy while it lands the work, and the job keeps the
@@ -247,6 +241,12 @@ func (f Facts) OwesReview(asked bool) bool { return asked && !f.Reviewed.open() 
 // Report is why the job stands where it does, for the board and the log. What kiln writes in the session's own tab is
 // only Note, since the tab shows what the session said.
 func (f Facts) Report() string { return strings.TrimSpace(f.Note + "\n\n" + f.Said) }
+
+// same is whether two changes are the same to the developer. It leaves out Withdrawn, which says nothing of the change:
+// main can lose the spec while the work stays as it is. [Facts.MayLand] looks at that first, before work lands by this.
+func (c Change) same(other Change) bool {
+	return c.Sum == other.Sum && slices.Equal(c.Gone, other.Gone)
+}
 
 // clone copies all that the facts point to.
 func (f Facts) clone() Facts {

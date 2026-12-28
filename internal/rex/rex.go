@@ -32,6 +32,238 @@ import (
 	"github.com/fwilkerson/kiln/internal/coprocess"
 )
 
+// ErrGone is the error for a tab that is closed.
+var ErrGone = errors.New("its tab is closed")
+
+// The states a program may report. A program that reported nothing has "".
+const (
+	Idle    = "idle"
+	Working = "working"
+	Blocked = "blocked"
+	Done    = "done"
+	Failed  = "error"
+)
+
+// The kinds of question that a Blocked program asks with numbered answers.
+const (
+	Question   = "question"
+	Permission = "permission"
+)
+
+// Program is what runs in a tab.
+type Program struct {
+	Status
+
+	Block string
+	// Place is the ID of the Rex session that the tab is in.
+	Place string
+	// App names a program that reports its status, such as "claude-code".
+	App string
+	// Dir is the folder that the program works in, or "" where Rex cannot tell.
+	Dir string
+	// Title is what the program calls its tab. Label is what a person called it, and Session the label of the Rex
+	// session it is in. Each may be "".
+	Title, Label, Session string
+}
+
+// Server is Rex's server, asked through one process of rex that keeps running.
+type Server struct{ asked *coprocess.Program }
+
+// Status is what the program in a tab last said of itself.
+type Status struct {
+	State string `json:"state"`
+	// Kind says what a Blocked program waits for: permission, question or auth.
+	Kind string `json:"kind"`
+	// Says is one line on what the program does or asks.
+	Says string `json:"msg"`
+	// Since is when the program said so.
+	Since time.Time `json:"updated_at"`
+	// Steps are what runs within the program, such as a tool call or a workflow.
+	Steps []string `json:"-"`
+}
+
+// Tab is a terminal to open.
+type Tab struct {
+	// Place is the ID of the Rex session to open the tab in. A label would not do, since agents rename sessions.
+	Place string
+	Label string
+	Dir   string
+	// Command runs with sh -c.
+	Command string
+	Env     map[string]string
+}
+
+// NewServer returns the server. The process starts with the first request.
+func NewServer() *Server {
+	return &Server{asked: coprocess.New(func() *exec.Cmd {
+		cmd := exec.Command("rex", "do", "-e", serve)
+		// By REX_BLOCK, Rex would attach it to the session of kiln's own tab, and send it what the tabs there print.
+		cmd.Env = append(os.Environ(), "REX_BLOCK=")
+
+		return cmd
+	})}
+}
+
+// All returns what runs in each tab of each session.
+func (s *Server) All(ctx context.Context) ([]Program, error) {
+	out, err := s.ask(ctx, "all")
+	if err != nil || len(out) == 0 {
+		return nil, err
+	}
+
+	var tabs []struct {
+		Block   string   `json:"block"`
+		Dir     string   `json:"dir"`
+		Label   string   `json:"label"`
+		Place   string   `json:"place"`
+		Session string   `json:"session"`
+		Title   string   `json:"title"`
+		Window  string   `json:"window"`
+		Records []record `json:"records"`
+	}
+	if err := json.Unmarshal(out, &tabs); err != nil {
+		return nil, fmt.Errorf("rex do: %w", err)
+	}
+
+	programs := make([]Program, len(tabs))
+	for i, t := range tabs {
+		p := Program{Block: t.Block, Place: t.Place, Dir: t.Dir, Title: t.Title, Label: t.Label,
+			Session: t.Session}
+		// Rex labels a tab that nobody named by the end of its ID.
+		if end, ok := strings.CutPrefix(t.Label, "Window "); ok && strings.HasSuffix(t.Window, end) {
+			p.Label = ""
+		}
+
+		p.App, p.Status = read(t.Records)
+		programs[i] = p
+	}
+
+	return programs, nil
+}
+
+// Clear ends a Rex session that has no tab left, and reports whether the session is gone. Rex itself keeps a session
+// whose last tab closed.
+func (s *Server) Clear(ctx context.Context, place string) (gone bool, err error) {
+	out, err := s.ask(ctx, "clear "+place)
+	return string(out) == "true", err
+}
+
+// Fit gives a tab room for some columns and rows, and returns once its program had time to draw itself anew. Rex sizes
+// a tab only by the window that shows it, so one that nobody opened stays as it started. Fit makes no tab smaller than
+// that, since a question of Claude Code's may need it. A tab that the Rex app shows keeps its size.
+func (s *Server) Fit(ctx context.Context, block string, columns, rows int) error {
+	out, err := s.ask(ctx, fmt.Sprintf("fit %s %d %d", block, max(columns, startColumns), max(rows, startRows)))
+	if err != nil || string(out) != "true" {
+		return err
+	}
+
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(redrawTime):
+		return nil
+	}
+}
+
+// Screen returns what the tab shows, with its colors as escape sequences.
+func (s *Server) Screen(ctx context.Context, block string) (string, error) {
+	out, err := s.ask(ctx, "screen "+block)
+	if errors.Is(err, coprocess.ErrMissing) {
+		return "", ErrGone
+	}
+
+	return spaced(string(out)), err
+}
+
+// Same is whether both say the same, whenever they did. The steps within the program are left out.
+func (s Status) Same(as Status) bool {
+	return s.State == as.State && s.Kind == as.Kind && s.Says == as.Says
+}
+
+// Close closes a tab, and ends its program. A tab that is closed already is no error.
+func Close(ctx context.Context, block string) error {
+	_, err := run(ctx, "block", "close", "-s", block, block)
+	if errors.Is(err, ErrGone) {
+		return nil
+	}
+
+	return err
+}
+
+// Focus shows the tab to the developer. "rex focus" picks the pane of a split tab, but only on the server, and the Rex
+// app does not follow. The app has to be told as well, which takes its Remote Control setting.
+func Focus(ctx context.Context, block string) error {
+	if _, err := run(ctx, "focus", "-s", block, block); err != nil {
+		return err
+	}
+
+	there, err := session(ctx, block)
+	if err != nil {
+		return err
+	}
+
+	window, err := window(ctx, block)
+	if err != nil {
+		return err
+	}
+
+	_, err = run(ctx, "do", "session.select", "session_id="+there.ID, "window_id="+window)
+	name := cmp.Or(there.Label, there.ID)
+
+	switch {
+	case err == nil:
+		return nil
+	case strings.Contains(err.Error(), "Remote Control"): // Rex has no exit code of its own for this
+		return fmt.Errorf("the tab is in the Rex session %s, and Rex's Remote Control setting is off", name)
+	}
+
+	return fmt.Errorf("the tab is in the Rex session %s: %w", name, err)
+}
+
+// Here reports whether the tab is open, or the Rex session is there. A Rex that does not answer is an error, and no
+// closed tab.
+func Here(ctx context.Context, id string) (bool, error) {
+	_, err := session(ctx, id)
+	if errors.Is(err, ErrGone) {
+		return false, nil
+	}
+
+	return err == nil, err
+}
+
+// IsBlock is whether a word is the ID of a tab.
+func IsBlock(id string) bool { return strings.HasPrefix(id, "block:") }
+
+// Key presses a key in the tab, such as "enter" or "2".
+func Key(ctx context.Context, block, key string) error {
+	_, err := run(ctx, "send-key", "-s", block, "-b", block, key)
+	return err
+}
+
+// New opens a tab in a Rex session of its own, which gets the name. It returns the IDs of both.
+func New(ctx context.Context, name string, tab Tab) (place, block string, err error) {
+	return open(ctx, tab, "new", name, "--window", tab.Label)
+}
+
+// Open opens a tab in the background, and returns its ID.
+func Open(ctx context.Context, tab Tab) (block string, err error) {
+	_, block, err = open(ctx, tab, "run", "-s", tab.Place, "--label", tab.Label, "--focus=false")
+	return block, err
+}
+
+// Paste pastes text into the tab, as the developer would. A program may take a key that is typed, such as a digit, for
+// an answer to what it asks. What is pasted stays text.
+func Paste(ctx context.Context, block, text string) error {
+	_, err := run(ctx, "send", "-s", block, "-b", block, pasteStart+text+pasteEnd)
+	return err
+}
+
+// Text returns all that the tab showed, without colors.
+func Text(ctx context.Context, block string) (string, error) {
+	out, err := run(ctx, "capture", "-s", block, "-b", block, "--trim")
+	return string(out), err
+}
+
 // serve is a script that answers the requests of [Server], as package coprocess has it. Where Rex refuses or does not
 // answer, the script ends with Rex's error, and the next request starts it again.
 const serve = `
@@ -161,24 +393,6 @@ for line in io.lines() do
 end
 `
 
-// ErrGone is the error for a tab that is closed.
-var ErrGone = errors.New("its tab is closed")
-
-// The states a program may report. A program that reported nothing has "".
-const (
-	Idle    = "idle"
-	Working = "working"
-	Blocked = "blocked"
-	Done    = "done"
-	Failed  = "error"
-)
-
-// The kinds of question that a Blocked program asks with numbered answers.
-const (
-	Question   = "question"
-	Permission = "permission"
-)
-
 // notFound is how rex exits for a session or a block that is not there.
 const notFound = 3
 
@@ -208,49 +422,6 @@ const (
 // forward moves the cursor to the right.
 var forward = regexp.MustCompile("\x1b\\[[0-9]*C")
 
-// Program is what runs in a tab.
-type Program struct {
-	Status
-
-	Block string
-	// Place is the ID of the Rex session that the tab is in.
-	Place string
-	// App names a program that reports its status, such as "claude-code".
-	App string
-	// Dir is the folder that the program works in, or "" where Rex cannot tell.
-	Dir string
-	// Title is what the program calls its tab. Label is what a person called it, and Session the label of the Rex
-	// session it is in. Each may be "".
-	Title, Label, Session string
-}
-
-// Server is Rex's server, asked through one process of rex that keeps running.
-type Server struct{ asked *coprocess.Program }
-
-// Status is what the program in a tab last said of itself.
-type Status struct {
-	State string `json:"state"`
-	// Kind says what a Blocked program waits for: permission, question or auth.
-	Kind string `json:"kind"`
-	// Says is one line on what the program does or asks.
-	Says string `json:"msg"`
-	// Since is when the program said so.
-	Since time.Time `json:"updated_at"`
-	// Steps are what runs within the program, such as a tool call or a workflow.
-	Steps []string `json:"-"`
-}
-
-// Tab is a terminal to open.
-type Tab struct {
-	// Place is the ID of the Rex session to open the tab in. A label would not do, since agents rename sessions.
-	Place string
-	Label string
-	Dir   string
-	// Command runs with sh -c.
-	Command string
-	Env     map[string]string
-}
-
 // place is a Rex session. Label is "" for one without a name.
 type place struct {
 	ID    string `json:"session_id"`
@@ -266,88 +437,6 @@ type record struct {
 	Title string `json:"title"`
 }
 
-// NewServer returns the server. The process starts with the first request.
-func NewServer() *Server {
-	return &Server{asked: coprocess.New(func() *exec.Cmd {
-		cmd := exec.Command("rex", "do", "-e", serve)
-		// By REX_BLOCK, Rex would attach it to the session of kiln's own tab, and send it what the tabs there print.
-		cmd.Env = append(os.Environ(), "REX_BLOCK=")
-
-		return cmd
-	})}
-}
-
-// All returns what runs in each tab of each session.
-func (s *Server) All(ctx context.Context) ([]Program, error) {
-	out, err := s.ask(ctx, "all")
-	if err != nil || len(out) == 0 {
-		return nil, err
-	}
-
-	var tabs []struct {
-		Block   string   `json:"block"`
-		Dir     string   `json:"dir"`
-		Label   string   `json:"label"`
-		Place   string   `json:"place"`
-		Session string   `json:"session"`
-		Title   string   `json:"title"`
-		Window  string   `json:"window"`
-		Records []record `json:"records"`
-	}
-	if err := json.Unmarshal(out, &tabs); err != nil {
-		return nil, fmt.Errorf("rex do: %w", err)
-	}
-
-	programs := make([]Program, len(tabs))
-	for i, t := range tabs {
-		p := Program{Block: t.Block, Place: t.Place, Dir: t.Dir, Title: t.Title, Label: t.Label,
-			Session: t.Session}
-		// Rex labels a tab that nobody named by the end of its ID.
-		if end, ok := strings.CutPrefix(t.Label, "Window "); ok && strings.HasSuffix(t.Window, end) {
-			p.Label = ""
-		}
-
-		p.App, p.Status = read(t.Records)
-		programs[i] = p
-	}
-
-	return programs, nil
-}
-
-// Clear ends a Rex session that has no tab left, and reports whether the session is gone. Rex itself keeps a session
-// whose last tab closed.
-func (s *Server) Clear(ctx context.Context, place string) (gone bool, err error) {
-	out, err := s.ask(ctx, "clear "+place)
-	return string(out) == "true", err
-}
-
-// Fit gives a tab room for some columns and rows, and returns once its program had time to draw itself anew. Rex sizes
-// a tab only by the window that shows it, so one that nobody opened stays as it started. Fit makes no tab smaller than
-// that, since a question of Claude Code's may need it. A tab that the Rex app shows keeps its size.
-func (s *Server) Fit(ctx context.Context, block string, columns, rows int) error {
-	out, err := s.ask(ctx, fmt.Sprintf("fit %s %d %d", block, max(columns, startColumns), max(rows, startRows)))
-	if err != nil || string(out) != "true" {
-		return err
-	}
-
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(redrawTime):
-		return nil
-	}
-}
-
-// Screen returns what the tab shows, with its colors as escape sequences.
-func (s *Server) Screen(ctx context.Context, block string) (string, error) {
-	out, err := s.ask(ctx, "screen "+block)
-	if errors.Is(err, coprocess.ErrMissing) {
-		return "", ErrGone
-	}
-
-	return spaced(string(out)), err
-}
-
 func (s *Server) ask(ctx context.Context, request string) (out []byte, err error) {
 	err = within(ctx, answerTime, func(ctx context.Context) error {
 		_, out, err = s.asked.Ask(ctx, request)
@@ -355,95 +444,6 @@ func (s *Server) ask(ctx context.Context, request string) (out []byte, err error
 	})
 
 	return out, err
-}
-
-// Same is whether both say the same, whenever they did. The steps within the program are left out.
-func (s Status) Same(as Status) bool {
-	return s.State == as.State && s.Kind == as.Kind && s.Says == as.Says
-}
-
-// Close closes a tab, and ends its program. A tab that is closed already is no error.
-func Close(ctx context.Context, block string) error {
-	_, err := run(ctx, "block", "close", "-s", block, block)
-	if errors.Is(err, ErrGone) {
-		return nil
-	}
-
-	return err
-}
-
-// Focus shows the tab to the developer. "rex focus" picks the pane of a split tab, but only on the server, and the Rex
-// app does not follow. The app has to be told as well, which takes its Remote Control setting.
-func Focus(ctx context.Context, block string) error {
-	if _, err := run(ctx, "focus", "-s", block, block); err != nil {
-		return err
-	}
-
-	there, err := session(ctx, block)
-	if err != nil {
-		return err
-	}
-
-	window, err := window(ctx, block)
-	if err != nil {
-		return err
-	}
-
-	_, err = run(ctx, "do", "session.select", "session_id="+there.ID, "window_id="+window)
-	name := cmp.Or(there.Label, there.ID)
-
-	switch {
-	case err == nil:
-		return nil
-	case strings.Contains(err.Error(), "Remote Control"): // Rex has no exit code of its own for this
-		return fmt.Errorf("the tab is in the Rex session %s, and Rex's Remote Control setting is off", name)
-	}
-
-	return fmt.Errorf("the tab is in the Rex session %s: %w", name, err)
-}
-
-// Here reports whether the tab is open, or the Rex session is there. A Rex that does not answer is an error, and no
-// closed tab.
-func Here(ctx context.Context, id string) (bool, error) {
-	_, err := session(ctx, id)
-	if errors.Is(err, ErrGone) {
-		return false, nil
-	}
-
-	return err == nil, err
-}
-
-// IsBlock is whether a word is the ID of a tab.
-func IsBlock(id string) bool { return strings.HasPrefix(id, "block:") }
-
-// Key presses a key in the tab, such as "enter" or "2".
-func Key(ctx context.Context, block, key string) error {
-	_, err := run(ctx, "send-key", "-s", block, "-b", block, key)
-	return err
-}
-
-// New opens a tab in a Rex session of its own, which gets the name. It returns the IDs of both.
-func New(ctx context.Context, name string, tab Tab) (place, block string, err error) {
-	return open(ctx, tab, "new", name, "--window", tab.Label)
-}
-
-// Open opens a tab in the background, and returns its ID.
-func Open(ctx context.Context, tab Tab) (block string, err error) {
-	_, block, err = open(ctx, tab, "run", "-s", tab.Place, "--label", tab.Label, "--focus=false")
-	return block, err
-}
-
-// Paste pastes text into the tab, as the developer would. A program may take a key that is typed, such as a digit, for
-// an answer to what it asks. What is pasted stays text.
-func Paste(ctx context.Context, block, text string) error {
-	_, err := run(ctx, "send", "-s", block, "-b", block, pasteStart+text+pasteEnd)
-	return err
-}
-
-// Text returns all that the tab showed, without colors.
-func Text(ctx context.Context, block string) (string, error) {
-	out, err := run(ctx, "capture", "-s", block, "-b", block, "--trim")
-	return string(out), err
 }
 
 // open runs the command of rex that opens a tab. Only the one that makes a session says which.

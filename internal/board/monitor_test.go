@@ -12,13 +12,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
-// switches is a [Repo] that takes down which monitor was turned on or off last.
-type switches struct {
-	Repo
-
-	last *string
-}
-
 // TestMonitorSaysWhetherItLooks checks that the board and kiln status tell whether a monitor looks by itself, and that
 // o does what the foot says it does.
 func TestMonitorSaysWhetherItLooks(t *testing.T) {
@@ -72,6 +65,13 @@ func TestMonitorSaysWhetherItLooks(t *testing.T) {
 			}
 		})
 	}
+}
+
+// switches is a [Repo] that takes down which monitor was turned on or off last.
+type switches struct {
+	Repo
+
+	last *string
 }
 
 func (s switches) Off(_ context.Context, monitor string) error {
