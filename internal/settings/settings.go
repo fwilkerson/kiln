@@ -62,17 +62,18 @@ type Config struct {
 	Rounds int `json:"rounds"`
 	// Session is the shell command that starts a session, or goes on with one. It gets KILN_PROMPT, KILN_TITLE,
 	// KILN_AGENT, KILN_EFFORT and KILN_SESSION, the ID of the session to go on with. KILN_BLOCK is its tab in Rex, and
-	// KILN_SETTINGS what --settings has to get, or kiln does not know what the session costs. By default it is
-	// [claude.Session], which runs claude in auto mode. For a coordinator it also gets KILN_MODEL, and in KILN_PLUGIN
-	// the folder that --plugin-dir has to name, or the session hears nothing of the jobs.
+	// KILN_SETTINGS what --settings has to get, or kiln does not know what the session costs, and auto mode does not
+	// know what a coordinator may do. By default it is [claude.Session], which runs claude in auto mode. For a
+	// coordinator it also gets KILN_MODEL, and in KILN_PLUGIN the folder that --plugin-dir has to name, or the session
+	// hears nothing of the jobs.
 	Session string `json:"session"`
-	// Coordinator is how a coordinator thinks. See [Coordinator] for what holds without it.
+	// Coordinator is how a coordinator thinks, and what it may do unasked. See [Coordinator] for what holds without it.
 	Coordinator Coordinator `json:"coordinator"`
 }
 
-// Coordinator holds the model and the effort of a coordinator, and the effort of the agents that it starts. Each value
-// is one that Claude Code takes. A variable of the machine wins over the project, since it is the developer there who
-// pays.
+// Coordinator holds the model and the effort of a coordinator, the effort of the agents that it starts, and what it may
+// do. A model or an effort is one that Claude Code takes. There, a variable of the machine wins over the project, since
+// it is the developer at that machine who pays.
 type Coordinator struct {
 	// Model is claude-opus-5-6 by default, and Effort xhigh. The variables are KILN_COORDINATOR_MODEL and
 	// KILN_COORDINATOR_EFFORT.
@@ -81,6 +82,10 @@ type Coordinator struct {
 	// AgentEffort is medium by default. Its agents would else take its own effort, which costs more and finds hardly
 	// more. The variable is KILN_COORDINATOR_AGENT_EFFORT.
 	AgentEffort string `json:"agentEffort"`
+	// Allow is what the coordinator may do without asking, an action in prose for each entry. kiln passes them on to
+	// Claude Code's auto mode and to the session, and does not judge them. Without any, the coordinator asks before it
+	// pushes, releases, installs or accepts.
+	Allow []string `json:"allow"`
 }
 
 // Review is the command of a skill that reviews work, such as "/code-review medium". The skill gets the commits to
@@ -94,11 +99,11 @@ func (c Config) IsReview(skill string) bool {
 
 // WithEnv is c, with the value of each KILN_COORDINATOR_ variable that is set in place of the project's.
 func (c Coordinator) WithEnv() Coordinator {
-	return Coordinator{
-		Model:       cmp.Or(os.Getenv("KILN_COORDINATOR_MODEL"), c.Model),
-		Effort:      cmp.Or(os.Getenv("KILN_COORDINATOR_EFFORT"), c.Effort),
-		AgentEffort: cmp.Or(os.Getenv("KILN_COORDINATOR_AGENT_EFFORT"), c.AgentEffort),
-	}
+	c.Model = cmp.Or(os.Getenv("KILN_COORDINATOR_MODEL"), c.Model)
+	c.Effort = cmp.Or(os.Getenv("KILN_COORDINATOR_EFFORT"), c.Effort)
+	c.AgentEffort = cmp.Or(os.Getenv("KILN_COORDINATOR_AGENT_EFFORT"), c.AgentEffort)
+
+	return c
 }
 
 // Args are the skill's own arguments, or "".

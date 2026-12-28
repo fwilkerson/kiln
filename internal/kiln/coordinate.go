@@ -273,6 +273,10 @@ func (r *Repo) hearCoordinator(ctx context.Context, e claude.Event, block string
 				answer.Shows = "kiln: " + tooLong
 			}
 
+			// First, since Claude Code may cut off the end of a long answer. The settings are those that auto mode got
+			// as this session started, and kiln.json may say something else by now.
+			answer.Knows = mayDo(claude.Allowed(os.Getenv("KILN_SETTINGS"))) + "\n\n" + answer.Knows
+
 			return nil
 		}
 
@@ -382,7 +386,7 @@ func (r *Repo) openCoordinator(ctx context.Context, c settings.Config, shell str
 			"KILN_JOB":   "", // which a shell has where Rex brought back the tab of a job
 			"KILN_AGENT": "kiln:coordinator", "KILN_MODEL": on.Model, "KILN_EFFORT": on.Effort,
 			"KILN_PLUGIN": filepath.Join(r.Top, pluginDir), "KILN_SESSION": session, "KILN_PROMPT": prompt,
-			"KILN_SETTINGS": r.statusLineSettings(r.Top), claude.AgentEffort: on.AgentEffort}}
+			"KILN_SETTINGS": r.sessionSettings(r.Top, on.Allow), claude.AgentEffort: on.AgentEffort}}
 	if shell != "" {
 		ended, err := r.book.Lock(ctx, book.Coordinating())
 		if err != nil {
@@ -445,6 +449,17 @@ func didNotStart(c *coordinator.Coordinator) error {
 	}
 
 	return fmt.Errorf("the coordinator did not start. The next kiln coordinate %s", next)
+}
+
+// mayDo tells the coordinator what the developer allows it, since Claude Code shows a session nothing of what auto mode
+// got. It says so too where that is nothing, since a conversation that goes on may hold an earlier list.
+func mayDo(allow []string) string {
+	if len(allow) == 0 {
+		return voice + "The developer has listed nothing in " + settings.File + " that you may do unasked."
+	}
+
+	return voice + "The developer lets you do this unasked, by \"coordinator\" in " + settings.File + ":\n\n- " +
+		strings.Join(allow, "\n- ")
 }
 
 // noteTyped notes what the developer typed, and leaves out what kiln or another session did.

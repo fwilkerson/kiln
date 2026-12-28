@@ -2,8 +2,10 @@ package kiln
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -299,6 +301,53 @@ func TestCoordinatorGetsTheDevelopersWords(t *testing.T) {
 	if got := hears(claudetest.Starts(claudetest.Compacted)); strings.Contains(got, first) ||
 		!strings.Contains(got, "no nested menus") {
 		t.Errorf("once the notes changed, it hears %q, want only what came after they were asked for", got)
+	}
+}
+
+// TestCoordinatorKnowsWhatItMayDo checks that auto mode and the coordinator both get the developer's list, and that a
+// compaction does not take it from the coordinator. Claude Code's own rules have to stay beside it.
+func TestCoordinatorKnowsWhatItMayDo(t *testing.T) {
+	r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
+	t.Setenv("REX_BLOCK", "block:1")
+	rextest.Fake(t, `case "$1" in all) echo '[]' ;; server) echo '{"instance_id":"first"}' ;; esac`)
+
+	const may = "Accept a job's work with `kiln accept <job>`"
+
+	dir := t.TempDir()
+	put(t, dir, "new", claudetest.Starts(claudetest.New).In("mine").String())
+	put(t, dir, "compacted", claudetest.Starts(claudetest.Compacted).In("mine").String())
+
+	config := settings.Config{
+		Coordinator: settings.Coordinator{Allow: []string{may}},
+		Session: "cd '" + dir + `' && printf %s "$KILN_SETTINGS" >settings && "$KILN" hook <new >told-new && ` +
+			`"$KILN" hook <compacted >told-compacted`,
+	}
+
+	_, _, run, err := r.openCoordinator(t.Context(), config, "block:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = run() // which says that the session was cut off, as nobody ended it
+
+	var got struct {
+		AutoMode struct{ Allow []string }
+	}
+	if text, err := os.ReadFile(filepath.Join(dir, "settings")); err != nil || json.Unmarshal(text, &got) != nil ||
+		!slices.Equal(got.AutoMode.Allow, []string{"$defaults", may}) {
+		t.Errorf("auto mode gets %s (%v), want its own rules and %q", text, err, may)
+	}
+
+	for _, told := range []string{"told-new", "told-compacted"} {
+		var answer struct {
+			Output struct {
+				Context string `json:"additionalContext"`
+			} `json:"hookSpecificOutput"`
+		}
+		if text, err := os.ReadFile(filepath.Join(dir, told)); err != nil || json.Unmarshal(text, &answer) != nil ||
+			!strings.Contains(answer.Output.Context, "\n- "+may+"\n") {
+			t.Errorf("%s holds %s (%v), want %q in it", told, text, err, may)
+		}
 	}
 }
 

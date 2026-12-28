@@ -81,9 +81,10 @@ func (r *Repo) noteReview(ctx context.Context, id string, e claude.Event) {
 	})
 }
 
-// statusLineSettings is what a session gets as KILN_SETTINGS. project is the folder where it starts.
-func (r *Repo) statusLineSettings(project string) string {
-	return claude.StatusLineSettings(r.Top, project, `"$KILN" statusline`)
+// sessionSettings is what a session gets as KILN_SETTINGS. project is the folder where it starts, and allow what it may
+// do unasked.
+func (r *Repo) sessionSettings(project string, allow []string) string {
+	return claude.Settings(r.Top, project, `"$KILN" statusline`, allow)
 }
 
 // noteCost notes what a session cost so far, where that is news. Claude Code ends a status line as soon as there is

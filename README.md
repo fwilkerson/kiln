@@ -175,10 +175,30 @@ Typed at a shell in Rex, that runs the coordinator right there, and you are back
 else, it opens a tab. On the board, `C` goes to its tab. It goes on until you type `/exit` or close the tab. After a
 restart of Rex or your Mac, the same command takes up the same conversation.
 
-`.kiln/coordinating.md` holds what the next coordinator has to know, such as what you decided, and what this one may do
-without asking you. The first one writes and commits it. kiln keeps what you type to a coordinator in `.git/kiln/`, and
-has it bring that file up to date from your words as a new one starts, and after a compaction. Above 700 words, kiln
-tells you and the coordinator that it is too long.
+`.kiln/coordinating.md` holds what the next coordinator has to know, such as what you decided. The first one writes
+and commits it. kiln keeps what you type to a coordinator in `.git/kiln/`, and has it bring that file up to date from
+your words as a new one starts, and after a compaction. Above 700 words, kiln tells you and the coordinator that it is
+too long.
+
+A coordinator asks before it pushes, releases, installs or accepts work. Say in `.kiln/kiln.json` what it need not ask
+for, in prose, and commit that on `main`:
+
+```json
+{
+  "gate": ["go vet ./...", "go test ./..."],
+  "coordinator": {
+    "allow": [
+      "Accept a job's work with `kiln accept <job>`, where I approved its spec and the coordinator has read the diff",
+      "Push main to origin, without force"
+    ]
+  }
+}
+```
+
+kiln gives the list to the coordinator, and to Claude Code's
+[auto mode](https://code.claude.com/docs/en/auto-mode-config), which would else block some of it. It holds from the next
+session on, and for no session but the coordinator's. It lifts neither your `permissions.deny` nor what auto mode never
+allows.
 
 A coordinator thinks hard, on Opus 5.6 at the effort `xhigh`, and its own agents at `medium`. Change that for the
 project with `"coordinator"` in `.kiln/kiln.json`, or for your Mac alone with these variables, which win over the
@@ -360,14 +380,14 @@ the same way. `kiln on` and `kiln off` do so for every monitor there is. One tha
 
 kiln reads `.kiln/kiln.json` as `main` holds it, so commit a change to have it count. Only the gate is required:
 
-| Setting                                     | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-|---------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `"gate": ["go vet ./...", "go test ./..."]` | the commands that must pass before work lands. They run in a checkout of kiln's own, which holds what git does and what earlier gates left in ignored files. So have them install what they need                                                                                                                                                                                                                                                                      |
-| `"review": ["/code-review medium"]`         | the skills that must each have reviewed the work, with their arguments. The session runs them in this order, and fixes what one finds before the next looks. `kiln init` sets this one. Without any, nothing is reviewed                                                                                                                                                                                                                                              |
-| `"ask": ["billing/"]`                       | the folders and files, from the top of the repository, that you want to see before they change. Work that touches one waits for you. The board says so if a name matches nothing on `main`                                                                                                                                                                                                                                                                            |
-| `"rounds": 5`                               | how often kiln sends work back before the job waits for you                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `"session": "exec ./my-claude.sh"`          | the shell command that starts a session, in place of Claude Code in auto mode. It gets `KILN_PROMPT`, `KILN_TITLE`, `KILN_AGENT`, `KILN_EFFORT`, its tab in Rex as `KILN_BLOCK` and, to go on with a session, its ID in `KILN_SESSION`. `KILN_SETTINGS` is for the flag `--settings`, or kiln knows no cost. A coordinator also has `KILN_MODEL`, and the folder of kiln's plugin as `KILN_PLUGIN`, which `--plugin-dir` has to name, or it hears nothing of the jobs |
-| `"coordinator": {"effort": "high"}`         | what a coordinator runs on: `"model"`, `"effort"`, and `"agentEffort"` for its own agents                                                                                                                                                                                                                                                                                                                                                                             |
+| Setting                                     | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+|---------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `"gate": ["go vet ./...", "go test ./..."]` | the commands that must pass before work lands. They run in a checkout of kiln's own, which holds what git does and what earlier gates left in ignored files. So have them install what they need                                                                                                                                                                                                                                                                                                                   |
+| `"review": ["/code-review medium"]`         | the skills that must each have reviewed the work, with their arguments. The session runs them in this order, and fixes what one finds before the next looks. `kiln init` sets this one. Without any, nothing is reviewed                                                                                                                                                                                                                                                                                           |
+| `"ask": ["billing/"]`                       | the folders and files, from the top of the repository, that you want to see before they change. Work that touches one waits for you. The board says so if a name matches nothing on `main`                                                                                                                                                                                                                                                                                                                         |
+| `"rounds": 5`                               | how often kiln sends work back before the job waits for you                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `"session": "exec ./my-claude.sh"`          | the shell command that starts a session, in place of Claude Code in auto mode. It gets `KILN_PROMPT`, `KILN_TITLE`, `KILN_AGENT`, `KILN_EFFORT`, its tab in Rex as `KILN_BLOCK` and, to go on with a session, its ID in `KILN_SESSION`. `KILN_SETTINGS` is for the flag `--settings`, or kiln knows no cost, and auto mode not what a coordinator may do. A coordinator also has `KILN_MODEL`, and the folder of kiln's plugin as `KILN_PLUGIN`, which `--plugin-dir` has to name, or it hears nothing of the jobs |
+| `"coordinator": {"effort": "high"}`         | what a coordinator runs on: `"model"`, `"effort"`, and `"agentEffort"` for its own agents. [`"allow"`](#decide-what-to-build-with-a-coordinator) lists what it may do without asking you                                                                                                                                                                                                                                                                                                                           |
 
 `kiln help` lists every command.
 

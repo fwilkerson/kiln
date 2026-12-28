@@ -51,7 +51,7 @@ func TestOwnStatusLine(t *testing.T) {
 				t.Errorf("their own line is %q, want %q", got, c.own)
 			}
 
-			if got := StatusLineSettings(top, tree, "kiln"); got != c.settings {
+			if got := Settings(top, tree, "kiln", nil); got != c.settings {
 				t.Errorf("Claude Code gets\n%s, want\n%s", got, c.settings)
 			}
 		})

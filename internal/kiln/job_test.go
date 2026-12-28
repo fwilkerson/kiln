@@ -93,9 +93,10 @@ func TestApproveLeavesWhatMainHolds(t *testing.T) {
 }
 
 // TestBuild checks that kiln build commits the spec, and nothing else that the developer has staged. The session runs
-// at the effort of its agent. Once the developer changes the spec, the next build tells the same session of it.
+// at the effort of its agent, and may do nothing that only the coordinator may. Once the developer changes the spec, the next build tells the same session of it.
 func TestBuild(t *testing.T) {
-	r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
+	r, _ := shop(t, settings.Config{Gate: []string{"true"},
+		Coordinator: settings.Coordinator{Allow: []string{"Push main"}}}, "")
 	commit(t, r.Top, map[string]string{pluginDir + "/agents/builder.md": "---\neffort: high\n---\nBuild it.\n"})
 	log := rextest.Fake(t, `case "$1" in send) exit 3 ;; run|new) echo '{"block_ids":["block:2"]}' ;; esac`)
 	spec := settings.Specs + "/checkout.md"
@@ -128,6 +129,8 @@ func TestBuild(t *testing.T) {
 
 	if ran, err := os.ReadFile(log); err != nil || !strings.Contains(string(ran), `KILN_SETTINGS={"statusLine":`) {
 		t.Errorf("Rex has run this (%v), want a status line in KILN_SETTINGS, or kiln knows no cost:\n%s", err, ran)
+	} else if strings.Contains(string(ran), "Push main") {
+		t.Errorf("a job hears what the coordinator may do:\n%s", ran)
 	}
 
 	if _, err := r.git.MainFile(t.Context(), "mine.go"); err == nil {

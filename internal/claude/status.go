@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 // Status is what Claude Code tells the command of a status line, each time that what a session shows changes.
@@ -17,6 +18,16 @@ type Status struct {
 	USD float64
 	// Project is the folder where Claude Code started.
 	Project string
+}
+
+// Allowed returns the entries of allow that [Settings] put into these settings.
+func Allowed(settings string) []string {
+	var passed flagSettings
+	if json.Unmarshal([]byte(settings), &passed) != nil || passed.AutoMode == nil {
+		return nil
+	}
+
+	return slices.DeleteFunc(passed.AutoMode.Allow, func(entry string) bool { return entry == ownRules })
 }
 
 // HearStatus reads a [Status], in the JSON that Claude Code gives the command. A status without a cost is an error, and
@@ -65,13 +76,17 @@ func OwnStatusLine(top, project string) string {
 	return command
 }
 
-// StatusLineSettings is the JSON that has Claude Code give each [Status] to a shell command, for its flag --settings.
-// The command takes the place of the developer's own, and has to print what that does. All else that they set for their
-// line holds, since Claude Code merges the two. A command that prints nothing takes no room.
+// Settings is the JSON for Claude Code's flag --settings. It has Claude Code give each [Status] to a shell command, and
+// auto mode allow what the entries of allow describe, for this session alone. The command takes the place of the
+// developer's own, and has to print what that does. All else that they set for their line holds, since Claude Code
+// merges the two. A command that prints nothing takes no room.
 //
 // Claude Code runs the command as the session itself says something, and so not while that waits for its agents. So a
 // timer runs it too: https://code.claude.com/docs/en/statusline
-func StatusLineSettings(top, project, command string) string {
+//
+// Auto mode reads no such entries from the settings of a project, so the flag is the only way for one project's to get
+// there: https://code.claude.com/docs/en/auto-mode-config
+func Settings(top, project, command string, allow []string) string {
 	line := statusLine{Type: "command", Command: command, Refresh: refresh}
 	for _, own := range ownStatusLines(top, project) {
 		if own.Refresh > 0 {
@@ -79,13 +94,33 @@ func StatusLineSettings(top, project, command string) string {
 		}
 	}
 
-	text, _ := json.Marshal(map[string]statusLine{"statusLine": line}) // strings and a number always do
+	passed := flagSettings{Line: line}
+	if len(allow) > 0 {
+		passed.AutoMode = &autoMode{Allow: append([]string{ownRules}, allow...)}
+	}
+
+	text, _ := json.Marshal(passed) // strings and a number always do
 
 	return string(text)
 }
 
+// ownRules stands for the rules that Claude Code ships, in a list of rules for auto mode. Without it, the list would
+// replace them.
+const ownRules = "$defaults"
+
 // refresh is after how many seconds Claude Code runs the command again.
 const refresh = 5
+
+// autoMode is what kiln sets of the rules of auto mode.
+type autoMode struct {
+	Allow []string `json:"allow"`
+}
+
+// flagSettings is what [Settings] writes.
+type flagSettings struct {
+	Line     statusLine `json:"statusLine"`
+	AutoMode *autoMode  `json:"autoMode,omitempty"`
+}
 
 // statusLine is what kiln reads and writes of the setting:
 // https://code.claude.com/docs/en/settings-reference#statusline
