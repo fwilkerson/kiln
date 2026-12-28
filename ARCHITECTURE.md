@@ -12,7 +12,7 @@ A package has one subject, and earns its place in one of three ways:
 
 - **It guards rules.** Only its own code changes what they protect: `job`.
 - **It changes with someone else's releases**: `claude`, `rex`.
-- **A reader looks for it there**: `landing`, `git`, `shell`, `settings`, `monitor`, `book`, `launchd`.
+- **A reader looks for it there**: all others, such as `landing`, `git` and `settings`.
 
 Rules take facts and return decisions. They run nothing and read nothing. A package exports what callers need to report
 or ask, and no way to set what a rule protects. Someone new should guess from `ls internal` where a change goes. If they
@@ -25,17 +25,24 @@ a thing its right owner is worth its price.
 A name is the known term where there is one, or else the word that users see. One from the potter's craft is for what
 has neither.
 
-| Package    | Its subject                                                                                      |
-|------------|--------------------------------------------------------------------------------------------------|
-| `job`      | the rules: what a job is, whom it waits for, what may land                                       |
-| `landing`  | the way from the end of a turn to main. It speaks to no session, and returns what to tell it     |
-| `git`      | commits, merges and worktrees. It knows no job                                                   |
-| `book`     | what kiln keeps on disk, and its locks                                                           |
-| `settings` | what the project tells kiln: `kiln.json`, its monitors, and where its specs and reports are      |
-| `monitor`  | when a monitor looks, what work its check finds, and what of that gets a session                 |
-| `shell`    | running the project's commands, and ending all that they started                                 |
-| `launchd`  | when macOS runs kiln                                                                             |
-| `kiln`     | what one can ask of kiln, with about a method per command: sessions, tabs, the look of a monitor |
+| Package     | Its subject                                                                                      |
+|-------------|--------------------------------------------------------------------------------------------------|
+| `job`       | the rules: what a job is, whom it waits for, what may land                                       |
+| `landing`   | the way from the end of a turn to main. It speaks to no session, and returns what to tell it     |
+| `git`       | commits, merges and worktrees. It knows no job                                                   |
+| `book`      | what kiln keeps on disk, and its locks                                                           |
+| `settings`  | what the project tells kiln: `kiln.json`, its monitors, and where its specs and reports are      |
+| `monitor`   | when a monitor looks, what work its check finds, and what of that gets a session                 |
+| `shell`     | running the project's commands, and ending all that they started                                 |
+| `launchd`   | when macOS runs kiln                                                                             |
+| `claude`    | what Claude Code sends, draws and takes                                                          |
+| `rex`       | how tabs open, close and tell their state                                                        |
+| `kiln`      | what one can ask of kiln, with about a method per command: sessions, tabs, the look of a monitor |
+| `board`     | the screen of `kiln`, and what `kiln status` prints                                              |
+| `plain`     | text that is safe to show: no colors, no hidden characters, quoted in Markdown                   |
+| `coprocess` | one program that keeps running and answers many requests, for `git` and `rex`                    |
+| `checks`    | the tests of this repository's own hooks and tasks. Nothing of it is in kiln                     |
+| `journeys`  | the program that takes kiln through its main journeys in the real Rex and Claude Code            |
 
 ## What lasts
 
