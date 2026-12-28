@@ -30,9 +30,9 @@ type verdict struct {
 	root string
 }
 
-// owesReview is whether a job's work still needs the project's review before it can land.
-func (j *Job) owesReview(c Config, m Monitor) bool {
-	return c.Review != "" && !j.Reviewed && (j.Spec || m.Review)
+// mayOweReview is whether what a job's session commits next needs the project's review before it can land.
+func (j *Job) mayOweReview(c Config, m Monitor) bool {
+	return c.Review != "" && !j.Reviewed.open() && (j.Spec || m.Review)
 }
 
 // astray says what the session has to do where its worktree is not on the job's branch, or "". Only that branch lands.
@@ -226,13 +226,35 @@ func (r *Repo) judge(ctx context.Context, j *Job) (work string, v verdict, err e
 		return "", v, err
 	}
 
-	if j.owesReview(c, m) {
-		return "", verdict{state: Stuck, note: "it has no review of its work", tell: "This work has not landed, " +
-			"since you have no findings of `" + c.Review + "` on it. The developer asks for that review in " +
-			".kiln/kiln.json."}, nil
+	lacks, err := r.lacksReview(ctx, c, m, j, work)
+	if err != nil {
+		return "", v, err
+	}
+
+	if lacks != "" {
+		return "", verdict{state: Stuck, note: "it has no review of " + lacks, tell: "This work has not landed, " +
+			"since you have no findings of `" + c.Review + "` on " + lacks + ". The developer asks for that review " +
+			"in .kiln/kiln.json."}, nil
 	}
 
 	return work, v, nil
+}
+
+// lacksReview names the part of a job's work up to a commit that still needs the project's review, or is "".
+func (r *Repo) lacksReview(ctx context.Context, c Config, m Monitor, j *Job, work string) (string, error) {
+	switch {
+	case !j.mayOweReview(c, m):
+		return "", nil
+	case j.Reviewed == nil:
+		return "the work", nil
+	}
+
+	adds, err := r.adds(ctx, work, j.Reviewed.Until)
+	if err != nil || !adds {
+		return "", err
+	}
+
+	return fmt.Sprintf("what was asked for and done after %.12s", j.Reviewed.Until), nil
 }
 
 // left lists what a job's worktree holds that is not committed. The developer's git may be set to hide new files.

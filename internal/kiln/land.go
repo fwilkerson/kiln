@@ -54,6 +54,28 @@ func (r *Repo) Land(ctx context.Context, id string) error {
 	return r.soon(&j)
 }
 
+// adds is whether a session's work up to a commit differs from its work up to an earlier one. It does not where the
+// session only put that on a newer main.
+func (r *Repo) adds(ctx context.Context, work, earlier string) (bool, error) {
+	if work == earlier {
+		return false, nil
+	}
+
+	fork, err := git(ctx, r.Top, "merge-base", work, trunkRef)
+	if err != nil {
+		return false, err
+	}
+
+	want, conflicts, err := r.merge(ctx, "", earlier, fork)
+	if err != nil || len(conflicts) > 0 {
+		return true, err
+	}
+
+	is, err := r.tree(ctx, work)
+
+	return is != want, err
+}
+
 // bring takes the work in a job's Lands to main, if there is any, or finds what keeps it from there. It goes by the
 // book, so it goes on where a kiln was killed. It returns what the session has to do, or "". The caller holds the lock
 // that [landing] names.

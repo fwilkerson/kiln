@@ -80,6 +80,130 @@ func TestHook(t *testing.T) {
 	}
 }
 
+// TestHookHasNewWorkReviewed checks that work which a session is asked for after its review lands only once a review has
+// seen it, and that all else goes on without another.
+func TestHookHasNewWorkReviewed(t *testing.T) {
+	t.Parallel()
+
+	type session struct {
+		tree, main string
+		hears      func(events ...claudetest.Event) (answer string)
+	}
+
+	stop, asked, reviewed := claudetest.Stops(""), claudetest.Tells("Add a menu."), claudetest.Uses("code-review")
+	menu := map[string]string{"menu.go": "package shop\n"}
+	spec := specs + "/checkout.md"
+	changes := func(t *testing.T, s session) {
+		commit(t, s.main, map[string]string{spec: "# Checkout, with a menu\n"})
+
+		if got := s.hears(stop); !strings.Contains(got, spec) {
+			t.Fatalf("kiln answers %q, want it to have the session read %s", got, spec)
+		}
+
+		run(t, s.tree, "rebase", "--quiet", trunk)
+	}
+
+	for name, c := range map[string]struct {
+		does func(t *testing.T, s session)
+		owes bool
+	}{
+		"what the developer asks for": {func(t *testing.T, s session) {
+			s.hears(asked)
+			commit(t, s.tree, menu)
+		}, true},
+		"what they ask for before they say more": {func(t *testing.T, s session) {
+			s.hears(asked)
+			commit(t, s.tree, menu)
+			s.hears(asked)
+		}, true},
+		"what they ask for while the review runs": {func(t *testing.T, s session) {
+			s.hears(claudetest.LaunchesSkill("code-review", "a1"), asked)
+			commit(t, s.tree, menu)
+			s.hears(claudetest.Hears("a1", claudetest.Completed))
+		}, true},
+		"what is new in the spec": {func(t *testing.T, s session) {
+			changes(t, s)
+			commit(t, s.tree, menu)
+		}, true},
+		"a spec with nothing new to build": {changes, false},
+		"a fix of what the review found":   {func(t *testing.T, s session) { commit(t, s.tree, menu) }, false},
+		"an answer":                        {func(_ *testing.T, s session) { s.hears(asked) }, false},
+		"the same work on a newer main": {func(t *testing.T, s session) {
+			s.hears(asked)
+			commit(t, s.main, map[string]string{"pay.go": "package shop\n"})
+			run(t, s.tree, "rebase", "--quiet", trunk)
+		}, false},
+		"a repair after an answer": {func(t *testing.T, s session) {
+			s.hears(asked)
+			commit(t, s.main, menu)
+			put(t, s.main, "fails", "")
+
+			if got := s.hears(stop); !claudetest.GoesOn(got) {
+				t.Fatalf("kiln answers %q, want the gate to fail", got)
+			}
+
+			run(t, s.main, "clean", "--quiet", "--force", "fails")
+			commit(t, s.tree, map[string]string{"page.go": "package shop // repaired\n"})
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, id := shop(t, Config{}, "")
+			config(t, r, Config{Gate: []string{"! test -e '" + r.Top + "/fails'"}, Review: "/code-review", Rounds: 5})
+			commit(t, r.Top, map[string]string{spec: "# Checkout\n"})
+			run(t, r.Tree(id), "rebase", "--quiet", trunk)
+
+			err := r.update(t.Context(), func(b *book) (err error) {
+				j := b.Jobs[id]
+				j.From, j.Item, j.Spec = "checkout", "", true
+				j.Read, err = r.versions(t.Context(), trunkRef, specs)
+
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			s := session{tree: r.Tree(id), main: r.Top, hears: func(events ...claudetest.Event) string {
+				var out bytes.Buffer
+				for _, event := range events {
+					out.Reset()
+
+					if err := r.Hook(t.Context(), id, strings.NewReader(event.String()), &out); err != nil {
+						t.Fatal(err)
+					}
+				}
+
+				return out.String()
+			}}
+
+			commit(t, s.tree, map[string]string{"page.go": "package shop\n"})
+			s.hears(reviewed)
+			c.does(t, s)
+
+			got := s.hears(stop)
+			if owes := claudetest.GoesOn(got) && strings.Contains(got, "/code-review"); owes != c.owes {
+				t.Fatalf("kiln answers %q, want it to ask for a review: %t", got, c.owes)
+			}
+
+			if c.owes {
+				put(t, s.tree, "late.go", "package shop\n")
+
+				if got := s.hears(claudetest.Tries("code-review")); !strings.Contains(got, "late.go") {
+					t.Errorf("kiln answers %q, want no review before all is committed", got)
+				}
+
+				run(t, s.tree, "clean", "--quiet", "--force")
+				s.hears(claudetest.Tries("code-review"), reviewed, stop)
+			}
+
+			if j, err := r.Job(id); err != nil || j.State != Landed {
+				t.Errorf("the job is %s: %s (%v), want it landed", j.State, j.Note, err)
+			}
+		})
+	}
+}
+
 // TestHookLeavesTheReportToTheSession checks that kiln says why work waits, and not what the session just said in the
 // same tab. The board still shows both.
 func TestHookLeavesTheReportToTheSession(t *testing.T) {

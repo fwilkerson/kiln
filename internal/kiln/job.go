@@ -993,7 +993,10 @@ func askReview(c Config, base string, j Job) string {
 
 	return fmt.Sprintf("Once your work is committed, run the skill `%s` on it with the args `%s`. The developer asks "+
 		"for this review in .kiln/kiln.json. Fix what it finds, unless you know that a finding is wrong or not "+
-		"worth a change, and commit.", skill, args)
+		"worth a change, and commit.\n\nThe same holds for what you commit later because the developer asks for more, "+
+		"or because the spec or the report changed: once all of that is committed, have what is new reviewed, in "+
+		"one review. Fixes of what a review found need no other, and neither do repairs of what kiln sends back.",
+		skill, args)
 }
 
 // howItLands is the part of a session's first message that tells what kiln does with its work, whatever agent it runs.

@@ -75,7 +75,7 @@ func (r *Repo) early(ctx context.Context, j *Job, e claude.Event) (claude.Answer
 		return claude.Answer{}, err
 	}
 
-	if err == nil && !j.owesReview(c, m) {
+	if err == nil && !j.mayOweReview(c, m) {
 		return claude.Answer{}, nil
 	}
 
@@ -135,10 +135,15 @@ func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answ
 		return claude.Answer{}, err
 	}
 
+	work, err := git(ctx, r.Top, "rev-parse", ref(id))
+	if err != nil {
+		return claude.Answer{}, err
+	}
+
 	return claude.Answer{}, r.update(ctx, func(b *book) error {
 		j, err := b.job(id)
 		if err == nil {
-			b.heard(j, e, review)
+			b.heard(j, e, review, work)
 		}
 
 		if err == nil && e.Kind == claude.Started && block != "" {
@@ -250,15 +255,16 @@ func (r *Repo) unborn(said string) string {
 	return "its session did not start. Its tab showed:\n\n" + Fence("text", tail(said, 20))
 }
 
-// heard has a job hear of an event of its session. review is whether the event is of a review of the job's work.
-func (b *book) heard(j *Job, e claude.Event, review bool) {
+// heard has a job hear of an event of its session. review is whether the event is of a review of the job's work, and
+// work the session's last commit.
+func (b *book) heard(j *Job, e claude.Event, review bool, work string) {
 	switch e.Kind {
 	case claude.Started:
 		j.startsAnew(e.Session, e.Keeps)
 	case claude.Heard:
 		j.heardFrom(e.Task, e.Completed)
 	case claude.Told:
-		b.spoke(j, !strings.HasPrefix(e.Words, voice))
+		b.spoke(j, !strings.HasPrefix(e.Words, voice), work)
 	case claude.Used:
 		j.ranSkill(e.Task, review)
 	case claude.Failed:

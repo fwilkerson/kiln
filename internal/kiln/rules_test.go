@@ -29,10 +29,12 @@ func TestRules(t *testing.T) {
 	}
 
 	spoke := func(person bool) func(*testing.T, *book, *Job) {
-		return func(_ *testing.T, b *book, j *Job) { b.spoke(j, person) }
+		return func(_ *testing.T, b *book, j *Job) { b.spoke(j, person, "c3") }
 	}
 
 	anew := func(j *Job) { j.Rounds, j.Told, j.Reopened = 0, "", 0 }
+
+	asked := func(j *Job) { anew(j); j.Reviewed = &vetted{Until: "c3"} }
 
 	ended := func(j *Job) { j.Accepted, j.Lands = nil, "" }
 	moved := func(j *Job, s State, note, said string) { j.State, j.Note, j.Said, j.Accepted = s, note, said, nil }
@@ -61,16 +63,16 @@ func TestRules(t *testing.T) {
 		},
 
 		"a person's words end an accept and its landing, and say so": {
-			landing, spoke(true), func(j *Job) { ended(j); anew(j); j.Prompts, j.Note = 2, saidMore }, "refused",
+			landing, spoke(true), func(j *Job) { ended(j); asked(j); j.Prompts, j.Note = 2, saidMore }, "refused",
 		},
 		"a person's words end a landing that needed no accept": {
-			func(j *Job) { ended(j); j.Lands = "c1" }, spoke(true), func(j *Job) { ended(j); anew(j); j.Prompts = 2 }, "",
+			func(j *Job) { ended(j); j.Lands = "c1" }, spoke(true), func(j *Job) { ended(j); asked(j); j.Prompts = 2 }, "",
 		},
 		"a person's words end an accept while the session repairs the work": {
-			nil, spoke(true), func(j *Job) { ended(j); anew(j); j.Prompts = 2 }, "",
+			nil, spoke(true), func(j *Job) { ended(j); asked(j); j.Prompts = 2 }, "",
 		},
 		"a person's words put a job back to work": {
-			stuck, spoke(true), func(j *Job) { moved(j, Working, "", ""); anew(j); j.Prompts = 2 }, "working",
+			stuck, spoke(true), func(j *Job) { moved(j, Working, "", ""); asked(j); j.Prompts = 2 }, "working",
 		},
 		"kiln's words end neither an accept nor a landing": {landing, spoke(false), func(j *Job) { j.Prompts = 2 }, ""},
 		"kiln's words put a job back to work, with no accept": {
@@ -113,14 +115,14 @@ func TestRules(t *testing.T) {
 			landing, decided(landed, 1, true, ""),
 			func(j *Job) {
 				moved(j, Landed, "", "built")
-				j.Lands, j.Held, j.Reviewed = "", nil, false
+				j.Lands, j.Held, j.Reviewed = "", nil, nil
 				j.Landed, j.Took, j.Root, j.Commits = "main1", "c1", "r1", []string{"m1"}
 			}, "landed",
 		},
 		"work that lands just as a person speaks leaves the job at work, and owes a review": {
 			ended, decided(landed, 1, true, ""),
 			func(j *Job) {
-				j.Note, j.Held, j.Reviewed = "", nil, false
+				j.Note, j.Held, j.Reviewed = "", nil, nil
 				j.Landed, j.Took, j.Root, j.Commits = "main1", "c1", "r1", []string{"m1"}
 			}, "landed",
 		},
@@ -128,14 +130,14 @@ func TestRules(t *testing.T) {
 			landing, decided(landed, 0, true, ""),
 			func(j *Job) {
 				ended(j)
-				j.Held, j.Reviewed = nil, false
+				j.Held, j.Reviewed = nil, nil
 				j.Landed, j.Took, j.Root, j.Commits = "main1", "c1", "r1", []string{"m1"}
 			}, "",
 		},
 		"work that lands late leaves alone what the developer accepted since": {
 			func(j *Job) { j.Lands = "c2" }, decided(landed, 1, true, ""),
 			func(j *Job) {
-				j.Note, j.Held, j.Reviewed = "", nil, false
+				j.Note, j.Held, j.Reviewed = "", nil, nil
 				j.Landed, j.Took, j.Root, j.Commits = "main1", "c1", "r1", []string{"m1"}
 			}, "landed",
 		},
@@ -145,7 +147,7 @@ func TestRules(t *testing.T) {
 			landing, decided(refusal, 1, true, "rebase"),
 			func(j *Job) {
 				j.Lands, j.Rounds, j.Told, j.Note, j.Said = "", 3, told, "it conflicts", ""
-				j.Read = map[string]string{"a.md": "2"}
+				j.Read, j.Reviewed = map[string]string{"a.md": "2"}, &vetted{Until: "c1"}
 			}, "refused",
 		},
 		"a refusal puts a job back to work, with no accept": {
@@ -153,6 +155,7 @@ func TestRules(t *testing.T) {
 			func(j *Job) {
 				moved(j, Working, "it conflicts", "")
 				j.Rounds, j.Told, j.Read = 3, told, map[string]string{"a.md": "2"}
+				j.Reviewed = &vetted{Until: "c1"}
 			}, "working refused",
 		},
 		"a session is told the same of the same work once": {
@@ -169,11 +172,11 @@ func TestRules(t *testing.T) {
 		},
 		"a turn with nothing to land ends the accept and the review": {
 			landing, decided(verdict{state: Asks, said: "which?"}, 1, false, ""),
-			func(j *Job) { ended(j); moved(j, Asks, "", "which?"); j.Held, j.Reviewed = nil, false }, "asks",
+			func(j *Job) { ended(j); moved(j, Asks, "", "which?"); j.Held, j.Reviewed = nil, nil }, "asks",
 		},
 		"a verdict ends the accept also where the session was told more": {
 			nil, decided(verdict{state: Asks}, 0, false, ""),
-			func(j *Job) { ended(j); j.Held, j.Reviewed = nil, false }, "",
+			func(j *Job) { ended(j); j.Held, j.Reviewed = nil, nil }, "",
 		},
 
 		"a session that cannot be told leaves its job stuck, with no accept": {
@@ -222,7 +225,7 @@ func TestRules(t *testing.T) {
 			}, "stuck",
 		},
 		"a job with nothing to land is done, with no accept, and no review, also from one that still runs": {
-			func(j *Job) { j.Unheard = map[string]bool{"a1": true} },
+			func(j *Job) { j.Unheard = map[string]*vetted{"a1": {}} },
 			func(t *testing.T, b *book, j *Job) {
 				if err := b.done(j, "no bug"); err != nil {
 					t.Error(err)
@@ -230,7 +233,7 @@ func TestRules(t *testing.T) {
 			},
 			func(j *Job) {
 				moved(j, Done, "", "no bug")
-				j.Held, j.Reviewed, j.Unheard = nil, false, map[string]bool{"a1": false}
+				j.Held, j.Reviewed, j.Unheard = nil, nil, map[string]*vetted{"a1": nil}
 			}, "done",
 		},
 		"a job whose work is landing is not done": {
@@ -299,38 +302,38 @@ func TestRules(t *testing.T) {
 		},
 
 		"a review counts once the session ran it": {
-			func(j *Job) { j.Reviewed = false }, func(_ *testing.T, _ *book, j *Job) { j.ranSkill("", true) },
-			func(j *Job) { j.Reviewed = true }, "",
+			func(j *Job) { j.Reviewed = nil }, func(_ *testing.T, _ *book, j *Job) { j.ranSkill("", true) },
+			func(j *Job) { j.Reviewed = &vetted{} }, "",
 		},
 		"another skill is no review, and takes none back": {
 			nil, func(_ *testing.T, _ *book, j *Job) { j.ranSkill("", false) }, nil, "",
 		},
 		"a review in the background does not count yet": {
-			func(j *Job) { j.Reviewed = false }, func(_ *testing.T, _ *book, j *Job) { j.ranSkill("a1", true) },
-			func(j *Job) { j.Unheard = map[string]bool{"a1": true} }, "",
+			func(j *Job) { j.Reviewed = nil }, func(_ *testing.T, _ *book, j *Job) { j.ranSkill("a1", true) },
+			func(j *Job) { j.Unheard = map[string]*vetted{"a1": {}} }, "",
 		},
 		"a review in the background counts once the session hears that it completed": {
-			func(j *Job) { j.Reviewed, j.Unheard = false, map[string]bool{"a1": true, "a2": true} },
+			func(j *Job) { j.Reviewed, j.Unheard = nil, map[string]*vetted{"a1": {}, "a2": {}} },
 			func(_ *testing.T, _ *book, j *Job) { j.heardFrom("a1", true) },
-			func(j *Job) { j.Reviewed, j.Unheard = true, map[string]bool{"a2": true} }, "",
+			func(j *Job) { j.Reviewed, j.Unheard = &vetted{}, map[string]*vetted{"a2": {}} }, "",
 		},
 		"an agent that completed is no review": {
-			func(j *Job) { j.Reviewed, j.Unheard = false, map[string]bool{"a2": false} },
+			func(j *Job) { j.Reviewed, j.Unheard = nil, map[string]*vetted{"a2": nil} },
 			func(_ *testing.T, _ *book, j *Job) { j.heardFrom("a2", true) },
-			func(j *Job) { j.Unheard = map[string]bool{} }, "",
+			func(j *Job) { j.Unheard = map[string]*vetted{} }, "",
 		},
 		"a review that was stopped does not count": {
-			func(j *Job) { j.Reviewed, j.Unheard = false, map[string]bool{"a1": true} },
+			func(j *Job) { j.Reviewed, j.Unheard = nil, map[string]*vetted{"a1": {}} },
 			func(_ *testing.T, _ *book, j *Job) { j.heardFrom("a1", false) },
-			func(j *Job) { j.Unheard = map[string]bool{} }, "",
+			func(j *Job) { j.Unheard = map[string]*vetted{} }, "",
 		},
 		"a session that starts hears of no review from before": {
-			func(j *Job) { j.Starts, j.Unheard = true, map[string]bool{"a1": true} },
+			func(j *Job) { j.Starts, j.Unheard = true, map[string]*vetted{"a1": {}} },
 			func(_ *testing.T, _ *book, j *Job) { j.startsAnew("s2", false) },
 			func(j *Job) { j.Starts, j.Unheard, j.Session = false, nil, "s2" }, "",
 		},
 		"a session that is compacted still hears of its review": {
-			func(j *Job) { j.Unheard = map[string]bool{"a1": true} },
+			func(j *Job) { j.Unheard = map[string]*vetted{"a1": {}} },
 			func(_ *testing.T, _ *book, j *Job) { j.startsAnew("s2", true) },
 			func(j *Job) { j.Session = "s2" }, "",
 		},
@@ -339,7 +342,7 @@ func TestRules(t *testing.T) {
 			t.Parallel()
 			// Reviewed and with an accept, as while the session repairs what the developer accepted.
 			made := func() *Job {
-				j := &Job{ID: "tax", State: Working, Note: "note", Said: "said", Prompts: 1, Reviewed: true, Rounds: 2,
+				j := &Job{ID: "tax", State: Working, Note: "note", Said: "said", Prompts: 1, Reviewed: &vetted{}, Rounds: 2,
 					Told: "told", Reopened: 1, Work: "c1", Held: change("held"), Accepted: change("sum")}
 				if c.is != nil {
 					c.is(j)

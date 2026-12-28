@@ -166,9 +166,9 @@ func TestFinishLands(t *testing.T) {
 	r, job := shop(t, Config{Gate: []string{"test -e page.go"}, Review: "/code-review"}, "")
 	review(t, r, job)
 
-	if tell, j := finish(t, r, job, false); tell != "" || j.State != Asks || j.Report() != said || j.Reviewed {
+	if tell, j := finish(t, r, job, false); tell != "" || j.State != Asks || j.Report() != said || j.Reviewed != nil {
 		t.Errorf("with no work, the job is %s and reports %q, its session is told %q, and a review of it counts: %t",
-			j.State, j.Report(), tell, j.Reviewed)
+			j.State, j.Report(), tell, j.Reviewed != nil)
 	}
 
 	commit(t, r.Tree(job), fixed)
@@ -195,7 +195,7 @@ func TestFinishLands(t *testing.T) {
 		t.Error("the checkout of main still holds the report that the work deleted")
 	}
 
-	if j.Reviewed {
+	if j.Reviewed != nil {
 		t.Error("what the session does next would land without a review")
 	}
 
@@ -207,7 +207,7 @@ func TestFinishLands(t *testing.T) {
 		}
 	}
 
-	if j, err := r.Job(job); err != nil || j.Reviewed {
+	if j, err := r.Job(job); err != nil || j.Reviewed != nil {
 		t.Errorf("a review of what landed counts for what comes next (%v)", err)
 	}
 
@@ -581,7 +581,7 @@ func put(t *testing.T, dir, name, text string) {
 func review(t *testing.T, r *Repo, job string) {
 	t.Helper()
 
-	if err := r.update(t.Context(), func(b *book) error { b.Jobs[job].Reviewed = true; return nil }); err != nil {
+	if err := r.update(t.Context(), func(b *book) error { b.Jobs[job].Reviewed = &vetted{}; return nil }); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -85,13 +85,13 @@ type Job struct {
 	// Prompt is the session's first message.
 	Prompt string `json:"prompt,omitempty"`
 
-	// Reviewed is true once the session has what the review found, and Rounds counts how often kiln sent the work back
-	// since a person spoke.
-	Reviewed bool `json:"reviewed,omitempty"`
-	Rounds   int  `json:"rounds,omitempty"`
+	// Reviewed is the last review whose findings the session has, or nil. Rounds counts how often kiln sent the work
+	// back since a person spoke.
+	Reviewed *vetted `json:"reviewed,omitempty"`
+	Rounds   int     `json:"rounds,omitempty"`
 	// Unheard holds the ID of each agent and workflow that the session has in the background, until it hears that this
-	// one ended. The value is true for a review that will count. Until it is empty, the work is not judged.
-	Unheard map[string]bool `json:"unheard,omitempty"`
+	// one ended. The value is nil for all but a review that will count. Until it is empty, the work is not judged.
+	Unheard map[string]*vetted `json:"unheard,omitempty"`
 	// Told is what kiln last sent back, with the versions to read, and the commit it was about.
 	Told string `json:"told,omitempty"`
 	// Read holds the version of each spec and report that the session last read, as [Repo.versions] gives them. It
@@ -174,6 +174,14 @@ type journal struct {
 
 	events []Event
 	read   int64 // bytes
+}
+
+// vetted is what a review of a job's work covers. At first, that is also all that the session does later, such as to
+// fix what the review found.
+type vetted struct {
+	// Until is the session's last commit before it was asked for more, by a person or by a spec that changed. The
+	// review covers nothing after that. It is "" while nobody asked.
+	Until string `json:"until,omitempty"`
 }
 
 // Kind is "spec" for the build of a spec, "bug" for the fix of a reported bug, and "" for other work of a monitor.

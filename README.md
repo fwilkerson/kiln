@@ -109,6 +109,9 @@ checks that the work is committed and that its session has heard what the review
 then puts the commits on `main`, runs the gate, and, for a fix, runs the monitor's check again. What fails goes back to
 the session, whose own worktree kiln never changes. No session's word stands in for any of these.
 
+What a session adds once you told it more, or once its spec or report changed, needs a review too, and one is enough for
+all of it. Fixes of what a review found need no other, and neither do repairs of what kiln sent back.
+
 Landing moves your local `main`, and updates its files if you have it checked out. kiln never pushes. The spec or the
 bug's report goes from `main` with the work, and the job is over. Its tab closes a minute later, unless you give the
 session more to do there. If the spec or the report changed meanwhile, the session first has to read it again. If you

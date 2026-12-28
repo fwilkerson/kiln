@@ -22,18 +22,21 @@ const saidMore = "you told its session more, so what you accepted did not land"
 var (
 	// the developer accepts work that waits for them
 	onAccept = fate{begins, begins, stays, stays, ends}
-	// a person says something to the session
-	onWords = fate{ends, ends, stays, stays, ends}
+	// a person says something to the session. What it does from then on is what they asked for
+	onWords = fate{ends, ends, stays, closes, ends}
 	// a job that does not work goes back to work, since anyone speaks to its session
 	onWake = fate{ends, stays, stays, stays, stays}
 
-	// a turn ends with work to land. What the developer accepted lasts, as the session may have repaired just that
-	onTurn = fate{stays, begins, stays, stays, stays}
+	// a turn ends with work to land. What the developer accepted lasts, as the session may have repaired just
+	// that. Its work needs no other review, so what follows is repairs again, whatever was asked for before
+	onTurn = fate{stays, begins, stays, begins, stays}
 	// a turn ends with work to land, and the session was told more since. That turn ends too, and is the one to judge
 	onOvertakenTurn = fate{stays, ends, stays, stays, stays}
 
 	// the work is refused, and the session is told what to do
 	onRefusal = fate{stays, ends, stays, stays, stays}
+	// the same, where it is to read a spec or a report that changed. What it does from then on may be what is new there
+	onNewVersion = fate{stays, ends, stays, closes, stays}
 	// the work comes to main just as a person says more, which has ended the accept and the landing
 	onLateLanding = fate{stays, stays, ends, ends, stays}
 	// nothing is left to land, so what the session does next is new work
@@ -57,7 +60,7 @@ type fate struct {
 	accept  part // Accepted. It begins with the change in Held.
 	landing part // Lands
 	held    part // Held, the change that the job waits with
-	review  part // Reviewed. Once it ends, the session owes another, and one that still runs will not count.
+	review  part // Reviewed, and each review that still runs, as [vetted] has it. Once it ends, neither counts.
 	tries   part // Rounds, Told and Reopened. Once they end, kiln counts from 0 again.
 }
 
@@ -68,6 +71,7 @@ const (
 	stays part = iota
 	ends
 	begins
+	closes // only for a review: it covers what the session did so far, and nothing after that
 )
 
 // accepted is whether the developer accepted the job's work, and that still counts.
@@ -102,8 +106,9 @@ func (j *Job) frees(g guarded, covered bool) bool {
 
 // heardFrom notes that the session heard how an agent or a workflow of its own ended.
 func (j *Job) heardFrom(task string, completed bool) {
-	if j.Unheard[task] && completed {
-		j.Reviewed = true
+	// An older review takes nothing back from a newer one.
+	if v := j.Unheard[task]; v != nil && completed && !j.Reviewed.open() {
+		j.Reviewed = v
 	}
 
 	delete(j.Unheard, task)
@@ -115,18 +120,29 @@ func (j *Job) landing() bool { return j.Lands != "" }
 // lands is whether the work up to a commit is on its way to main.
 func (j *Job) lands(work string) bool { return j.landing() && j.Lands == work }
 
-// meets has each part of the job meet its fate. work is the commit with which a landing begins, and held the change
-// with which the job begins to wait.
+// meets has each part of the job meet its fate. work is the commit with which a landing begins, or the last that a
+// review covers as it closes. held is the change with which the job begins to wait.
 func (j *Job) meets(f fate, work string, held *guarded) {
 	meet(f.accept, &j.Accepted, j.Held)
 	meet(f.landing, &j.Lands, work)
 	meet(f.held, &j.Held, held)
 
-	if f.review == ends {
-		j.Reviewed = false
+	switch f.review {
+	case ends:
+		j.Reviewed = nil
 		// Kiln cannot tell whether one that still runs is of the work that ended here, so the session runs another.
 		for task := range j.Unheard {
-			j.Unheard[task] = false
+			j.Unheard[task] = nil
+		}
+	case begins:
+		if j.Reviewed != nil {
+			j.Reviewed.Until = ""
+		}
+	case closes:
+		j.Reviewed.close(work)
+
+		for _, v := range j.Unheard {
+			v.close(work)
 		}
 	}
 
@@ -141,16 +157,21 @@ func (j *Job) needsSession() bool { return j.State == Working && !j.landing() }
 // ranSkill notes that the session ran a skill, in the background where it names a task. review is whether that was a
 // review of the job's work. One in the background counts only once the session hears that it completed.
 func (j *Job) ranSkill(task string, review bool) {
+	var v *vetted
+	if review {
+		v = &vetted{}
+	}
+
 	if task == "" {
-		j.Reviewed = j.Reviewed || review
+		j.Reviewed = cmp.Or(v, j.Reviewed)
 		return
 	}
 
 	if j.Unheard == nil {
-		j.Unheard = map[string]bool{}
+		j.Unheard = map[string]*vetted{}
 	}
 
-	j.Unheard[task] = j.Unheard[task] || review
+	j.Unheard[task] = cmp.Or(v, j.Unheard[task])
 }
 
 // startsAnew notes that a session started in the job's tab. Unless it keeps what ran in the background, nobody will
@@ -225,7 +246,12 @@ func (b *book) decided(j *Job, v verdict, at string, prompts int, lands bool, ro
 	// A session that heard this before, and committed nothing since, will not do it. The developer has to step in.
 	told := fmt.Sprintf("%s %v at %s", v.note, v.read, at)
 	if v.tell != "" && j.Rounds < rounds && j.Told != told {
-		j.meets(onRefusal, "", nil)
+		if len(v.read) > 0 {
+			j.meets(onNewVersion, at, nil)
+		} else {
+			j.meets(onRefusal, "", nil)
+		}
+
 		b.wake(j)
 
 		j.Told = told
@@ -308,13 +334,13 @@ func (b *book) reopened(j *Job) {
 	b.lose(j, note)
 }
 
-// spoke notes that the session was told something, by a person or by kiln.
-func (b *book) spoke(j *Job, person bool) {
+// spoke notes that the session was told something, by a person or by kiln. work is its last commit before that.
+func (b *book) spoke(j *Job, person bool, work string) {
 	j.Prompts++
 	// Work that they did not have to accept does not land either: they may have stopped its session to say so.
 	tookBack := person && j.landing() && j.accepted()
 	if person {
-		j.meets(onWords, "", nil)
+		j.meets(onWords, work, nil)
 	}
 
 	b.wake(j)
@@ -342,7 +368,7 @@ func (b *book) to(j *Job, s State, note, said string) {
 }
 
 // turned notes that a turn ended with the words said, and with work to land up to a commit. prompts is the job's
-// Prompts as kiln began to judge that turn.
+// Prompts as kiln began to judge that turn, which found that the work needs no other review.
 func (b *book) turned(j *Job, work, said string, prompts int) {
 	j.Said = said
 	if j.Prompts == prompts {
@@ -368,6 +394,16 @@ func (b *book) wake(j *Job) {
 		b.to(j, Working, "", "")
 	}
 }
+
+// close has a review cover the work up to a commit and nothing after, unless it closed before.
+func (v *vetted) close(work string) {
+	if v.open() {
+		v.Until = work
+	}
+}
+
+// open is whether there is a review, and it covers all that the session does.
+func (v *vetted) open() bool { return v != nil && v.Until == "" }
 
 // meet has one part of a job meet its fate. first is what the part begins with.
 func meet[T any](p part, is *T, first T) {
