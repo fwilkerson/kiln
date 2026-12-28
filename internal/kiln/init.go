@@ -17,6 +17,7 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/git"
+	"github.com/fwilkerson/kiln/internal/settings"
 	"github.com/fwilkerson/kiln/plugin"
 )
 
@@ -48,7 +49,7 @@ func (r *Repo) Add(monitor string) (file string, err error) {
 		return "", fmt.Errorf("kiln ships no monitor named %s. It ships %s", monitor, strings.Join(Shipped(), ", "))
 	}
 
-	file = path.Join(monitors, monitor+".md")
+	file = path.Join(settings.Monitors, monitor+".md")
 	if err := r.put(file, text); errors.Is(err, fs.ErrExist) {
 		return "", fmt.Errorf("%s is there already. To have it as kiln ships it, delete it first", file)
 	} else if err != nil {
@@ -88,8 +89,8 @@ func (r *Repo) Init() (wrote []string, err error) {
 	}
 
 	for _, first := range []struct{ file, text string }{
-		{settings, firstConfig},
-		{monitors + "/bugs.md", string(bugs)},
+		{settings.File, firstConfig},
+		{settings.Monitors + "/bugs.md", string(bugs)},
 	} {
 		err := r.put(first.file, []byte(first.text))
 		switch {
@@ -99,7 +100,7 @@ func (r *Repo) Init() (wrote []string, err error) {
 			return nil, err
 		}
 
-		if err != nil && first.file == settings {
+		if err != nil && first.file == settings.File {
 			break
 		}
 	}

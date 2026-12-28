@@ -16,6 +16,7 @@ import (
 	files "github.com/fwilkerson/kiln"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/kiln"
+	"github.com/fwilkerson/kiln/internal/settings"
 	"github.com/fwilkerson/kiln/plugin"
 )
 
@@ -209,7 +210,7 @@ func TestReadmeMonitorStartsASession(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	i := slices.IndexFunc(all, func(m kiln.Monitor) bool { return m.Name == "todos" })
+	i := slices.IndexFunc(all, func(m settings.Monitor) bool { return m.Name == "todos" })
 	if i < 0 || all[i].Every != 24*time.Hour {
 		t.Errorf("the monitors are %+v, want todos among them, once a day", all)
 	}
@@ -271,7 +272,7 @@ func config(text string) error {
 	read := json.NewDecoder(strings.NewReader(text))
 	read.DisallowUnknownFields()
 
-	return read.Decode(new(kiln.Config))
+	return read.Decode(new(settings.Config))
 }
 
 // docs lists the Markdown files that tell a developer or a session how to use kiln.

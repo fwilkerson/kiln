@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
+	"github.com/fwilkerson/kiln/internal/settings"
 )
 
 // TestNothingIsLeftInRex checks that kiln has the Rex session that it made end after the last tab in it closed, and
@@ -57,7 +58,7 @@ func TestNothingIsLeftInRex(t *testing.T) {
 // TestPlace checks that a job's tab opens in the Rex session where the developer has the repository open, else where
 // its other jobs are. Sessions are told apart by ID, since anything may rename them.
 func TestPlace(t *testing.T) {
-	r, other := shop(t, Config{Gate: []string{"true"}}, "")
+	r, other := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	tab := func(place, block, dir string) string {
 		return `{"place":"session:` + place + `","block":"block:` + block + `","dir":"` + dir + `"}`
 	}

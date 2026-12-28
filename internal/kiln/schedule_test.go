@@ -11,6 +11,7 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/launchd/launchdtest"
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
+	"github.com/fwilkerson/kiln/internal/settings"
 )
 
 // TestOnMakesItLook checks that a monitor which the developer turns on looks by itself, that no other then does, and
@@ -21,8 +22,8 @@ func TestOnMakesItLook(t *testing.T) {
 		t.Skip("only macOS has launchd")
 	}
 
-	r, _ := shop(t, Config{Gate: []string{"true"}}, "")
-	commit(t, r.Top, map[string]string{monitors + "/lint.md": "---\ncheck: true\n---\nFix it.\n"})
+	r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
+	commit(t, r.Top, map[string]string{settings.Monitors + "/lint.md": "---\ncheck: true\n---\nFix it.\n"})
 	rextest.Fake(t, "echo '[]'")
 	home := launchdtest.Fake(t)
 	loaded := filepath.Join(home, "loaded")

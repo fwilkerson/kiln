@@ -38,6 +38,15 @@ linters:
           deny:
             - pkg: github.com/fwilkerson/kiln
               desc: internal/launchd knows launchd alone, and nothing of what kiln has it run. Have the caller pass it in
+        settings:
+          files: ["**/internal/settings/*.go"]
+          list-mode: lax
+          allow:
+            - github.com/fwilkerson/kiln/internal/claude
+            - github.com/fwilkerson/kiln/internal/git
+          deny:
+            - pkg: github.com/fwilkerson/kiln
+              desc: internal/settings holds what the project wrote, and knows nothing of what kiln does by it. Have the caller read it from there
         apart:
           files: ["**/internal/board/**", "**/internal/claude/**", "**/internal/rex/**"]
           list-mode: lax

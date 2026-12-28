@@ -16,6 +16,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/rex"
+	"github.com/fwilkerson/kiln/internal/settings"
 )
 
 const (
@@ -43,9 +44,6 @@ const (
 var report = regexp.MustCompile(`^` + reports + `/[^/\n]+\.md$`)
 
 var unsafe = regexp.MustCompile(`[^a-z0-9]+`)
-
-// nameable matches the name of a monitor or a spec that git takes for a branch, since a job may have it for its ID.
-var nameable = regexp.MustCompile(`^[\pL\pM\pN_-]+(\.[\pL\pM\pN_-]+)*$`)
 
 // errToLand is why a session cannot end its job as done.
 var errToLand = errors.New("this worktree holds work to land. Commit it, and end your turn")
@@ -136,7 +134,7 @@ func (r *Repo) Accept(ctx context.Context, seen Job) error {
 // holds of it. Where the spec has a job already, the session of that one hears that the spec changed.
 func (r *Repo) Build(ctx context.Context, spec string) (*Job, error) {
 	file := path.Join(specs, spec+".md")
-	if err := validateName(spec); err != nil {
+	if err := git.ValidateName(spec); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
 
@@ -893,8 +891,8 @@ func accepting(id string) string { return "accept-" + id + ".lock" }
 
 // askReview is the part of a session's first message that asks for the review. A session may decline a review that only
 // a hook asks for. So this names the developer's setting where the session takes its task from.
-func askReview(c Config, base string, j Job) string {
-	skill, args := c.reviewer()
+func askReview(c settings.Config, base string, j Job) string {
+	skill, args := c.Reviewer()
 	args = strings.TrimSpace(args + " " + base + "...HEAD")
 	if j.Spec {
 		args += ", which builds the spec " + j.Source() +
@@ -968,14 +966,4 @@ func slug(monitor, item string, taken func(id string) bool) string {
 			return next
 		}
 	}
-}
-
-// validateName says what is wrong with the name of a monitor or a spec, or returns nil.
-func validateName(name string) error {
-	if !nameable.MatchString(name) || strings.HasSuffix(name, ".lock") {
-		return errors.New("its name may hold only letters, digits, -, _ and single dots between them, " +
-			"and not end in .lock")
-	}
-
-	return nil
 }

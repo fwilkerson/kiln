@@ -15,6 +15,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/rex"
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
+	"github.com/fwilkerson/kiln/internal/settings"
 )
 
 // TestAClosedSessionSaysWhy checks that a job tells the reason where its session is closed during a look. The session's
@@ -71,8 +72,8 @@ func TestALostLookIsAnError(t *testing.T) {
 // TestLooksStartNoProcess checks that git and rex do not start again for each look of an open board. The board still
 // sees what changed since the last one.
 func TestLooksStartNoProcess(t *testing.T) {
-	r, id := shop(t, Config{Gate: []string{"true"}, Ask: []string{"bugs/"}}, "")
-	commit(t, r.Top, map[string]string{monitors + "/lint.md": "---\ncheck: true\n---\nFix it.\n"})
+	r, id := shop(t, settings.Config{Gate: []string{"true"}, Ask: []string{"bugs/"}}, "")
+	commit(t, r.Top, map[string]string{settings.Monitors + "/lint.md": "---\ncheck: true\n---\nFix it.\n"})
 
 	err := r.update(t.Context(), func(b *book) error {
 		b.Jobs[id].Block, b.Place = "block:1", "session:made"
@@ -113,9 +114,9 @@ esac`)
 
 	commit(t, r.Top, map[string]string{specs + "/café.md": "# Café\n"})
 	// git compares the checkout with main once more after a change, and not again.
-	put(t, r.Top, monitors+"/own.md", "mine\n")
+	put(t, r.Top, settings.Monitors+"/own.md", "mine\n")
 
-	if now := look(); !slices.Equal(now.Lacking, []string{monitors + "/own.md"}) {
+	if now := look(); !slices.Equal(now.Lacking, []string{settings.Monitors + "/own.md"}) {
 		t.Errorf("main lacks %q, want the new monitor", now.Lacking)
 	}
 
@@ -131,7 +132,7 @@ esac`)
 		t.Errorf("two more looks started git and rex %d times, want none", n)
 	}
 
-	if err := os.Remove(filepath.Join(r.Top, monitors, "own.md")); err != nil {
+	if err := os.Remove(filepath.Join(r.Top, settings.Monitors, "own.md")); err != nil {
 		t.Fatal(err)
 	}
 

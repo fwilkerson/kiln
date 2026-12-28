@@ -12,6 +12,7 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/launchd"
 	"github.com/fwilkerson/kiln/internal/plain"
+	"github.com/fwilkerson/kiln/internal/settings"
 )
 
 // Off keeps a monitor from looking by itself until [Repo.On]. With no name, none looks, and launchd no longer runs kiln
@@ -35,7 +36,7 @@ func (r *Repo) Off(ctx context.Context, monitor string) error {
 		return err
 	}
 
-	if _, err := r.monitor(ctx, monitor); err != nil {
+	if _, err := settings.ReadMonitor(ctx, r.git, monitor); err != nil {
 		return err
 	}
 
@@ -47,12 +48,12 @@ func (r *Repo) Off(ctx context.Context, monitor string) error {
 func (r *Repo) On(ctx context.Context, monitor string) error {
 	all, bad := r.Monitors(ctx)
 	if monitor != "" {
-		m, err := r.monitor(ctx, monitor)
+		m, err := settings.ReadMonitor(ctx, r.git, monitor)
 		if err != nil {
 			return err
 		}
 
-		all, bad = []Monitor{m}, nil
+		all, bad = []settings.Monitor{m}, nil
 	}
 
 	unlock, err := lock(ctx, r.path("launchd.lock")) // or one On would undo what another has launchd do

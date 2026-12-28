@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/fwilkerson/kiln/internal/git"
+	"github.com/fwilkerson/kiln/internal/settings"
 )
 
 // TestLandingGoesOnAfterAKill checks that work lands once where kiln was killed in its gate. Nothing that this gate
@@ -20,7 +21,7 @@ func TestLandingGoesOnAfterAKill(t *testing.T) {
 	// The program is in a group of its own, as mise puts each task. What started it prints all the time.
 	gate := fmt.Sprintf("if [ -e '%[1]s' ]; then ! kill -0 $(cat '%[1]s'); exit; fi; set -m; sleep 60 & "+
 		"echo $! >'%[1]s.new'; mv '%[1]s.new' '%[1]s'; while echo; do sleep 0.01; done", first)
-	r, job := shop(t, Config{Gate: []string{gate}}, "")
+	r, job := shop(t, settings.Config{Gate: []string{gate}}, "")
 	commit(t, r.Tree(job), fixed)
 
 	work, err := runGit(t.Context(), r.Tree(job), "rev-parse", "HEAD")
@@ -149,7 +150,7 @@ func TestLandsWhatIsNew(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			r, job := shop(t, Config{Gate: []string{"true"}}, "")
+			r, job := shop(t, settings.Config{Gate: []string{"true"}}, "")
 			tree := r.Tree(job)
 			run(t, tree, "reset", "--quiet", "--hard", "main")
 			commit(t, r.Top, map[string]string{"other.go": "other\n"})
@@ -205,7 +206,7 @@ func TestLandsWhatIsNew(t *testing.T) {
 // where main got that very commit.
 func TestLandsWhatWasTakenBack(t *testing.T) {
 	t.Parallel()
-	r, job := shop(t, Config{Gate: []string{"true"}}, "")
+	r, job := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	tree := r.Tree(job)
 	run(t, tree, "reset", "--quiet", "--hard", "main")
 	commit(t, tree, fixed)
@@ -232,7 +233,7 @@ func TestLandsWhatWasTakenBack(t *testing.T) {
 func TestTheGateKeepsWhatHolds(t *testing.T) {
 	t.Parallel()
 	seen := filepath.Join(t.TempDir(), "seen")
-	r, job := shop(t, Config{Gate: []string{"[ -e cache ] || touch -t 200101010000 cache same.go; " +
+	r, job := shop(t, settings.Config{Gate: []string{"[ -e cache ] || touch -t 200101010000 cache same.go; " +
 		"find . -name cache -o -name same.go ! -newer cache >>'" + seen + "'"}}, "")
 	put(t, r.Top, ".git/info/exclude", "cache\n")
 	commit(t, r.Top, map[string]string{"same.go": "same\n"})

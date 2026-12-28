@@ -40,7 +40,6 @@ package kiln
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -54,34 +53,11 @@ import (
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/rex"
+	"github.com/fwilkerson/kiln/internal/settings"
 )
 
-const (
-	// agents holds the developer's own agents.
-	agents = claude.Agents
-	// settings holds the [Config].
-	settings = ".kiln/kiln.json"
-)
-
-// Config is .kiln/kiln.json, which kiln reads from main's tip. So no session can change the gate its work must pass, or
-// what the developer wants to see first.
-type Config struct {
-	// Gate holds the commands that must pass before work lands, each run by [shell.Run].
-	Gate []string `json:"gate"`
-	// Ask names folders and files, from the top of the repository. Work that changes any of them, or what a symlink
-	// there leads to, waits for the developer.
-	Ask []string `json:"ask"`
-	// Review is the command that must have run on the work, such as "/code-review medium". It is a skill, and gets the
-	// commits to review after its own arguments. "" asks for none. It has no default, since kiln tells each session
-	// that the developer asks for the review.
-	Review string `json:"review"`
-	// Rounds is how often kiln sends work back before it waits for the developer. Claude Code ends a turn by itself
-	// after 8 in a row.
-	Rounds int `json:"rounds"`
-	// Session is the shell command that starts a session, or goes on with one. It gets KILN_PROMPT, KILN_TITLE,
-	// KILN_AGENT, KILN_EFFORT and KILN_SESSION, the ID of the session to go on with. KILN_BLOCK is its tab in Rex.
-	Session string `json:"session"`
-}
+// agents holds the developer's own agents.
+const agents = claude.Agents
 
 // Repo is a git repository that kiln works in.
 type Repo struct {
@@ -99,43 +75,24 @@ type Repo struct {
 	events journal
 }
 
-// reviewer splits Review into the skill's name and its arguments.
-func (c Config) reviewer() (skill, args string) {
-	skill, args, _ = strings.Cut(strings.TrimPrefix(c.Review, "/"), " ")
-	return skill, args
-}
-
-// Config reads .kiln/kiln.json at main's tip. It fails too where main lacks kiln's plugin, since a session's worktree
-// holds only what main does, and no session works without the plugin.
-func (r *Repo) Config(ctx context.Context) (Config, error) {
-	c := Config{Rounds: 5, Session: claude.Session}
-
-	for _, needed := range []string{settings, pluginDir} {
+// Config is what .kiln/kiln.json holds at main's tip. It fails too where main lacks kiln's plugin, since a session's
+// worktree holds only what main does, and no session works without the plugin.
+func (r *Repo) Config(ctx context.Context) (settings.Config, error) {
+	for _, needed := range []string{settings.File, pluginDir} {
 		if there, err := r.git.MainHolds(ctx, needed); err != nil {
-			return c, err
+			return settings.Config{}, err
 		} else if !there {
-			return c, fmt.Errorf("main holds no %s. Run kiln init, and commit it on main: %s", needed,
+			return settings.Config{}, fmt.Errorf("main holds no %s. Run kiln init, and commit it on main: %s", needed,
 				r.ToCommit(needed))
 		}
 	}
 
-	text, err := r.git.MainFile(ctx, settings)
-	if err != nil {
-		return c, err
-	}
+	return settings.ReadConfig(ctx, r.git)
+}
 
-	read := json.NewDecoder(strings.NewReader(text))
-	read.DisallowUnknownFields()
-
-	if err := read.Decode(&c); err != nil {
-		return c, fmt.Errorf(".kiln/kiln.json at main: %w", err)
-	}
-
-	if len(c.Gate) == 0 {
-		return c, errors.New(`.kiln/kiln.json at main names no "gate", the commands that must pass before work lands`)
-	}
-
-	return c, nil
+// Monitors is each monitor at main's tip that kiln can read, beside an error for the rest.
+func (r *Repo) Monitors(ctx context.Context) ([]settings.Monitor, error) {
+	return settings.ReadMonitors(ctx, r.git)
 }
 
 // Name is the repository's name.

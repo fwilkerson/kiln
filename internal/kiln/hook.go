@@ -14,12 +14,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
-// reviews is whether a skill is the project's review.
-func (c Config) reviews(skill string) bool {
-	review, _ := c.reviewer()
-	return skill != "" && skill == review
-}
-
 // hears is whether an event is of the job's own session. A session may start another Claude Code in its tab, such as to
 // try a plugin. That one gives kiln its events for the same job, and so does each agent of the session.
 func (j *Job) hears(e claude.Event) bool {
@@ -73,7 +67,7 @@ func (r *Repo) died(ctx context.Context, id, block string) error {
 // whose work landed owes none until its session does more.
 func (r *Repo) early(ctx context.Context, j *Job, e claude.Event) (claude.Answer, error) {
 	c, m, err := r.rules(ctx, j)
-	if !c.reviews(e.Skill) {
+	if !c.Reviews(e.Skill) {
 		return claude.Answer{}, err
 	}
 
@@ -180,7 +174,7 @@ func (r *Repo) reviewed(ctx context.Context, j *Job, e claude.Event) (bool, erro
 	}
 
 	c, err := r.Config(ctx)
-	if err != nil || !c.reviews(e.Skill) {
+	if err != nil || !c.Reviews(e.Skill) {
 		return false, err
 	}
 

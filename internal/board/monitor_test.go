@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/fwilkerson/kiln/internal/kiln"
+	"github.com/fwilkerson/kiln/internal/settings"
 )
 
 // switches is a [Repo] that takes down which monitor was turned on or off last.
@@ -21,7 +22,7 @@ type switches struct {
 // TestMonitorSaysWhetherItLooks checks that the board and kiln status tell whether a monitor looks by itself, and that
 // o does what the foot says it does.
 func TestMonitorSaysWhetherItLooks(t *testing.T) {
-	bugs, hunt := kiln.Monitor{Name: "bugs"}, kiln.Monitor{Name: "hunt"}
+	bugs, hunt := settings.Monitor{Name: "bugs"}, settings.Monitor{Name: "hunt"}
 
 	for _, c := range []struct {
 		name               string

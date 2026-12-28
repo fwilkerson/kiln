@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/fwilkerson/kiln/internal/claude"
+	"github.com/fwilkerson/kiln/internal/settings"
 )
 
 // rulesDirs hold the gate and what sessions are told. So a change there waits for the developer in each project.
@@ -61,7 +62,7 @@ func (r *Repo) Source(ctx context.Context, j Job) (string, error) {
 
 // guard finds what waits for the developer in the work of a job that last passed. A build may change its own spec. What
 // they accepted stays in it, also where the project or the monitor no longer asks for that.
-func (r *Repo) guard(ctx context.Context, c Config, m Monitor, j *Job) (g guarded, err error) {
+func (r *Repo) guard(ctx context.Context, c settings.Config, m settings.Monitor, j *Job) (g guarded, err error) {
 	files, err := r.git.Changed(ctx, j.Base, j.Moved)
 	if err != nil {
 		return g, err
@@ -119,7 +120,7 @@ func (r *Repo) guard(ctx context.Context, c Config, m Monitor, j *Job) (g guarde
 
 // idle says which names in the setting "ask" are of nothing that main holds, such as a misspelled one. The board asks
 // at each look, so this starts no process.
-func (r *Repo) idle(ctx context.Context, c Config) error {
+func (r *Repo) idle(ctx context.Context, c settings.Config) error {
 	var idle []error
 
 	for _, name := range c.Ask {
@@ -210,7 +211,7 @@ func (r *Repo) withdrawn(ctx context.Context, j *Job, commit string) (string, er
 
 // workAccepted is whether the developer accepted the very work that is on its way to main. Then it lands once it
 // passes, and need not look the same: on a newer main, other lines may stand around the change.
-func (r *Repo) workAccepted(ctx context.Context, c Config, m Monitor, j *Job) (bool, error) {
+func (r *Repo) workAccepted(ctx context.Context, c settings.Config, m settings.Monitor, j *Job) (bool, error) {
 	if !j.accepted() || !j.lands(j.Work) {
 		return false, nil
 	}

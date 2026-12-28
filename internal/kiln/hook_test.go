@@ -15,6 +15,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
+	"github.com/fwilkerson/kiln/internal/settings"
 	"github.com/fwilkerson/kiln/plugin"
 )
 
@@ -49,7 +50,7 @@ func TestALandingNeedsNoSession(t *testing.T) {
 func TestDoneHasNewWorkReviewed(t *testing.T) {
 	t.Parallel()
 
-	r, id := shop(t, Config{Gate: []string{"true"}, Review: "/code-review", Rounds: 5}, "")
+	r, id := shop(t, settings.Config{Gate: []string{"true"}, Review: "/code-review", Rounds: 5}, "")
 	tree := r.Tree(id)
 
 	hears := func(e claudetest.Event) string {
@@ -81,7 +82,7 @@ func TestDoneHasNewWorkReviewed(t *testing.T) {
 // gives kiln events too. A command that never ends would keep the work from being judged, so kiln asks about it once.
 func TestHook(t *testing.T) {
 	t.Parallel()
-	r, id := shop(t, Config{Gate: []string{"true"}}, "")
+	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	commit(t, r.Tree(id), fixed)
 
 	stops := claudetest.Stops("")
@@ -261,8 +262,8 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			r, id := shop(t, Config{}, "")
-			config(t, r, Config{Gate: []string{"! test -e '" + r.Top + "/fails'"}, Review: "/code-review", Rounds: 5})
+			r, id := shop(t, settings.Config{}, "")
+			config(t, r, settings.Config{Gate: []string{"! test -e '" + r.Top + "/fails'"}, Review: "/code-review", Rounds: 5})
 			commit(t, r.Top, map[string]string{spec: "# Checkout\n"})
 			run(t, r.Tree(id), "rebase", "--quiet", "main")
 
@@ -330,7 +331,7 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 func TestHookLeavesTheReportToTheSession(t *testing.T) {
 	t.Parallel()
 
-	r, id := shop(t, Config{Gate: []string{"true"}}, "")
+	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	if err := r.update(t.Context(), func(b *book) error { b.Jobs[id].Spec = true; return nil }); err != nil {
 		t.Fatal(err)
 	}
@@ -374,7 +375,7 @@ func TestHookLeavesTheReportToTheSession(t *testing.T) {
 // TestHookNamesTheTab checks that the commands of a session know its tab. Without that, rex acts on a tab of the
 // developer's.
 func TestHookNamesTheTab(t *testing.T) {
-	r, id := shop(t, Config{Gate: []string{"true"}}, "")
+	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	env := filepath.Join(t.TempDir(), "env")
 	t.Setenv(claude.EnvFile, env)
 	t.Setenv("KILN_BLOCK", "block:7")
@@ -394,7 +395,7 @@ func TestHookNamesTheTab(t *testing.T) {
 func TestHookRefusesAnEarlyReview(t *testing.T) {
 	t.Parallel()
 
-	settings := Config{Gate: []string{"true"}, Review: "/code-review medium"}
+	project := settings.Config{Gate: []string{"true"}, Review: "/code-review medium"}
 
 	fix := func(t *testing.T, tree string) { commit(t, tree, fixed) }
 	for _, c := range []struct {
@@ -417,7 +418,7 @@ func TestHookRefusesAnEarlyReview(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			r, id := shop(t, settings, c.keys)
+			r, id := shop(t, project, c.keys)
 			c.work(t, r.Tree(id))
 
 			var out bytes.Buffer
@@ -475,7 +476,7 @@ func TestHookWaitsUntilTheSessionHears(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			r, id := shop(t, Config{Gate: []string{"true"}, Review: "/code-review"}, "")
+			r, id := shop(t, settings.Config{Gate: []string{"true"}, Review: "/code-review"}, "")
 			commit(t, r.Tree(id), fixed)
 
 			var out bytes.Buffer
@@ -542,7 +543,7 @@ func TestMain(m *testing.M) {
 func TestReviewOfAChangedReportCounts(t *testing.T) {
 	t.Parallel()
 
-	r, id := shop(t, Config{Gate: []string{"true"}, Review: "/code-review", Rounds: 5}, "")
+	r, id := shop(t, settings.Config{Gate: []string{"true"}, Review: "/code-review", Rounds: 5}, "")
 	tree := r.Tree(id)
 	stop := claudetest.Stops("")
 
@@ -579,7 +580,7 @@ func TestReviewOfAChangedReportCounts(t *testing.T) {
 func TestWordsCountWhereGitFails(t *testing.T) {
 	t.Parallel()
 
-	r, id := shop(t, Config{Gate: []string{"true"}}, "")
+	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	run(t, r.Tree(id), "checkout", "--quiet", "--orphan", "alone")
 	run(t, r.Tree(id), "commit", "--quiet", "-m", "chore: start over")
 

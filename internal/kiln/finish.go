@@ -10,6 +10,7 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/plain"
+	"github.com/fwilkerson/kiln/internal/settings"
 )
 
 // verdict is what kiln decides as a session ends its turn.
@@ -34,7 +35,7 @@ type verdict struct {
 }
 
 // mayOweReview is whether what a job's session commits next needs the project's review before it can land.
-func (j *Job) mayOweReview(c Config, m Monitor) bool {
+func (j *Job) mayOweReview(c settings.Config, m settings.Monitor) bool {
 	return c.Review != "" && !j.Reviewed.open() && (j.Spec || m.Review)
 }
 
@@ -336,8 +337,8 @@ func (r *Repo) noteFoundVersions(ctx context.Context, j *Job) error {
 }
 
 // recheck says what the monitor's check still finds in a job's work, or "".
-func (r *Repo) recheck(ctx context.Context, j *Job, m Monitor) string {
-	items, err := m.look(ctx, r.Tree(gateID), "")
+func (r *Repo) recheck(ctx context.Context, j *Job, m settings.Monitor) string {
+	items, err := runCheck(ctx, m, r.Tree(gateID), "")
 	if err != nil {
 		return fmt.Sprintf("On your work, %v", err)
 	}
@@ -351,14 +352,14 @@ func (r *Repo) recheck(ctx context.Context, j *Job, m Monitor) string {
 	}
 
 	return fmt.Sprintf("The check of the monitor %s still finds this in your work:\n\n%s\n\nThe check is `%s`, in %s.",
-		m.Name, plain.Tail(items[0], 40), m.Check, filepath.Join(monitors, m.Name+".md"))
+		m.Name, plain.Tail(items[0], 40), m.Check, filepath.Join(settings.Monitors, m.Name+".md"))
 }
 
 // rules are the settings that a job's work has to meet, as main holds them now. A spec has no monitor.
-func (r *Repo) rules(ctx context.Context, j *Job) (c Config, m Monitor, err error) {
+func (r *Repo) rules(ctx context.Context, j *Job) (c settings.Config, m settings.Monitor, err error) {
 	c, err = r.Config(ctx)
 	if err == nil && !j.Spec {
-		m, err = r.monitor(ctx, j.From)
+		m, err = settings.ReadMonitor(ctx, r.git, j.From)
 	}
 
 	return c, m, err
@@ -394,7 +395,9 @@ func (r *Repo) unlanded(ctx context.Context, j *Job) (left, ahead string, err er
 }
 
 // unreviewedPart names the part of a job's work up to a commit that still needs the project's review, or is "".
-func (r *Repo) unreviewedPart(ctx context.Context, c Config, m Monitor, j *Job, work string) (string, error) {
+func (r *Repo) unreviewedPart(
+	ctx context.Context, c settings.Config, m settings.Monitor, j *Job, work string,
+) (string, error) {
 	switch {
 	case !j.mayOweReview(c, m):
 		return "", nil

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fwilkerson/kiln/internal/settings"
 	"github.com/fwilkerson/kiln/internal/shell"
 	"github.com/fwilkerson/kiln/plugin"
 )
@@ -23,7 +24,7 @@ func TestAnotherKilnsPlugin(t *testing.T) {
 		fixer  = pluginDir + "/agents/fixer.md"
 	)
 
-	r, _ := shop(t, Config{Gate: []string{"true"}}, "")
+	r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	for _, c := range []struct{ mine, by, want string }{
 		{after, before, "run kiln init"},
 		{before, after, "upgrade kiln"},
@@ -44,9 +45,9 @@ func TestAnotherKilnsPlugin(t *testing.T) {
 		}
 	}
 
-	run(t, r.Top, "rm", "--quiet", settings)
+	run(t, r.Top, "rm", "--quiet", settings.File)
 
-	if wrote, err := r.Init(); err != nil || !slices.Equal(wrote, []string{settings}) {
+	if wrote, err := r.Init(); err != nil || !slices.Equal(wrote, []string{settings.File}) {
 		t.Errorf("beside a newer plugin, and without settings, kiln init wrote %q (%v)", wrote, err)
 	}
 
@@ -67,16 +68,16 @@ func TestAnotherKilnsPlugin(t *testing.T) {
 func TestInitAgain(t *testing.T) {
 	onPath(t, "claude", "rex")
 
-	const bugs = monitors + "/bugs.md"
+	const bugs = settings.Monitors + "/bugs.md"
 	for _, c := range []struct {
 		gone string
 		want []string
 	}{
-		{settings, []string{pluginDir, settings}},
+		{settings.File, []string{pluginDir, settings.File}},
 		{bugs, []string{pluginDir}},
 	} {
 		r, _ := repoWithJob(t)
-		if wrote, err := r.Init(); err != nil || !slices.Equal(wrote, []string{pluginDir, settings, bugs}) {
+		if wrote, err := r.Init(); err != nil || !slices.Equal(wrote, []string{pluginDir, settings.File, bugs}) {
 			t.Fatalf("the first kiln init wrote %q (%v)", wrote, err)
 		}
 
@@ -95,7 +96,7 @@ func TestInitAgain(t *testing.T) {
 func TestMainLacksThePlugin(t *testing.T) {
 	t.Parallel()
 
-	r, _ := shop(t, Config{Gate: []string{"true"}}, "")
+	r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	if err := os.CopyFS(filepath.Join(r.Top, pluginDir), plugin.Files); err != nil {
 		t.Fatal(err)
 	}

@@ -22,6 +22,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/kiln"
+	"github.com/fwilkerson/kiln/internal/settings"
 	"github.com/fwilkerson/kiln/plugin"
 )
 
@@ -163,7 +164,7 @@ func TestANameThatGuardsNothingIsTrouble(t *testing.T) {
 	}
 
 	s.change("chore: ask", map[string]string{
-		".kiln/kiln.json": settings("biling/", "billing", "billing/tax.go", "taxes/", "taxes/tax.go")})
+		".kiln/kiln.json": kilnJSON("biling/", "billing", "billing/tax.go", "taxes/", "taxes/tax.go")})
 	s.look()
 
 	const want = `biling/ in "ask" matches nothing on main`
@@ -504,7 +505,7 @@ func TestAnAcceptOutlivesTheBoard(t *testing.T) {
 	s := build(t)
 	ends := filepath.Join(t.TempDir(), "ends")
 
-	text, err := json.Marshal(kiln.Config{Gate: []string{"until [ -e '" + ends + "' ]; do sleep 0.01; done"},
+	text, err := json.Marshal(settings.Config{Gate: []string{"until [ -e '" + ends + "' ]; do sleep 0.01; done"},
 		Ask: []string{"billing/"}, Rounds: 5})
 	if err != nil {
 		t.Fatal(err)
@@ -818,7 +819,7 @@ func TestNoAcceptOutlivesItsLanding(t *testing.T) {
 			runs, ends := filepath.Join(s.TempDir(), "runs"), filepath.Join(s.TempDir(), "ends")
 			gate := fmt.Sprintf(": >'%s'; until [ -e '%s' ]; do sleep 0.01; done", runs, ends)
 
-			text, err := json.Marshal(kiln.Config{Gate: []string{gate}, Ask: []string{"billing/"}, Rounds: 5})
+			text, err := json.Marshal(settings.Config{Gate: []string{gate}, Ask: []string{"billing/"}, Rounds: 5})
 			if err != nil {
 				s.Fatal(err)
 			}
@@ -1119,7 +1120,7 @@ func TestSensitiveWorkWaits(t *testing.T) {
 		{"the file", build, map[string]string{"internal/auth/token.go": "package auth // new\n"}, "internal/auth/token.go"},
 		{"the file beside it", build, map[string]string{"internal/auth/session.go": "package auth\n"}, ""},
 		{"a folder with a longer name", fix, map[string]string{"billing2/tax.go": "package billing2\n"}, ""},
-		{"kiln's own settings", build, map[string]string{".kiln/kiln.json": settings()}, ".kiln/kiln.json"},
+		{"kiln's own settings", build, map[string]string{".kiln/kiln.json": kilnJSON()}, ".kiln/kiln.json"},
 		{"Claude Code's settings", fix, map[string]string{".claude/settings.json": "{}\n"}, ".claude/settings.json"},
 		{"the build's own spec", build, map[string]string{theSpec: "# Checkout, as built\n", "cart.go": "package cart\n"}, ""},
 		{"a spec that a fix changes", fix, map[string]string{theSpec: "# Checkout, as fixed\n"}, theSpec},
@@ -1199,7 +1200,7 @@ func TestSensitiveWorkWaitsBehindASymlink(t *testing.T) {
 				ask = []string{c.ask}
 			}
 
-			s.change("chore: link", map[string]string{".kiln/kiln.json": settings(ask...), "rates/tax.go": tax("5"),
+			s.change("chore: link", map[string]string{".kiln/kiln.json": kilnJSON(ask...), "rates/tax.go": tax("5"),
 				"rates/eu/tax.go": tax("5"), "todos.md": "---\ncheck: \"true\"\n---\nDo them.\n"})
 
 			if _, err := s.repo.Build(t.Context(), "checkout"); err != nil {
@@ -1412,7 +1413,7 @@ func TestWorkThatMainHasAlreadyIsOver(t *testing.T) {
 		"a fix that they reverted": {fix, theBug, func(s *shop) {
 			picked(s)
 			s.git("revert", "--no-edit", "HEAD")
-			s.change("chore: ask nothing", map[string]string{".kiln/kiln.json": settings()})
+			s.change("chore: ask nothing", map[string]string{".kiln/kiln.json": kilnJSON()})
 		}},
 		"a merge of main alone": {fix, "", func(s *shop) {
 			s.in(s.tree(), "reset", "--quiet", "--hard", "HEAD^")
@@ -1826,6 +1827,12 @@ func fix(t *testing.T) *shop {
 	return s
 }
 
+// kilnJSON is a kiln.json that names what is sensitive.
+func kilnJSON(ask ...string) string {
+	text, _ := json.Marshal(settings.Config{Gate: []string{"true"}, Ask: ask, Rounds: 5, Session: "true"})
+	return string(text) + "\n"
+}
+
 // newShop is a project that names billing/ and a file as sensitive.
 func newShop(t *testing.T) *shop {
 	t.Helper()
@@ -1856,7 +1863,7 @@ func newShop(t *testing.T) *shop {
 	}
 
 	s.change("feat: sell things", map[string]string{
-		".kiln/kiln.json":          settings("billing/", "internal/auth/token.go"),
+		".kiln/kiln.json":          kilnJSON("billing/", "internal/auth/token.go"),
 		".kiln/monitors/bugs.md":   "---\ncheck: git ls-files 'bugs/*.md'\neach: line\n---\nFix {{found}}.\n",
 		theSpec:                    "# Checkout\n\nWhat the developer asked for.\n",
 		theBug:                     "# A page is lost\n\nWhat the developer asked for.\n",
@@ -1884,12 +1891,6 @@ func runGit(t *testing.T, dir string, args ...string) (string, error) {
 	out, err := cmd.CombinedOutput()
 
 	return strings.TrimSpace(string(out)), err
-}
-
-// settings is a kiln.json that names what is sensitive.
-func settings(ask ...string) string {
-	text, _ := json.Marshal(kiln.Config{Gate: []string{"true"}, Ask: ask, Rounds: 5, Session: "true"})
-	return string(text) + "\n"
 }
 
 // tax is a file in which one line holds the rate, two lines below the comment on it.

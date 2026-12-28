@@ -13,6 +13,7 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
+	"github.com/fwilkerson/kiln/internal/settings"
 )
 
 // aWait is less than the minute for which kiln waits for another git, and more than it needs without a lock.
@@ -96,7 +97,7 @@ func TestApproveLeavesWhatMainHolds(t *testing.T) {
 // TestBuild checks that kiln build commits the spec, and nothing else that the developer has staged. The session runs
 // at the effort of its agent. Once the developer changes the spec, the next build tells the same session of it.
 func TestBuild(t *testing.T) {
-	r, _ := shop(t, Config{Gate: []string{"true"}}, "")
+	r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	commit(t, r.Top, map[string]string{pluginDir + "/agents/builder.md": "---\neffort: high\n---\nBuild it.\n"})
 	log := rextest.Fake(t, `case "$1" in session|send) exit 3 ;; run|new) echo '{"block_ids":["block:2"]}' ;; esac`)
 	spec := specs + "/checkout.md"
@@ -222,7 +223,7 @@ func TestFirst(t *testing.T) {
 
 // TestReview checks that a session is asked for the review that kiln.json names.
 func TestReview(t *testing.T) {
-	c := Config{Review: "/code-review medium"}
+	c := settings.Config{Review: "/code-review medium"}
 	build, fix := Job{From: "checkout", Spec: true}, Job{From: "bugs"}
 
 	got, want := askReview(c, "abc", fix), "`code-review` on it with the args `medium abc...HEAD`."
@@ -243,7 +244,7 @@ func TestRevive(t *testing.T) {
 		opens         bool
 	}{{"no answer", "exit 1", false}, {"a tab that is open", "echo '{}'", false}, {"a closed tab", "exit 3", true}} {
 		t.Run(c.name, func(t *testing.T) {
-			r, id := shop(t, Config{Gate: []string{"true"}}, "")
+			r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
 
 			err := r.update(t.Context(), func(b *book) error { b.Jobs[id].Block = "block:1"; return nil })
 			if err != nil {

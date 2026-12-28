@@ -14,44 +14,9 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/fwilkerson/kiln/internal/git"
+	"github.com/fwilkerson/kiln/internal/settings"
 	"github.com/fwilkerson/kiln/internal/shell"
 )
-
-// job is the job that works on an item, and enters its ID in jobs.
-func (m Monitor) job(item string, jobs map[string]*Job) Job {
-	id := m.Name
-	if m.Lines {
-		id = slug(m.Name, item, func(id string) bool { return jobs[id] != nil })
-	}
-
-	j := Job{ID: id, From: m.Name, Item: item, Agent: m.Agent, Prompt: strings.ReplaceAll(m.Prompt, "{{found}}", item)}
-	jobs[id] = &j
-
-	return j
-}
-
-// pick chooses the items to start on now, and passes over those in skip. more is true where it leaves some for later.
-func (m Monitor) pick(items, skip []string, jobs []JobNow) (next []string, more bool) {
-	free := m.free(jobs)
-
-	for _, item := range items {
-		taken := slices.Contains(skip, item)
-		for _, j := range jobs {
-			taken = taken || j.From == m.Name && j.Item == item
-		}
-
-		switch {
-		case taken:
-		case free > 0:
-			next = append(next, item)
-			free--
-		default:
-			more = true
-		}
-	}
-
-	return next, more
-}
 
 // Follow does what is left once a job of a monitor is no longer at work. If the monitor is on, it goes on with what
 // its last look could not start. A minute later, the tab of a job that is over closes. monitor is "" for the job of a
@@ -74,7 +39,7 @@ func (r *Repo) Follow(ctx context.Context, monitor string) error {
 // Run has a monitor look for work now, whether it is due or not, and also when it is off. It takes up what the
 // developer dropped too. It returns what it found.
 func (r *Repo) Run(ctx context.Context, monitor string) (Watch, error) {
-	m, err := r.monitor(ctx, monitor)
+	m, err := settings.ReadMonitor(ctx, r.git, monitor)
 	if err != nil {
 		return Watch{}, err
 	}
@@ -146,7 +111,7 @@ func (r *Repo) Tick(ctx context.Context) error {
 			return errors.Join(append(failed, err)...)
 		}
 
-		if !m.due(time.Now(), *last, jobs) {
+		if !isDue(m, time.Now(), *last, jobs) {
 			continue
 		}
 
@@ -196,7 +161,7 @@ func (r *Repo) detach(args ...string) error {
 
 // look runs a monitor's check at main's tip, and starts sessions on what it finds. A look that was cut off before it
 // started any never took place, so the next [Repo.Tick] looks again.
-func (r *Repo) look(ctx context.Context, m Monitor) (Watch, error) {
+func (r *Repo) look(ctx context.Context, m settings.Monitor) (Watch, error) {
 	// No session can start without the settings. A look would then be used up for nothing.
 	if _, err := r.Config(ctx); err != nil {
 		return Watch{}, err
@@ -219,7 +184,7 @@ func (r *Repo) look(ctx context.Context, m Monitor) (Watch, error) {
 	if unchecked {
 		failed = fmt.Errorf("kiln could not check out main for the check: %w", failed)
 	} else {
-		items, failed = m.look(ctx, tree.Dir, b.watch(m.Name).Tip)
+		items, failed = runCheck(ctx, m, tree.Dir, b.watch(m.Name).Tip)
 	}
 
 	if ctx.Err() != nil {
@@ -261,7 +226,7 @@ func (r *Repo) look(ctx context.Context, m Monitor) (Watch, error) {
 		now.Tip = last.Tip
 		now.Dropped = slices.DeleteFunc(last.Dropped, gone)
 		now.Told = slices.DeleteFunc(last.Told, gone)
-		next, left = m.pick(items, slices.Concat(now.Dropped, now.Told), jobs)
+		next, left = pick(m, items, slices.Concat(now.Dropped, now.Told), jobs)
 		more = left && m.Lines                    // the one session of a monitor without Lines may work for days
 		now.More = more || m.Lines && next != nil // in case kiln is killed before it started them all
 		b.Monitors[m.Name] = &now
@@ -275,7 +240,7 @@ func (r *Repo) look(ctx context.Context, m Monitor) (Watch, error) {
 	var told []string
 
 	for _, item := range next {
-		if _, err := r.start(ctx, m.job(item, b.Jobs), m.Review); err != nil {
+		if _, err := r.start(ctx, jobFor(m, item, b.Jobs), m.Review); err != nil {
 			on := cmp.Or(summary([]string{item}), m.Name)
 			failed = errors.Join(failed, fmt.Errorf("no session could start on %s: %w", on, err))
 			now.What, now.Note = Broken, failed.Error()
@@ -329,13 +294,13 @@ func (r *Repo) next(ctx context.Context, monitor string) error {
 		return nil
 	}
 
-	m, err := r.monitor(ctx, monitor)
+	m, err := settings.ReadMonitor(ctx, r.git, monitor)
 	if err != nil {
 		return err
 	}
 
 	jobs, _, err := r.jobs(ctx)
-	if err != nil || !m.due(time.Now(), *last, jobs) {
+	if err != nil || !isDue(m, time.Now(), *last, jobs) {
 		return err
 	}
 
@@ -354,8 +319,44 @@ func (r *Repo) soon(j *Job) error {
 	return r.detach("tick", monitor)
 }
 
+// jobFor is the job that works on an item, and enters its ID in jobs.
+func jobFor(m settings.Monitor, item string, jobs map[string]*Job) Job {
+	id := m.Name
+	if m.Lines {
+		id = slug(m.Name, item, func(id string) bool { return jobs[id] != nil })
+	}
+
+	j := Job{ID: id, From: m.Name, Item: item, Agent: m.Agent, Prompt: strings.ReplaceAll(m.Prompt, "{{found}}", item)}
+	jobs[id] = &j
+
+	return j
+}
+
 // lookOf is what a kiln does that holds tick.lock for a monitor.
 func lookOf(monitor string) string { return "the look of " + monitor }
+
+// pick chooses the items to start on now, and passes over those in skip. more is true where it leaves some for later.
+func pick(m settings.Monitor, items, skip []string, jobs []JobNow) (next []string, more bool) {
+	free := freeSessions(m, jobs)
+
+	for _, item := range items {
+		taken := slices.Contains(skip, item)
+		for _, j := range jobs {
+			taken = taken || j.From == m.Name && j.Item == item
+		}
+
+		switch {
+		case taken:
+		case free > 0:
+			next = append(next, item)
+			free--
+		default:
+			more = true
+		}
+	}
+
+	return next, more
+}
 
 func summary(items []string) string {
 	first, _, _ := strings.Cut(items[0], "\n")

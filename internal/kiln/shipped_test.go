@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/settings"
 	"github.com/fwilkerson/kiln/plugin"
 )
 
@@ -63,13 +64,13 @@ func TestDepsGo(t *testing.T) {
 	check := m.Check
 	m.Check = env("file://"+proxy) + "go list -mod=mod -m all >/dev/null; " + check
 
-	items, err := m.look(t.Context(), dir, "")
+	items, err := runCheck(t.Context(), m, dir, "")
 	if want := []string{"example.com/weekly"}; err != nil || !slices.Equal(items, want) {
 		t.Errorf("the check finds %q (%v), want %q", items, err, want)
 	}
 
 	m.Check = env("off") + check
-	if items, err := m.look(t.Context(), dir, ""); err == nil {
+	if items, err := runCheck(t.Context(), m, dir, ""); err == nil {
 		t.Errorf("with no proxy, the check finds %q, want it broken", items)
 	}
 }
@@ -78,6 +79,7 @@ func TestDepsGo(t *testing.T) {
 // taken for a good one.
 func TestFlakyGo(t *testing.T) {
 	t.Parallel()
+	flaky := shippedMonitor(t, "flaky-go")
 
 	for _, c := range []struct {
 		name, printed string
@@ -97,10 +99,11 @@ func TestFlakyGo(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			put(t, dir, "printed", c.printed)
-			m := shippedMonitor(t, "flaky-go")
+
+			m := flaky
 
 			m.Check = "go() { cat printed; return " + c.status + "; }; " + m.Check
-			items, err := m.look(t.Context(), dir, "")
+			items, err := runCheck(t.Context(), m, dir, "")
 			if !slices.Equal(items, c.want) || (err != nil) != (c.want == nil) {
 				t.Errorf("the check finds %q (%v), want %q", items, err, c.want)
 			}
@@ -112,7 +115,7 @@ func TestFlakyGo(t *testing.T) {
 	}
 }
 
-func shippedMonitor(t *testing.T, name string) Monitor {
+func shippedMonitor(t *testing.T, name string) settings.Monitor {
 	t.Helper()
 
 	text, err := shipped.ReadFile("monitors/" + name + ".md")
@@ -120,7 +123,10 @@ func shippedMonitor(t *testing.T, name string) Monitor {
 		t.Fatal(err)
 	}
 
-	m, err := parseMonitor(name, string(text))
+	r, _ := repoWithJob(t)
+	commit(t, r.Top, map[string]string{settings.Monitors + "/" + name + ".md": string(text)})
+
+	m, err := settings.ReadMonitor(t.Context(), r.git, name)
 	if err != nil {
 		t.Fatal(err)
 	}

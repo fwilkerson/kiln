@@ -7,7 +7,7 @@
 //	            checkout holds, and MoveMain has it take commits that stand on it.
 //	merges      Merge merges two commits, and Rebase puts commits on a newer main. Neither takes a checkout.
 //	commits     Commits, Fork, Within, BranchTip, Authorship, Removal, Subject and Describe tell of them. Keep has git
-//	            keep one, and Forget lets go of it, or of a branch.
+//	            keep one, and Forget lets go of it, or of a branch. [ValidateName] is for the name of a new branch.
 //	files       Version and Versions name what a commit holds of files, and Text returns that. Changed, Deleted,
 //	            SameFiles, Diff and Fingerprint compare two commits, and Symlinks tells where links lead.
 //	worktrees   HasFolder is whether a folder is in one, and [Repo.Worktree] has the methods to make, read, change and
@@ -28,6 +28,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -39,6 +40,9 @@ const Main = branches + "main"
 
 // branches starts the full name of each branch.
 const branches = "refs/heads/"
+
+// nameable is stricter than git, whose rules for a branch have more exceptions than anyone recalls.
+var nameable = regexp.MustCompile(`^[\pL\pM\pN_-]+(\.[\pL\pM\pN_-]+)*$`)
 
 // ErrMissing is the error for a file or a commit that is not there.
 var ErrMissing = errors.New("missing")
@@ -172,6 +176,17 @@ func Find(ctx context.Context, dir string) (*Repo, error) {
 	})
 
 	return r, nil
+}
+
+// ValidateName says what is wrong with a name that is to end a branch's, as cart does in work/cart, or returns nil. git
+// takes each name that passes there.
+func ValidateName(name string) error {
+	if !nameable.MatchString(name) || strings.HasSuffix(name, ".lock") {
+		return errors.New("its name may hold only letters, digits, -, _ and single dots between them, " +
+			"and not end in .lock")
+	}
+
+	return nil
 }
 
 // commonDir is the .git directory of the repository that holds dir. All worktrees of a repository share it.

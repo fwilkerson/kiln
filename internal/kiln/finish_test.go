@@ -14,6 +14,7 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/git"
+	"github.com/fwilkerson/kiln/internal/settings"
 )
 
 // fixed is what a session does that fixes the bug of [repoWithJob].
@@ -27,10 +28,10 @@ const said = "I fixed it."
 func TestFinishAsMainMoves(t *testing.T) {
 	t.Parallel()
 	ran := filepath.Join(t.TempDir(), "ran")
-	r, job := shop(t, Config{}, "")
+	r, job := shop(t, settings.Config{}, "")
 	move := "echo >> '" + ran + "'; cd '" + r.Top + "'; [ -e pay.go ] || { echo 'package shop' > pay.go; " +
 		"git add pay.go; git commit --quiet -m 'feat: pay'; }"
-	config(t, r, Config{Gate: []string{move}})
+	config(t, r, settings.Config{Gate: []string{move}})
 	commit(t, r.Tree(job), fixed)
 
 	if tell, j := finish(t, r, job, false); tell != "" || j.State != Landed {
@@ -52,7 +53,7 @@ func TestFinishAsMainMoves(t *testing.T) {
 // their files alone.
 func TestFinishBesideAnotherBranch(t *testing.T) {
 	t.Parallel()
-	r, job := shop(t, Config{Gate: []string{"true"}}, "")
+	r, job := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	run(t, r.Top, "switch", "--quiet", "-c", "feature")
 	commit(t, r.Tree(job), fixed)
 
@@ -74,7 +75,7 @@ func TestFinishBesideAnotherBranch(t *testing.T) {
 func TestFinishGivesUp(t *testing.T) {
 	t.Parallel()
 
-	r, job := shop(t, Config{Gate: []string{"false"}, Rounds: 2}, "")
+	r, job := shop(t, settings.Config{Gate: []string{"false"}, Rounds: 2}, "")
 	for i := range 3 {
 		commit(t, r.Tree(job), map[string]string{"page.go": fmt.Sprintf("package shop // try %d\n", i)})
 
@@ -89,7 +90,7 @@ func TestFinishGivesUp(t *testing.T) {
 // says of others.
 func TestFinishKeepsOtherReports(t *testing.T) {
 	t.Parallel()
-	r, job := shop(t, Config{Gate: []string{"true"}}, "")
+	r, job := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	commit(t, r.Top, map[string]string{"bugs/same.md": "# Same\n", "bugs/other.md": "# Other\n"})
 	run(t, r.Tree(job), "rebase", "--quiet", "main")
 
@@ -118,7 +119,7 @@ func TestFinishKeepsOtherReports(t *testing.T) {
 // committed.
 func TestFinishKeepsTheDevelopersChanges(t *testing.T) {
 	t.Parallel()
-	r, job := shop(t, Config{Gate: []string{"true"}}, "")
+	r, job := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	commit(t, r.Tree(job), fixed)
 	put(t, r.Top, ".git/info/exclude", "page.go\n") // git writes over an ignored file, unless it is told not to
 	put(t, r.Top, "page.go", "package mine\n")
@@ -145,7 +146,7 @@ func TestFinishKeepsTheDevelopersChanges(t *testing.T) {
 // first part had landed and left that there.
 func TestFinishKeepsWhatWasCalledOff(t *testing.T) {
 	t.Parallel()
-	r, job := shop(t, Config{Gate: []string{"true"}}, "recheck: false\n")
+	r, job := shop(t, settings.Config{Gate: []string{"true"}}, "recheck: false\n")
 	commit(t, r.Tree(job), map[string]string{"page.go": "package shop\n"})
 
 	if _, j := finish(t, r, job, false); j.State != Landed {
@@ -164,7 +165,7 @@ func TestFinishKeepsWhatWasCalledOff(t *testing.T) {
 // lands, in the developer's checkout too.
 func TestFinishLands(t *testing.T) {
 	t.Parallel()
-	r, job := shop(t, Config{Gate: []string{"test -e page.go"}, Review: "/code-review"}, "")
+	r, job := shop(t, settings.Config{Gate: []string{"test -e page.go"}, Review: "/code-review"}, "")
 	review(t, r, job)
 
 	if tell, j := finish(t, r, job, false); tell != "" || j.State != Asks || j.Report() != said || j.Reviewed != nil {
@@ -227,7 +228,7 @@ func TestFinishLands(t *testing.T) {
 // TestFinishLandsAfterAKill checks that a job is known as landed where kiln was killed right after it moved main.
 func TestFinishLandsAfterAKill(t *testing.T) {
 	t.Parallel()
-	r, job := shop(t, Config{Gate: []string{"true"}}, "")
+	r, job := shop(t, settings.Config{Gate: []string{"true"}}, "")
 
 	before, err := r.git.MainTip(t.Context())
 	if err != nil {
@@ -262,7 +263,7 @@ func TestFinishLandsAfterAKill(t *testing.T) {
 // session more before the next kiln looked. What the session added does not wait as if they had deleted the report.
 func TestFinishLandsMoreAfterAKill(t *testing.T) {
 	t.Parallel()
-	r, job := shop(t, Config{Gate: []string{"true"}}, "")
+	r, job := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	commit(t, r.Tree(job), fixed)
 
 	var before Job
@@ -293,7 +294,7 @@ func TestFinishLandsMoreAfterAKill(t *testing.T) {
 // passes only with a file that main would lack does not land either.
 func TestFinishLandsOnlyWhatPassed(t *testing.T) {
 	t.Parallel()
-	r, job := shop(t, Config{Gate: []string{"echo 'package shop' > late.go; git add late.go; git commit -qm late"}}, "")
+	r, job := shop(t, settings.Config{Gate: []string{"echo 'package shop' > late.go; git add late.go; git commit -qm late"}}, "")
 	commit(t, r.Tree(job), fixed)
 
 	if _, j := finish(t, r, job, false); j.State != Landed {
@@ -304,7 +305,7 @@ func TestFinishLandsOnlyWhatPassed(t *testing.T) {
 		t.Error("main holds a commit that never passed the gate")
 	}
 
-	config(t, r, Config{Gate: []string{"touch made.go"}})
+	config(t, r, settings.Config{Gate: []string{"touch made.go"}})
 	commit(t, r.Tree(job), map[string]string{"page.go": "package shop // again\n"})
 
 	if tell, _ := finish(t, r, job, false); !strings.Contains(tell, "made.go") {
@@ -316,10 +317,10 @@ func TestFinishLandsOnlyWhatPassed(t *testing.T) {
 func TestFinishSendsBack(t *testing.T) {
 	t.Parallel()
 
-	pass := Config{Gate: []string{"true"}}
+	pass := settings.Config{Gate: []string{"true"}}
 	for _, c := range []struct {
 		name   string
-		config Config
+		config settings.Config
 		work   func(t *testing.T, r *Repo, tree string)
 		want   string
 	}{
@@ -327,16 +328,16 @@ func TestFinishSendsBack(t *testing.T) {
 			commit(t, tree, fixed)
 			put(t, tree, "notes.txt", "to do\n")
 		}, "notes.txt"},
-		{"no review", Config{Gate: pass.Gate, Review: "/code-review high"}, func(t *testing.T, _ *Repo, tree string) {
+		{"no review", settings.Config{Gate: pass.Gate, Review: "/code-review high"}, func(t *testing.T, _ *Repo, tree string) {
 			commit(t, tree, fixed)
 		}, "/code-review high"},
 		{"a conflict with main", pass, func(t *testing.T, r *Repo, tree string) {
 			commit(t, tree, fixed)
 			commit(t, r.Top, map[string]string{"page.go": "package other\n"})
 		}, "page.go"},
-		{"a gate that fails", Config{Gate: []string{"true", "echo page.go:7 is wrong; exit 3"}},
+		{"a gate that fails", settings.Config{Gate: []string{"true", "echo page.go:7 is wrong; exit 3"}},
 			func(t *testing.T, _ *Repo, tree string) { commit(t, tree, fixed) }, "page.go:7 is wrong"},
-		{"a file that git ignores", Config{Gate: []string{"test -e local.env"}}, func(t *testing.T, r *Repo, tree string) {
+		{"a file that git ignores", settings.Config{Gate: []string{"test -e local.env"}}, func(t *testing.T, r *Repo, tree string) {
 			commit(t, tree, fixed)
 			put(t, r.Top, ".git/info/exclude", "local.env\n")
 			put(t, tree, "local.env", "KEY=1\n")
@@ -403,7 +404,7 @@ func TestFinishSendsBack(t *testing.T) {
 func TestFinishTogether(t *testing.T) {
 	t.Parallel()
 	ran := filepath.Join(t.TempDir(), "ran")
-	r, job := shop(t, Config{Gate: []string{"echo >> '" + ran + "'; sleep 0.1"}}, "")
+	r, job := shop(t, settings.Config{Gate: []string{"echo >> '" + ran + "'; sleep 0.1"}}, "")
 	other := "bugs-other"
 	run(t, r.Top, "worktree", "add", "--quiet", "-b", "kiln/"+other, r.Tree(other), "main")
 
@@ -451,8 +452,8 @@ func TestFinishTogether(t *testing.T) {
 func TestFinishWaitsForAnotherGit(t *testing.T) {
 	t.Parallel()
 	held := filepath.Join(t.TempDir(), "held")
-	r, job := shop(t, Config{}, "")
-	config(t, r, Config{Gate: []string{"cd '" + r.Top + "'; [ ! -e pay.go ] || exit 0; echo 'package shop' > pay.go; " +
+	r, job := shop(t, settings.Config{}, "")
+	config(t, r, settings.Config{Gate: []string{"cd '" + r.Top + "'; [ ! -e pay.go ] || exit 0; echo 'package shop' > pay.go; " +
 		"git add pay.go; git commit -qm 'feat: pay' -- pay.go >/dev/null 2>&1 & " +
 		"until [ -e '" + held + "' ]; do sleep 0.01; done"}})
 	commit(t, r.Tree(job), fixed)
@@ -479,7 +480,7 @@ func TestFinishWaitsForAnotherGit(t *testing.T) {
 func TestFinishWaitsForTheDeveloper(t *testing.T) {
 	t.Parallel()
 	ran := filepath.Join(t.TempDir(), "ran")
-	r, job := shop(t, Config{Gate: []string{"echo >> '" + ran + "'"}}, "ask: true\n")
+	r, job := shop(t, settings.Config{Gate: []string{"echo >> '" + ran + "'"}}, "ask: true\n")
 	commit(t, r.Tree(job), fixed)
 
 	if tell, j := finish(t, r, job, false); tell != "" || j.State != Ready || j.Said != said {
@@ -517,7 +518,7 @@ func commit(t *testing.T, dir string, files map[string]string) {
 }
 
 // config commits kiln.json to main, and a file of kiln's plugin, which stands for all of it.
-func config(t *testing.T, r *Repo, c Config) {
+func config(t *testing.T, r *Repo, c settings.Config) {
 	t.Helper()
 
 	c.Rounds = max(c.Rounds, 1)
@@ -588,12 +589,12 @@ func review(t *testing.T, r *Repo, job string) {
 }
 
 // shop is [repoWithJob] with the settings of a project and of its monitor bugs, which main got after the job started.
-func shop(t *testing.T, c Config, keys string) (r *Repo, job string) {
+func shop(t *testing.T, c settings.Config, keys string) (r *Repo, job string) {
 	t.Helper()
 	r, job = repoWithJob(t)
 	config(t, r, c)
 	commit(t, r.Top, map[string]string{
-		monitors + "/bugs.md": "---\ncheck: git ls-files 'bugs/*.md'\neach: line\n" + keys + "---\nFix {{found}}.\n",
+		settings.Monitors + "/bugs.md": "---\ncheck: git ls-files 'bugs/*.md'\neach: line\n" + keys + "---\nFix {{found}}.\n",
 	})
 
 	return r, job

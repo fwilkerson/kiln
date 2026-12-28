@@ -15,6 +15,7 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/plain"
+	"github.com/fwilkerson/kiln/internal/settings"
 	"github.com/fwilkerson/kiln/internal/shell"
 )
 
@@ -153,7 +154,7 @@ func (r *Repo) discardBuilt(ctx context.Context, j *Job, v verdict) (verdict, er
 }
 
 // gate runs the project's commands in kiln's checkout. It returns what the first one to fail printed, or "".
-func (r *Repo) gate(ctx context.Context, c Config, j *Job) (failure string, err error) {
+func (r *Repo) gate(ctx context.Context, c settings.Config, j *Job) (failure string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, gateTime)
 	defer cancel()
 
@@ -314,7 +315,7 @@ func (r *Repo) noteUnrecordedLanding(ctx context.Context, j *Job) error {
 
 // pass runs the gate and the monitor's check in kiln's checkout, which holds the work. It returns what the session has
 // to do, or "".
-func (r *Repo) pass(ctx context.Context, c Config, m Monitor, j *Job) (tell string, err error) {
+func (r *Repo) pass(ctx context.Context, c settings.Config, m settings.Monitor, j *Job) (tell string, err error) {
 	failure, err := r.gate(ctx, c, j)
 	if err != nil {
 		return "", err

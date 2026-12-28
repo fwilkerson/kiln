@@ -13,6 +13,7 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/rex"
+	"github.com/fwilkerson/kiln/internal/settings"
 )
 
 const (
@@ -24,7 +25,7 @@ const (
 )
 
 // kilns are the places of all that kiln reads from main.
-var kilns = []string{settings, monitors, specs, agents, pluginDir}
+var kilns = []string{settings.File, settings.Monitors, specs, agents, pluginDir}
 
 // JobNow is a job with what its tab says at the moment.
 type JobNow struct {
@@ -39,7 +40,7 @@ type JobNow struct {
 
 // MonitorNow is a monitor with how its last look ended.
 type MonitorNow struct {
-	Monitor
+	settings.Monitor
 
 	Last Watch
 	// On is whether it looks by itself, and Next when, if it has looked before.
@@ -380,11 +381,11 @@ func reads(file string) bool {
 	text := path.Ext(name) == ".md"
 
 	switch {
-	case dir == monitors+"/", dir == specs+"/", strings.HasPrefix(dir, agents+"/"):
+	case dir == settings.Monitors+"/", dir == specs+"/", strings.HasPrefix(dir, agents+"/"):
 		return text
 	case strings.HasPrefix(dir, pluginDir+"/"):
 		return file == stamp || !strings.HasPrefix(name, ".") // such as .DS_Store
 	}
 
-	return file == settings
+	return file == settings.File
 }
