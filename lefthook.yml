@@ -5,6 +5,9 @@
 # --locked keeps mise from changing its lock files on its own.
 lefthook: mise exec --locked -- lefthook
 
+# Mostly agents commit here, so a hook prints only the jobs that fail, with what they said.
+output: false
+
 # The scripts of a hook are in the folder here that has its name.
 source_dir: internal/checks
 

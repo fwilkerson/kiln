@@ -22,8 +22,8 @@ type clone struct {
 	env []string
 }
 
-// TestFreshCloneChecksItsCommits checks that all checks pass in a clone, and that its commits run them. The shell has
-// mise on its PATH, and neither mise's shims nor any tool that mise pins.
+// TestFreshCloneChecksItsCommits checks that all checks pass in a clone and as it commits, and that the commit then says
+// nothing of them. The shell has mise on its PATH, and neither mise's shims nor any tool that mise pins.
 func TestFreshCloneChecksItsCommits(t *testing.T) {
 	t.Parallel()
 
@@ -34,8 +34,8 @@ func TestFreshCloneChecksItsCommits(t *testing.T) {
 
 	c.put(t, "plugin/workflows/new.js", workflow("log(args);"))
 
-	if said, err := c.commit(t); err != nil || !strings.Contains(said, "[types]") {
-		t.Errorf("the commit gives %v, want it to pass its checks:\n%s", err, said)
+	if said, err := c.commit(t); err != nil || strings.Contains(said, "types") {
+		t.Errorf("the commit gives %v, want it to pass its checks and say nothing of them:\n%s", err, said)
 	}
 }
 
