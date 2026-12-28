@@ -19,8 +19,7 @@ answer.
 `ARCHITECTURE.md`, where there is one, says what is meant to last, what may change, and what is left out on purpose.
 Judge the code by it. Where the two disagree, either may be wrong, so tell the developer.
 
-A rule that stands in several places is often broken in one of them. Try that, and file each bug that you can make
-happen with `/kiln:bug`.
+A rule that stands in several places is often broken in one of them, so try to make that happen.
 
 For each place, tell the developer:
 
@@ -32,5 +31,8 @@ For each place, tell the developer:
 Then ask with the AskUserQuestion tool whether to start a task on it. If they say yes, do so with `/kiln:task`. If they
 say no, add the place and their reason to what `ARCHITECTURE.md` leaves out on purpose, so that nobody brings it up
 again.
+
+Only then see to the bugs that you made happen. One that a task will settle goes on its page, or a second session would
+fix the same. File each other one with `/kiln:bug`.
 
 End your report with a line for each other place that you looked at closely and left out, and why.
