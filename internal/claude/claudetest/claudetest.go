@@ -53,12 +53,14 @@ func (e Event) String() string {
 func (e Event) with(key string, value any) Event {
 	e = maps.Clone(e)
 	e[key] = value
+
 	return e
 }
 
 // Answers draws the answers to a question, with the first one marked.
 func Answers(texts ...string) string {
 	var all strings.Builder
+
 	for i, text := range texts {
 		mark := " "
 		if i == 0 {

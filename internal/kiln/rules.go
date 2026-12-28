@@ -110,6 +110,7 @@ func (j *Job) meets(f fate, work, sum string) {
 	text(f.accept, &j.Accepted, j.Held)
 	text(f.landing, &j.Lands, work)
 	text(f.held, &j.Held, sum)
+
 	if f.review == ends {
 		j.Reviewed = false
 		// Kiln cannot tell whether one that still runs is of the work that ended here, so the session runs another.
@@ -157,6 +158,7 @@ func (j *Job) tellsOnce(told string) bool {
 	}
 
 	j.Told = told
+
 	return true
 }
 
@@ -173,6 +175,7 @@ func (b *book) accept(j *Job) error {
 
 	j.meets(onAccept, j.Work, "")
 	b.to(j, Working, "", j.Said)
+
 	return nil
 }
 
@@ -204,6 +207,7 @@ func (b *book) decided(j *Job, v verdict, at string, prompts int, lands bool, ro
 		e := j.event(string(Landed), v.said)
 		e.Commits = j.Commits
 		b.log(e)
+
 		return ""
 	}
 
@@ -212,6 +216,7 @@ func (b *book) decided(j *Job, v verdict, at string, prompts int, lands bool, ro
 	if v.tell != "" && j.Rounds < rounds && j.Told != told {
 		j.meets(onRefusal, "", "")
 		b.wake(j)
+
 		j.Told = told
 		j.Rounds++
 		if j.Read == nil {
@@ -221,11 +226,13 @@ func (b *book) decided(j *Job, v verdict, at string, prompts int, lands bool, ro
 		maps.Copy(j.Read, v.read)
 		j.Note, j.Said, j.Changed = v.note, "", time.Now()
 		b.log(j.event(Refused, v.note))
+
 		return v.tell
 	}
 
 	// The accept was for this landing, also where the job goes on below.
 	j.meets(onVerdict[v.state], "", v.held)
+
 	if j.Prompts == prompts { // else the session was told more, and the job goes on
 		b.to(j, v.state, v.note, v.said)
 	}
@@ -253,6 +260,7 @@ func (b *book) done(j *Job, why string) error {
 	j.meets(onVerdict[Done], "", "")
 	b.leave(j)
 	b.to(j, Done, "", why)
+
 	return nil
 }
 
@@ -271,6 +279,7 @@ func (b *book) passed(j *Job, work string) error {
 	}
 
 	is.Base, is.Work, is.Moved, is.Passed = j.Base, j.Work, j.Moved, j.Passed
+
 	return nil
 }
 
@@ -298,6 +307,7 @@ func (b *book) spoke(j *Job, person bool) {
 	}
 
 	b.wake(j)
+
 	if tookBack {
 		j.Note = saidMore
 		b.log(j.event(Refused, j.Note))

@@ -13,6 +13,7 @@ func Text(printed string) string {
 	lines := strings.Split(printed, "\n")
 	for i, l := range lines {
 		const end = "|"
+
 		bare, whole := strings.CutSuffix(ansi.Strip(l+end), end)
 		if !whole {
 			bare = strings.ReplaceAll(l, "\x1b", " ")

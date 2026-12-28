@@ -42,6 +42,7 @@ type player struct {
 // journey, and a script that kiln has moved on from would fail one though kiln works.
 func TestScriptsDoWhatKilnTellsThem(t *testing.T) {
 	t.Parallel()
+
 	for _, j := range journeys {
 		for _, s := range j.scripts {
 			t.Run(j.name, func(t *testing.T) {
@@ -55,6 +56,7 @@ func TestScriptsDoWhatKilnTellsThem(t *testing.T) {
 // hook gives kiln an event of the session, and returns the answer.
 func (p player) hook(event claudetest.Event) string {
 	p.Helper()
+
 	var answer bytes.Buffer
 	if err := p.repo.Hook(p.Context(), p.job, strings.NewReader(event.In("one").String()), &answer); err != nil {
 		p.Fatal(err)
@@ -66,7 +68,9 @@ func (p player) hook(event claudetest.Event) string {
 // play goes on until the session reports, and checks that its work landed. One that stays at its last turn never does.
 func (p player) play(s script) {
 	p.Helper()
+
 	var said []message
+
 	hears := func(words string) {
 		text, _ := json.Marshal(words) // a string always does
 		said = append(said, message{Role: "user", Content: text})
@@ -74,6 +78,7 @@ func (p player) play(s script) {
 
 	p.hook(claudetest.Starts(claudetest.New))
 	hears(p.told())
+
 	last := s[len(s)-1].turns
 	for range 20 {
 		does, ok := s.at(said)
@@ -82,6 +87,7 @@ func (p player) play(s script) {
 		}
 
 		said = append(said, message{Role: "assistant"})
+
 		switch {
 		case does.stays && does.says == last[len(last)-1].says:
 			return
@@ -106,6 +112,7 @@ func (p player) play(s script) {
 
 func (p player) sh(dir, command string) {
 	p.Helper()
+
 	cmd := exec.CommandContext(p.Context(), "sh", "-ec", command)
 	cmd.Dir = dir
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -116,6 +123,7 @@ func (p player) sh(dir, command string) {
 // told is what the session was told as its tab opened last.
 func (p player) told() string {
 	p.Helper()
+
 	text, err := os.ReadFile(filepath.Join(p.repo.Top, ".git/told"))
 	if err != nil {
 		p.Fatal(err)
@@ -128,6 +136,7 @@ func (p player) told() string {
 func (p player) use(does turn) {
 	p.Helper()
 	tree := p.repo.Tree(p.job)
+
 	switch does.tool {
 	case "Bash":
 		p.sh(tree, does.input["command"])
@@ -143,6 +152,7 @@ func (p player) use(does turn) {
 // newPlayer starts the job of a session in a new project. source ends the name of the spec or the report it works on.
 func newPlayer(t *testing.T, source string) player {
 	t.Helper()
+
 	top, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -153,6 +163,7 @@ func newPlayer(t *testing.T, source string) player {
 		"git config commit.gpgsign false; git config core.hooksPath /dev/null; "+
 		"git commit --quiet --allow-empty -m 'chore: start'")
 	put(t, filepath.Join(top, "Makefile"), "test:\n\t@true\n")
+
 	if p.repo, err = kiln.Open(t.Context(), top); err != nil {
 		t.Fatal(err)
 	}
@@ -162,6 +173,7 @@ func newPlayer(t *testing.T, source string) player {
 	}
 
 	put(t, filepath.Join(top, ".kiln/kiln.json"), shopConfig)
+
 	name := strings.TrimSuffix(filepath.Base(source), ".md")
 	spec := strings.HasPrefix(source, "specs/")
 	if spec {
@@ -170,6 +182,7 @@ func newPlayer(t *testing.T, source string) player {
 
 	put(t, filepath.Join(top, source), "# What to do\n")
 	p.sh(top, "git add --force --all; git commit --quiet -m 'chore: set up kiln'")
+
 	if spec {
 		p.job = name
 		_, err = p.repo.Build(t.Context(), name)
@@ -187,6 +200,7 @@ func newPlayer(t *testing.T, source string) player {
 
 func put(t *testing.T, file, text string) {
 	t.Helper()
+
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -213,6 +227,7 @@ func withRex(m *testing.M) (code int) {
 	}
 
 	os.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
 	for name, text := range map[string]string{"rex": fakeRex, "claude": "#!/bin/sh\nexit 1\n"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil {
 			panic(err)

@@ -64,8 +64,10 @@ func (r *Repo) bring(ctx context.Context, id string) (tell string, err error) {
 	}
 
 	work, said := j.Lands, j.Said
+
 	during, stop := context.WithCancel(ctx)
 	defer stop()
+
 	go func() {
 		// The gate may take an hour, and nobody waits for it once the developer said more.
 		for during.Err() == nil {
@@ -103,6 +105,7 @@ func (r *Repo) busy(id string) (bool, error) {
 	}
 
 	defer f.Close()
+
 	err = unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB)
 	if errors.Is(err, unix.EWOULDBLOCK) {
 		return true, nil
@@ -114,8 +117,11 @@ func (r *Repo) busy(id string) (bool, error) {
 // commit makes a commit of a tree on a parent, with no checkout. It takes its author and its message from others, the
 // oldest first, or has the message why where there are none.
 func (r *Repo) commit(ctx context.Context, tree, parent, why string, of ...string) (string, error) {
-	var author []string
-	var messages []string
+	var (
+		author   []string
+		messages []string
+	)
+
 	for _, commit := range of {
 		about, err := git(ctx, r.Top, "show", "--no-patch", "--no-show-signature", "--date=raw",
 			"--format=%an%n%ae%n%ad%n%B", commit)
@@ -144,6 +150,7 @@ func (r *Repo) commit(ctx context.Context, tree, parent, why string, of ...strin
 
 	cmd := gitCommand(ctx, r.Top, args...)
 	cmd.Env, cmd.Stdin = append(cmd.Env, author...), strings.NewReader(why+"\n")
+
 	return runGit(cmd)
 }
 
@@ -168,6 +175,7 @@ func (r *Repo) forward(ctx context.Context, head string) (dir string, err error)
 	cmd := gitCommand(context.WithoutCancel(ctx), dir, args...)
 	cmd.SysProcAttr = &unix.SysProcAttr{Setpgid: true}
 	_, err = runGit(cmd)
+
 	return dir, err
 }
 
@@ -177,8 +185,10 @@ func (r *Repo) gate(ctx context.Context, c Config, j *Job) (failure string, err 
 	defer cancel()
 
 	start, what := time.Now(), Passed
+
 	for _, command := range c.Gate {
 		var out bytes.Buffer
+
 		err := script(ctx, r.Tree(gateID), command, &out, &out)
 		if errors.Is(err, context.Canceled) {
 			return "", err
@@ -186,6 +196,7 @@ func (r *Repo) gate(ctx context.Context, c Config, j *Job) (failure string, err 
 
 		if err != nil {
 			what = Refused
+
 			failure = fmt.Sprintf("The gate failed: %s, %v.", span(command), err)
 			log := r.path("gate-" + strings.ReplaceAll(j.ID, "/", "-") + ".log")
 			if err := os.WriteFile(log, out.Bytes(), 0o600); err != nil {
@@ -193,6 +204,7 @@ func (r *Repo) gate(ctx context.Context, c Config, j *Job) (failure string, err 
 			}
 
 			failure += fmt.Sprintf(" All it printed is in %s. The end of it:\n\n%s", span(log), tail(out.String(), 80))
+
 			break
 		}
 	}
@@ -201,6 +213,7 @@ func (r *Repo) gate(ctx context.Context, c Config, j *Job) (failure string, err 
 		e := j.event(what, "")
 		e.Seconds = time.Since(start).Seconds()
 		b.log(e)
+
 		return nil
 	})
 }
@@ -231,10 +244,12 @@ func (r *Repo) merge(ctx context.Context, from, ours, theirs string) (tree strin
 	}
 
 	var out, failed bytes.Buffer
+
 	cmd := gitCommand(ctx, r.Top, append(args, ours, theirs)...)
 	cmd.Stdout, cmd.Stderr = &out, &failed
 	err = cmd.Run()
 	tree, files, _ := strings.Cut(out.String(), "\x00")
+
 	exit := new(exec.ExitError)
 	switch {
 	case errors.As(err, &exit) && exit.ExitCode() == 1:
@@ -257,6 +272,7 @@ func (r *Repo) merged(ctx context.Context, j *Job) (verdict, error) {
 	}
 
 	var is []string
+
 	for _, commit := range []string{trunkRef, j.Base, j.Work, j.Passed} {
 		version, err := r.version(ctx, commit, j.Source())
 		if err != nil {
@@ -296,6 +312,7 @@ func (r *Repo) merged(ctx context.Context, j *Job) (verdict, error) {
 // cannot move, such as for a change in its checkout that is not committed.
 func (r *Repo) move(ctx context.Context, head string) (moved bool, refused string, err error) {
 	var dir string
+
 	failed := patiently(ctx, func() (err error) {
 		dir, err = r.forward(ctx, head)
 		return err
@@ -330,6 +347,7 @@ func (r *Repo) news(ctx context.Context, j *Job, work string) (bool, error) {
 
 	trees, err := git(ctx, r.Top, "rev-parse", from+"^{tree}", work+"^{tree}")
 	was, is, _ := strings.Cut(trees, "\n")
+
 	return was != is, err
 }
 
@@ -345,6 +363,7 @@ func (r *Repo) onto(ctx context.Context, j *Job, from, work, base string) (head 
 	}
 
 	since := []string{work, "^" + base}
+
 	merges, err := git(ctx, r.Top, append([]string{"rev-list", "-1", "--merges"}, since...)...)
 	if err != nil {
 		return "", nil, err
@@ -369,12 +388,14 @@ func (r *Repo) onto(ctx context.Context, j *Job, from, work, base string) (head 
 	}
 
 	commits := strings.Fields(list)
+
 	head, got, err := r.pick(ctx, base, commits)
 	if err != nil || got == want {
 		return head, nil, err
 	}
 
 	head, err = r.commit(ctx, want, base, "revert("+j.From+"): take back a part of what landed", commits...)
+
 	return head, nil, err
 }
 
@@ -453,6 +474,7 @@ func (r *Repo) rebase(ctx context.Context, j *Job, work string) string {
 // resume has each landing go on that no kiln is at, such as where one was killed. A process of its own does that.
 func (r *Repo) resume(b *book) error {
 	var failed []error
+
 	for id, j := range b.Jobs {
 		if !j.landing() {
 			continue
@@ -491,6 +513,7 @@ func (r *Repo) rewrites(ctx context.Context, j *Job, work string) (bool, error) 
 
 	// git keeps who wrote a commit, and when, as it amends it or puts it elsewhere.
 	var wrote [2][]string
+
 	for i, tip := range []string{j.Took, work} {
 		out, err := git(ctx, r.Top, "log", "--format=%at %ae", fork+".."+tip)
 		if err != nil {
@@ -513,6 +536,7 @@ func (r *Repo) rewrites(ctx context.Context, j *Job, work string) (bool, error) 
 	}
 
 	differs, err := gitList(ctx, r.Top, changes(j.Took, work, "--name-only", "--no-renames"))
+
 	return slices.ContainsFunc(landed, func(file string) bool { return !slices.Contains(differs, file) }), err
 }
 
@@ -605,6 +629,7 @@ func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
 		if r.within(ctx, work, trunkRef) {
 			v, err := r.merged(ctx, j)
 			v.root = r.root(ctx, j, work, j.Base)
+
 			return v, err
 		}
 	}
@@ -684,6 +709,7 @@ func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
 
 	j.cleared(g.sum)
 	root := r.root(ctx, j, work, base)
+
 	moved, refused, err := r.move(ctx, j.Passed)
 	if err != nil || refused != "" {
 		return verdict{state: Ready, note: refused, held: g.sum}, err
@@ -694,6 +720,7 @@ func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
 	}
 
 	commits, err := r.between(context.WithoutCancel(ctx), base, j.Passed)
+
 	return verdict{state: Landed, landed: j.Passed, commits: commits, root: root}, err
 }
 
@@ -720,11 +747,13 @@ func (r *Repo) unread(ctx context.Context, j *Job, tip string, files []string) (
 	}
 
 	maps.DeleteFunc(now, func(file, is string) bool { return is == was[file] && is == j.Read[file] })
+
 	if len(now) == 0 {
 		return verdict{}, nil
 	}
 
 	names := slices.Sorted(maps.Keys(now))
+
 	return verdict{state: Stuck, note: "it has not read what main holds of " + strings.Join(names, ", "), read: now,
 		tell: reread(r.rebase(ctx, j, j.Lands), names...)}, nil
 }
@@ -736,6 +765,7 @@ func (r *Repo) within(ctx context.Context, commit, of string) bool {
 	}
 
 	_, err := git(ctx, r.Top, "merge-base", "--is-ancestor", commit, of)
+
 	return err == nil
 }
 

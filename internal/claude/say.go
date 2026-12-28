@@ -34,6 +34,7 @@ func Press(ctx context.Context, server *rex.Server, block, key string, asked rex
 	}
 
 	moves(ctx, server, block, saw)
+
 	return nil
 }
 
@@ -65,6 +66,7 @@ func answer(ctx context.Context, server *rex.Server, block string) error {
 	}
 
 	moves(ctx, server, block, screen)
+
 	return nil
 }
 
@@ -76,6 +78,7 @@ func look(ctx context.Context, server *rex.Server, block string) (rex.Program, s
 	}
 
 	screen, err := server.Screen(ctx, block)
+
 	return p, screen, err
 }
 
@@ -84,6 +87,7 @@ func look(ctx context.Context, server *rex.Server, block string) (rex.Program, s
 func moves(ctx context.Context, server *rex.Server, block, shown string) {
 	for start := time.Now(); time.Since(start) < drawn; {
 		time.Sleep(50 * time.Millisecond)
+
 		if screen, err := server.Screen(ctx, block); err != nil || !SameQuestion(screen, shown) {
 			return
 		}

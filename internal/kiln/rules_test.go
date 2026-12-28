@@ -12,6 +12,7 @@ import (
 // case names all that changes. The rest has to stay as it was.
 func TestRules(t *testing.T) {
 	t.Parallel()
+
 	refusal := verdict{state: Stuck, note: "it conflicts", tell: "rebase", read: map[string]string{"a.md": "2"}}
 	landed := verdict{state: Landed, landed: "main1", commits: []string{"m1"}, root: "r1", said: "built"}
 	told := "it conflicts map[a.md:2] at c1"
@@ -31,6 +32,7 @@ func TestRules(t *testing.T) {
 	}
 
 	anew := func(j *Job) { j.Rounds, j.Told, j.Reopened = 0, "", 0 }
+
 	ended := func(j *Job) { j.Accepted, j.Lands = "", "" }
 	moved := func(j *Job, s State, note, said string) { j.State, j.Note, j.Said, j.Accepted = s, note, said, "" }
 	for name, c := range map[string]struct {
@@ -325,6 +327,7 @@ func TestRules(t *testing.T) {
 
 			b := &book{Jobs: map[string]*Job{got.ID: got}, Monitors: map[string]*Watch{}}
 			c.does(t, b, got)
+
 			got.Changed = time.Time{}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("the job is\n%+v, want\n%+v", *got, *want)

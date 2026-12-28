@@ -79,6 +79,7 @@ func (m model) saw(does deed, r row) (seen detailed, why string) {
 	}
 
 	_, name := r.session()
+
 	switch {
 	case left != nil:
 		return detailed{}, "nothing was done, since " + left.name() + " just left the board: look again"
@@ -98,6 +99,7 @@ func (m model) shows() bool { return m.shown.of.key == m.key && m.shown.sheet ==
 // row's job must not have changed. Its session has to say what it said then, and nothing may have gone there.
 func (m model) stands() bool {
 	r, ok := m.selected()
+
 	return ok && m.shows() && m.shown.of.changed().Equal(r.changed()) && m.shown.of.live().Same(r.live()) &&
 		m.shown.sent == m.sent[r.key] && !m.busy(r.key)
 }

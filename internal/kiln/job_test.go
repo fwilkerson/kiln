@@ -15,8 +15,11 @@ import (
 // A hook that goes on refusing the spec is the error, in its own words.
 func TestApprove(t *testing.T) {
 	t.Parallel()
-	const spec = specs + "/checkout.md"
-	const fix = "grep -q draft " + spec + " || exit 0; echo '# Checkout' >" + spec + "; "
+
+	const (
+		spec = specs + "/checkout.md"
+		fix  = "grep -q draft " + spec + " || exit 0; echo '# Checkout' >" + spec + "; "
+	)
 	for _, c := range []struct{ name, main, hook, want, fails string }{
 		{"it fixes and refuses", "", fix + "exit 1", "# Checkout", ""},
 		{"it fixes, stages and refuses", "", fix + "git add " + spec + "; exit 1", "# Checkout", ""},
@@ -30,6 +33,7 @@ func TestApprove(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
+
 			r, _ := repoWithJob(t)
 			if c.main != "" {
 				commit(t, r.Top, map[string]string{spec: c.main})
@@ -45,6 +49,7 @@ func TestApprove(t *testing.T) {
 			}
 
 			put(t, r.Top, spec, "# Checkout, a draft\n")
+
 			err := r.approve(t.Context(), "checkout", spec)
 			if c.fails == "" && err != nil || c.fails != "" && (err == nil || !strings.Contains(err.Error(), c.fails)) {
 				t.Errorf("it gives %v, want the error %q", err, c.fails)
@@ -66,12 +71,16 @@ func TestApprove(t *testing.T) {
 // have locked. git add would also refuse a spec in a folder that the project ignores.
 func TestApproveLeavesWhatMainHolds(t *testing.T) {
 	t.Parallel()
+
 	const spec = specs + "/checkout.md"
+
 	r, _ := repoWithJob(t)
 	commit(t, r.Top, map[string]string{spec: "# Checkout\n"})
 	put(t, r.Top, ".git/index.lock", "")
+
 	ctx, cancel := context.WithTimeout(t.Context(), lockTime/4)
 	defer cancel()
+
 	if err := r.approve(ctx, "checkout", spec); err != nil {
 		t.Error(err)
 	}
@@ -84,13 +93,16 @@ func TestBuild(t *testing.T) {
 	commit(t, r.Top, map[string]string{pluginDir + "/agents/builder.md": "---\neffort: high\n---\nBuild it.\n"})
 	log := rextest.Fake(t, `case "$1" in session|send) exit 3 ;; run|new) echo '{"block_ids":["block:2"]}' ;; esac`)
 	spec := specs + "/checkout.md"
+
 	put(t, r.Top, "mine.go", "package mine\n")
 	run(t, r.Top, "add", "mine.go")
+
 	for _, c := range []struct{ text, told string }{
 		{"# Checkout", "KILN_EFFORT=high"},
 		{"# Checkout, as the developer changed it", "a version of .kiln/specs/checkout.md that you have not read"},
 	} {
 		put(t, r.Top, spec, c.text+"\n")
+
 		if ran, err := os.ReadFile(log); strings.Contains(string(ran), c.told) {
 			t.Fatalf("before the build of %q, Rex has run (%v):\n%s", c.text, err, ran)
 		}
@@ -147,6 +159,7 @@ func TestDoneKeepsTheSpec(t *testing.T) {
 	t.Parallel()
 	r, id := repoWithJob(t)
 	commit(t, r.Top, map[string]string{specs + "/checkout.md": "# Checkout\n"})
+
 	err := r.update(t.Context(), func(b *book) error {
 		b.Jobs[id].From, b.Jobs[id].Item, b.Jobs[id].Spec = "checkout", "", true
 		return nil
@@ -178,6 +191,7 @@ func TestDoneKeepsWork(t *testing.T) {
 	}
 
 	run(t, r.Tree(job), "commit", "--quiet", "--all", "-m", "docs: delete the report")
+
 	if err := r.Done(t.Context(), job, "gone already"); err == nil {
 		t.Error("Done took a job whose branch holds a commit that main lacks")
 	}
@@ -203,6 +217,7 @@ func TestFirst(t *testing.T) {
 func TestReview(t *testing.T) {
 	c := Config{Review: "/code-review medium"}
 	build, fix := Job{From: "checkout", Spec: true}, Job{From: "bugs"}
+
 	got, want := askReview(c, "abc", fix), "`code-review` on it with the args `medium abc...HEAD`."
 	if !strings.Contains(got, want) {
 		t.Errorf("a fix is told %q, want %q in it", got, want)
@@ -222,6 +237,7 @@ func TestRevive(t *testing.T) {
 	}{{"no answer", "exit 1", false}, {"a tab that is open", "echo '{}'", false}, {"a closed tab", "exit 3", true}} {
 		t.Run(c.name, func(t *testing.T) {
 			r, id := shop(t, Config{Gate: []string{"true"}}, "")
+
 			err := r.update(t.Context(), func(b *book) error { b.Jobs[id].Block = "block:1"; return nil })
 			if err != nil {
 				t.Fatal(err)
@@ -232,6 +248,7 @@ func TestRevive(t *testing.T) {
 			}
 
 			rextest.Fake(t, `case "$1" in session) `+c.inspect+` ;; run|new) echo '{"block_ids":["block:2"]}' ;; esac`)
+
 			if err := r.revive(t.Context()); (err != nil) != (c.inspect == "exit 1") {
 				t.Errorf("revive returns %v", err)
 			}
@@ -255,6 +272,7 @@ func TestRevive(t *testing.T) {
 // TestSettle checks that a job that is over goes with its tab and its worktree, unless that holds work.
 func TestSettle(t *testing.T) {
 	t.Parallel()
+
 	for _, work := range []bool{false, true} {
 		r, id := repoWithJob(t)
 		if work {
@@ -284,6 +302,7 @@ func TestSettle(t *testing.T) {
 // a later look, once the lock is gone.
 func TestSettleDoesNotWait(t *testing.T) {
 	t.Parallel()
+
 	r, id := repoWithJob(t)
 	if err := r.update(t.Context(), func(b *book) error { b.Jobs[id].State = Landed; return nil }); err != nil {
 		t.Fatal(err)
@@ -291,8 +310,10 @@ func TestSettleDoesNotWait(t *testing.T) {
 
 	lock := filepath.Join(r.Top, ".git", ref(id)+".lock")
 	put(t, r.Top, ".git/"+ref(id)+".lock", "")
+
 	ctx, cancel := context.WithTimeout(t.Context(), lockTime/4)
 	defer cancel()
+
 	if err := r.Settle(ctx); err == nil || ctx.Err() != nil {
 		t.Errorf("with a lock, it gives %v, and waited for it: %t", err, ctx.Err() != nil)
 	}
@@ -318,6 +339,7 @@ func repoWithJob(t *testing.T) (r *Repo, job string) {
 	run(t, top, "config", "user.name", "Test")
 	run(t, top, "config", "user.email", "test@example.com")
 	run(t, top, "config", "commit.gpgsign", "false")
+
 	if err := os.MkdirAll(filepath.Join(top, "bugs"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -328,6 +350,7 @@ func repoWithJob(t *testing.T) (r *Repo, job string) {
 
 	run(t, top, "add", "--all")
 	run(t, top, "commit", "--quiet", "-m", "docs: report a bug")
+
 	r, err := Open(t.Context(), top)
 	if err != nil {
 		t.Fatal(err)
@@ -335,6 +358,7 @@ func repoWithJob(t *testing.T) (r *Repo, job string) {
 
 	job = "bugs-gone"
 	run(t, top, "worktree", "add", "--quiet", "-b", "kiln/"+job, r.Tree(job), trunk)
+
 	read, err := r.versions(t.Context(), trunkRef, reports)
 	if err != nil {
 		t.Fatal(err)
@@ -353,6 +377,7 @@ func repoWithJob(t *testing.T) (r *Repo, job string) {
 
 func run(t *testing.T, dir string, args ...string) {
 	t.Helper()
+
 	if _, err := git(t.Context(), dir, args...); err != nil {
 		t.Fatal(err)
 	}

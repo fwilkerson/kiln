@@ -10,7 +10,8 @@ import (
 // TestDue checks when a monitor that looks at night does so on a laptop that sleeps then.
 func TestDue(t *testing.T) {
 	night := Monitor{Name: "bugs", Every: 20 * time.Hour, From: 1, To: 6, Lines: true, Sessions: 1}
-	busy := []JobNow{{Job: Job{From: "bugs", State: Working}}}
+
+	busy := []JobNow{{From: "bugs", State: Working}}
 	at := func(day, hour int) time.Time { return time.Date(2026, 3, day, hour, 0, 0, 0, time.Local) }
 	for _, c := range []struct {
 		name string
@@ -63,6 +64,7 @@ func TestEachLine(t *testing.T) {
 // TestFoundKeepsItsText checks that the book gives back what a check found, or kiln would take it for new at each look.
 func TestFoundKeepsItsText(t *testing.T) {
 	items := Monitor{Lines: true}.found("caf\xe9.go\n")
+
 	text, err := json.Marshal(items)
 	if err != nil {
 		t.Fatal(err)
@@ -84,6 +86,7 @@ func TestFoundKeepsItsText(t *testing.T) {
 // either which job kiln itself runs in.
 func TestLookReadsStandardOutput(t *testing.T) {
 	t.Setenv("KILN_JOB", "bugs-gone")
+
 	m := Monitor{Name: "bugs", Check: `echo "warning: slow" >&2; echo "a.md$KILN_JOB"`, Lines: true}
 	if items, err := m.look(t.Context(), t.TempDir(), ""); err != nil || !slices.Equal(items, []string{"a.md"}) {
 		t.Errorf("the check finds %q (%v), want a.md alone", items, err)

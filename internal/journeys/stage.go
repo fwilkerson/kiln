@@ -44,9 +44,11 @@ type stage struct {
 func (s *stage) command(program string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(s.ctx, patience)
 	defer cancel()
+
 	cmd := exec.CommandContext(ctx, program, args...)
 	cmd.Dir, cmd.Env = s.repo, append(slices.Clone(s.env), "REX_BLOCK="+s.board)
 	cmd.WaitDelay = time.Second
+
 	out, err := cmd.CombinedOutput()
 	switch {
 	case s.ctx.Err() == nil && ctx.Err() != nil:
@@ -82,6 +84,7 @@ func (s *stage) openBoard() {
 // others is what the tabs beside the board show. A session that Claude Code holds up says why only there.
 func (s *stage) others() string {
 	var all strings.Builder
+
 	tabs, err := s.command("rex", "block", "ls", "--all", "--quiet", "--short=false")
 	if err != nil {
 		return "No other tab can be shown: " + tabs
@@ -99,8 +102,10 @@ func (s *stage) others() string {
 // pick selects a row of the board.
 func (s *stage) pick(name string) {
 	last, right := "", 0
+
 	s.wait("the board to select "+name, func(board string) bool {
 		var row string
+
 		for line := range strings.Lines(board) {
 			if strings.HasPrefix(line, "▌") {
 				row = line
@@ -112,9 +117,11 @@ func (s *stage) pick(name string) {
 			right++ // a key that is still on its way would move on from it
 		case row == last:
 			s.press("home")
+
 			right, last = 0, ""
 		default:
 			s.press("down")
+
 			right, last = 0, row
 		}
 
@@ -189,6 +196,7 @@ func (s *stage) write(file, text string) {
 func newStage(ctx context.Context, dir, program string, scripts ...script) *stage {
 	s := &stage{ctx: ctx, kiln: program, repo: filepath.Join(dir, "shop")}
 	settings, config := filepath.Join(dir, "claude"), filepath.Join(dir, "rex.lua")
+
 	temporary := filepath.Join(dir, "tmp")
 	if err := os.MkdirAll(temporary, 0o755); err != nil {
 		s.err = err
@@ -202,7 +210,9 @@ func newStage(ctx context.Context, dir, program string, scripts ...script) *stag
 	}
 
 	go func() { _ = http.Serve(listens, model{scripts}) }()
+
 	url, socket := "http://"+listens.Addr().String(), "unix://"+filepath.Join(dir, "rex")
+
 	for _, name := range []string{"HOME", "LANG", "LOGNAME", "PATH", "SHELL", "USER"} {
 		s.env = append(s.env, name+"="+os.Getenv(name))
 	}
@@ -225,12 +235,14 @@ func newStage(ctx context.Context, dir, program string, scripts ...script) *stag
 		`{"permissions": {"allow": ["Bash(git add *)", "Bash(git commit *)", "Bash(git rm *)", "Skill(code-review)"]}}`)
 	s.write(config, "")
 	s.write(filepath.Join(s.repo, "Makefile"), "test:\n\t@true\n")
+
 	if s.err != nil {
 		return s
 	}
 
 	// The developer's own server is another, and so is its config.
 	var said bytes.Buffer
+
 	rex := exec.CommandContext(ctx, "rex", "server", "run", "--listen", socket, "--state-dir",
 		filepath.Join(dir, "state"), "--restore=false", "--config", config, "--log-level", "error")
 	rex.Dir, rex.Env, rex.Stdout, rex.Stderr = dir, s.env, &said, &said
@@ -240,6 +252,7 @@ func newStage(ctx context.Context, dir, program string, scripts ...script) *stag
 
 	ended := make(chan error, 1)
 	go func() { ended <- rex.Wait() }()
+
 	s.wait("Rex's server to answer", func(string) bool {
 		select {
 		case err := <-ended:
@@ -261,6 +274,7 @@ func newStage(ctx context.Context, dir, program string, scripts ...script) *stag
 	s.run(program, "init")
 	s.write(filepath.Join(s.repo, ".kiln/kiln.json"), shopConfig)
 	s.commit("chore: set up kiln")
+
 	return s
 }
 
@@ -268,5 +282,6 @@ func newStage(ctx context.Context, dir, program string, scripts ...script) *stag
 func under(board, part string) string {
 	_, rest, _ := strings.Cut(board, "\n "+part+"\n")
 	rows, _, _ := strings.Cut(rest, "\n\n")
+
 	return rows
 }

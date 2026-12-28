@@ -68,6 +68,7 @@ func (e Event) topic() string {
 // all of what is asked.
 func (r *Repo) Events(ctx context.Context, since time.Time, all bool, tell func(Event) error) error {
 	n := newNews(since, all)
+
 	eye := r.eye()
 	for {
 		jobs, log, err := eye.look(ctx)
@@ -95,7 +96,9 @@ func (r *Repo) Events(ctx context.Context, since time.Time, all bool, tell func(
 // as [Repo.Events] does. It is an error where no job had that ID.
 func (r *Repo) Wait(ctx context.Context, id string, tell func(Event) error) (Event, error) {
 	var started, since time.Time
+
 	told := told{}
+
 	for eye := r.eye(); ; {
 		jobs, log, err := eye.look(ctx)
 		if err != nil {
@@ -121,6 +124,7 @@ func (r *Repo) Wait(ctx context.Context, id string, tell func(Event) error) (Eve
 			}
 
 			_, err := r.Job(id)
+
 			return Event{}, cmp.Or(err, errors.New("the log does not say how "+id+" ended"))
 		}
 
@@ -155,6 +159,7 @@ func (l *eye) look(ctx context.Context) ([]JobNow, []Event, error) {
 
 	l.blind = blind != nil
 	log, err := l.repo.Log() // after the book, so that it holds the end of each job that is gone from there
+
 	return jobs, log, errors.Join(err, ctx.Err())
 }
 
@@ -166,6 +171,7 @@ func (l *eye) needs(ctx context.Context, j JobNow) (Event, bool) {
 	}
 
 	says, _ := j.Says()
+
 	e := j.event(j.Needs(), says)
 	e.At = time.Now()
 	if e.What != string(Asks) || j.State != Working {
@@ -175,6 +181,7 @@ func (l *eye) needs(ctx context.Context, j JobNow) (Event, bool) {
 
 	last := l.read(ctx, j)
 	e.Note = cmp.Or(last.part, says)
+
 	return e, last.part != "" || e.At.Sub(last.since) >= steady
 }
 
@@ -184,6 +191,7 @@ func (l *eye) read(ctx context.Context, j JobNow) shown {
 	last := l.shown[j.ID]
 	if last.part == "" || !last.status.Same(j.Live) || time.Since(last.at) >= steady {
 		screen, _ := l.repo.rex.Screen(ctx, j.Block) // the tab may have closed since
+
 		now := shown{at: time.Now(), status: j.Live, part: claude.Part(screen), since: last.since}
 		if last.part != "" || last.since.IsZero() {
 			now.since = now.at
@@ -208,13 +216,16 @@ func (n *news) breaks(e Event) bool {
 	}
 
 	n.broken[e.From] = e
+
 	return !ok || digits.ReplaceAllString(was.Note, "") != digits.ReplaceAllString(e.Note, "")
 }
 
 // take returns what there is to tell of a look. needs is [eye.needs].
 func (n *news) take(jobs []JobNow, log []Event, needs func(JobNow) (Event, bool)) []Event {
 	begins := !n.begun
+
 	var tell []Event
+
 	for _, e := range log[n.read:] {
 		broke := n.breaks(e)
 		switch State(e.What) {
@@ -285,12 +296,14 @@ func (t told) adds(e Event, certain bool) bool {
 
 	was := t[e.Job]
 	t[e.Job] = e.topic()
+
 	return was != t[e.Job]
 }
 
 // End is how the last job with an ID ended, going by what happened since a time. It is false where none ended since.
 func End(log []Event, id string, since time.Time) (Event, bool) {
 	ends := Ends(after(log, since))
+
 	at := slices.IndexFunc(ends, func(e Event) bool { return e.Job == id })
 	if at < 0 {
 		return Event{}, false

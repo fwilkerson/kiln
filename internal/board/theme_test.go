@@ -44,6 +44,7 @@ func TestListKeepsParagraphsApart(t *testing.T) {
 
 func TestMarkdownFitsItsWidth(t *testing.T) {
 	text := "# Title\n\nA sentence with `code` and **bold words** that goes on past the edge.\n\n- one\n- two\n"
+
 	drawn := newTheme(true).markdown(text, 30)
 	for l := range strings.SplitSeq(drawn, "\n") {
 		if w := ansi.StringWidth(l); w > 30 {

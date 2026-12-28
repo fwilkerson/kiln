@@ -131,6 +131,7 @@ func (c Config) reviewer() (skill, args string) {
 // holds only what main does, and no session works without the plugin.
 func (r *Repo) Config(ctx context.Context) (Config, error) {
 	c := Config{Rounds: 5, Session: claude.Session}
+
 	for _, needed := range []string{settings, pluginDir} {
 		if _, _, err := r.object(ctx, trunkRef+":"+needed); errors.Is(err, ask.ErrMissing) {
 			return c, fmt.Errorf("main holds no %s. Run kiln init, and commit it on main: %s", needed,
@@ -147,6 +148,7 @@ func (r *Repo) Config(ctx context.Context) (Config, error) {
 
 	read := json.NewDecoder(strings.NewReader(text))
 	read.DisallowUnknownFields()
+
 	if err := read.Decode(&c); err != nil {
 		return c, fmt.Errorf(".kiln/kiln.json at main: %w", err)
 	}
@@ -165,6 +167,7 @@ func (r *Repo) Name() string { return filepath.Base(r.Top) }
 // it. The lock file holds that, so [Repo.Waits] can tell what another call waits for.
 func (r *Repo) claim(ctx context.Context, name, what string) (unlock func(), err error) {
 	told := ""
+
 	for {
 		unlock, err := r.tryClaim(ctx, name, what)
 		if err != nil || unlock != nil {
@@ -197,6 +200,7 @@ func (r *Repo) effort(ctx context.Context, agent string) string {
 	}
 
 	text, _ := r.show(ctx, file) // the agent may be the developer's own, or a plugin's
+
 	return claude.Effort(text)
 }
 
@@ -218,6 +222,7 @@ func (r *Repo) holds(ctx context.Context, dir string) bool {
 
 	ours := filepath.Join(common, "kiln") == r.dir
 	r.homes.Store(dir, ours)
+
 	return ours
 }
 
@@ -232,6 +237,7 @@ func (r *Repo) list(ctx context.Context, dir string) ([]string, error) {
 
 	// An entry is a mode, a space, a name, a zero byte, and an ID in half as many bytes as it has digits.
 	var files []string
+
 	for len(tree) > 0 {
 		entry, rest, _ := bytes.Cut(tree, []byte{0})
 		_, name, _ := strings.Cut(string(entry), " ")
@@ -246,6 +252,7 @@ func (r *Repo) list(ctx context.Context, dir string) ([]string, error) {
 func (r *Repo) object(ctx context.Context, name string) (id string, body []byte, err error) {
 	head, body, err := r.objects.Ask(ctx, name)
 	id, _, _ = strings.Cut(head, " ")
+
 	return id, body, err
 }
 
@@ -285,6 +292,7 @@ func (r *Repo) version(ctx context.Context, commit, file string) (string, error)
 func (r *Repo) versions(ctx context.Context, commit string, paths ...string) (map[string]string, error) {
 	entries, err := gitList(ctx, r.Top, []string{"ls-tree", "-r", commit}, paths...)
 	is := map[string]string{}
+
 	for _, entry := range entries {
 		if version, file, ok := strings.Cut(entry, "\t"); ok {
 			is[file] = version
@@ -307,6 +315,7 @@ func Find(ctx context.Context, dir string) (*Repo, error) {
 	r.objects = ask.New(func() *exec.Cmd {
 		cmd := exec.Command("git", "cat-file", "--batch")
 		cmd.Dir, cmd.Env = r.Top, gitEnv()
+
 		return cmd
 	})
 
@@ -355,6 +364,7 @@ func gitCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	cmd.Dir, cmd.Env = dir, gitEnv()
 	cmd.Cancel = func() error { return cmd.Process.Signal(unix.SIGTERM) }
 	cmd.WaitDelay = 5 * time.Second
+
 	return cmd
 }
 
@@ -369,6 +379,7 @@ func gitDir(ctx context.Context, dir string) (string, error) {
 func gitEnv() []string {
 	env := slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
 	env = append(env, "GIT_OPTIONAL_LOCKS=0", "GIT_NO_REPLACE_OBJECTS=1", "LANGUAGE=en") // [locked] reads what git says
+
 	return append(env, unquoted(env)...)
 }
 
@@ -376,6 +387,7 @@ func gitEnv() []string {
 // otherwise quotes some of them. of are the files and folders to look at, or none for all.
 func gitList(ctx context.Context, dir string, command []string, of ...string) ([]string, error) {
 	args := slices.Concat([]string{"--literal-pathspecs", command[0], "-z"}, command[1:], []string{"--"}, of)
+
 	out, err := git(ctx, dir, args...)
 	if err != nil || out == "" {
 		return nil, err
@@ -415,6 +427,7 @@ func lock(ctx context.Context, path string) (unlock func(), err error) {
 // that is still there after lockTime is the error.
 func patiently(ctx context.Context, do func() error) error {
 	var held error
+
 	for start := time.Now(); ; {
 		err := do()
 		if err != nil && held != nil && ctx.Err() != nil {
@@ -437,6 +450,7 @@ func patiently(ctx context.Context, do func() error) error {
 // runGit runs a [gitCommand], and returns what it prints without the last line break.
 func runGit(cmd *exec.Cmd) (string, error) {
 	var out, failed bytes.Buffer
+
 	cmd.Stdout, cmd.Stderr = &out, &failed
 	// A git that did well may leave a hook's program running, which holds on to the output.
 	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
@@ -454,8 +468,10 @@ func script(ctx context.Context, dir, command string, out, failed io.Writer, env
 	// The shell itself notes who it is, before it becomes the command. So the note is there though kiln is killed.
 	const noted = `{ LC_ALL=C TZ=UTC /bin/ps -o pid=,lstart= -p $$ >"$1"; } 2>/dev/null; ` +
 		`exec /bin/bash --posix -o pipefail -c "$2"`
+
 	cmd := exec.CommandContext(ctx, "/bin/bash", "-c", noted, "bash", dir+runs, command)
 	defer os.Remove(dir + runs)
+
 	cmd.Dir = dir
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool {
 		name, _, _ := strings.Cut(v, "=")
@@ -494,6 +510,7 @@ func script(ctx context.Context, dir, command string, out, failed io.Writer, env
 	}
 
 	cmd.Stdout, cmd.Stderr = stdout, stderr
+
 	err = cmd.Run()
 	if err := errors.Join(copyOut(), copyFailed()); err != nil {
 		return err
@@ -516,6 +533,7 @@ func script(ctx context.Context, dir, command string, out, failed io.Writer, env
 func tryLock(ctx context.Context, path string) (unlock func(), err error) {
 	soon, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
 	defer cancel()
+
 	unlock, err = lock(soon, path)
 	if err != nil && soon.Err() != nil && ctx.Err() == nil {
 		return nil, nil
@@ -528,6 +546,7 @@ func tryLock(ctx context.Context, path string) (unlock func(), err error) {
 // git already, and those stay.
 func unquoted(env []string) []string {
 	n := 0
+
 	for _, v := range env {
 		if count, ok := strings.CutPrefix(v, "GIT_CONFIG_COUNT="); ok {
 			n, _ = strconv.Atoi(count)

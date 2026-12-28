@@ -273,6 +273,7 @@ func NewServer() *Server {
 		cmd := exec.Command("rex", "do", "-e", serve)
 		// By REX_BLOCK, Rex would attach it to the session of kiln's own tab, and send it what the tabs there print.
 		cmd.Env = append(os.Environ(), "REX_BLOCK=")
+
 		return cmd
 	})}
 }
@@ -391,6 +392,7 @@ func Focus(ctx context.Context, block string) error {
 
 	_, err = run(ctx, "do", "session.select", "session_id="+there.ID, "window_id="+window)
 	name := cmp.Or(there.Label, there.ID)
+
 	switch {
 	case err == nil:
 		return nil
@@ -494,8 +496,10 @@ func read(records []record) (app string, s Status) {
 
 func run(ctx context.Context, args ...string) ([]byte, error) {
 	var out, failed bytes.Buffer
+
 	err := within(ctx, commandTime, func(ctx context.Context) error {
 		cmd := exec.CommandContext(ctx, "rex", args...)
+
 		cmd.Stdout, cmd.Stderr = &out, &failed
 		cmd.WaitDelay = time.Second
 		if err := cmd.Run(); !errors.Is(err, exec.ErrWaitDelay) {
@@ -526,7 +530,9 @@ func session(ctx context.Context, target string) (place, error) {
 	}
 
 	var s place
+
 	err = json.Unmarshal(out, &s)
+
 	return s, err
 }
 
@@ -557,6 +563,7 @@ func window(ctx context.Context, block string) (string, error) {
 	}
 
 	err = json.Unmarshal(out, &b)
+
 	return b.Block.Window, err
 }
 
@@ -564,6 +571,7 @@ func window(ctx context.Context, block string) (string, error) {
 func within(ctx context.Context, limit time.Duration, do func(context.Context) error) error {
 	soon, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
+
 	err := do(soon)
 	if err != nil && soon.Err() != nil && ctx.Err() == nil {
 		return fmt.Errorf("Rex gave no answer within %s", limit)

@@ -20,6 +20,7 @@ import (
 // hook notes that just before the tab is gone.
 func TestAClosedSessionSaysWhy(t *testing.T) {
 	r, id := repoWithJob(t)
+
 	err := r.update(t.Context(), func(b *book) error { b.Jobs[id].Block = "block:1"; return nil })
 	if err != nil {
 		t.Fatal(err)
@@ -39,6 +40,7 @@ func TestAClosedSessionSaysWhy(t *testing.T) {
 sed 's/"state": "working"/"state": "stuck"/' '`+r.path("book.json")+`' > '`+r.path("closed")+`'
 mv '`+r.path("closed")+`' '`+r.path("book.json")+`'
 }`)
+
 			jobs, err := look()
 			if err != nil {
 				t.Fatal(err)
@@ -59,6 +61,7 @@ mv '`+r.path("closed")+`' '`+r.path("book.json")+`'
 func TestALostLookIsAnError(t *testing.T) {
 	r, _ := repoWithJob(t)
 	rextest.Fake(t, "exit 1")
+
 	if now, err := r.Now(t.Context()); err == nil {
 		t.Errorf("Now returns %d jobs and no error, though rex failed", len(now.Jobs))
 	}
@@ -69,6 +72,7 @@ func TestALostLookIsAnError(t *testing.T) {
 func TestLooksStartNoProcess(t *testing.T) {
 	r, id := shop(t, Config{Gate: []string{"true"}, Ask: []string{"bugs/"}}, "")
 	commit(t, r.Top, map[string]string{monitors + "/lint.md": "---\ncheck: true\n---\nFix it.\n"})
+
 	err := r.update(t.Context(), func(b *book) error {
 		b.Jobs[id].Block, b.Place = "block:1", "session:made"
 		return nil
@@ -85,6 +89,7 @@ esac`)
 	starts := countStarts(t, "git", "rex")
 	look := func() Now {
 		t.Helper()
+
 		if err := r.Settle(t.Context()); err != nil {
 			t.Fatal(err)
 		}
@@ -108,6 +113,7 @@ esac`)
 	commit(t, r.Top, map[string]string{specs + "/café.md": "# Café\n"})
 	// git compares the checkout with main once more after a change, and not again.
 	put(t, r.Top, monitors+"/own.md", "mine\n")
+
 	if now := look(); !slices.Equal(now.Lacking, []string{monitors + "/own.md"}) {
 		t.Errorf("main lacks %q, want the new monitor", now.Lacking)
 	}
@@ -119,6 +125,7 @@ esac`)
 	before := starts()
 	now := look()
 	look()
+
 	if n := starts() - before; n != 0 {
 		t.Errorf("two more looks started git and rex %d times, want none", n)
 	}
@@ -164,6 +171,7 @@ func TestOnlyAJobThatStoppedWaits(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, id := repoWithJob(t)
+
 			err := r.update(t.Context(), func(b *book) error {
 				j := b.Jobs[id]
 				j.Block, j.State, j.Changed = "block:1", Working, time.Now().Add(-c.changed)
@@ -183,6 +191,7 @@ func TestOnlyAJobThatStoppedWaits(t *testing.T) {
 			}
 
 			rextest.Fake(t, `[ "$1" != all ] || printf %s '`+tabs+`'`)
+
 			now, err := r.Now(t.Context())
 			if err != nil {
 				t.Fatal(err)
@@ -201,9 +210,14 @@ func TestPressAnswersOnlyWhatWasAsked(t *testing.T) {
 	r, _ := repoWithJob(t)
 	// The name stands there in each session that has one.
 	asking := claudetest.Question("How many?", "One", "Two") + claudetest.Name("bugs-gone")
-	const claudes = `{"app":"` + claude.App + `",`
-	const same = claudes + `"state":"blocked","kind":"question","msg":"Which size?"}`
+
+	const (
+		claudes = `{"app":"` + claude.App + `",`
+		same    = claudes + `"state":"blocked","kind":"question","msg":"Which size?"}`
+	)
+
 	saw := rex.Status{State: rex.Blocked, Kind: rex.Question, Says: "Which size?"}
+
 	for _, c := range []struct {
 		name, record string
 		screen       string // where it is not what the developer saw
@@ -231,6 +245,7 @@ screen) cat '`+screen+`' ;;
 send-key) : > '`+screen+`' ;;
 esac`)
 			err := r.Press(t.Context(), "block:1", "2", saw, "⏺ Running\n"+asking)
+
 			ran, readErr := os.ReadFile(log)
 			if readErr != nil {
 				t.Fatal(readErr)
@@ -252,6 +267,7 @@ esac`)
 func TestReplyAnswersOnlyWhatWasRead(t *testing.T) {
 	r, _ := repoWithJob(t)
 	asked := rex.Status{State: rex.Blocked, Kind: rex.Question, Says: "Which size?"}
+
 	works := rex.Status{State: rex.Working}
 	size, color := claudetest.Question("Which size?", "One", "Two"), claudetest.Question("Which color?", "Red", "Blue")
 	for _, c := range []struct {
@@ -275,6 +291,7 @@ screen) [ ! -e "$0.sent" ] && printf %s '`+c.screen+`' ;;
 send) : >"$0.sent" ;;
 esac`)
 			err := r.Reply(t.Context(), "block:1", "three", c.asked, c.saw)
+
 			ran, readErr := os.ReadFile(log)
 			if readErr != nil {
 				t.Fatal(readErr)
@@ -293,6 +310,7 @@ func countStarts(t *testing.T, programs ...string) func() int {
 	t.Helper()
 	dir := t.TempDir()
 	log := filepath.Join(dir, "starts")
+
 	for _, name := range programs {
 		program, err := exec.LookPath(name)
 		if err != nil {
@@ -306,6 +324,7 @@ func countStarts(t *testing.T, programs ...string) func() int {
 	}
 
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
 	return func() int {
 		text, err := os.ReadFile(log)
 		if err != nil && !os.IsNotExist(err) {

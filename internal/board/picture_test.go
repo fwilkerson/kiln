@@ -45,19 +45,21 @@ func hex(c color.Color) string {
 // sample is the board of a project where something of each kind goes on.
 func sample(t *testing.T) model {
 	t.Helper()
+
 	at := time.Date(2026, 1, 2, 15, 0, 0, 0, time.UTC)
 	ago := func(d time.Duration) time.Time { return at.Add(-d) }
 	asks := kiln.JobNow{Open: true, Live: rex.Status{State: rex.Blocked, Kind: "question",
-		Says: "How much of an order may a refund return?"}}
-	asks.Job = kiln.Job{ID: "refunds", State: kiln.Working, Spec: true, Started: ago(12 * time.Minute)}
-	ready := kiln.JobNow{Open: true}
-	ready.Job = kiln.Job{ID: "guest-checkout", State: kiln.Ready, Spec: true, Started: ago(3 * time.Hour),
+		Says: "How much of an order may a refund return?"},
+		ID: "refunds", State: kiln.Working, Spec: true, Started: ago(12 * time.Minute)}
+	ready := kiln.JobNow{Open: true,
+		ID: "guest-checkout", State: kiln.Ready, Spec: true, Started: ago(3 * time.Hour),
 		Note: "Changes `billing/tax.go`, which you want to see first."}
-	works := kiln.JobNow{Open: true, Live: rex.Status{State: rex.Working, Steps: []string{"go test ./..."}}}
-	works.Job = kiln.Job{ID: "bugs-last-page-is-lost", State: kiln.Working, Started: ago(4 * time.Minute)}
+	works := kiln.JobNow{Open: true, Live: rex.Status{State: rex.Working, Steps: []string{"go test ./..."}},
+		ID: "bugs-last-page-is-lost", State: kiln.Working, Started: ago(4 * time.Minute)}
 
 	now := kiln.Now{At: at, Name: "shop", Tip: "4be19c0 fix: round tax once",
 		Jobs: []kiln.JobNow{asks, ready, works}, Specs: []string{"gift-cards"}}
+
 	for _, m := range []struct {
 		name, note string
 		every      time.Duration
@@ -74,7 +76,7 @@ func sample(t *testing.T) model {
 			now.Log = append(now.Log, kiln.Event{What: last, From: m.name})
 		}
 
-		now.Monitors = append(now.Monitors, kiln.MonitorNow{Monitor: kiln.Monitor{Name: m.name, Every: m.every},
+		now.Monitors = append(now.Monitors, kiln.MonitorNow{Name: m.name, Every: m.every,
 			Last: kiln.Watch{What: last, Note: m.note}, On: true, Next: at.Add(m.every / 2)})
 	}
 
@@ -101,21 +103,26 @@ func sample(t *testing.T) model {
 		"  2. What was paid, once\n" +
 		m.dim.Render("     An order that had a refund takes no other.") + "\n" +
 		"  3. Type something.\n\n" + m.dim.Render("Enter to select · ↑/↓ to navigate · Esc to cancel")
+
 	return m
 }
 
 // svg draws a terminal's text with its colors. Each word has its own place and width, so columns line up in any font.
 func svg(text string) string {
 	const cellW, cellH, pad = 8.4, 19, 16
+
 	w, h := lipgloss.Width(text), lipgloss.Height(text)
 	cells := lipgloss.NewCanvas(w, h).Compose(lipgloss.NewLayer(text))
+
 	var b strings.Builder
+
 	width, height := float64(w)*cellW+2*pad, h*cellH+2*pad
 	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %.0f %d" role="img" aria-label="The board">
 <!-- go test ./internal/board -update draws this file. -->
 <rect width="100%%" height="100%%" rx="10" fill="#0d1117"/>
 <g font-family="ui-monospace, Menlo, Consolas, monospace" font-size="14" fill="#e6edf3">
 `, width, height)
+
 	for y := range h {
 		for x := 0; x < w; {
 			style, start := cells.CellAt(x, y).Style, x
@@ -139,6 +146,7 @@ func svg(text string) string {
 
 			for at := start; at < x; at++ {
 				from := at
+
 				var word strings.Builder
 				for ; at < x && strings.TrimSpace(cells.CellAt(at, y).Content) != ""; at++ {
 					word.WriteString(cells.CellAt(at, y).Content)

@@ -25,6 +25,7 @@ func Fence(language, text string) string {
 // list shows no more of it.
 func quoted(what string, err error) string {
 	text := strings.TrimSpace(err.Error())
+
 	first, _, more := strings.Cut(text, "\n")
 	note := what + ": " + span(first)
 	if more {

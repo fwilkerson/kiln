@@ -81,6 +81,7 @@ type shop struct {
 // waits for the developer. Its spec stays on main and its tab open, until there is something to land.
 func TestABuildThatBuiltNothingWaits(t *testing.T) {
 	t.Parallel()
+
 	for name, work := range map[string]func(*shop){
 		"it changed its spec": func(s *shop) {
 			s.commit("docs: a test cannot hold", map[string]string{theSpec: "# It cannot hold\n"})
@@ -103,6 +104,7 @@ func TestABuildThatBuiltNothingWaits(t *testing.T) {
 			work(s)
 			s.turn()
 			s.later()
+
 			if err := s.repo.Settle(t.Context()); err != nil {
 				t.Fatal(err)
 			}
@@ -115,6 +117,7 @@ func TestABuildThatBuiltNothingWaits(t *testing.T) {
 			s.shows(waiting)
 			s.commit("feat: list carts anew", map[string]string{"cart.go": "package cart // new\n"})
 			s.turn()
+
 			if !s.holds("main", "cart.go", "new") || s.holds("main", theSpec, "") {
 				t.Error("once the spec is built, main lacks the work, or still holds the spec")
 			}
@@ -129,6 +132,7 @@ func TestANameThatGuardsNothingIsTrouble(t *testing.T) {
 	s := build(t)
 	s.change("chore: ask", map[string]string{".kiln/kiln.json": settings("biling/", "billing", "billing/tax.go")})
 	s.look()
+
 	const want = `biling/ in "ask" matches nothing on main`
 	if text := s.text(); !strings.Contains(text, want) || strings.Contains(text, "billing/tax.go") {
 		t.Errorf("the board does not show %q alone:\n%s", want, text)
@@ -136,12 +140,14 @@ func TestANameThatGuardsNothingIsTrouble(t *testing.T) {
 
 	var out strings.Builder
 	Print(&out, s.now)
+
 	if text := out.String(); !strings.Contains(text, want) || strings.Count(text, "matches nothing") != 1 {
 		t.Errorf("kiln status does not show %q alone:\n%s", want, text)
 	}
 
 	s.commit("feat: list carts", map[string]string{"cart.go": "package cart\n"})
 	s.turn()
+
 	if !s.holds("main", "cart.go", "") {
 		t.Error("the work did not land")
 	}
@@ -151,12 +157,14 @@ func TestANameThatGuardsNothingIsTrouble(t *testing.T) {
 // that. Its tab stays open, and the board shows the question.
 func TestAQuestionAfterALandingWaits(t *testing.T) {
 	t.Parallel()
+
 	for name, more := range map[string]func(*shop){
 		"words in its tab": func(s *shop) {
 			s.hook(claudetest.Tells("Also wrap gifts."))
 		},
 		"a changed spec": func(s *shop) {
 			s.change("docs: ask for gifts", map[string]string{theSpec: "# Checkout, with gifts\n"})
+
 			if _, err := s.repo.Build(s.Context(), s.job); err != nil {
 				s.Fatal(err)
 			}
@@ -173,6 +181,7 @@ func TestAQuestionAfterALandingWaits(t *testing.T) {
 			s.hook(claudetest.Stops("Paper or ribbon?"))
 			s.later()
 			s.look()
+
 			if err := s.repo.Settle(t.Context()); err != nil {
 				t.Fatal(err)
 			}
@@ -190,6 +199,7 @@ func TestAQuestionAfterALandingWaits(t *testing.T) {
 // read. A commit may delete it, or kiln done may end its job.
 func TestAReportThatChangedIsReadBeforeItGoes(t *testing.T) {
 	t.Parallel()
+
 	const other = "bugs/other.md"
 	for name, c := range map[string]struct {
 		report string
@@ -210,6 +220,7 @@ func TestAReportThatChangedIsReadBeforeItGoes(t *testing.T) {
 			}
 
 			s.change("docs: more is broken", map[string]string{c.report: "# A page is lost\n\nAnd another one.\n"})
+
 			if c.rebase {
 				rebase()
 			}
@@ -223,12 +234,14 @@ func TestAReportThatChangedIsReadBeforeItGoes(t *testing.T) {
 			}
 
 			s.change("docs: yet more is broken", map[string]string{c.report: "# A page is lost\n\nAnd a third.\n"})
+
 			if said := s.turn(); !strings.Contains(said, c.report) {
 				t.Errorf("once the report changed again, the session is told %q", said)
 			}
 
 			rebase()
 			s.turn()
+
 			if !s.holds("main", "cart.go", "") || s.holds("main", c.report, "") {
 				t.Error("once the session read what is new, the work is not on main, or the report still is")
 			}
@@ -239,6 +252,7 @@ func TestAReportThatChangedIsReadBeforeItGoes(t *testing.T) {
 		t.Parallel()
 		s := fix(t)
 		s.change("docs: more is broken", map[string]string{theBug: "# A page is lost\n\nAnd another one.\n"})
+
 		err := s.repo.Done(s.Context(), s.job, "it works as meant")
 		if err == nil || !strings.Contains(err.Error(), theBug) || !s.holds("main", theBug, "another one") {
 			t.Errorf("the report went unread, or the session is told %v", err)
@@ -254,6 +268,7 @@ func TestAReportThatChangedIsReadBeforeItGoes(t *testing.T) {
 // where kiln tried to tell the session, and failed.
 func TestASpecThatChangedIsReadBeforeItGoes(t *testing.T) {
 	t.Parallel()
+
 	for name, tell := range map[string]func(s *shop) error{
 		"nobody told the session": nil,
 		"a build could not": func(s *shop) error {
@@ -266,14 +281,17 @@ func TestASpecThatChangedIsReadBeforeItGoes(t *testing.T) {
 			t.Parallel()
 			s := build(t)
 			s.commit("feat: tax carts", map[string]string{"billing/tax.go": tax("7")})
+
 			if name == "an accept could not" {
 				s.turn()
 			}
 
 			s.change("docs: change the spec", map[string]string{theSpec: "# Checkout, with gifts\n"})
+
 			if tell != nil {
 				deaf := filepath.Join(s.tab, "deaf")
 				write(t, deaf, "")
+
 				if err := tell(s); err == nil {
 					t.Fatal("nothing says that the session heard nothing")
 				}
@@ -296,6 +314,7 @@ func TestASpecThatChangedIsReadBeforeItGoes(t *testing.T) {
 			s.in(s.tree(), "rebase", "--quiet", "main")
 			s.commit("feat: wrap gifts", map[string]string{"gift.go": "package cart\n"})
 			s.turn()
+
 			if err := s.accept(); err != nil {
 				t.Fatal(err)
 			}
@@ -311,6 +330,7 @@ func TestASpecThatChangedIsReadBeforeItGoes(t *testing.T) {
 // on the screen. The board says so, and shows the new version from its top. That one lands with the next a.
 func TestAnAcceptLandsOnlyWhatIsShown(t *testing.T) {
 	t.Parallel()
+
 	for name, sheet := range map[string]string{"the diff": "d", "the report": "esc"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -327,6 +347,7 @@ func TestAnAcceptLandsOnlyWhatIsShown(t *testing.T) {
 			next, _ := m.Update(look()) // the new text is still on its way
 			next, do := next.Update(tea.KeyPressMsg{Text: "a"})
 			next, _ = next.Update(do())
+
 			s.model = next.(model)
 			if s.holds("main", "billing/tax.go", "99") {
 				t.Fatal("the accept landed a version that was not on the screen")
@@ -334,11 +355,13 @@ func TestAnAcceptLandsOnlyWhatIsShown(t *testing.T) {
 
 			s.shows("nothing was done, since checkout changed")
 			s.look()
+
 			if s.from != 0 || sheet == "d" && !strings.Contains(s.shown.text, "Rate = 99") {
 				t.Errorf("the board does not show the new version from its top:\n%s", s.text())
 			}
 
 			s.press("a")
+
 			if !s.holds("main", "billing/tax.go", "99") {
 				t.Error("the version on the screen did not land")
 			}
@@ -353,11 +376,13 @@ func TestAnAcceptOutlivesARebase(t *testing.T) {
 	s := build(t)
 	s.commit("feat: tax a cart", map[string]string{"billing/tax.go": tax("7")})
 	s.turn()
+
 	beside := strings.Replace(tax("5"), "in percent", "a percentage", 1)
 	s.change("docs: say what a rate is", map[string]string{"billing/tax.go": beside})
 	s.look()
 	s.press("a")
 	s.look()
+
 	if !s.holds("main", "billing/tax.go", "a percentage") || !s.holds("main", "billing/tax.go", "7") {
 		t.Errorf("main lacks one of the two changes:\n%s", s.text())
 	}
@@ -367,6 +392,7 @@ func TestAnAcceptOutlivesARebase(t *testing.T) {
 // repair the work. It has them look again once their change became another by that.
 func TestAnAcceptOutlivesARepair(t *testing.T) {
 	t.Parallel()
+
 	for name, again := range map[string]bool{"the same change": false, "another change": true} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -378,11 +404,13 @@ func TestAnAcceptOutlivesARepair(t *testing.T) {
 			before := s.git("rev-parse", "main")
 			s.look()
 			s.press("a")
+
 			if s.git("rev-parse", "main") != before || !strings.Contains(s.told(), "cart.go") {
 				t.Fatalf("main moved, or the session is not told of the conflict: %q", s.told())
 			}
 
 			s.prompt()
+
 			if _, err := os.Stat(filepath.Join(s.tree(), theSpec)); err != nil {
 				t.Errorf("the session has to repair its work without the spec: %v", err)
 			}
@@ -401,6 +429,7 @@ func TestAnAcceptOutlivesARepair(t *testing.T) {
 			s.in(s.tree(), "-c", "core.editor=true", "rebase", "--continue")
 			s.turn()
 			s.look()
+
 			if landed := s.holds("main", "cart.go", "with tax"); landed == again {
 				t.Errorf("the work landed: %t, want %t", landed, !again)
 			}
@@ -419,6 +448,7 @@ func TestAnAcceptOutlivesTheBoard(t *testing.T) {
 	t.Parallel()
 	s := build(t)
 	ends := filepath.Join(t.TempDir(), "ends")
+
 	text, err := json.Marshal(kiln.Config{Gate: []string{"until [ -e '" + ends + "' ]; do sleep 0.01; done"},
 		Ask: []string{"billing/"}, Rounds: 5})
 	if err != nil {
@@ -427,6 +457,7 @@ func TestAnAcceptOutlivesTheBoard(t *testing.T) {
 
 	s.commit("feat: tax", map[string]string{"billing/tax.go": tax("7")})
 	s.turn()
+
 	first := s.job
 	if _, err := s.repo.Run(t.Context(), "bugs"); err != nil {
 		t.Fatal(err)
@@ -439,7 +470,9 @@ func TestAnAcceptOutlivesTheBoard(t *testing.T) {
 
 	ctx, quit := context.WithTimeout(t.Context(), 300*time.Millisecond)
 	defer quit()
+
 	var accepts sync.WaitGroup
+
 	for _, id := range []string{first, s.job} {
 		j, err := s.repo.Job(id)
 		if err != nil || j.State != kiln.Ready {
@@ -454,14 +487,17 @@ func TestAnAcceptOutlivesTheBoard(t *testing.T) {
 	}
 
 	accepts.Wait()
+
 	s.job = first
 	s.look()
+
 	if n := strings.Count(s.text(), "its work is landing"); n != 2 {
 		t.Errorf("the board shows %d jobs that land, want 2:\n%s", n, s.text())
 	}
 
 	s.commit("feat: tax rent", map[string]string{"rent.go": "package cart\n"})
 	write(t, ends, "")
+
 	for end := time.Now().Add(20 * time.Second); !s.holds("main", "billing/tax.go", "7") ||
 		!s.holds("main", "billing/page.go", ""); {
 		if time.Sleep(20 * time.Millisecond); time.Now().After(end) {
@@ -478,6 +514,7 @@ func TestAnAcceptOutlivesTheBoard(t *testing.T) {
 // report goes from main with it, its tab closes, and one line leads to all that landed.
 func TestFinishedWorkIsOver(t *testing.T) {
 	t.Parallel()
+
 	for source, start := range map[string]func(*testing.T) *shop{theSpec: build, theBug: fix} {
 		t.Run(source, func(t *testing.T) {
 			t.Parallel()
@@ -485,11 +522,13 @@ func TestFinishedWorkIsOver(t *testing.T) {
 			s.commit("feat: list carts", map[string]string{"cart.go": "package cart\n", theBug: ""})
 			s.commit("test: list no cart", map[string]string{"cart_test.go": "package cart\n"})
 			s.turn()
+
 			if !s.holds("main", "cart.go", "") || s.holds("main", source, "") {
 				t.Errorf("main lacks the work, or still holds %s", source)
 			}
 
 			s.look()
+
 			text := s.text()
 			if strings.Contains(text, waiting) || source == theSpec && strings.Contains(text, drafts) {
 				t.Errorf("something is left for the developer:\n%s", text)
@@ -506,6 +545,7 @@ func TestFinishedWorkIsOver(t *testing.T) {
 			s.shows("Carts are listed.", "feat: list carts", "cart.go", "test: list no cart", "cart_test.go",
 				source)
 			s.later()
+
 			if err := s.repo.Settle(t.Context()); err != nil {
 				t.Fatal(err)
 			}
@@ -543,12 +583,14 @@ func TestMain(m *testing.M) {
 // Either main refused the work, or the job got stuck, or the developer said more to the session.
 func TestNoAcceptOutlivesItsLanding(t *testing.T) {
 	t.Parallel()
+
 	wait := func(s *shop) {
 		s.hook(claudetest.Tells("kiln: do not land this"))
 	}
 
 	refused := func(s *shop) {
 		write(s.T, filepath.Join(s.repo.Top, "billing/tax.go"), tax("1"))
+
 		if err := s.accept(); err == nil {
 			s.Fatal("the work landed over a change of the developer's")
 		}
@@ -558,6 +600,7 @@ func TestNoAcceptOutlivesItsLanding(t *testing.T) {
 
 	conflicts := func(s *shop) {
 		s.change("feat: list carts", map[string]string{"cart.go": "package carts\n"})
+
 		if err := s.accept(); err == nil {
 			s.Fatal("the work landed in spite of a conflict")
 		}
@@ -586,14 +629,17 @@ func TestNoAcceptOutlivesItsLanding(t *testing.T) {
 		"they said more while the gate ran": func(s *shop) {
 			runs, ends := filepath.Join(s.TempDir(), "runs"), filepath.Join(s.TempDir(), "ends")
 			gate := fmt.Sprintf(": >'%s'; until [ -e '%s' ]; do sleep 0.01; done", runs, ends)
+
 			text, err := json.Marshal(kiln.Config{Gate: []string{gate}, Ask: []string{"billing/"}, Rounds: 5})
 			if err != nil {
 				s.Fatal(err)
 			}
 
 			s.change("chore: change the gate", map[string]string{".kiln/kiln.json": string(text)})
+
 			failed := make(chan error, 1)
 			go func() { failed <- s.accept() }()
+
 			for _, err := os.Stat(runs); err != nil; _, err = os.Stat(runs) {
 				select {
 				case err := <-failed:
@@ -613,6 +659,7 @@ func TestNoAcceptOutlivesItsLanding(t *testing.T) {
 			s.look()
 			s.shows(working, "you told its session more")
 			write(s.T, ends, "")
+
 			if err := <-failed; err == nil || !strings.Contains(err.Error(), "told its session more") {
 				s.Errorf("the accept says %v, want why the work did not land", err)
 			}
@@ -635,6 +682,7 @@ func TestNoAcceptOutlivesItsLanding(t *testing.T) {
 			s.turn()
 			accept(s)
 			s.turn()
+
 			if s.holds("main", "billing/tax.go", "7") {
 				t.Fatal("the work landed, and nobody accepted it again")
 			}
@@ -650,6 +698,7 @@ func TestNoAcceptOutlivesItsLanding(t *testing.T) {
 // whatever git is set to hide. A zero byte in the text hides nothing either. A true binary does not fill the diff.
 func TestNoSettingHidesAChange(t *testing.T) {
 	t.Parallel()
+
 	info := func(s *shop, line string) { write(s.T, filepath.Join(s.repo.Top, ".git/info/attributes"), line+"\n") }
 	for name, hide := range map[string]func(*shop){
 		"the project's attributes": func(s *shop) {
@@ -675,6 +724,7 @@ func TestNoSettingHidesAChange(t *testing.T) {
 			old := s.git("rev-parse", "main")
 			s.git("update-index", "--add", "--cacheinfo", "160000,"+old+",billing/lib")
 			s.git("commit", "--quiet", "-m", "chore: lib")
+
 			if _, err := s.repo.Build(t.Context(), "checkout"); err != nil {
 				t.Fatal(err)
 			}
@@ -683,17 +733,21 @@ func TestNoSettingHidesAChange(t *testing.T) {
 			lib := s.in(s.tree(), "rev-parse", "HEAD")
 			s.in(s.tree(), "update-index", "--cacheinfo", "160000,"+lib+",billing/lib")
 			s.in(s.tree(), "commit", "--quiet", "-m", "feat: newer lib")
+
 			want := []string{"+Subproject commit " + lib}
+
 			if name != "a submodule to ignore" {
 				s.put(s.tree(), map[string]string{"billing/tax.go": tax("7") + "// \x00\n",
 					"billing/logo.png": "\x89PNG\x00"})
 				s.in(s.tree(), "add", "billing/tax.go", "billing/logo.png")
 				s.in(s.tree(), "commit", "--quiet", "-m", "feat: tax")
+
 				want = append(want, "const Rate = 7", "Binary files")
 			}
 
 			hide(s)
 			s.turn()
+
 			j, err := s.repo.Job(s.job)
 			if err != nil || j.State != kiln.Ready {
 				t.Fatalf("the job is %s, want it to wait: %s (%v)", j.State, j.Note, err)
@@ -724,6 +778,7 @@ func TestNothingIsDoneToWorkThatIsNotShown(t *testing.T) {
 	s.commit("feat: tax", map[string]string{"billing/tax.go": tax("7")})
 	s.turn()
 	s.look()
+
 	next, _ := s.Update(tea.KeyPressMsg{Text: "d"})
 	for _, key := range []string{"a", "x"} {
 		next, do := next.Update(tea.KeyPressMsg{Text: key})
@@ -736,6 +791,7 @@ func TestNothingIsDoneToWorkThatIsNotShown(t *testing.T) {
 // TestOneAcceptEndsAJob checks that an accept, on the board or with kiln accept, is all that a job asks for.
 func TestOneAcceptEndsAJob(t *testing.T) {
 	t.Parallel()
+
 	for name, accept := range map[string]func(*shop){
 		"on the board": func(s *shop) { s.press("a") },
 		"twice at once": func(s *shop) {
@@ -745,6 +801,7 @@ func TestOneAcceptEndsAJob(t *testing.T) {
 			}
 
 			failed := make(chan error, 2)
+
 			for range 2 {
 				go func() { failed <- s.repo.Accept(s.Context(), j) }()
 			}
@@ -768,6 +825,7 @@ func TestOneAcceptEndsAJob(t *testing.T) {
 			s.look()
 			accept(s)
 			s.look()
+
 			if !s.holds("main", "billing/tax.go", "7") || s.holds("main", theSpec, "") {
 				t.Error("main lacks the work, or still holds the spec")
 			}
@@ -788,11 +846,13 @@ func TestOneAcceptEndsAJob(t *testing.T) {
 // see why it waits, the report, the diff from the sensitive file to its end, and the spec or the bug.
 func TestReadyWorkIsReadOnTheBoard(t *testing.T) {
 	t.Parallel()
+
 	for source, start := range map[string]func(*testing.T) *shop{theSpec: build, theBug: fix} {
 		t.Run(source, func(t *testing.T) {
 			t.Parallel()
 			s := start(t)
 			hidden := "// \x1b[8mhidden " + string(rune(0x202e)) + "turned\n"
+
 			files := map[string]string{"billing/tax.go": tax("7") + hidden, theBug: ""}
 			for i := range 9 {
 				files[fmt.Sprintf("a%d.go", i)] = "package cart\n"
@@ -801,6 +861,7 @@ func TestReadyWorkIsReadOnTheBoard(t *testing.T) {
 			s.commit("feat: tax a cart", files)
 			s.turn()
 			s.look()
+
 			text := s.text()
 			for _, want := range []string{"which you want to see first", "Carts are listed."} {
 				if strings.Count(text, want) != 1 {
@@ -813,7 +874,9 @@ func TestReadyWorkIsReadOnTheBoard(t *testing.T) {
 			}
 
 			report := text
+
 			s.press("d")
+
 			if text = s.text(); strings.Contains(text, waiting) {
 				t.Errorf("the list still takes room from the diff:\n%s", text)
 			}
@@ -835,12 +898,14 @@ func TestReadyWorkIsReadOnTheBoard(t *testing.T) {
 			}
 
 			s.press("esc")
+
 			if s.text() != report {
 				t.Errorf("esc does not go back to the report:\n%s", s.text())
 			}
 
 			s.press("s")
 			s.shows("What the developer asked for.")
+
 			if text := s.text(); strings.Contains(text, waiting) {
 				t.Errorf("the list still takes room from %s:\n%s", source, text)
 			}
@@ -852,6 +917,7 @@ func TestReadyWorkIsReadOnTheBoard(t *testing.T) {
 // sensitive, and says which file. All other work lands.
 func TestSensitiveWorkWaits(t *testing.T) {
 	t.Parallel()
+
 	for _, c := range []struct {
 		name  string
 		start func(*testing.T) *shop
@@ -878,11 +944,13 @@ func TestSensitiveWorkWaits(t *testing.T) {
 			s.commit("feat: change it", c.files)
 			s.turn()
 			s.look()
+
 			if moved := s.git("rev-parse", "main") != before; moved != (c.waits == "") {
 				t.Errorf("the work landed: %t, want %t", moved, c.waits == "")
 			}
 
 			row := ""
+
 			for _, r := range s.rows {
 				if r.part == waiting {
 					row += ansi.Strip(s.row(r, s.w-3)) + "\n"
@@ -900,6 +968,7 @@ func TestSensitiveWorkWaits(t *testing.T) {
 // them only where it still touches something sensitive.
 func TestWordsSendReadyWorkBack(t *testing.T) {
 	t.Parallel()
+
 	for name, waits := range map[string]bool{"billing/tax.go": true, "cart.go": false} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -909,6 +978,7 @@ func TestWordsSendReadyWorkBack(t *testing.T) {
 			s.turn()
 			s.look()
 			s.press("d")
+
 			for _, key := range []string{"m", "n", "o", "enter"} {
 				s.press(key)
 			}
@@ -919,6 +989,7 @@ func TestWordsSendReadyWorkBack(t *testing.T) {
 
 			s.prompt()
 			s.look()
+
 			if text := s.text(); !strings.Contains(text, working) || s.git("rev-parse", "main") != before {
 				t.Errorf("the job is not at work, or main moved:\n%s", text)
 			}
@@ -927,6 +998,7 @@ func TestWordsSendReadyWorkBack(t *testing.T) {
 			s.commit("feat: tax a cart anew", map[string]string{name: tax("8")})
 			s.turn()
 			s.look()
+
 			if got := strings.Contains(s.text(), waiting); got != waits || s.holds("main", name, "8") == waits {
 				t.Errorf("the new version waits: %t, want %t:\n%s", got, waits, s.text())
 			}
@@ -937,15 +1009,18 @@ func TestWordsSendReadyWorkBack(t *testing.T) {
 // TestWorkOnAnyNameLands checks that a spec or a report whose name git would quote goes from main with its work.
 func TestWorkOnAnyNameLands(t *testing.T) {
 	t.Parallel()
+
 	for source, start := range map[string]func(*shop) error{
 		".kiln/specs/größe.md": func(s *shop) error {
 			s.job = "größe"
 			_, err := s.repo.Build(s.Context(), s.job)
+
 			return err
 		},
 		"bugs/größe.md": func(s *shop) error {
 			s.job = "bugs-gr-e"
 			_, err := s.repo.Run(s.Context(), "bugs")
+
 			return err
 		},
 	} {
@@ -954,6 +1029,7 @@ func TestWorkOnAnyNameLands(t *testing.T) {
 			s := newShop(t)
 			s.git("rm", "--quiet", theBug)
 			s.change("docs: ask for sizes", map[string]string{source: "# Sizes\n"})
+
 			if err := start(s); err != nil {
 				t.Fatal(err)
 			}
@@ -974,6 +1050,7 @@ func TestWorkOnAnyNameLands(t *testing.T) {
 
 			s.commit("feat: list sizes", files)
 			s.turn()
+
 			if !s.holds("main", "size.go", "") || s.holds("main", source, "") {
 				j, _ := s.repo.Job(s.job)
 				t.Errorf("main lacks the work, or still holds %s. The job is %s: %s", source, j.State, j.Note)
@@ -987,6 +1064,7 @@ func TestWorkOnAnyNameLands(t *testing.T) {
 // closes, the answer waits for them, and the landing is no news again.
 func TestWorkThatMainHasAlreadyIsOver(t *testing.T) {
 	t.Parallel()
+
 	picked := func(s *shop) {
 		s.change("chore: other", map[string]string{"other.go": "package cart\n"})
 		s.git("cherry-pick", "kiln/"+s.job)
@@ -1023,13 +1101,16 @@ func TestWorkThatMainHasAlreadyIsOver(t *testing.T) {
 			s := c.start(t)
 			s.commit("feat: tax a cart", map[string]string{"billing/tax.go": tax("7"), theBug: ""})
 			c.bring(s)
+
 			for _, waits := range []bool{false, true} {
 				if said := s.turn(); strings.Contains(said, "block") {
 					t.Errorf("the session is told %q", said)
 				}
 
 				s.look()
+
 				landed := 0
+
 				for _, e := range s.now.Log {
 					if e.What == string(kiln.Landed) {
 						landed++
@@ -1058,11 +1139,13 @@ func TestWorkThatTheDeveloperMergedIsOver(t *testing.T) {
 	s.commit("feat: tax a cart", map[string]string{"billing/tax.go": tax("7")})
 	s.turn()
 	s.git("merge", "--quiet", "kiln/"+s.job)
+
 	if err := s.accept(); err != nil {
 		t.Fatal(err)
 	}
 
 	s.look()
+
 	if s.holds("main", theSpec, "") || s.open() || len(s.lately()) != 1 {
 		t.Errorf("main holds the spec, the tab is open, or LATELY does not list the job once:\n%s", s.text())
 	}
@@ -1103,6 +1186,7 @@ func (s *shop) git(args ...string) string {
 // holds is whether a commit holds a file with some text in it.
 func (s *shop) holds(commit, file, text string) bool {
 	s.Helper()
+
 	if s.git("ls-tree", commit, "--", file) == "" {
 		return false
 	}
@@ -1112,6 +1196,7 @@ func (s *shop) holds(commit, file, text string) bool {
 
 func (s *shop) hook(event claudetest.Event) string {
 	s.Helper()
+
 	var out bytes.Buffer
 	if err := s.repo.Hook(s.Context(), s.job, strings.NewReader(event.String()), &out); err != nil {
 		s.Fatal(err)
@@ -1122,6 +1207,7 @@ func (s *shop) hook(event claudetest.Event) string {
 
 func (s *shop) in(dir string, args ...string) string {
 	s.Helper()
+
 	out, err := runGit(s.T, dir, args...)
 	if err != nil {
 		s.Fatalf("git %s: %v: %s", args, err, out)
@@ -1139,6 +1225,7 @@ func (s *shop) lately() []row {
 func (s *shop) later() {
 	s.Helper()
 	file := filepath.Join(s.repo.Top, ".git/kiln/book.json")
+
 	text, err := os.ReadFile(file)
 	if err != nil {
 		s.Fatal(err)
@@ -1209,6 +1296,7 @@ func (s *shop) prompt() {
 // put writes files in a checkout. It deletes those with no text.
 func (s *shop) put(dir string, files map[string]string) {
 	s.Helper()
+
 	for name, text := range files {
 		if text != "" {
 			write(s.T, filepath.Join(dir, name), text)
@@ -1230,6 +1318,7 @@ func (s *shop) read() {
 // shows checks that the board shows each text.
 func (s *shop) shows(texts ...string) {
 	s.Helper()
+
 	for _, want := range texts {
 		if text := s.text(); !strings.Contains(text, want) {
 			s.Errorf("the board does not show %q:\n%s", want, text)
@@ -1252,6 +1341,7 @@ func (s *shop) try(args ...string) (string, error) { return runGit(s.T, s.tree()
 // turn ends the turn of the job's session, and returns what it is told.
 func (s *shop) turn() string {
 	s.Helper()
+
 	if err := os.Remove(filepath.Join(s.tab, "works")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		s.Fatal(err)
 	}
@@ -1262,30 +1352,35 @@ func (s *shop) turn() string {
 // build is a shop where a session builds a spec.
 func build(t *testing.T) *shop {
 	t.Helper()
+
 	s := newShop(t)
 	if _, err := s.repo.Build(t.Context(), "checkout"); err != nil {
 		t.Fatal(err)
 	}
 
 	s.job = "checkout"
+
 	return s
 }
 
 // fix is a shop where a session fixes a bug.
 func fix(t *testing.T) *shop {
 	t.Helper()
+
 	s := newShop(t)
 	if _, err := s.repo.Run(t.Context(), "bugs"); err != nil {
 		t.Fatal(err)
 	}
 
 	s.job = "bugs-lost-page"
+
 	return s
 }
 
 // newShop is a project that names billing/ and a file as sensitive.
 func newShop(t *testing.T) *shop {
 	t.Helper()
+
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -1293,6 +1388,7 @@ func newShop(t *testing.T) *shop {
 
 	// kiln names the tab's session after the folder.
 	name := "shop-" + filepath.Base(filepath.Dir(dir))
+
 	top := filepath.Join(dir, name)
 	if err := os.Mkdir(top, 0o755); err != nil {
 		t.Fatal(err)
@@ -1300,6 +1396,7 @@ func newShop(t *testing.T) *shop {
 
 	s := &shop{T: t, tab: filepath.Join(rexDir, "block:kiln-"+name), repo: &kiln.Repo{Top: top}}
 	s.git("init", "--quiet", "-b", "main")
+
 	for key, value := range map[string]string{"user.name": "Test", "user.email": "test@example.com",
 		"commit.gpgsign": "false"} {
 		s.git("config", key, value)
@@ -1325,6 +1422,7 @@ func newShop(t *testing.T) *shop {
 
 	s.model = newModel(t.Context(), s.repo)
 	s.w, s.h = 80, 24
+
 	return s
 }
 
@@ -1335,6 +1433,7 @@ func runGit(t *testing.T, dir string, args ...string) (string, error) {
 	// A commit hook runs the tests with GIT_DIR set, and git would then change the repository of the commit.
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
 	out, err := cmd.CombinedOutput()
+
 	return strings.TrimSpace(string(out)), err
 }
 
@@ -1357,7 +1456,9 @@ func withRex(run func() int) int {
 	}
 
 	defer os.RemoveAll(dir)
+
 	rexDir = dir
+
 	err = errors.Join(os.WriteFile(filepath.Join(dir, "rex"), []byte(playRex), 0o755),
 		os.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH")),
 		os.Unsetenv("KILN_BLOCK")) // the tests may run in the tab of a job
@@ -1370,6 +1471,7 @@ func withRex(run func() int) int {
 
 func write(t *testing.T, file, text string) {
 	t.Helper()
+
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		t.Fatal(err)
 	}

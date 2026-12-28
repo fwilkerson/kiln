@@ -90,5 +90,6 @@ func NameTab(env, block string) error {
 	}
 
 	_, err = fmt.Fprintf(f, "export REX_BLOCK='%s'\n", block)
+
 	return errors.Join(err, f.Close())
 }

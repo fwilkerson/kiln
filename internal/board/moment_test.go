@@ -25,9 +25,11 @@ type desk struct {
 // board reads the diff again, since that is what the developer accepts.
 func TestADiffIsReadOnce(t *testing.T) {
 	t.Parallel()
-	job := kiln.JobNow{Job: kiln.Job{ID: "checkout", State: kiln.Ready, Changed: time.Unix(1, 0)}}
+
+	job := kiln.JobNow{ID: "checkout", State: kiln.Ready, Changed: time.Unix(1, 0)}
 	m := newModel(t.Context(), nil)
 	next, _ := m.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{job}}})
+
 	m = next.(model).turn(diffSheet)
 	next, _ = m.Update(detailed{of: m.rows[0], sheet: diffSheet, text: "+tax"})
 	if next, _ = next.Update(again{}); next.(model).reading {
@@ -35,6 +37,7 @@ func TestADiffIsReadOnce(t *testing.T) {
 	}
 
 	job.Changed = time.Unix(2, 0)
+
 	next, _ = next.(model).took(looked{now: kiln.Now{Jobs: []kiln.JobNow{job}}})
 	if next, _ = next.Update(again{}); !next.(model).reading {
 		t.Error("the board goes on to show the diff of a job that changed")
@@ -46,13 +49,14 @@ func TestADiffIsReadOnce(t *testing.T) {
 func TestAJobThatIsBackIsNotDroppedUnseen(t *testing.T) {
 	t.Parallel()
 	d := newDesk(t)
-	job := kiln.JobNow{Open: true, Job: kiln.Job{ID: "alpha", Block: "alpha", State: kiln.Working}}
+	job := kiln.JobNow{Open: true, ID: "alpha", Block: "alpha", State: kiln.Working}
 	look := func(jobs ...kiln.JobNow) {
 		next, _ := d.took(looked{now: kiln.Now{Jobs: jobs, Open: []string{"alpha"}}})
 		d.model = next.(model)
 	}
 
 	look(job)
+
 	for _, key := range []string{"m", "y", "esc"} {
 		d.press(key)
 	}
@@ -61,12 +65,14 @@ func TestAJobThatIsBackIsNotDroppedUnseen(t *testing.T) {
 	d.read()
 	look(job)
 	d.press("x")
+
 	if d.sure != nil || !strings.Contains(d.line, "not on the screen yet") {
 		t.Errorf("x does not wait for the text of the job: %q", d.line)
 	}
 
 	d.read()
 	d.press("x")
+
 	if d.sure == nil {
 		t.Error("x does nothing once the text is there")
 	}
@@ -87,6 +93,7 @@ func TestAKeyActsOnTheRowThatTookThePlace(t *testing.T) {
 			d.look(beta)
 			d.read()
 			d.pause()
+
 			next, do := d.Update(tea.KeyPressMsg(keyOf(key)))
 			d.model = next.(model)
 			if key == "m" {
@@ -101,6 +108,7 @@ func TestAKeyActsOnTheRowThatTookThePlace(t *testing.T) {
 			}
 
 			do()
+
 			if !slices.Equal(*d.calls, []string{want}) {
 				t.Errorf("%s asks for %q, want %q", key, *d.calls, want)
 			}
@@ -116,6 +124,7 @@ func TestAKeyActsOnlyOnWhatIsShown(t *testing.T) {
 		d := newDesk(t, asks("alpha", "approve Bash: ls"), asks("beta", "approve Bash: git push --force"))
 		d.read()
 		d.look(asks("beta", "approve Bash: git push --force"))
+
 		for _, key := range []string{"1", "enter", "j", "q"} {
 			next, do := d.Update(tea.KeyPressMsg(keyOf(key)))
 			d.model = next.(model)
@@ -131,12 +140,14 @@ func TestAKeyActsOnlyOnWhatIsShown(t *testing.T) {
 
 		d.pause()
 		d.read()
+
 		if d.press("1"); len(*d.calls) > 0 {
 			t.Errorf("as the text of beta comes up, 1 asks for %q", *d.calls)
 		}
 
 		d.pause()
 		d.press("1")
+
 		if want := []string{"press beta 1"}; !slices.Equal(*d.calls, want) {
 			t.Errorf("once beta was there to see, 1 asks for %q, want %q", *d.calls, want)
 		}
@@ -144,12 +155,14 @@ func TestAKeyActsOnlyOnWhatIsShown(t *testing.T) {
 		d.press("1")
 		d.look(asks("beta", "approve Bash: rm -rf /"))
 		d.press("1")
+
 		if len(*d.calls) != 1 {
 			t.Errorf("before the text of the next request is there, 1 asks for %q", (*d.calls)[1:])
 		}
 
 		d.read()
 		d.press("1")
+
 		if len(*d.calls) != 2 {
 			t.Error("1 does not answer the request that the text shows")
 		}
@@ -165,12 +178,14 @@ func TestAPermissionTakesNoWords(t *testing.T) {
 	d.look(works)
 	d.press("m")
 	d.press("x")
+
 	if foot := ansi.Strip(d.foot()); !strings.Contains(foot, "to alpha ›\n x") {
 		t.Errorf("the foot reads %q, want who gets the words", foot)
 	}
 
 	d.look(asks("beta", "b"), asks("alpha", "approve Bash: ls"))
 	d.press("enter")
+
 	if text := ansi.Strip(d.draw()); len(*d.calls) > 0 || !strings.Contains(text, "to alpha ›\n x") ||
 		!strings.Contains(text, "alpha asks for a permission") {
 		t.Errorf("the words went to a permission as %q, or are lost, or nothing says why:\n%s", *d.calls, text)
@@ -180,6 +195,7 @@ func TestAPermissionTakesNoWords(t *testing.T) {
 	d.look(works)
 	d.press("m")
 	d.press("enter")
+
 	if want := []string{"say alpha x"}; !slices.Equal(*d.calls, want) {
 		t.Errorf("after the permission, return asks for %q, want %q", *d.calls, want)
 	}
@@ -194,6 +210,7 @@ func TestAnotherSessionHoldsUpNoKey(t *testing.T) {
 	next, slow := d.Update(tea.KeyPressMsg{Text: "1"})
 	next, _ = next.Update(tea.KeyPressMsg{Text: "1"})
 	d.model = next.(model)
+
 	refused := d.line
 	next, _ = d.Update(slow())
 	if d.model = next.(model); refused == "" || d.line != refused {
@@ -205,6 +222,7 @@ func TestAnotherSessionHoldsUpNoKey(t *testing.T) {
 	next, _ = next.Update(tea.KeyPressMsg{Text: "j"})
 	d.model = next.(model)
 	d.read()
+
 	next, do := d.Update(tea.KeyPressMsg{Text: "1"})
 	if do == nil {
 		t.Fatalf("beta gets no key while one is on its way to alpha: %q", next.(model).line)
@@ -224,6 +242,7 @@ func TestNoReadWhileAKeyIsOnItsWay(t *testing.T) {
 	t.Parallel()
 	d := newDesk(t, asks("alpha", "a"))
 	d.read()
+
 	m, read := d.detail()
 	next, _ := m.Update(tea.KeyPressMsg{Text: "1"})
 	if _, again := next.Update(read()); again != nil {
@@ -237,6 +256,7 @@ func TestThePastIsReadOnce(t *testing.T) {
 	t.Parallel()
 	m := newModel(t.Context(), nil)
 	landed := kiln.Event{What: string(kiln.Landed), Commits: []string{"abc"}}
+
 	next, read := m.took(looked{now: kiln.Now{Log: []kiln.Event{landed}}})
 	if m = next.(model); read == nil || !m.reading {
 		t.Fatal("the board does not read what landed")
@@ -294,8 +314,10 @@ func keyOf(name string) tea.Key {
 
 func newDesk(t *testing.T, tabs ...kiln.TabNow) *desk {
 	var calls []string
+
 	d := &desk{model: newModel(t.Context(), heard{calls: &calls}), calls: &calls}
 	d.w, d.h = 100, 40
 	d.look(tabs...)
+
 	return d
 }

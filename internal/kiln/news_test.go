@@ -21,7 +21,7 @@ func TestEventsTellWhatIsNew(t *testing.T) {
 		return Event{At: now.Add(-d), What: string(what), Job: job, From: "lint", Note: note}
 	}
 
-	job := func(id string, s State, note string) JobNow { return JobNow{Job: Job{ID: id, State: s, Note: note}} }
+	job := func(id string, s State, note string) JobNow { return JobNow{ID: id, State: s, Note: note} }
 	log := []Event{ago(3*time.Hour, Started, "old", ""), ago(2*time.Hour, Landed, "old", ""),
 		ago(time.Hour, Working, "old", ""), ago(time.Hour, Broken, "", "no go"), ago(time.Hour, Started, "a", ""), ago(time.Hour, Started, "b", ""),
 		ago(4*time.Minute, Started, "new", ""), ago(3*time.Minute, Landed, "new", ""),
@@ -29,8 +29,10 @@ func TestEventsTellWhatIsNew(t *testing.T) {
 	part := claudetest.Question("How many?", "One", "Two", "Type something else")
 	part2 := strings.Replace(part, "How many", "How large", 1)
 	typed := strings.Replace(claudetest.Choose(part, 3), "Type something else", "five", 1)
+
 	for _, all := range []bool{false, true} {
 		n := newNews(now.Add(-10*time.Minute), all)
+
 		log := slices.Clone(log)
 		for _, look := range []struct {
 			adds       []Event
@@ -53,7 +55,9 @@ func TestEventsTellWhatIsNew(t *testing.T) {
 			{[]Event{ago(0, Broken, "", "no tool, at 10:44")}, nil, "broken lint", ""},
 		} {
 			log = append(log, look.adds...)
+
 			var got []string
+
 			for _, e := range n.take(look.jobs, log, func(j JobNow) (Event, bool) {
 				return Event{What: j.Needs(), Job: j.ID, Note: j.Note}, j.Waits()
 			}) {
@@ -66,6 +70,7 @@ func TestEventsTellWhatIsNew(t *testing.T) {
 			}
 
 			slices.Sort(got)
+
 			var want []string
 			for _, some := range []string{look.want, look.more} {
 				if some != "" && (all || some == look.want) {
@@ -74,6 +79,7 @@ func TestEventsTellWhatIsNew(t *testing.T) {
 			}
 
 			slices.Sort(want)
+
 			if !slices.Equal(got, want) {
 				t.Errorf("with all: %t, after %v the watch tells %q, want %q", all, look.adds, got, want)
 			}
@@ -106,13 +112,16 @@ func TestNeedsAreCertain(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, id := repoWithJob(t)
+
 			err := r.update(t.Context(), func(b *book) error { b.Jobs[id].Block = "block:1"; return nil })
 			if err != nil {
 				t.Fatal(err)
 			}
 
 			rextest.Fake(t, "case \"$1\" in\n"+c.rex+"\nesac")
+
 			eye := r.eye()
+
 			jobs, _, err := eye.look(t.Context())
 			if err != nil {
 				t.Fatal(err)
@@ -126,6 +135,7 @@ func TestNeedsAreCertain(t *testing.T) {
 			}
 
 			got := ""
+
 			switch e, certain := eye.needs(t.Context(), jobs[0]); {
 			case certain:
 				got = e.What + " " + strings.Join(strings.Fields(e.Note), " ")
@@ -146,6 +156,7 @@ func TestSayReturnsOnceTheJobGoesOn(t *testing.T) {
 	for _, was := range []State{Asks, Working} { // one whose session stopped is at work for the book
 		t.Run(string(was), func(t *testing.T) {
 			r, id := repoWithJob(t)
+
 			err := r.update(t.Context(), func(b *book) error {
 				b.Jobs[id].Block, b.Jobs[id].State = "block:1", was
 				return nil
@@ -160,14 +171,17 @@ screen) printf '`+claudetest.Input("%s")+`' "$(cat "$0.typed" 2>/dev/null)" ;;
 send) echo euros > "$0.typed" ;;
 esac`)
 			heard := make(chan error, 1)
+
 			go func() {
 				for ran := ""; !strings.Contains(ran, "send-key") && t.Context().Err() == nil; {
 					time.Sleep(10 * time.Millisecond)
+
 					text, _ := os.ReadFile(log) // rex may not have run yet
 					ran = string(text)
 				}
 
 				time.Sleep(100 * time.Millisecond)
+
 				heard <- r.update(t.Context(), func(b *book) error {
 					b.heard(b.Jobs[id], claude.Event{Kind: claude.Told, Words: "euros"}, false)
 					return nil
@@ -191,10 +205,12 @@ esac`)
 func TestWaitGoesByWhatItWaitedFor(t *testing.T) {
 	r, id := repoWithJob(t)
 	rextest.Fake(t, "exit 1")
+
 	err := r.update(t.Context(), func(b *book) error {
 		b.events = append(b.events, Event{At: time.Now().Add(-time.Hour), What: string(Landed), Job: id})
 		b.Jobs[id].Block = "block:1"
 		b.to(b.Jobs[id], Working, "", "")
+
 		return nil
 	})
 	if err != nil {
@@ -204,11 +220,14 @@ func TestWaitGoesByWhatItWaitedFor(t *testing.T) {
 	dropped := make(chan error, 1)
 	looks := make(chan bool, 1)
 	r.Waits = func(string) { looks <- true } // once it cannot see into Rex
+
 	go func() {
 		<-looks
+
 		dropped <- r.update(t.Context(), func(b *book) error {
 			delete(b.Jobs, id)
 			b.log(Event{What: Dropped, Job: id})
+
 			return nil
 		})
 	}()

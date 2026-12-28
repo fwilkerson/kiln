@@ -23,12 +23,14 @@ func (m Monitor) job(item string, jobs map[string]*Job) Job {
 
 	j := Job{ID: id, From: m.Name, Item: item, Agent: m.Agent, Prompt: strings.ReplaceAll(m.Prompt, "{{found}}", item)}
 	jobs[id] = &j
+
 	return j
 }
 
 // pick chooses the items to start on now, and passes over those in skip. more is true where it leaves some for later.
 func (m Monitor) pick(items, skip []string, jobs []JobNow) (next []string, more bool) {
 	free := m.free(jobs)
+
 	for _, item := range items {
 		taken := slices.Contains(skip, item)
 		for _, j := range jobs {
@@ -112,6 +114,7 @@ func (r *Repo) Tick(ctx context.Context) error {
 	defer unlock()
 
 	failed := []error{r.Settle(ctx), r.revive(ctx)}
+
 	all, err := r.Monitors(ctx)
 	failed = append(failed, err)
 	for _, m := range all {
@@ -128,6 +131,7 @@ func (r *Repo) Tick(ctx context.Context) error {
 		last := b.watch(m.Name)
 		if last.At.IsZero() && last.Met.IsZero() {
 			last.Met = time.Now()
+
 			err := r.update(ctx, func(b *book) error { b.watch(m.Name).Met = last.Met; return nil })
 			if err != nil {
 				return errors.Join(append(failed, err)...)
@@ -168,6 +172,7 @@ func (r *Repo) clean(ctx context.Context, id, commit string) (dir string, err er
 		// Only one kiln at a time works there, so a lock is one that a killed git left. Without the first command, the
 		// second writes a file anew that only looks changed, and tools then take it for new.
 		_, _ = gitNow(ctx, dir, "update-index", "-q", "--refresh")
+
 		_, err := gitNow(ctx, dir, "checkout", "--quiet", "--force", "--detach", commit)
 		if err == nil {
 			// Files that git ignores stay, such as installed packages.
@@ -188,6 +193,7 @@ func (r *Repo) clean(ctx context.Context, id, commit string) (dir string, err er
 	}
 
 	_, err = git(ctx, r.Top, "worktree", "add", "--force", "--detach", dir, commit)
+
 	return dir, err
 }
 
@@ -208,6 +214,7 @@ func (r *Repo) detach(args ...string) error {
 	}
 
 	go func() { _ = cmd.Wait() }() // the board may stay open for weeks
+
 	return nil
 }
 
@@ -230,6 +237,7 @@ func (r *Repo) look(ctx context.Context, m Monitor) (Watch, error) {
 	}
 
 	var items []string
+
 	dir, failed := r.clean(ctx, ".main", trunkRef)
 	unchecked := failed != nil
 	if unchecked {
@@ -243,6 +251,7 @@ func (r *Repo) look(ctx context.Context, m Monitor) (Watch, error) {
 	}
 
 	now := Watch{At: time.Now(), What: Healthy}
+
 	switch {
 	case failed != nil:
 		now.What, now.Note = Broken, failed.Error()
@@ -264,8 +273,11 @@ func (r *Repo) look(ctx context.Context, m Monitor) (Watch, error) {
 		}
 	}
 
-	var next []string
-	var left, more bool
+	var (
+		next       []string
+		left, more bool
+	)
+
 	err = r.update(ctx, func(b *book) error {
 		// Sessions and the developer add to Dropped while the check runs, so it is the book's of now that counts.
 		last := b.watch(m.Name)
@@ -277,6 +289,7 @@ func (r *Repo) look(ctx context.Context, m Monitor) (Watch, error) {
 		more = left && m.Lines                    // the one session of a monitor without Lines may work for days
 		now.More = more || m.Lines && next != nil // in case kiln is killed before it started them all
 		b.Monitors[m.Name] = &now
+
 		return nil
 	})
 	if err != nil {
@@ -284,11 +297,13 @@ func (r *Repo) look(ctx context.Context, m Monitor) (Watch, error) {
 	}
 
 	var told []string
+
 	for _, item := range next {
 		if _, err := r.start(ctx, m.job(item, b.Jobs), m.Review); err != nil {
 			on := cmp.Or(summary([]string{item}), m.Name)
 			failed = errors.Join(failed, fmt.Errorf("no session could start on %s: %w", on, err))
 			now.What, now.Note = Broken, failed.Error()
+
 			continue
 		}
 
@@ -302,6 +317,7 @@ func (r *Repo) look(ctx context.Context, m Monitor) (Watch, error) {
 		w := b.watch(m.Name)
 		w.What, w.Note = now.What, now.Note
 		w.More = more || unchecked || ctx.Err() != nil && len(told) < len(next)
+
 		switch {
 		case !left && failed == nil:
 			w.Tip, w.Told = tip, nil
@@ -311,6 +327,7 @@ func (r *Repo) look(ctx context.Context, m Monitor) (Watch, error) {
 
 		b.log(Event{What: w.What, From: m.Name, Note: w.Note})
 		now = *w
+
 		return nil
 	})
 
@@ -347,6 +364,7 @@ func (r *Repo) next(ctx context.Context, monitor string) error {
 	}
 
 	_, err = r.look(ctx, m)
+
 	return err
 }
 

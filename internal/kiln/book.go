@@ -240,6 +240,7 @@ func (r *Repo) Log() ([]Event, error) {
 		}
 
 		log.read += int64(len(line))
+
 		var e Event
 		if json.Unmarshal(line, &e) == nil {
 			log.events = append(log.events, e)
@@ -302,6 +303,7 @@ func (r *Repo) update(ctx context.Context, change func(*book) error) error {
 
 func (r *Repo) write(events []Event) error {
 	var lines []byte
+
 	for _, e := range events {
 		line, err := json.Marshal(e)
 		if err != nil {
@@ -317,6 +319,7 @@ func (r *Repo) write(events []Event) error {
 	}
 
 	_, err = f.Write(lines)
+
 	return errors.Join(err, f.Close())
 }
 
@@ -332,6 +335,7 @@ func (b *book) job(id string) (*Job, error) {
 	}
 
 	slices.Sort(names)
+
 	if len(names) == 0 {
 		return nil, fmt.Errorf("no job is named %s, since there are none", id)
 	}
@@ -382,6 +386,7 @@ func Ends(log []Event) []Event {
 	var ends []Event
 	// known holds where the end of each job stands whose start is still to come.
 	known := map[string]int{}
+
 	for _, e := range slices.Backward(log) {
 		switch e.What {
 		case Started:
@@ -410,5 +415,6 @@ func save(path string, text []byte) error {
 	}
 
 	_, err = f.Write(text)
+
 	return errors.Join(err, unix.Fsync(int(f.Fd())), f.Close())
 }

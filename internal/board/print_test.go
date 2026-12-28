@@ -42,6 +42,7 @@ func TestStatusListsSessionsThatAreNoJob(t *testing.T) {
 	}
 
 	const app = `"app":"` + claude.App + `"`
+
 	tabs := []string{
 		`{"block":"block:1","title":"Round a discount","dir":"` + shop + `","records":[{"state":"blocked",` +
 			`"kind":"question","msg":"` + claudetest.Asks("Half up? (Yes · No)") + `",` + app + `}]}`,
@@ -56,6 +57,7 @@ func TestStatusListsSessionsThatAreNoJob(t *testing.T) {
 		`{"block":"block:7","title":"cargo","dir":"` + shop + `","records":[{"state":"working","app":"cargo"}]}`,
 		`{"block":"block:8"}`,
 	}
+
 	answer := "[" + strings.Join(tabs, ",") + "]"
 	script := fmt.Sprintf("#!/bin/sh\nread -r all && cat <<'EOF'\nall %d\n%s\nEOF\n", len(answer), answer)
 	if err := os.WriteFile(filepath.Join(dir, "rex"), []byte(script), 0o755); err != nil {
@@ -63,6 +65,7 @@ func TestStatusListsSessionsThatAreNoJob(t *testing.T) {
 	}
 
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
 	link := filepath.Join(dir, "link")
 	if err := os.Symlink(shop, link); err != nil {
 		t.Fatal(err)
@@ -80,7 +83,9 @@ func TestStatusListsSessionsThatAreNoJob(t *testing.T) {
 
 	var out strings.Builder
 	Print(&out, now)
+
 	var got []string
+
 	for l := range strings.Lines(out.String()) {
 		if strings.HasPrefix(l, "tab ") {
 			got = append(got, strings.TrimSpace(l))
@@ -107,6 +112,7 @@ func TestWhatMainLacksIsShown(t *testing.T) {
 	}
 
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
 	const own = "cp .kiln/monitors/bugs.md .kiln/monitors/own.md; "
 	for _, c := range []struct{ name, script, want string }{
 		{"nothing", "echo new > page.go; echo new > .claude/settings.json; echo new > .kiln/notes", ""},
@@ -147,6 +153,7 @@ func TestWhatMainLacksIsShown(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
+
 			top := t.TempDir()
 			if err := os.CopyFS(filepath.Join(top, ".claude/skills/kiln"), plugin.Files); err != nil {
 				t.Fatal(err)
@@ -159,6 +166,7 @@ echo '{"gate": ["true"]}' > .kiln/kiln.json
 printf -- '---\ncheck: ls\n---\nFix it.\n' > .kiln/monitors/bugs.md
 git add .; git commit -q -m first
 `+c.script)
+
 			cmd.Dir = top
 			cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
 			if out, err := cmd.CombinedOutput(); err != nil {
@@ -181,7 +189,9 @@ git add .; git commit -q -m first
 
 			var out strings.Builder
 			Print(&out, now)
+
 			var got []string
+
 			for l := range strings.Lines(out.String()) {
 				if rest, ok := strings.CutPrefix(l, "file "); ok {
 					name, _, _ := strings.Cut(rest, ":")
@@ -201,6 +211,7 @@ git add .; git commit -q -m first
 			m := newModel(t.Context(), nil)
 			m.w, m.h = 100, 40
 			next, _ := m.took(looked{now: now})
+
 			text := ansi.Strip(next.(model).draw())
 			for _, name := range got {
 				if !strings.Contains(text, name) {

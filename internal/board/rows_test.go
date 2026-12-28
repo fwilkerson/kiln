@@ -34,7 +34,7 @@ func TestDetailsKeepWhatWasPrinted(t *testing.T) {
 	}{
 		{
 			"a check that broke",
-			kiln.Now{Monitors: []kiln.MonitorNow{{Monitor: kiln.Monitor{Name: "bugs", Check: "ls", Prompt: "Fix it."},
+			kiln.Now{Monitors: []kiln.MonitorNow{{Name: "bugs", Check: "ls", Prompt: "Fix it.",
 				Last: kiln.Watch{What: kiln.Broken, Note: "the check failed: exit status 1\n*a* and __b__\n```\nx\ty\n" + long,
 					Dropped: []string{"bugs/__c__.md"}}}}},
 			[]string{"the check failed: exit status 1", "*a* and __b__", "```", "x   y", "and the end", "bugs/__c__.md",
@@ -62,6 +62,7 @@ func TestDetailsKeepWhatWasPrinted(t *testing.T) {
 			m = next.(model)
 
 			var shown []string
+
 			for _, l := range m.lines(80) {
 				if ansi.StringWidth(l) > 79 {
 					t.Errorf("%q is wider than its part of the screen", ansi.Strip(l))
@@ -88,6 +89,7 @@ func TestDetailsKeepWhatWasPrinted(t *testing.T) {
 // later job with the same name has a line of its own.
 func TestLatelyListsAJobOnce(t *testing.T) {
 	var log []kiln.Event
+
 	for i, e := range []kiln.Event{{What: kiln.Started}, {What: string(kiln.Landed), Note: "first"},
 		{What: string(kiln.Landed), Note: "second"}, {What: kiln.Dropped, Note: "third"}, {What: kiln.Started},
 		{What: kiln.Dropped, Note: "fourth"}} {
@@ -108,8 +110,9 @@ func TestLatelyListsAJobOnce(t *testing.T) {
 // TestQuestionIsShownAsAsked checks that the list changes nothing in what a session asks, which is not Markdown.
 func TestQuestionIsShownAsAsked(t *testing.T) {
 	const ask = "Run `rm` src/**/a/**/*.tmp?"
+
 	m := newModel(t.Context(), nil)
-	j := kiln.JobNow{Job: kiln.Job{ID: "a", State: kiln.Working}, Open: true,
+	j := kiln.JobNow{ID: "a", State: kiln.Working, Open: true,
 		Live: rex.Status{State: rex.Blocked, Says: claudetest.Asks(ask + "\nor\tnot")}}
 	if got := ansi.Strip(m.row(row{job: &j}, 100)); !strings.Contains(got, ask+" or not") {
 		t.Errorf("the row reads %q, want %q in it", got, ask)
@@ -120,14 +123,14 @@ func TestQuestionIsShownAsAsked(t *testing.T) {
 func TestReturnGoesToATab(t *testing.T) {
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	job := func(id, from string, s kiln.State) kiln.JobNow {
-		return kiln.JobNow{Job: kiln.Job{ID: id, From: from, State: s, Started: at, Block: id}, Open: true}
+		return kiln.JobNow{ID: id, From: from, State: s, Started: at, Block: id, Open: true}
 	}
 
 	build := job("bugs", "bugs", kiln.Landed) // a spec may have a monitor's name
 	build.Spec = true
 	again := job("bugs-a", "bugs", kiln.Working)
 	again.Started = at.Add(time.Hour)
-	bugs := kiln.MonitorNow{Monitor: kiln.Monitor{Name: "bugs"}}
+	bugs := kiln.MonitorNow{Name: "bugs"}
 	landed := func(id string) kiln.Event {
 		return kiln.Event{What: string(kiln.Landed), Job: id, At: at.Add(time.Minute)}
 	}
@@ -156,6 +159,7 @@ func TestReturnGoesToATab(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var went string
+
 			m := newModel(t.Context(), shelf{went: &went})
 			m.w, m.h = 100, 40
 			next, _ := m.took(looked{now: c.now})
@@ -164,6 +168,7 @@ func TestReturnGoesToATab(t *testing.T) {
 			offers := strings.Contains(ansi.Strip(m.foot()), "⏎")
 			next, do := m.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeyEnter}))
 			m = next.(model)
+
 			if do != nil {
 				do()
 			}

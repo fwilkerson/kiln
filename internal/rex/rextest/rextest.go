@@ -12,6 +12,7 @@ import (
 func Fake(t *testing.T, script string) (log string) {
 	t.Helper()
 	dir := t.TempDir()
+
 	log = filepath.Join(dir, "log")
 	text := `#!/bin/sh
 answer() {
@@ -32,5 +33,6 @@ done
 	}
 
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
 	return log
 }

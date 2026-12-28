@@ -135,7 +135,9 @@ func TestReadmeLandsAFix(t *testing.T) {
 	// Many projects have git ignore Claude Code's folder.
 	put(t, filepath.Join(top, ".gitignore"), ".claude/\n", 0o644)
 	sh(t, top, env, "git add --all; git commit --quiet -m 'chore: ignore .claude'")
+
 	var ran int
+
 	for _, s := range snippets(t, "README.md") {
 		if !s.under(t, "## Set up your project") && !s.under(t, "## Your first fix") {
 			continue
@@ -145,6 +147,7 @@ func TestReadmeLandsAFix(t *testing.T) {
 		typed, bang := strings.CutPrefix(s.text, "! ")
 		if s.lang == "sh" || s.lang == "text" && bang {
 			ran++
+
 			said := sh(t, top, env, typed)
 			if strings.TrimSpace(typed) != "kiln init" {
 				continue
@@ -180,7 +183,9 @@ func TestReadmeMonitorStartsASession(t *testing.T) {
 	t.Parallel()
 	top, env := project(t, promptClaude)
 	sh(t, top, env, "kiln init")
+
 	var monitor string
+
 	for _, s := range snippets(t, "README.md") {
 		if s.lang == "markdown" {
 			monitor = s.text
@@ -189,6 +194,7 @@ func TestReadmeMonitorStartsASession(t *testing.T) {
 
 	put(t, filepath.Join(top, ".kiln/monitors/todos.md"), monitor, 0o644)
 	sh(t, top, env, "git add --all; git commit --quiet -m 'chore: watch the comments'")
+
 	if got := sh(t, top, env, "kiln run todos"); !strings.Contains(got, kiln.Healthy) {
 		t.Fatalf("with no such comment, kiln run says %q, want it %s", got, kiln.Healthy)
 	}
@@ -211,10 +217,13 @@ func TestReadmeMonitorStartsASession(t *testing.T) {
 	const comment = "// TODO: sort the items by name"
 	put(t, filepath.Join(top, "sort.go"), "package shop\n\n"+comment+"\n", 0o644)
 	sh(t, top, env, "git add --all; git commit --quiet -m 'docs: plan the sorting'; kiln run todos")
+
 	var told string
+
 	waitFor(t, env, "a session", func() bool {
 		text, err := os.ReadFile(filepath.Join(out(env), "prompt"))
 		told = string(text)
+
 		return err == nil
 	})
 
@@ -234,12 +243,14 @@ func (s snippet) String() string { return fmt.Sprintf("%s:%d: %s", s.file, s.lin
 // under is whether the snippet stands in the section of its file with that heading.
 func (s snippet) under(t *testing.T, heading string) bool {
 	t.Helper()
+
 	text, err := files.All.ReadFile(s.file)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	var section string
+
 	for i, l := range strings.Split(string(text), "\n") {
 		if strings.HasPrefix(l, "## ") && i < s.line {
 			section = l
@@ -259,13 +270,16 @@ func cleanEnv() []string {
 func config(text string) error {
 	read := json.NewDecoder(strings.NewReader(text))
 	read.DisallowUnknownFields()
+
 	return read.Decode(new(kiln.Config))
 }
 
 // docs lists the Markdown files that tell a developer or a session how to use kiln.
 func docs(t *testing.T) []string {
 	t.Helper()
+
 	found := []string{"README.md", "CLAUDE.md"}
+
 	for _, dir := range []string{"docs", "plugin"} {
 		err := fs.WalkDir(files.All, dir, func(file string, _ fs.DirEntry, err error) error {
 			if filepath.Ext(file) == ".md" {
@@ -285,6 +299,7 @@ func docs(t *testing.T) []string {
 // falsehoods asks kiln of each snippet whether it is real. seen counts what it asked, by kind.
 func falsehoods(t *testing.T, all []snippet) (seen map[string]int, wrong []string) {
 	t.Helper()
+
 	seen = map[string]int{}
 	check := func(s snippet, kind string, err error) {
 		seen[kind]++
@@ -343,12 +358,14 @@ func monitor(t *testing.T, text string) error {
 	top := repository(t)
 	put(t, filepath.Join(top, ".kiln/monitors/one.md"), text, 0o644)
 	sh(t, top, cleanEnv(), "git add --all; git commit --quiet -m 'chore: add a monitor'")
+
 	r, err := kiln.Open(t.Context(), top)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	_, err = r.Monitors(t.Context())
+
 	return err
 }
 
@@ -365,6 +382,7 @@ func project(t *testing.T, claude string) (top string, env []string) {
 	bin := t.TempDir()
 	put(t, filepath.Join(bin, "rex"), fakeRex, 0o755)
 	put(t, filepath.Join(bin, "claude"), claude, 0o755)
+
 	build := exec.CommandContext(t.Context(), "go", "build", "-o", filepath.Join(bin, "kiln"), ".")
 	build.Env = cleanEnv()
 	if text, err := build.CombinedOutput(); err != nil {
@@ -376,6 +394,7 @@ func project(t *testing.T, claude string) (top string, env []string) {
 
 func put(t *testing.T, file, text string, mode os.FileMode) {
 	t.Helper()
+
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -400,6 +419,7 @@ func real(args []string) error {
 
 func repository(t *testing.T) (top string) {
 	t.Helper()
+
 	top = filepath.Join(scratch(t), "shop")
 	if err := os.Mkdir(top, 0o755); err != nil {
 		t.Fatal(err)
@@ -407,18 +427,21 @@ func repository(t *testing.T) (top string) {
 
 	sh(t, top, cleanEnv(), "git init --quiet -b main; git config user.name Test; "+
 		"git config user.email test@example.com; git config commit.gpgsign false")
+
 	return top
 }
 
 // scratch is a directory that may still be in use as the test ends, since kiln leaves a kiln tick running.
 func scratch(t *testing.T) string {
 	t.Helper()
+
 	dir, err := os.MkdirTemp("", "kiln-docs-")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+
 	return dir
 }
 
@@ -426,6 +449,7 @@ func sh(t *testing.T, dir string, env []string, commands string) string {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "sh", "-ec", commands)
 	cmd.Dir, cmd.Env = dir, env
+
 	text, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%s: %v\n%s", commands, err, text)
@@ -437,13 +461,17 @@ func sh(t *testing.T, dir string, env []string, commands string) string {
 // snippets returns the code in a Markdown file: each block, and each piece within a sentence.
 func snippets(t *testing.T, file string) []snippet {
 	t.Helper()
+
 	text, err := files.All.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	var all []snippet
-	var block *snippet
+	var (
+		all   []snippet
+		block *snippet
+	)
+
 	for i, l := range strings.Split(string(text), "\n") {
 		lang, fence := strings.CutPrefix(strings.TrimSpace(l), "```")
 		switch {
@@ -468,6 +496,7 @@ func snippets(t *testing.T, file string) []snippet {
 
 func waitFor(t *testing.T, env []string, what string, there func() bool) {
 	t.Helper()
+
 	for end := time.Now().Add(time.Minute); !there(); time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(end) {
 			tab, _ := os.ReadFile(filepath.Join(out(env), "tab.log"))

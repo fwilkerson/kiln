@@ -17,12 +17,14 @@ import (
 // longer and does not have what they look for. Their next key would otherwise answer another.
 func TestAnAnsweredRowStaysSelected(t *testing.T) {
 	t.Parallel()
+
 	d := newDesk(t, asks("alpha", "a"), asks("beta", "b"), atWork("gate"))
 	for _, key := range []string{"/", "g", "enter", "g"} {
 		d.press(key)
 	}
 
 	d.look(asks("beta", "b"), atWork("gate"), atWork("alpha"))
+
 	if r, _ := d.selected(); r.name() != "alpha" {
 		t.Errorf("the board selects %s, want alpha still", r.name())
 	}
@@ -35,8 +37,8 @@ func TestFindReachesAllThatIsPast(t *testing.T) {
 	d := newDesk(t)
 	d.h = 100 // so that the whole list shows
 	now := kiln.Now{Specs: []string{"gift-cards"}, Jobs: []kiln.JobNow{
-		{Job: kiln.Job{ID: "refunds", From: "refunds", Spec: true, State: kiln.Asks}},
-		{Job: kiln.Job{ID: "deps-go-x", From: "deps-go", State: kiln.Working}, Open: true}}}
+		{ID: "refunds", From: "refunds", Spec: true, State: kiln.Asks},
+		{ID: "deps-go-x", From: "deps-go", State: kiln.Working, Open: true}}}
 	over := func(job, from, kind string) {
 		now.Log = append(now.Log, kiln.Event{At: time.Unix(int64(len(now.Log)), 0), What: string(kiln.Landed), Job: job,
 			From: from, Kind: kind})
@@ -44,13 +46,16 @@ func TestFindReachesAllThatIsPast(t *testing.T) {
 
 	over("slow-Gate", "slow-Gate", "spec")
 	over("lost-page", "reports", "bug")
+
 	for i := range recent {
 		over(fmt.Sprint("hunt-", i), "hunt", "")
 	}
 
 	next, _ := d.took(looked{now: now})
 	d.model = next.(model)
+
 	const older = "2 older: / finds them"
+
 	all := len(d.rows)
 	if text := ansi.Strip(d.draw()); all != 3+recent || !strings.Contains(text, older) {
 		t.Fatalf("the board lists %d rows, want %d and %q:\n%s", all, 3+recent, older, text)
@@ -64,11 +69,13 @@ func TestFindReachesAllThatIsPast(t *testing.T) {
 		"nothing": {"refunds"},
 	} {
 		d.press("/")
+
 		for _, letter := range what {
 			d.press(string(letter))
 		}
 
 		d.press("enter")
+
 		var got []string
 		for _, r := range d.rows {
 			got = append(got, r.name())
@@ -94,6 +101,7 @@ func TestTypingLeavesAFailure(t *testing.T) {
 	t.Parallel()
 	d := newDesk(t, atWork("alpha"))
 	d.press("/")
+
 	next, _ := d.Update(did{err: errors.New("it is not accepted")})
 	d.model = next.(model)
 	for _, key := range []string{"a", "l", "enter"} {
@@ -109,6 +117,7 @@ func TestTypingLeavesAFailure(t *testing.T) {
 // tab may take another name meanwhile, which does not have what they looked for.
 func TestWordsReachARowThatNoLongerMatches(t *testing.T) {
 	t.Parallel()
+
 	d := newDesk(t, atWork("alpha"))
 	for _, key := range []string{"/", "l", "enter", "m", "x"} {
 		d.press(key)
@@ -117,6 +126,7 @@ func TestWordsReachARowThatNoLongerMatches(t *testing.T) {
 	named := atWork("alpha")
 	named.Name = "beta"
 	d.look(named)
+
 	if d.press("enter"); !slices.Equal(*d.calls, []string{"say alpha x"}) {
 		t.Errorf("the board asks for %q, want that alpha hears x", *d.calls)
 	}

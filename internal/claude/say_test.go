@@ -81,7 +81,9 @@ const (
 func TestSayLosesNoWords(t *testing.T) {
 	was := drawn
 	drawn = 200 * time.Millisecond
+
 	t.Cleanup(func() { drawn = was })
+
 	rule := strings.Repeat("─", 80) + "\n"
 	input := func(text string) string {
 		return "⏺ Done\n\n" + rule + "❯ " + text + "\n" + rule + "  auto mode on\n"
@@ -110,6 +112,7 @@ all)
 screen) cat "$2/screen" ;;
 send) mv "$3/status2" "$3/status"; mv "$3/screen2" "$3/screen" ;;
 esac`)
+
 	for i, c := range []struct {
 		name, words     string
 		status, screen  string
@@ -165,6 +168,7 @@ esac`)
 		put(t, tabs, block+"/screen2", c.after)
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
+
 			err := Say(t.Context(), server, block, c.words)
 			ran, readErr := os.ReadFile(log)
 			if readErr != nil && !os.IsNotExist(readErr) {
@@ -197,6 +201,7 @@ func TestUnsaid(t *testing.T) {
 
 func put(t *testing.T, dir, name, text string) {
 	t.Helper()
+
 	path := filepath.Join(dir, name)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)

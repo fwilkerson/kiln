@@ -134,7 +134,9 @@ func (m Monitor) look(ctx context.Context, dir, since string) ([]string, error) 
 
 	ctx, cancel := context.WithTimeout(ctx, checkTime)
 	defer cancel()
+
 	var out, failed bytes.Buffer
+
 	env := append(unquoted(os.Environ()), "KILN_SINCE="+since) // a line may be a path, as git ls-files prints it
 	if err := script(ctx, dir, m.Check, &out, &failed, env...); err != nil {
 		return nil, fmt.Errorf("the check failed: %w\n%s", err, tail(out.String()+failed.String(), 20))
@@ -161,7 +163,9 @@ func (m *Monitor) set(key, value string) error {
 		}
 	case "between":
 		from, to, _ := strings.Cut(value, "-")
+
 		var bad error
+
 		m.From, err = strconv.Atoi(from)
 		m.To, bad = strconv.Atoi(to)
 		if err != nil || bad != nil || min(m.From, m.To) < 0 || max(m.From, m.To) > 24 || m.From == m.To {
@@ -201,8 +205,11 @@ func (r *Repo) Monitors(ctx context.Context) ([]Monitor, error) {
 		return nil, err
 	}
 
-	var all []Monitor
-	var bad []error
+	var (
+		all []Monitor
+		bad []error
+	)
+
 	for _, file := range files {
 		name, ok := strings.CutSuffix(path.Base(file), ".md")
 		if !ok {
@@ -228,6 +235,7 @@ func (r *Repo) Monitors(ctx context.Context) ([]Monitor, error) {
 
 func (r *Repo) monitor(ctx context.Context, name string) (Monitor, error) {
 	all, err := r.Monitors(ctx)
+
 	i := slices.IndexFunc(all, func(m Monitor) bool { return m.Name == name })
 	if i < 0 {
 		none := fmt.Errorf("main holds no %s/%s.md, and what is not committed there does not count", monitors, name)
@@ -239,6 +247,7 @@ func (r *Repo) monitor(ctx context.Context, name string) (Monitor, error) {
 
 func parseMonitor(name, text string) (Monitor, error) {
 	m := Monitor{Name: name, Every: 24 * time.Hour, Sessions: 1, Recheck: true, Review: true}
+
 	lines := strings.Split(strings.TrimSpace(text), "\n")
 	rule := func(line string) bool { return strings.TrimSpace(line) == "---" }
 	if rule(lines[0]) {
@@ -288,5 +297,6 @@ func tail(text string, lines int) string {
 	text = strings.TrimSpace(plain.Text(text))
 	all := strings.Split(text, "\n")
 	text = strings.Join(all[max(0, len(all)-lines):], "\n")
+
 	return strings.ToValidUTF8(text[max(0, len(text)-8000):], "")
 }

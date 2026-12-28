@@ -205,6 +205,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		m, look := m.look()
 		m, clear := m.clear()
+
 		return m, tea.Batch(tea.Tick(every, func(time.Time) tea.Msg { return again{} }), look, clear, read)
 	case cleared:
 		m.clearing = false
@@ -237,6 +238,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		m.changed = m.looking
+
 		return m.look()
 	case waits:
 		m.line, m.bad = string(msg), false
@@ -250,7 +252,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch {
 		case m.to != nil:
 			var cmd tea.Cmd
+
 			m.input, cmd = m.input.Update(msg)
+
 			return m, cmd
 		case m.find.typing:
 			return m.typed(msg)
@@ -274,6 +278,7 @@ func (m model) arrived(msg sent) (tea.Model, tea.Cmd) {
 	was := m.sending[at]
 	m.sending = slices.Delete(slices.Clone(m.sending), at, at+1)
 	m.sent = maps.Clone(m.sent)
+
 	m.sent[msg.key]++
 	line, bad := m.line, m.bad
 	if msg.err == nil {
@@ -281,6 +286,7 @@ func (m model) arrived(msg sent) (tea.Model, tea.Cmd) {
 		m.led[msg.key]++
 	} else {
 		var lost []string
+
 		m.sending = slices.DeleteFunc(append([]sending{was}, m.sending...), func(s sending) bool {
 			if s.to.key == msg.key && s.words != "" {
 				lost = append(lost, s.words)
@@ -307,6 +313,7 @@ func (m model) arrived(msg sent) (tea.Model, tea.Cmd) {
 	}
 
 	m, read := m.refresh()
+
 	return m, tea.Batch(look, read, m.first(msg.key))
 }
 
@@ -328,6 +335,7 @@ func (m model) clear() (model, tea.Cmd) {
 	}
 
 	m.clearing = true
+
 	return m, func() tea.Msg {
 		_ = m.repo.Settle(m.ctx) // an error comes back in a look, or did no harm
 		return cleared{}
@@ -344,11 +352,14 @@ func (m model) detail() (model, tea.Cmd) {
 
 	m.reading = true
 	columns, rows := m.tabSize()
+
 	return m, func() tea.Msg {
 		ctx, cancel := context.WithTimeout(m.ctx, readTime)
 		defer cancel()
+
 		text, err := r.detail(ctx, m.repo, m.sheet, columns, rows)
 		screen := r.screen() != ""
+
 		if err != nil {
 			text = err.Error()
 			if !screen {
@@ -407,6 +418,7 @@ func (m model) keep(d draft) model {
 // open.
 func (m model) kept() []row {
 	all := rows(m.now)
+
 	var to []row
 	for _, key := range slices.Sorted(maps.Keys(m.drafts)) {
 		to = append(to, m.drafts[key].to)
@@ -434,6 +446,7 @@ func (m model) look() (model, tea.Cmd) {
 	}
 
 	m.looking = true
+
 	return m, func() tea.Msg {
 		now, err := m.repo.Now(m.ctx)
 		return looked{now: now, err: err}
@@ -473,6 +486,7 @@ func (m model) roomy() model {
 	m.input.MaxHeight = max(1, room)
 	m.input.SetWidth(m.w)
 	m.input, _ = m.input.Update(nil) // which scrolls to the cursor
+
 	return m
 }
 
@@ -480,6 +494,7 @@ func (m model) roomy() model {
 func (m model) scroll(by int) model {
 	all, from, room := m.scrolled()
 	most := max(0, len(all)-room)
+
 	from = min(max(from+by, 0), most)
 	if m.help {
 		m.helpFrom = from
@@ -523,6 +538,7 @@ func (m model) status() *tea.ProgramStatus {
 	}
 
 	var waits []string
+
 	for _, j := range m.now.Jobs {
 		if j.Waits() {
 			waits = append(waits, j.ID)
@@ -546,7 +562,9 @@ func (m model) status() *tea.ProgramStatus {
 // took shows what a look found. After one that failed, the board keeps what it knew.
 func (m model) took(msg looked) (tea.Model, tea.Cmd) {
 	m.looking, m.lost = false, msg.err
+
 	var look tea.Cmd
+
 	if m.changed {
 		m.changed = false
 		m, look = m.look()
@@ -559,6 +577,7 @@ func (m model) took(msg looked) (tea.Model, tea.Cmd) {
 	m.now, m.seen, m.known, m.spin = msg.now, clock(), true, m.spin+1
 	m.ends = kiln.Ends(m.now.Log)
 	at := m.index()
+
 	was, had := m.selected()
 	m = m.listed()
 	if r, _ := m.selected(); r.key != m.key {
@@ -583,6 +602,7 @@ func (m model) took(msg looked) (tea.Model, tea.Cmd) {
 	}
 
 	m, read := m.refresh()
+
 	return m, tea.Batch(look, read)
 }
 
@@ -596,6 +616,7 @@ func (m model) turn(to sheet) model {
 func (m model) unseen() string {
 	old := time.Since(m.seen)
 	why := "the next look has not ended yet"
+
 	switch {
 	case m.lost != nil:
 		why = m.lost.Error()
@@ -614,6 +635,7 @@ func (m model) unseen() string {
 // and others for their drift to a side, which move nothing.
 func (m model) wheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 	var by int
+
 	switch msg.Button {
 	case tea.MouseWheelUp:
 		by = -1
@@ -634,6 +656,7 @@ func (m model) wheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 func Show(ctx context.Context, repo *kiln.Repo) error {
 	p := tea.NewProgram(newModel(ctx, repo), tea.WithContext(ctx))
 	repo.Waits = func(what string) { p.Send(waits(what)) }
+
 	_, err := p.Run()
 	if errors.Is(err, tea.ErrProgramKilled) && ctx.Err() != nil {
 		return nil
@@ -650,9 +673,11 @@ func newModel(ctx context.Context, repo Repo) model {
 	input.Prompt, input.ShowLineNumbers, input.DynamicHeight = " ", false, true
 	input.SetStyles(textarea.Styles{Cursor: input.Styles().Cursor,
 		Focused: textarea.StyleState{Selection: lipgloss.NewStyle().Reverse(true)}})
+
 	wanted := textinput.New()
 	wanted.Prompt = ""
 	wanted.SetStyles(textinput.Styles{Cursor: wanted.Styles().Cursor})
+
 	return model{ctx: ctx, repo: repo, input: input, find: find{input: wanted}, theme: newTheme(true), seen: clock(),
 		drafts: map[string]draft{}, sent: map[string]int{}, led: map[string]int{}}
 }

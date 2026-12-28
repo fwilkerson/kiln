@@ -82,6 +82,7 @@ var journeys = []journey{
 			s.pick("cart")
 			s.press("enter")
 			s.lands("cart", "count.go", ".kiln/specs/cart.md")
+
 			if s.err == nil && !s.holds("cart.go") {
 				s.wait("main to hold what the session did before its tab closed", func(string) bool { return false })
 			}

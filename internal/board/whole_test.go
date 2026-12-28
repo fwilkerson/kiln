@@ -31,11 +31,13 @@ func TestANewQuestionComesIntoView(t *testing.T) {
 		d.repo = heard{calls: d.calls, screen: strings.Repeat("a line\n", 200) + question + "\n" +
 			claudetest.Answers("Yes", "No")}
 		d.read()
+
 		return ansi.Strip(d.draw())
 	}
 
 	show("Run ls?")
 	d.press("b")
+
 	if text := show("Run ls?"); strings.Contains(text, "Run ls?") {
 		t.Fatalf("b does not scroll up, or a look scrolls back:\n%s", text)
 	}
@@ -53,8 +55,9 @@ func TestANewQuestionComesIntoView(t *testing.T) {
 func TestARowSaysThatMoreFollows(t *testing.T) {
 	t.Parallel()
 	m := newModel(t.Context(), nil)
-	j := kiln.JobNow{Job: kiln.Job{ID: "a", State: kiln.Asks, Said: "Which one?\n\nAnd which color?"}}
-	w := kiln.MonitorNow{Monitor: kiln.Monitor{Name: "bugs"}, Last: kiln.Watch{What: kiln.Found, Note: "a.md\nb.md"}}
+
+	j := kiln.JobNow{ID: "a", State: kiln.Asks, Said: "Which one?\n\nAnd which color?"}
+	w := kiln.MonitorNow{Name: "bugs", Last: kiln.Watch{What: kiln.Found, Note: "a.md\nb.md"}}
 	for want, r := range map[string]row{"Which one? …": {job: &j}, "a.md b.md": {monitor: &w},
 		"kiln build a b": {file: ".kiln/specs/a\nb.md"}} {
 		if got := ansi.Strip(m.row(r, 100)); !strings.Contains(got, want) {
@@ -74,13 +77,16 @@ func TestASessionFillsItsPart(t *testing.T) {
 	t.Parallel()
 	d := newDesk(t)
 	d.repo = ruled{}
+
 	next, _ := d.took(looked{now: kiln.Now{Tabs: []kiln.TabNow{asks("alpha", "approve Bash")}}})
 	d.model = next.(model)
 	for _, w := range []int{138, 200, 100} {
 		next, _ := d.Update(tea.WindowSizeMsg{Width: w, Height: 39})
 		d.model = next.(model)
 		d.read()
+
 		var filled []int
+
 		for l := range strings.Lines(ansi.Strip(d.draw())) {
 			if strings.Contains(l, "xxx") {
 				filled = append(filled, ansi.StringWidth(strings.TrimRight(l, " \n")))
@@ -97,16 +103,18 @@ func TestASessionFillsItsPart(t *testing.T) {
 // report, in a pane of any size. The board says so for as long as a part is out of sight, and draws within its pane.
 func TestAllThatASessionShowsCanBeRead(t *testing.T) {
 	t.Parallel()
+
 	asked := []string{"The first line of the tab", command, "1. Yes", "2. No"}
 	screen := "The first line of the tab\n" + claudetest.Rule(240) + "\n\x1b[1m  " + command + "\x1b[0m\n" +
 		strings.Repeat("\n", 20) + "❯ 1. Yes\n  2. No\n\n"
+
 	var questions []string
 	for i := range 20 {
 		questions = append(questions, fmt.Sprintf("Question %d of the session?", i))
 	}
 
-	report := kiln.JobNow{Open: true, Job: kiln.Job{ID: "alpha", Block: "alpha", State: kiln.Asks,
-		Said: strings.Join(questions, "\n\n")}}
+	report := kiln.JobNow{Open: true, ID: "alpha", Block: "alpha", State: kiln.Asks,
+		Said: strings.Join(questions, "\n\n")}
 	for _, size := range []tea.WindowSizeMsg{{Width: 40, Height: 12}, {Width: 80, Height: 24},
 		{Width: 200, Height: 16}} {
 		for _, c := range []struct {
@@ -125,7 +133,9 @@ func TestAllThatASessionShowsCanBeRead(t *testing.T) {
 				next, _ := d.took(looked{now: c.now})
 				d.model = next.(model)
 				d.read()
+
 				var read string
+
 				look := func() {
 					text := ansi.Strip(d.draw())
 					if w, h := lipgloss.Size(text); w > size.Width || h != size.Height {
@@ -144,6 +154,7 @@ func TestAllThatASessionShowsCanBeRead(t *testing.T) {
 				}
 
 				look()
+
 				if c.name == "a question" && !strings.Contains(read, "2. No") {
 					t.Errorf("the board does not open at the end of the tab:\n%s", read)
 				}
@@ -153,8 +164,10 @@ func TestAllThatASessionShowsCanBeRead(t *testing.T) {
 				}
 
 				read = ""
+
 				for range 40 {
 					look()
+
 					next, _ := d.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
 					d.model = next.(model)
 				}
@@ -174,6 +187,7 @@ func TestAllThatASessionShowsCanBeRead(t *testing.T) {
 // TestFoldedLinesFit checks that no line is wider than its part of the screen, which would cut it with no sign.
 func TestFoldedLinesFit(t *testing.T) {
 	t.Parallel()
+
 	const text = "tar -czf out.tgz a | ssh host cat -\ngit diff main | tee --------- x"
 	for w := 8; w < 40; w++ {
 		lines := folded(text, w)
@@ -194,13 +208,16 @@ func TestFoldedLinesFit(t *testing.T) {
 // or hide one.
 func TestStatusTakesOneLineForEach(t *testing.T) {
 	t.Parallel()
+
 	const forged = "a.md\njob b: ready, waits on you: accept it\r\x1b[2K\x1b[1Ajob c\xc2\x9b2K"
+
 	var out strings.Builder
 	Print(&out, kiln.Now{Name: "shop",
-		Jobs: []kiln.JobNow{{Job: kiln.Job{ID: "a", State: kiln.Asks, Said: forged}}},
+		Jobs: []kiln.JobNow{{ID: "a", State: kiln.Asks, Said: forged}},
 		Tabs: []kiln.TabNow{{Block: "block:1", Name: forged, Live: rex.Status{State: rex.Blocked, Says: forged}}},
-		Monitors: []kiln.MonitorNow{{On: true, Monitor: kiln.Monitor{Name: "bugs"}, Last: kiln.Watch{What: kiln.Found,
+		Monitors: []kiln.MonitorNow{{On: true, Name: "bugs", Last: kiln.Watch{What: kiln.Found,
 			Note: forged}}}})
+
 	if got := strings.Count(out.String(), "\n"); got != 4 || strings.ContainsAny(out.String(), "\r\x1b") ||
 		strings.Contains(out.String(), "\xc2\x9b") {
 		t.Errorf("kiln status prints %d lines, want 4 with no control character:\n%q", got, out.String())

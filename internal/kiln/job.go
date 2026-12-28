@@ -82,6 +82,7 @@ func (r *Repo) Accept(ctx context.Context, seen Job) error {
 	defer unlock()
 
 	var was Job
+
 	err = r.update(ctx, func(b *book) error {
 		if b.Jobs[seen.ID] == nil {
 			return fmt.Errorf("%s is over, so there is nothing to accept", seen.ID)
@@ -94,6 +95,7 @@ func (r *Repo) Accept(ctx context.Context, seen Job) error {
 
 		err = b.accept(kept)
 		was = *kept
+
 		return err
 	})
 	if err != nil {
@@ -101,6 +103,7 @@ func (r *Repo) Accept(ctx context.Context, seen Job) error {
 	}
 
 	var tried time.Time
+
 	for ; ; time.Sleep(50 * time.Millisecond) {
 		b, err := r.read()
 		if err != nil {
@@ -118,6 +121,7 @@ func (r *Repo) Accept(ctx context.Context, seen Job) error {
 
 		if time.Since(tried) > time.Second {
 			tried = time.Now()
+
 			if err := r.resume(b); err != nil {
 				return err
 			}
@@ -207,7 +211,9 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 
 		why := "docs(bugs): delete a report that needs no fix\n\n" + why
 		read, err := r.discard(ctx, j.Source(), j.Read[j.Source()], why)
+
 		unlock()
+
 		if errors.Is(err, errUnread) {
 			return errors.Join(errors.New(reread("git rebase main", j.Source())), r.update(ctx, func(b *book) error {
 				j, err := b.job(id)
@@ -330,6 +336,7 @@ func (r *Repo) Settle(ctx context.Context) error {
 	}
 
 	var failed []error
+
 	for id, j := range b.Jobs {
 		if j.Over() && time.Since(j.Changed) > settles {
 			failed = append(failed, r.settle(ctx, id))
@@ -342,6 +349,7 @@ func (r *Repo) Settle(ctx context.Context) error {
 		unlock, err := tryLock(ctx, r.path("tabs.lock"))
 		if err == nil && unlock != nil {
 			err = r.vacate(ctx)
+
 			unlock()
 		}
 
@@ -391,6 +399,7 @@ func (r *Repo) approve(ctx context.Context, spec, file string) error {
 
 		// A fix that the hook staged is in the commit, and not in the index that git goes back to.
 		_, err = gitNow(ctx, r.Top, "reset", "--quiet", "--", file)
+
 		return false, err
 	}
 
@@ -453,6 +462,7 @@ func (r *Repo) checkout(ctx context.Context, id string) error {
 	}
 
 	_, err := git(ctx, r.Top, "worktree", "add", "--force", "-B", "kiln/"+id, r.Tree(id), at)
+
 	return err
 }
 
@@ -491,6 +501,7 @@ func (r *Repo) demand(ctx context.Context, was *Job, words string) error {
 
 		b.untold(j, was.Read, quoted("its session has to see to its work, and could not be told", failed)+
 			"\n\nWhat it has to do:\n\n"+strings.TrimPrefix(words, voice))
+
 		return nil
 	}))
 }
@@ -534,6 +545,7 @@ func (r *Repo) end(ctx context.Context, id, what string) error {
 		}
 
 		defer unlock()
+
 		return r.endLocked(ctx, id, what)
 	})
 }
@@ -578,6 +590,7 @@ func (r *Repo) endLocked(ctx context.Context, id, what string) error {
 
 	err = r.update(ctx, func(b *book) error {
 		delete(b.Jobs, id)
+
 		if what != "" {
 			b.log(j.event(what, j.Report()))
 		}
@@ -665,6 +678,7 @@ func (r *Repo) open(ctx context.Context, j *Job, words string) error {
 		return err
 	} else if here {
 		j.Block = kept.Block
+
 		if words == "" || words == cutOff {
 			return nil
 		}
@@ -719,6 +733,7 @@ func (r *Repo) open(ctx context.Context, j *Job, words string) error {
 
 	return r.update(ctx, func(b *book) error {
 		b.Place = made
+
 		kept, err := b.job(j.ID)
 		if err == nil {
 			kept.Block, kept.Changed = j.Block, time.Now()
@@ -742,7 +757,9 @@ func (r *Repo) place(ctx context.Context, b *book) (string, error) {
 	}
 
 	const jobs, theirs, board = 1, 2, 4
+
 	holds := map[string]int{}
+
 	for _, p := range programs {
 		switch {
 		case ours[p.Block] || strings.HasPrefix(p.Dir, r.Tree("")+"/"): // a job may open more tabs in its worktree
@@ -782,6 +799,7 @@ func (r *Repo) revive(ctx context.Context) error {
 	}
 
 	var failed []error
+
 	for id, j := range b.Jobs {
 		if !j.needsSession() || time.Since(j.Changed) < settles {
 			continue
@@ -851,6 +869,7 @@ func (r *Repo) say(ctx context.Context, id, words string,
 	// comes of that, since the words have arrived.
 	for start := time.Now(); err == nil && j.State != Working && time.Since(start) < limit; {
 		time.Sleep(50 * time.Millisecond)
+
 		if now, err := r.Job(id); err != nil || now.Prompts != j.Prompts {
 			break
 		}
@@ -922,6 +941,7 @@ func (r *Repo) start(ctx context.Context, j Job, review bool) (*Job, error) {
 	}
 
 	j.Started, j.Changed = time.Now(), time.Now()
+
 	err = r.update(ctx, func(b *book) error {
 		if there := b.Jobs[j.ID]; there != nil {
 			return fmt.Errorf("%s has a job already, which is %s: drop it, or tell its session what you want",
@@ -929,6 +949,7 @@ func (r *Repo) start(ctx context.Context, j Job, review bool) (*Job, error) {
 		}
 
 		b.started(&j)
+
 		return nil
 	})
 	if err != nil {
@@ -1042,6 +1063,7 @@ func reread(rebase string, files ...string) string {
 // use.
 func slug(monitor, item string, taken func(id string) bool) string {
 	const half = claude.MaxName / 2
+
 	name := unsafe.ReplaceAllString(strings.ToLower(strings.TrimSuffix(item, ".md")), "-")
 	// The monitor bugs finds bugs/a-report.md, and one bugs in the name is enough.
 	name = strings.TrimPrefix(strings.Trim(name, "-"), monitor+"-")

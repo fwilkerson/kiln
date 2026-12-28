@@ -13,6 +13,7 @@ import (
 // TestGitCutOffLeavesNoLock checks that git still works in a repository where kiln cut off another git.
 func TestGitCutOffLeavesNoLock(t *testing.T) {
 	t.Parallel()
+
 	r, _ := repoWithJob(t)
 	hook := filepath.Join(r.Top, ".git", "hooks", "pre-commit")
 	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
@@ -27,6 +28,7 @@ func TestGitCutOffLeavesNoLock(t *testing.T) {
 	}
 
 	put(t, r.Top, "bugs/gone.md", "# Changed\n")
+
 	if _, err := git(ctx, r.Top, "commit", "--all", "-m", "docs: change it"); err == nil {
 		t.Fatal("the commit was not cut off")
 	}
@@ -42,8 +44,10 @@ func TestGitWaitsForALock(t *testing.T) {
 	r, _ := repoWithJob(t)
 	put(t, r.Top, "page.go", "package shop\n")
 	put(t, r.Top, ".git/index.lock", "")
+
 	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
 	defer cancel()
+
 	if _, err := git(ctx, r.Top, "add", "page.go"); err == nil || !strings.Contains(err.Error(), "index.lock") {
 		t.Errorf("with a lock that stays, git gives %v, want the lock's name", err)
 	}
@@ -53,6 +57,7 @@ func TestGitWaitsForALock(t *testing.T) {
 	}
 
 	time.AfterFunc(200*time.Millisecond, func() { _ = os.Remove(filepath.Join(r.Top, ".git", "index.lock")) })
+
 	if _, err := git(t.Context(), r.Top, "add", "page.go"); err != nil {
 		t.Errorf("with the lock gone, git gives %v", err)
 	}
@@ -62,6 +67,7 @@ func TestGitWaitsForALock(t *testing.T) {
 // command only cut one off, the error says so, and what to write instead.
 func TestScript(t *testing.T) {
 	t.Parallel()
+
 	const cut = "exit status 141: a command in a pipe was cut off, since the next one had read enough. " +
 		"If that is no failure, have the next one read all, as sed -n 1p does for head -1, and grep for grep -q"
 	for _, c := range []struct{ command, prints, fails string }{
@@ -74,7 +80,9 @@ func TestScript(t *testing.T) {
 	} {
 		t.Run(c.command, func(t *testing.T) {
 			t.Parallel()
+
 			var out bytes.Buffer
+
 			fails := ""
 			if err := script(t.Context(), t.TempDir(), c.command, &out, &out); err != nil {
 				fails = err.Error()

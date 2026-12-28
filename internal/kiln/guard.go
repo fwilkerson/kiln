@@ -48,6 +48,7 @@ func (r *Repo) Diff(ctx context.Context, j Job) (string, error) {
 	}
 
 	diff := append(changes(j.Base, j.Moved, "-p", "-M"), "--")
+
 	text, err := git(ctx, r.Top, slices.Concat(diff, rest)...)
 	if err != nil {
 		return "", err
@@ -78,6 +79,7 @@ func (r *Repo) covered(ctx context.Context, c Config, m Monitor, j *Job) (bool, 
 	}
 
 	g, err := r.guard(ctx, c, m, j)
+
 	return j.covers(g.sum), err
 }
 
@@ -113,6 +115,7 @@ func (r *Repo) guard(ctx context.Context, c Config, m Monitor, j *Job) (g guarde
 	// The IDs of a file's versions tell of all its lines, and a hunk's head of where it stands. Each line of the files
 	// themselves has a sign before it.
 	sum := sha256.New()
+
 	for line := range strings.Lines(text) {
 		if strings.HasPrefix(line, "@@ ") {
 			line = "@@\n"
@@ -124,6 +127,7 @@ func (r *Repo) guard(ctx context.Context, c Config, m Monitor, j *Job) (g guarde
 	}
 
 	g.sum = fmt.Sprintf("%x", sum.Sum(nil))
+
 	return g, nil
 }
 
@@ -131,6 +135,7 @@ func (r *Repo) guard(ctx context.Context, c Config, m Monitor, j *Job) (g guarde
 // at each look, so this starts no process.
 func (r *Repo) idle(ctx context.Context, c Config) error {
 	var idle []error
+
 	for _, name := range c.Ask {
 		in := inTop(name)
 		if in == "" {
@@ -139,6 +144,7 @@ func (r *Repo) idle(ctx context.Context, c Config) error {
 
 		dir, _ := path.Split(in)
 		dir = strings.TrimSuffix(dir, "/")
+
 		there, err := r.list(ctx, dir)
 		if err != nil {
 			return err
@@ -185,6 +191,7 @@ func inTop(name string) string { return path.Clean("/" + name)[1:] }
 // makes no file binary, or one in a comment would hide the rest of the file from the developer.
 func legible(diff string) string {
 	const start = "\ndiff --git " // each line that a file holds has a sign before it
+
 	files := strings.Split("\n"+diff, start)
 	for i, file := range files {
 		if strings.Contains(file, "\x00") && !utf8.ValidString(file) {

@@ -187,6 +187,7 @@ func (r *Repo) put(file string, text []byte) error {
 	}
 
 	_, err = f.Write(text)
+
 	return errors.Join(err, f.Close())
 }
 

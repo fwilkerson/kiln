@@ -46,6 +46,7 @@ type process struct {
 func New(command func() *exec.Cmd) *Program {
 	p := &Program{command: command, free: make(chan *process, 1)}
 	p.free <- nil
+
 	return p
 }
 
@@ -81,6 +82,7 @@ func (p *Program) Ask(ctx context.Context, request string) (head string, body []
 		// What is left of the answer would pass for the next one.
 		err = at.end(err)
 		at = nil
+
 		if ctx.Err() != nil {
 			return "", nil, ctx.Err()
 		}
@@ -97,6 +99,7 @@ func (p *process) ask(ctx context.Context, request string) (head string, body []
 
 	// Where this fails, the program has ended, and why shows below.
 	_, _ = io.WriteString(p.in, request+"\n")
+
 	line, err := p.lines.ReadString('\n')
 	if err != nil {
 		return "", nil, err
@@ -124,6 +127,7 @@ func (p *process) ask(ctx context.Context, request string) (head string, body []
 // end ends the program, and returns why it gave no answer.
 func (p *process) end(why error) error {
 	p.in.Close()
+
 	if !errors.Is(why, io.EOF) {
 		_ = p.cmd.Process.Kill()
 	}
@@ -139,7 +143,9 @@ func (p *process) end(why error) error {
 func start(cmd *exec.Cmd) (*process, error) {
 	p := &process{cmd: cmd}
 	cmd.Stderr = &p.failed
+
 	cmd.WaitDelay = time.Second // for a program of its own that it leaves running
+
 	var err error
 	if p.in, err = cmd.StdinPipe(); err != nil {
 		return nil, err
@@ -154,5 +160,6 @@ func start(cmd *exec.Cmd) (*process, error) {
 	}
 
 	p.lines = bufio.NewReader(p.out)
+
 	return p, nil
 }

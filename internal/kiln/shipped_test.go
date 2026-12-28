@@ -14,6 +14,7 @@ import (
 // build all of it. Its work would land otherwise, since kiln cannot tell.
 func TestBuilderAsksBeforePartialWorkLands(t *testing.T) {
 	t.Parallel()
+
 	text, err := plugin.Files.ReadFile("agents/builder.md")
 	if err != nil {
 		t.Fatal(err)
@@ -30,6 +31,7 @@ func TestBuilderAsksBeforePartialWorkLands(t *testing.T) {
 func TestDepsGo(t *testing.T) {
 	t.Parallel()
 	dir, proxy := t.TempDir(), t.TempDir()
+
 	now := time.Now()
 	for module, releases := range map[string]map[string]time.Time{
 		"weekly": {"v1.0.0": now.AddDate(0, 0, -60), "v1.1.0": now.AddDate(0, 0, -35), "v1.2.0": now.AddDate(0, 0, -1)},
@@ -37,6 +39,7 @@ func TestDepsGo(t *testing.T) {
 		"newest": {"v1.0.0": now.AddDate(0, 0, -60)},
 	} {
 		at := "example.com/" + module + "/@v/"
+
 		var list string
 		for version, day := range releases {
 			list += version + "\n"
@@ -50,6 +53,7 @@ func TestDepsGo(t *testing.T) {
 
 	put(t, dir, "go.mod", "module example.com/shop\n\ngo 1.21\n\nrequire (\n\texample.com/newest v1.0.0\n"+
 		"\texample.com/weekly v1.0.0\n\texample.com/young v1.0.0\n)\n")
+
 	env := func(proxy string) string {
 		return "export GOPROXY='" + proxy + "' GOSUMDB=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=-modcacherw " +
 			"GOMODCACHE='" + filepath.Join(dir, "cache") + "'; "
@@ -58,6 +62,7 @@ func TestDepsGo(t *testing.T) {
 	m := shippedMonitor(t, "deps-go")
 	check := m.Check
 	m.Check = env("file://"+proxy) + "go list -mod=mod -m all >/dev/null; " + check
+
 	items, err := m.look(t.Context(), dir, "")
 	if want := []string{"example.com/weekly"}; err != nil || !slices.Equal(items, want) {
 		t.Errorf("the check finds %q (%v), want %q", items, err, want)
@@ -73,6 +78,7 @@ func TestDepsGo(t *testing.T) {
 // taken for a good one.
 func TestFlakyGo(t *testing.T) {
 	t.Parallel()
+
 	for _, c := range []struct {
 		name, printed string
 		status        string
@@ -92,6 +98,7 @@ func TestFlakyGo(t *testing.T) {
 			dir := t.TempDir()
 			put(t, dir, "printed", c.printed)
 			m := shippedMonitor(t, "flaky-go")
+
 			m.Check = "go() { cat printed; return " + c.status + "; }; " + m.Check
 			items, err := m.look(t.Context(), dir, "")
 			if !slices.Equal(items, c.want) || (err != nil) != (c.want == nil) {
@@ -107,6 +114,7 @@ func TestFlakyGo(t *testing.T) {
 
 func shippedMonitor(t *testing.T, name string) Monitor {
 	t.Helper()
+
 	text, err := shipped.ReadFile("monitors/" + name + ".md")
 	if err != nil {
 		t.Fatal(err)

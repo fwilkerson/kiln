@@ -195,6 +195,7 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 	now.Tabs = r.tabs(ctx, programs)
 
 	c, wrong := r.Config(ctx)
+
 	var old error
 	if wrong == nil {
 		old = r.outdated(ctx)
@@ -203,6 +204,7 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 	all, err := r.Monitors(ctx)
 	lacking, unseen := r.lacking(ctx)
 	now.Lacking, now.Wrong = lacking, errors.Join(wrong, err, unseen, old, r.idle(ctx, c))
+
 	for _, m := range all {
 		last := *b.watch(m.Name)
 		now.Monitors = append(now.Monitors, MonitorNow{Monitor: m, Last: last, On: scheduled && b.On[m.Name],
@@ -221,6 +223,7 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 	now.Tip = fmt.Sprintf("%.8s %s", id, subject(string(commit)))
 
 	now.Log, err = r.Log()
+
 	return now, err
 }
 
@@ -294,6 +297,7 @@ func (r *Repo) compare(ctx context.Context) ([]string, error) {
 	}
 
 	var files []string
+
 	for _, file := range slices.Concat(left, ahead) {
 		if here[file] == held[file] {
 			continue // main has the change too
@@ -307,6 +311,7 @@ func (r *Repo) compare(ctx context.Context) ([]string, error) {
 	}
 
 	slices.Sort(files)
+
 	return slices.Compact(files), nil
 }
 
@@ -314,6 +319,7 @@ func (r *Repo) compare(ctx context.Context) ([]string, error) {
 func (r *Repo) held(ctx context.Context, commit string) (map[string]string, error) {
 	entries, err := gitList(ctx, r.Top, []string{"ls-tree", "-r", commit}, kilns...)
 	ids := map[string]string{}
+
 	for _, entry := range entries {
 		about, file, _ := strings.Cut(entry, "\t")
 		if fields := strings.Fields(about); len(fields) == 3 {
@@ -333,6 +339,7 @@ func (r *Repo) jobs(ctx context.Context) (jobs []JobNow, blind, err error) {
 	}
 
 	var programs []rex.Program
+
 	for _, j := range b.Jobs {
 		if j.State == Working && j.Block != "" {
 			programs, blind = r.rex.All(ctx)
@@ -346,6 +353,7 @@ func (r *Repo) jobs(ctx context.Context) (jobs []JobNow, blind, err error) {
 	}
 
 	jobs, _ = b.now(programs, sync.OnceValue(func() bool { return blind == nil && !r.scheduled(ctx, b) }))
+
 	return jobs, blind, nil
 }
 
@@ -376,6 +384,7 @@ func (r *Repo) lacking(ctx context.Context) ([]string, error) {
 // of kiln's in the checkout. The size of a file and the time of its last change stand for what it holds.
 func (r *Repo) stands(ctx context.Context) (string, error) {
 	var at strings.Builder
+
 	for _, name := range []string{trunkRef, "HEAD"} {
 		id, _, err := r.object(ctx, name)
 		if err != nil && !errors.Is(err, ask.ErrMissing) { // a new branch has no commit yet
@@ -405,6 +414,7 @@ func (r *Repo) stands(ctx context.Context) (string, error) {
 // first.
 func (r *Repo) tabs(ctx context.Context, programs []rex.Program) []TabNow {
 	var waits, works []TabNow
+
 	for _, p := range programs {
 		busy := p.State == rex.Blocked || p.State == rex.Working || len(p.Steps) > 0
 		if p.App != claude.App || !busy || !r.holds(ctx, p.Dir) {
@@ -430,7 +440,9 @@ func (r *Repo) tabs(ctx context.Context, programs []rex.Program) []TabNow {
 // waiting lists the specs in main that no job is for.
 func (r *Repo) waiting(ctx context.Context, b *book) ([]string, error) {
 	files, err := r.list(ctx, specs)
+
 	var names []string
+
 	for _, file := range files {
 		if name, ok := strings.CutSuffix(path.Base(file), ".md"); ok && b.Jobs[name] == nil {
 			names = append(names, name)
@@ -495,6 +507,7 @@ func doing(s rex.Status) string {
 func reads(file string) bool {
 	dir, name := path.Split(file)
 	text := path.Ext(name) == ".md"
+
 	switch {
 	case dir == monitors+"/", dir == specs+"/", strings.HasPrefix(dir, agents+"/"):
 		return text
@@ -509,5 +522,6 @@ func reads(file string) bool {
 func subject(commit string) string {
 	_, message, _ := strings.Cut(commit, "\n\n")
 	first, _, _ := strings.Cut(strings.TrimSpace(message), "\n\n")
+
 	return strings.ReplaceAll(first, "\n", " ")
 }

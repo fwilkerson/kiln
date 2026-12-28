@@ -90,6 +90,7 @@ func (r *Repo) On(ctx context.Context, monitor string) error {
 
 	// The book comes first. A board that quits in the meantime then leaves them on if launchd runs kiln, and else off.
 	var was map[string]bool
+
 	err = r.update(ctx, func(b *book) error {
 		was = maps.Clone(b.On)
 		for _, m := range all {
@@ -124,6 +125,7 @@ func (r *Repo) agent() (file, label string, err error) {
 	sum := fnv.New32a()
 	sum.Write([]byte(r.Top))
 	label = fmt.Sprintf("dev.kiln.tick.%s.%08x", r.Name(), sum.Sum32())
+
 	return filepath.Join(home, "Library", "LaunchAgents", label+".plist"), label, nil
 }
 
@@ -164,6 +166,7 @@ func (r *Repo) launch(ctx context.Context, file, text string) error {
 
 			none := fmt.Errorf("launchd took kiln tick, but none began. It printed: %s",
 				cmp.Or(tail(string(printed), 10), "nothing"))
+
 			return errors.Join(none, ctx.Err(), err)
 		}
 	}
@@ -189,6 +192,7 @@ func (r *Repo) schedule(ctx context.Context) error {
 
 	e, log := html.EscapeString, html.EscapeString(r.path("tick.log"))
 	shell := cmp.Or(os.Getenv("SHELL"), "/bin/zsh")
+
 	text := fmt.Sprintf(agentFile, e(label), e(shell), e(self), e(r.Top), tickEvery, log, log)
 	if was, err := os.ReadFile(file); err == nil && string(was) == text && r.scheduled(ctx, b) {
 		return nil
@@ -221,6 +225,7 @@ func (r *Repo) unschedule(ctx context.Context) error {
 	}
 
 	var failed []error
+
 	for _, do := range []func() error{
 		func() error { return os.Remove(file) },
 		func() error { return stop(ctx, label) },

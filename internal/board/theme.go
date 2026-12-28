@@ -77,6 +77,7 @@ func (boldParser) OnMatch(consumes int) ast.Node { return ast.NewEmphasis(consum
 // Parse implements [parser.InlineParser].
 func (b boldParser) Parse(_ ast.Node, block text.Reader, pc parser.Context) ast.Node {
 	line, segment := block.PeekLine()
+
 	mark := parser.ScanDelimiter(line, block.PrecendingCharacter(), 2, b)
 	if mark == nil {
 		return nil
@@ -85,6 +86,7 @@ func (b boldParser) Parse(_ ast.Node, block text.Reader, pc parser.Context) ast.
 	mark.Segment = segment.WithStop(segment.Start + mark.OriginalLength)
 	block.Advance(mark.OriginalLength)
 	pc.PushDelimiter(mark)
+
 	return mark
 }
 
@@ -112,6 +114,7 @@ func (paragraphs) Transform(doc *ast.Document, _ text.Reader, _ parser.Context) 
 func (t theme) line(markdown string, plain lipgloss.Style) string {
 	first, _, more := strings.Cut(strings.TrimSpace(markdown), "\n")
 	source := []byte(flat(first))
+
 	var drawn strings.Builder
 	// The walk ends with an error only where the function returns one.
 	_ = ast.Walk(lineParser.Parse(text.NewReader(source)), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
@@ -170,7 +173,9 @@ func (t theme) page(text string, screen bool, w int) []string {
 // ends the background too.
 func (t theme) pick(text string) string {
 	const reset = "\x1b[m"
+
 	start, _, _ := strings.Cut(t.picked.Render(" "), " ")
+
 	return start + strings.ReplaceAll(text, reset, reset+start) + reset
 }
 
@@ -212,12 +217,13 @@ func prose(dark bool, heading, code, dim string) ansi.StyleConfig {
 
 	none, two, bold := uint(0), uint(2), true
 	c.Document = ansi.StyleBlock{Margin: &none}
-	c.Heading = ansi.StyleBlock{StylePrimitive: ansi.StylePrimitive{BlockSuffix: "\n", Color: &heading, Bold: &bold}}
+	c.Heading = ansi.StyleBlock{BlockSuffix: "\n", Color: &heading, Bold: &bold}
 	c.H1, c.H2, c.H3 = ansi.StyleBlock{}, ansi.StyleBlock{}, ansi.StyleBlock{}
 	c.H4, c.H5, c.H6 = ansi.StyleBlock{}, ansi.StyleBlock{}, ansi.StyleBlock{}
-	c.Code = ansi.StyleBlock{StylePrimitive: ansi.StylePrimitive{Color: &code}}
-	c.CodeBlock.StyleBlock = ansi.StyleBlock{StylePrimitive: ansi.StylePrimitive{Color: &dim}, Margin: &two}
+	c.Code = ansi.StyleBlock{Color: &code}
+	c.CodeBlock.StyleBlock = ansi.StyleBlock{Color: &dim, Margin: &two}
 	c.HorizontalRule = ansi.StylePrimitive{Color: &dim, Format: "\n────────\n"}
+
 	return c
 }
 

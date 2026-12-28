@@ -6,6 +6,7 @@ import "testing"
 // long over. A monitor of any name may have found a bug, and one with no check gives its own name to its job.
 func TestTheLogSaysWhatKindOfJob(t *testing.T) {
 	t.Parallel()
+
 	for want, j := range map[string]Job{
 		"spec": {ID: "cart", From: "cart", Spec: true},
 		"bug":  {ID: "reports-lost-page", From: "reports", Item: "bugs/lost-page.md"},

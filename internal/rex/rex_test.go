@@ -13,6 +13,7 @@ import (
 func TestARexThatHangsIsAnError(t *testing.T) {
 	answer, command := answerTime, commandTime
 	answerTime, commandTime = 200*time.Millisecond, 200*time.Millisecond
+
 	t.Cleanup(func() { answerTime, commandTime = answer, command })
 	dir := t.TempDir()
 	put := func(script string) {
@@ -23,7 +24,9 @@ func TestARexThatHangsIsAnError(t *testing.T) {
 
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	put("exec sleep 20\n")
+
 	server := NewServer()
+
 	_, all := server.All(t.Context())
 	_, here := Here(t.Context(), "block:1")
 	for _, err := range []error{all, here} {
@@ -33,7 +36,9 @@ func TestARexThatHangsIsAnError(t *testing.T) {
 	}
 
 	answerTime = answer
+
 	put("read -r all && printf 'all 0\\n\\n'\n")
+
 	if _, err := server.All(t.Context()); err != nil {
 		t.Errorf("once rex answers, the next look fails with %v", err)
 	}
@@ -50,6 +55,7 @@ func TestFocus(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
+
 			log := filepath.Join(dir, "log")
 			script := `#!/bin/sh
 echo "$*" >> "$LOG"
@@ -66,6 +72,7 @@ esac
 			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 			t.Setenv("LOG", log)
 			t.Setenv("FAILS", c.fails)
+
 			got := ""
 			if err := Focus(t.Context(), "block:there"); err != nil {
 				got = err.Error()
@@ -91,6 +98,7 @@ esac
 // TestPaste checks that text arrives as a paste. Claude Code takes a digit that is typed for a choice's number.
 func TestPaste(t *testing.T) {
 	dir := t.TempDir()
+
 	log := filepath.Join(dir, "log")
 	script := "#!/bin/sh\necho \"$*\" >> '" + log + "'\n"
 	if err := os.WriteFile(filepath.Join(dir, "rex"), []byte(script), 0o755); err != nil {
@@ -98,6 +106,7 @@ func TestPaste(t *testing.T) {
 	}
 
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
 	if err := Paste(t.Context(), "block:1", "2"); err != nil {
 		t.Fatal(err)
 	}

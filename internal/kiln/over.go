@@ -28,8 +28,10 @@ type process struct {
 // task. It stops each of them first, so that none starts another meanwhile.
 func endAll(root int) (ended map[int]process, err error) {
 	ended = map[int]process{}
+
 	for more := true; more; {
 		more = false
+
 		all, err := processes()
 		if err != nil {
 			return ended, errors.Join(err, unix.Kill(-root, unix.SIGKILL))
@@ -37,6 +39,7 @@ func endAll(root int) (ended map[int]process, err error) {
 
 		for again := true; again; { // since a child may stand before its parent
 			again = false
+
 			for id, p := range all {
 				_, known := ended[id]
 				_, child := ended[p.parent]
@@ -69,6 +72,7 @@ func over(ctx context.Context, dir string) error {
 	}
 
 	id, began, _ := strings.Cut(strings.TrimSpace(string(text)), " ")
+
 	root, _ := strconv.Atoi(id)
 	at, err := time.Parse(time.ANSIC, strings.TrimSpace(began))
 	if root <= 1 || err != nil {
@@ -96,6 +100,7 @@ func over(ctx context.Context, dir string) error {
 		}
 
 		left := 0
+
 		for id, was := range ended {
 			if now, ok := all[id]; ok && now.began.Sub(was.began).Abs() <= 2*time.Second {
 				left++
@@ -117,22 +122,28 @@ func over(ctx context.Context, dir string) error {
 func processes() (map[int]process, error) {
 	cmd := exec.Command("/bin/ps", "-A", "-o", "pid=,ppid=,pgid=,stat=,lstart=")
 	cmd.Env = append(os.Environ(), "LC_ALL=C", "TZ=UTC")
+
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("ps: %w", err)
 	}
 
 	all := map[int]process{}
+
 	for line := range strings.Lines(string(out)) {
 		words := strings.Fields(line)
 		if len(words) < 9 || strings.HasPrefix(words[3], "Z") {
 			continue
 		}
 
-		var p process
-		var bad [4]error
+		var (
+			p   process
+			bad [4]error
+		)
+
 		p.id, bad[0] = strconv.Atoi(words[0])
 		p.parent, bad[1] = strconv.Atoi(words[1])
+
 		p.group, bad[2] = strconv.Atoi(words[2])
 		p.began, bad[3] = time.Parse(time.ANSIC, strings.Join(words[4:9], " "))
 		if errors.Join(bad[:]...) == nil && p.id > 1 {

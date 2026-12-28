@@ -54,6 +54,7 @@ func Line(e kiln.Event) string {
 func Print(out io.Writer, now kiln.Now) {
 	line := func(format string, args ...any) { fmt.Fprintln(out, flat(fmt.Sprintf(format, args...))) }
 	line("%s at %s", now.Name, now.Tip)
+
 	for _, j := range now.Jobs {
 		who := "at work"
 		if j.Waits() {
@@ -111,5 +112,6 @@ func Print(out io.Writer, now kiln.Now) {
 func first(report string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(report), "\n")
 	line = flat(line)
+
 	return ansi.Truncate(strings.TrimSpace(cmp.Or(sentence.FindString(line), line)), most, "…")
 }

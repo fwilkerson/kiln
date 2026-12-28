@@ -20,11 +20,13 @@ func TestHelpOpensAndCloses(t *testing.T) {
 	}
 
 	press(tea.Key{Code: '?', Text: "?"})
+
 	if !strings.Contains(m.draw(), "Each job is a Claude Code session") {
 		t.Fatalf("? shows no help:\n%s", ansi.Strip(m.draw()))
 	}
 
 	press(tea.Key{Code: 'j', Text: "j"})
+
 	if m.help {
 		t.Error("the next key leaves the help open")
 	}
@@ -38,6 +40,7 @@ func TestHelpReadsToItsEnd(t *testing.T) {
 	press := func(key tea.Key) string {
 		next, _ := m.Update(tea.KeyPressMsg(key))
 		m = next.(model)
+
 		return ansi.Strip(m.draw())
 	}
 
@@ -85,13 +88,16 @@ func TestHelpReadsToItsEnd(t *testing.T) {
 func TestLongNamesDiffer(t *testing.T) {
 	m := newModel(t.Context(), nil)
 	m.w, m.h = 100, 40
+
 	var jobs []kiln.JobNow
+
 	for _, end := range []string{"ansi", "term"} {
 		id := "deps-go-github-com-charmbracelet-x-" + end
-		jobs = append(jobs, kiln.JobNow{Job: kiln.Job{ID: id, State: kiln.Ready}})
+		jobs = append(jobs, kiln.JobNow{ID: id, State: kiln.Ready})
 	}
 
 	next, _ := m.took(looked{now: kiln.Now{Jobs: jobs}})
+
 	text := ansi.Strip(next.(model).draw())
 	for _, want := range []string{"deps-go-githu…racelet-x-ansi ", "deps-go-githu…racelet-x-term "} {
 		if !strings.Contains(text, want) {
@@ -105,6 +111,7 @@ func TestLongTextScrolls(t *testing.T) {
 	m := newModel(t.Context(), nil)
 	m.w, m.h = 80, 24
 	next, _ := m.took(looked{now: kiln.Now{Specs: []string{"long"}}})
+
 	m = next.(model)
 	m.shown = detailed{of: m.rows[0], text: strings.Repeat("- a line\n", 60) + "- the end\n"}
 	if text := ansi.Strip(m.draw()); !strings.Contains(text, "more: space") {
@@ -130,6 +137,7 @@ func TestQuestionFits(t *testing.T) {
 	next, _ := m.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{{Job: job}}}})
 	m = next.(model)
 	m.shown = detailed{of: m.rows[0]}
+
 	next, _ = m.Update(tea.KeyPressMsg(tea.Key{Code: 'x', Text: "x"}))
 	foot := ansi.Strip(next.(model).foot())
 	if !strings.HasSuffix(foot, "x-ansi, and delete its work? y/n") || ansi.StringWidth(foot) > m.w {
@@ -141,11 +149,13 @@ func TestQuestionFits(t *testing.T) {
 func TestQuestionStaysUntilAnswered(t *testing.T) {
 	m := newModel(t.Context(), nil)
 	m.w, m.h = 100, 40
-	next, _ := m.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{{Job: kiln.Job{ID: "one", State: kiln.Ready}},
-		{Job: kiln.Job{ID: "two", State: kiln.Ready}}}}})
+	next, _ := m.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{{ID: "one", State: kiln.Ready},
+		{ID: "two", State: kiln.Ready}}}})
 	m = next.(model)
 	m.shown = detailed{of: m.rows[0]}
+
 	const question = "Close the tab of one, and delete its work? y/n"
+
 	for _, msg := range []tea.Msg{
 		tea.KeyPressMsg(tea.Key{Code: 'x', Text: "x"}),
 		tea.MouseClickMsg{X: 5, Y: headRows + 2},
@@ -170,7 +180,7 @@ func TestQuestionStaysUntilAnswered(t *testing.T) {
 func TestSelectionStays(t *testing.T) {
 	start := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	job := func(id string, s kiln.State) kiln.JobNow {
-		return kiln.JobNow{Job: kiln.Job{ID: id, State: s, Spec: true}}
+		return kiln.JobNow{ID: id, State: s, Spec: true}
 	}
 
 	event := func(what string, after time.Duration) kiln.Event {
@@ -185,6 +195,7 @@ func TestSelectionStays(t *testing.T) {
 
 	past := []kiln.Event{event(string(kiln.Landed), 0)}
 	look(kiln.Now{Jobs: []kiln.JobNow{job("first", kiln.Stuck), job("second", kiln.Working)}, Log: past})
+
 	if r, _ := m.selected(); r.name() != "first" {
 		t.Fatalf("the board starts at %q, want the first row", m.key)
 	}
@@ -197,6 +208,7 @@ func TestSelectionStays(t *testing.T) {
 
 	past = append(past, event(string(kiln.Landed), time.Minute))
 	look(kiln.Now{Jobs: []kiln.JobNow{job("second", kiln.Working)}, Log: past})
+
 	if r, _ := m.selected(); r.name() != "second" {
 		t.Errorf("after the first job left, the board selects %q, want the second", m.key)
 	}

@@ -31,6 +31,7 @@ func cleaner(dir string) (clean func() error, err error) {
 	cmd.Dir = "/"
 	cmd.Stderr = os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // what ends this one's group leaves it alone
+
 	alive, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -53,8 +54,11 @@ func inside(dir string) ([]int, error) {
 		return nil, fmt.Errorf("lsof: %w", err)
 	}
 
-	var found []int
-	var pid int
+	var (
+		found []int
+		pid   int
+	)
+
 	for line := range strings.Lines(string(out)) {
 		line = strings.TrimSuffix(line, "\n")
 		switch {
@@ -71,6 +75,7 @@ func inside(dir string) ([]int, error) {
 	}
 
 	children := map[int][]int{}
+
 	for line := range bytes.Lines(out) {
 		var pid, parent int
 		if _, err := fmt.Sscan(string(line), &pid, &parent); err != nil {
@@ -84,9 +89,11 @@ func inside(dir string) ([]int, error) {
 	}
 
 	all := map[int]bool{os.Getpid(): true}
+
 	for len(found) > 0 {
 		pid := found[0]
 		found = found[1:]
+
 		if !all[pid] {
 			all[pid] = true
 			found = append(found, children[pid]...)
@@ -94,12 +101,14 @@ func inside(dir string) ([]int, error) {
 	}
 
 	delete(all, os.Getpid())
+
 	return slices.Collect(maps.Keys(all)), nil
 }
 
 // sweep is what the process of [cleaner] does.
 func sweep(dir string) {
 	signal.Ignore(os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+
 	_, _ = io.Copy(io.Discard, os.Stdin) // until the other end closes
 
 	// One that is about to start another may do so between the look and its end, so one empty look is not enough.

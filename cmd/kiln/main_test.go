@@ -15,6 +15,7 @@ import (
 // for a session still reach it where they speak of --help.
 func TestHelpIsNeverAName(t *testing.T) {
 	nowhere := t.TempDir() // a command that runs fails here
+
 	for name, c := range commands {
 		for _, args := range [][]string{{name, "--help"}, {name, "-h"}, {name, "jig", "--help"}} {
 			if name == "" {
@@ -43,6 +44,7 @@ func TestOffComesFirst(t *testing.T) {
 	top := repository(t)
 	put(t, top+"/.kiln/monitors/tidy.md", "Tidy up.\n", 0o644)
 	sh(t, top, cleanEnv(), "git add --all; git commit --quiet -m first")
+
 	if err := run(t.Context(), top, []string{"off", "tidy"}, io.Discard); err != nil {
 		t.Error(err)
 	}
@@ -53,6 +55,7 @@ func TestOffComesFirst(t *testing.T) {
 func TestOffWhereKilnCannotWork(t *testing.T) {
 	top := repository(t)
 	sh(t, top, cleanEnv(), "git commit --quiet --allow-empty -m first; git branch -m trunk")
+
 	for command, want := range map[string]string{
 		"off": "main holds no .kiln/monitors/bugs.md",
 		"on":  "no commit there",
@@ -70,6 +73,7 @@ func TestOffWhereKilnCannotWork(t *testing.T) {
 func TestWaitSaysHowAJobEnded(t *testing.T) {
 	t.Parallel()
 	top, env := project(t, "")
+
 	const at = `"at":"2026-01-02T03:04:05Z"`
 	put(t, filepath.Join(top, ".git/kiln/log.jsonl"), `{`+at+`,"what":"started","job":"cart"}
 {`+at+`,"what":"landed","job":"cart","note":"The cart is there. It holds <b>two</b>.\n\nMore."}
@@ -80,6 +84,7 @@ func TestWaitSaysHowAJobEnded(t *testing.T) {
 `, 0o600)
 	put(t, filepath.Join(top, ".git/kiln/book.json"), `{"jobs": {"vat": {"id": "vat", "state": "ready", "read": {},
 "note": "Changes tax.go, which you want to see first.", "said": "Land it with kiln accept vat."}}}`, 0o600)
+
 	for job, want := range map[string]string{
 		"cart": "cart landed: The cart is there.\n0\n",
 		"tax":  "tax was dropped\n4\n",
@@ -92,6 +97,7 @@ func TestWaitSaysHowAJobEnded(t *testing.T) {
 	}
 
 	put(t, filepath.Join(top, ".git/kiln/next.json"), `{"jobs": {}}`, 0o600)
+
 	got := sh(t, top, env, `kiln wait vat >"$OUT/wait" &
 until [ -s "$OUT/wait" ]; do sleep 0.05; done
 echo '{`+at+`,"what":"landed","job":"vat","note":"The tax is there."}' >>.git/kiln/log.jsonl
@@ -104,6 +110,7 @@ s=0; wait $! || s=$?; cat "$OUT/wait"; echo $s`)
 
 	line, _, _ := strings.Cut(sh(t, top, env, `kiln events --json --since 999999h >"$OUT/events" &
 until [ -s "$OUT/events" ]; do sleep 0.05; done; kill $!; cat "$OUT/events"`), "\n")
+
 	var e kiln.Event
 	if err := json.Unmarshal([]byte(line), &e); err != nil || !strings.HasSuffix(e.Note, "\n\nMore.") {
 		t.Errorf("the first line of kiln events --json is %q (%v), want the whole report on cart", line, err)

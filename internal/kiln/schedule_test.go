@@ -43,6 +43,7 @@ esac
 [ ! -e '`+home+`/broken' ] || { echo no such option; exit 1; }
 exec /bin/sh -c "$2"
 `)
+
 	for _, name := range []string{"launchctl", "shell"} {
 		if err := os.Chmod(filepath.Join(home, name), 0o755); err != nil {
 			t.Fatal(err)
@@ -51,23 +52,27 @@ exec /bin/sh -c "$2"
 
 	was := launchTime
 	launchTime = 0 // since the script returns only once the tick ended
+
 	t.Cleanup(func() { launchTime = was })
 	t.Setenv("HOME", home)
 	t.Setenv("SHELL", filepath.Join(home, "shell"))
 	t.Setenv("PATH", home+string(os.PathListSeparator)+os.Getenv("PATH"))
 	put(t, home, "refuse", "")
+
 	if err := r.On(t.Context(), ""); err == nil {
 		t.Error("launchd refuses to run kiln, and kiln on does not say so")
 	}
 
 	check := func(after string, want ...string) {
 		t.Helper()
+
 		now, err := r.Now(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
 
 		var on []string
+
 		for _, m := range now.Monitors {
 			if m.On {
 				on = append(on, m.Name)
@@ -85,6 +90,7 @@ exec /bin/sh -c "$2"
 
 	left := func(after string) {
 		t.Helper()
+
 		files, err := filepath.Glob(filepath.Join(home, "Library", "LaunchAgents", "*"))
 		if err != nil || len(files) > 0 {
 			t.Errorf("after %s, launchd would still run kiln at the next login: %q, %v", after, files, err)
@@ -93,6 +99,7 @@ exec /bin/sh -c "$2"
 
 	check("a refusal")
 	left("a refusal")
+
 	if err := os.Rename(filepath.Join(home, "refuse"), filepath.Join(home, "broken")); err != nil {
 		t.Fatal(err)
 	}
@@ -103,6 +110,7 @@ exec /bin/sh -c "$2"
 
 	check("a shell that does not run kiln")
 	left("a shell that does not run kiln")
+
 	if _, err := os.Stat(loaded); err == nil {
 		t.Error("launchd still runs a shell that does not run kiln")
 	}
@@ -133,26 +141,31 @@ exec /bin/sh -c "$2"
 
 	put(t, home, "refuse", "")
 	t.Setenv("SHELL", "/bin/sh")
+
 	if err := r.On(t.Context(), "bugs"); err == nil {
 		t.Error("launchd keeps the kiln of before, and kiln on does not say so")
 	}
 
 	check("a kiln on that launchd refuses", "lint")
+
 	if files, _ := filepath.Glob(filepath.Join(home, "Library", "LaunchAgents", "*")); len(files) != 1 {
 		t.Errorf("launchd still runs kiln, but would not at the next login: %q", files)
 	}
 
 	t.Setenv("SHELL", filepath.Join(home, "shell"))
+
 	if err := r.Off(t.Context(), ""); err == nil {
 		t.Error("launchd still runs kiln, and kiln off does not say so")
 	}
 
 	left("a kiln off that launchd refuses")
+
 	if err := errors.Join(os.Remove(filepath.Join(home, "refuse")), r.Off(t.Context(), "")); err != nil {
 		t.Fatal(err)
 	}
 
 	failed := make(chan error, 2)
+
 	for _, name := range []string{"bugs", "lint"} {
 		go func() { failed <- r.On(t.Context(), name) }()
 	}
@@ -164,6 +177,7 @@ exec /bin/sh -c "$2"
 	check("two kiln on at once", "bugs", "lint")
 
 	put(t, r.dir, "book.json", "{")
+
 	if err := r.Off(t.Context(), ""); err == nil {
 		t.Error("kiln off does not say that it cannot read the book")
 	}

@@ -26,12 +26,14 @@ type clone struct {
 // mise on its PATH, and neither mise's shims nor any tool that mise pins.
 func TestFreshCloneChecksItsCommits(t *testing.T) {
 	t.Parallel()
+
 	c := newClone(t)
 	if said, err := c.gate(t); err != nil {
 		t.Errorf("a check fails: %v\n%s", err, said)
 	}
 
 	c.put(t, "plugin/workflows/new.js", workflow("log(args);"))
+
 	if said, err := c.commit(t); err != nil || !strings.Contains(said, "[types]") {
 		t.Errorf("the commit gives %v, want it to pass its checks:\n%s", err, said)
 	}
@@ -58,6 +60,7 @@ func TestMisspelledOptionIsRefused(t *testing.T) {
 // TestNothingComesFromNpm checks that no pinned tool comes from npm, and that no file asks for a package of npm's.
 func TestNothingComesFromNpm(t *testing.T) {
 	t.Parallel()
+
 	for _, file := range []string{"mise.toml", "mise.lock"} {
 		text, err := files.All.ReadFile(file)
 		if err != nil {
@@ -80,7 +83,9 @@ func TestNothingComesFromNpm(t *testing.T) {
 // staged part needs a fix, the commit changes nothing and names the file.
 func TestPartOfAFileIsCommittedAsItIs(t *testing.T) {
 	t.Parallel()
+
 	long := workflow("log([" + strings.Repeat("\"word\", ", 24) + "]);\n\nlog(args);\n\nlog(args);")
+
 	tidy := "package kiln\n\nfunc Alpha() int {\n\treturn 1\n}\n\nfunc Gamma() int {\n\treturn 3\n}\n"
 	zeta := "func Zeta() int {\n\treturn 26\n}\n\n"
 	for _, test := range []struct{ name, file, staged, old, unstaged, says string }{
@@ -97,8 +102,10 @@ func TestPartOfAFileIsCommittedAsItIs(t *testing.T) {
 			c := newClone(t)
 			c.put(t, test.file, test.staged)
 			c.run(t, "git", "add", "--all")
+
 			text := strings.Replace(test.staged, test.old, test.unstaged, 1)
 			c.put(t, test.file, text)
+
 			staged := c.run(t, "git", "write-tree")
 			said, err := c.try(t, "git", "commit", "-m", "feat: change a part")
 			if refused := err != nil; refused != (test.says != "") || !strings.Contains(said, test.says) {
@@ -146,12 +153,14 @@ func TestSeen(*testing.T) {
 	}
 
 	session.run(t, "mise", "run", "--locked", "test")
+
 	passed := regexp.MustCompile(`ok .*/seen\s+\(cached\)`)
 	if said, err := c.commit(t); err != nil || !passed.MatchString(said) {
 		t.Errorf("the commit gives %v, want it to pass without running the test again:\n%s", err, said)
 	}
 
 	c.run(t, "git", "worktree", "add", "--quiet", "--detach", ".kiln/work/.gate")
+
 	c.dir = filepath.Join(c.dir, ".kiln/work/.gate")
 	if said, err := c.gate(t); err != nil || !passed.MatchString(said) {
 		t.Errorf("the gate gives %v, want it to pass without running the test again:\n%s", err, said)
@@ -161,6 +170,7 @@ func TestSeen(*testing.T) {
 // TestPluginShipsOnlyWorkflows checks that no project gets a file that only the checks of this repository need.
 func TestPluginShipsOnlyWorkflows(t *testing.T) {
 	t.Parallel()
+
 	files, err := fs.ReadDir(plugin.Files, "workflows")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("the plugin holds %d workflows (%v)", len(files), err)
@@ -193,6 +203,7 @@ func TestStyleIsRepairedOnCommit(t *testing.T) {
 	c.put(t, "plugin/agents/fixer.md", "not staged\n")
 	c.put(t, "later/later.go", "package later\n")
 	c.run(t, "git", "add", "--intent-to-add", "later")
+
 	if said, err := c.try(t, "git", "commit", "-m", "feat: add a workflow"); err != nil {
 		t.Fatalf("the commit fails: %v\n%s", err, said)
 	}
@@ -213,6 +224,7 @@ func TestStyleIsRepairedOnCommit(t *testing.T) {
 func TestTagWaitsForItsJourneys(t *testing.T) {
 	t.Parallel()
 	c := newClone(t)
+
 	real := `run = "go run ./internal/journeys"`
 	tasks := c.read(t, "mise.toml")
 	if !strings.Contains(tasks, real) {
@@ -225,6 +237,7 @@ func TestTagWaitsForItsJourneys(t *testing.T) {
 	c.run(t, "git", "tag", "--no-sign", "-m", "a release", "v0.2.0")
 	c.run(t, "git", "tag", "--no-sign", "-m", "no release", "notes")
 	c.run(t, "git", "push", "origin", "main", "notes")
+
 	if said, err := c.try(t, "git", "push", "origin", "v0.2.0"); err == nil || !strings.Contains(said, "a bug lands") {
 		t.Errorf("the push gives %v, want it to stop and name the journey:\n%s", err, said)
 	}
@@ -233,6 +246,7 @@ func TestTagWaitsForItsJourneys(t *testing.T) {
 // TestUntidyFilesAreRefused checks that the gate refuses files that a commit would have repaired, and repairs none.
 func TestUntidyFilesAreRefused(t *testing.T) {
 	t.Parallel()
+
 	for name, text := range map[string]string{
 		"plugin/workflows/design.js":          strings.ReplaceAll(workflow("log(args);"), " = ", "  =   "),
 		"tidy.go":                             "package checks\n\nvar  untidy = 1\n",
@@ -257,7 +271,9 @@ func TestUnusedVariableIsRefused(t *testing.T) {
 func TestWhatTheSandboxLacksIsRefused(t *testing.T) {
 	t.Parallel()
 	c := newClone(t)
+
 	var words []string
+
 	for name, body := range map[string]string{
 		"fetch":  "fetch(\"x\");",
 		"global": "globalThis.fetch(\"x\");",
@@ -274,6 +290,7 @@ func TestWhatTheSandboxLacksIsRefused(t *testing.T) {
 	c.run(t, "git", "add", "--all")
 	c.run(t, "mise", "run", "--locked", "plugin")
 	c.run(t, "git", "add", "--all")
+
 	types, _ := c.try(t, "mise", "run", "--locked", "types")
 	lint, _ := c.try(t, "mise", "run", "--locked", "lint")
 	if !holds(types+lint, words) {
@@ -284,12 +301,14 @@ func TestWhatTheSandboxLacksIsRefused(t *testing.T) {
 func (c clone) commit(t *testing.T) (said string, err error) {
 	t.Helper()
 	c.run(t, "git", "add", "--all")
+
 	return c.try(t, "git", "commit", "-m", "feat: change something")
 }
 
 // gate runs the gate of this repository's kiln.json.
 func (c clone) gate(t *testing.T) (said string, err error) {
 	t.Helper()
+
 	text, err := files.All.ReadFile(".kiln/kiln.json")
 	if err != nil {
 		t.Fatal(err)
@@ -307,6 +326,7 @@ func (c clone) gate(t *testing.T) (said string, err error) {
 func (c clone) gateRefuses(t *testing.T, words ...string) {
 	t.Helper()
 	c.run(t, "git", "add", "--all")
+
 	said, err := c.gate(t)
 	if err == nil || !holds(said, words) {
 		t.Errorf("the gate gives %v, want it to refuse with %q:\n%s", err, words, said)
@@ -319,6 +339,7 @@ func (c clone) gateRefuses(t *testing.T, words ...string) {
 
 func (c clone) put(t *testing.T, name, text string) {
 	t.Helper()
+
 	path := filepath.Join(c.dir, name)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
@@ -331,6 +352,7 @@ func (c clone) put(t *testing.T, name, text string) {
 
 func (c clone) read(t *testing.T, name string) string {
 	t.Helper()
+
 	text, err := os.ReadFile(filepath.Join(c.dir, name))
 	if err != nil {
 		t.Fatal(err)
@@ -343,6 +365,7 @@ func (c clone) read(t *testing.T, name string) string {
 func (c clone) refuses(t *testing.T, body string, words ...string) {
 	t.Helper()
 	c.put(t, "plugin/workflows/new.js", workflow(body))
+
 	if said, err := c.commit(t); err == nil || !holds(said, words) {
 		t.Errorf("the commit gives %v, want it refused with %q:\n%s", err, words, said)
 	}
@@ -352,6 +375,7 @@ func (c clone) refuses(t *testing.T, body string, words ...string) {
 
 func (c clone) run(t *testing.T, name string, args ...string) string {
 	t.Helper()
+
 	said, err := c.try(t, name, args...)
 	if err != nil {
 		t.Fatalf("%s %q: %v\n%s", name, args, err, said)
@@ -366,6 +390,7 @@ func (c clone) try(t *testing.T, name string, args ...string) (said string, err 
 	cmd := exec.CommandContext(t.Context(), "/usr/bin/env", append([]string{name}, args...)...)
 	cmd.Dir, cmd.Env = c.dir, c.env
 	text, err := cmd.CombinedOutput()
+
 	return string(text), err
 }
 
@@ -375,6 +400,7 @@ func holds(text string, words []string) bool {
 
 func newClone(t *testing.T) clone {
 	t.Helper()
+
 	c := clone{dir: t.TempDir()}
 	for _, name := range []string{"plugin", ".claude/skills/kiln"} {
 		dir, err := fs.Sub(files.All, name)
@@ -421,6 +447,7 @@ func newClone(t *testing.T) clone {
 	c.run(t, "git", "add", "--all")
 	c.run(t, "git", "commit", "--quiet", "-m", "chore: start")
 	c.run(t, "mise", "run", "--locked", "hooks")
+
 	return c
 }
 

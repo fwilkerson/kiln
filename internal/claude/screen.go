@@ -72,6 +72,7 @@ func (f field) took(words string, was field) bool {
 	}
 
 	first, _, _ := strings.Cut(strings.TrimSpace(bare(words)), "\n\n")
+
 	return strings.Contains(squeezed(f.text), squeezed(first))
 }
 

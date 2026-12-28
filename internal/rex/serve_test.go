@@ -26,6 +26,7 @@ const sizes = "SIZES"
 // tab stays as it is, and none gets smaller than Rex opens it.
 func TestATabGetsTheRoomThereIs(t *testing.T) {
 	playRex(t, "", "")
+
 	server := NewServer()
 	for _, c := range []struct {
 		block         string
@@ -89,11 +90,13 @@ func TestOnlyAClosedTabIsLeftOut(t *testing.T) {
 		}
 
 		playRex(t, "", method+" session:2 not_found")
+
 		if got, err := blocks(t, NewServer()); err != nil || !slices.Equal(got, want) {
 			t.Errorf("where %s finds nothing, kiln sees the tabs %q (%v), want %q", method, got, err, want)
 		}
 
 		playRex(t, "", method+" session:2 conflict")
+
 		if got, err := blocks(t, NewServer()); err == nil || !strings.Contains(err.Error(), "code=conflict") {
 			t.Errorf("where Rex refuses %s, kiln sees the tabs %q (%v), want Rex's error", method, got, err)
 		}
@@ -103,6 +106,7 @@ func TestOnlyAClosedTabIsLeftOut(t *testing.T) {
 	for _, refused := range []string{"session.list_blocks session:2 conflict", "format session:2 conflict",
 		"blob_read session:2 conflict", "blob_read session:2 not_found"} {
 		playRex(t, "", refused)
+
 		if _, err := NewServer().Screen(t.Context(), "block:2"); err == nil || errors.Is(err, ErrGone) {
 			t.Errorf("with %q, the screen of an open tab fails with %v, want another error", refused, err)
 		}
@@ -113,6 +117,7 @@ func TestOnlyAClosedTabIsLeftOut(t *testing.T) {
 func TestTabsOfEverySession(t *testing.T) {
 	for _, from := range []string{"block:1", ""} { // in a tab of the first session, or in none, as from launchd
 		playRex(t, from, "")
+
 		server := NewServer()
 		if got, err := blocks(t, server); err != nil || !slices.Equal(got, []string{"block:1", "block:2"}) {
 			t.Errorf("from the tab %q, kiln sees the tabs %q (%v), want one in each session", from, got, err)
@@ -131,7 +136,9 @@ func TestTabsOfEverySession(t *testing.T) {
 
 func blocks(t *testing.T, server *Server) ([]string, error) {
 	t.Helper()
+
 	programs, err := server.All(t.Context())
+
 	var ids []string
 	for _, p := range programs {
 		ids = append(ids, p.Block)
@@ -149,12 +156,16 @@ func fromLua(v lua.LValue) any {
 		return v.String()
 	case table.Len() > 0:
 		var list []any
+
 		table.ForEach(func(_, item lua.LValue) { list = append(list, fromLua(item)) })
+
 		return list
 	}
 
 	object := map[string]any{}
+
 	table.ForEach(func(key, item lua.LValue) { object[key.String()] = fromLua(item) })
+
 	return object
 }
 
@@ -174,6 +185,7 @@ func play(script string) error {
 	answer := func(method string, args map[string]any) (string, string) {
 		id, _ := args["session_id"].(string)
 		n := strings.TrimPrefix(id, "session:")
+
 		if of, ok := args["method"].(string); ok {
 			method = of // that of the block
 		}
@@ -200,6 +212,7 @@ func play(script string) error {
 			return string(sizeOf(n)), ""
 		case method == "resize":
 			to, _ := args["args"].(map[string]any)
+
 			size := fmt.Sprintf(`{"columns":%s,"rows":%s}`, to["columns"], to["rows"])
 			if err := os.WriteFile(os.Getenv(sizes)+n, []byte(size), 0o600); err != nil {
 				return "", err.Error()
@@ -210,7 +223,9 @@ func play(script string) error {
 			return `{"content":"the screen of ","id":"rest"}`, ""
 		case method == "blob_read":
 			var size struct{ Columns, Rows int }
+
 			_ = json.Unmarshal(sizeOf(n), &size)
+
 			return fmt.Sprintf(`{"data":"block:%s in %dx%d","eof":"true"}`, n, size.Columns, size.Rows), ""
 		}
 
@@ -219,6 +234,7 @@ func play(script string) error {
 
 	l := lua.NewState()
 	defer l.Close()
+
 	rex, encoder := l.NewTable(), l.NewTable()
 	l.SetGlobal("rex", rex)
 	rex.RawSetString("json", encoder)
@@ -229,6 +245,7 @@ func play(script string) error {
 		}
 
 		l.Push(lua.LString(text))
+
 		return 1
 	}))
 
@@ -238,6 +255,7 @@ func play(script string) error {
 		if refused != "" {
 			l.Push(lua.LNil)
 			l.Push(lua.LString(refused))
+
 			return 2
 		}
 
@@ -247,6 +265,7 @@ func play(script string) error {
 		}
 
 		l.Push(toLua(l, got))
+
 		return 1
 	}))
 
@@ -256,6 +275,7 @@ func play(script string) error {
 // playRex has rex run a script as Rex does, for a kiln in the tab from.
 func playRex(t *testing.T, from, refused string) {
 	t.Helper()
+
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -275,6 +295,7 @@ func playRex(t *testing.T, from, refused string) {
 
 func toLua(l *lua.LState, v any) lua.LValue {
 	table := l.NewTable()
+
 	switch v := v.(type) {
 	case []any:
 		for _, item := range v {

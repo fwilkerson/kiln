@@ -20,9 +20,11 @@ func TestALandingNeedsNoSession(t *testing.T) {
 	r, id := repoWithJob(t)
 	rextest.Fake(t, "")
 	t.Setenv("KILN_BLOCK", "block:7")
+
 	err := r.update(t.Context(), func(b *book) error {
 		j := b.Jobs[id]
 		j.Starts, j.Lands, j.Accepted = true, "its commit", "its change"
+
 		return nil
 	})
 	if err != nil {
@@ -44,6 +46,7 @@ func TestHook(t *testing.T) {
 	t.Parallel()
 	r, id := shop(t, Config{Gate: []string{"true"}}, "")
 	commit(t, r.Tree(id), fixed)
+
 	stops := claudetest.Stops("")
 	server := stops.In("mine").Running("b1", "npm run dev")
 	for _, c := range []struct {
@@ -81,6 +84,7 @@ func TestHook(t *testing.T) {
 // same tab. The board still shows both.
 func TestHookLeavesTheReportToTheSession(t *testing.T) {
 	t.Parallel()
+
 	r, id := shop(t, Config{Gate: []string{"true"}}, "")
 	if err := r.update(t.Context(), func(b *book) error { b.Jobs[id].Spec = true; return nil }); err != nil {
 		t.Fatal(err)
@@ -88,7 +92,9 @@ func TestHookLeavesTheReportToTheSession(t *testing.T) {
 
 	commit(t, r.Tree(id), fixed)
 	commit(t, r.Tree(id), map[string]string{".claude/settings.json": "{}\n"})
+
 	var out bytes.Buffer
+
 	event := claudetest.Stops(said).String()
 	if err := r.Hook(t.Context(), id, strings.NewReader(event), &out); err != nil {
 		t.Fatal(err)
@@ -113,6 +119,7 @@ func TestHookLeavesTheReportToTheSession(t *testing.T) {
 	}
 
 	put(t, r.Top, "page.go", "package mine\n")
+
 	err = r.Accept(t.Context(), j)
 	if err == nil || !strings.Contains(err.Error(), "page.go") || strings.Contains(err.Error(), said) {
 		t.Errorf("the accept fails with %v, want only that page.go is in the way", err)
@@ -126,6 +133,7 @@ func TestHookNamesTheTab(t *testing.T) {
 	env := filepath.Join(t.TempDir(), "env")
 	t.Setenv(claude.EnvFile, env)
 	t.Setenv("KILN_BLOCK", "block:7")
+
 	event := strings.NewReader(claudetest.Starts(claudetest.New).In("mine").String())
 	if err := r.Hook(t.Context(), id, event, new(bytes.Buffer)); err != nil {
 		t.Fatal(err)
@@ -140,7 +148,9 @@ func TestHookNamesTheTab(t *testing.T) {
 // spends one that would miss its work. Any other skill, and a review that it does not owe, start at once.
 func TestHookRefusesAnEarlyReview(t *testing.T) {
 	t.Parallel()
+
 	settings := Config{Gate: []string{"true"}, Review: "/code-review medium"}
+
 	fix := func(t *testing.T, tree string) { commit(t, tree, fixed) }
 	for _, c := range []struct {
 		name, keys, skill string
@@ -164,7 +174,9 @@ func TestHookRefusesAnEarlyReview(t *testing.T) {
 			t.Parallel()
 			r, id := shop(t, settings, c.keys)
 			c.work(t, r.Tree(id))
+
 			var out bytes.Buffer
+
 			event := claudetest.Tries(c.skill).String()
 			if err := r.Hook(t.Context(), id, strings.NewReader(event), &out); err != nil {
 				t.Fatal(err)
@@ -188,8 +200,10 @@ func TestHookRefusesAnEarlyReview(t *testing.T) {
 // agent that ended, also where the session has yet to hear so.
 func TestHookWaitsUntilTheSessionHears(t *testing.T) {
 	t.Parallel()
+
 	stop, skill := claudetest.Stops(""), claudetest.Uses("code-review")
 	review := claudetest.LaunchesSkill("code-review", "a1")
+
 	agent, more, flow := claudetest.Launches("a2"), claudetest.Resumes("a2"), claudetest.LaunchesFlow("w3")
 	ended := claudetest.Hears
 	for _, c := range []struct {
@@ -218,9 +232,11 @@ func TestHookWaitsUntilTheSessionHears(t *testing.T) {
 			t.Parallel()
 			r, id := shop(t, Config{Gate: []string{"true"}, Review: "/code-review"}, "")
 			commit(t, r.Tree(id), fixed)
+
 			var out bytes.Buffer
 			for _, event := range c.events {
 				out.Reset()
+
 				in := strings.NewReader(event.String())
 				if err := r.Hook(t.Context(), id, in, &out); err != nil {
 					t.Fatal(err)

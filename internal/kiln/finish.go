@@ -73,6 +73,7 @@ func (r *Repo) built(ctx context.Context, j *Job, work string) (bool, error) {
 
 	files, err := gitList(ctx, r.Top, changes(from, work, "--name-only", "--no-renames"))
 	says := func(file string) bool { return under(file, specs) || under(file, reports) }
+
 	return slices.ContainsFunc(files, func(file string) bool { return !says(file) }), err
 }
 
@@ -111,6 +112,7 @@ func (r *Repo) decide(ctx context.Context, id string, v verdict, at string, prom
 		}
 
 		tell = b.decided(j, v, at, prompts, lands, c.Rounds)
+
 		return nil
 	})
 
@@ -307,6 +309,7 @@ func (r *Repo) without(ctx context.Context, tree, file, why string) error {
 	if _, err = git(ctx, tree, "commit", "--quiet", "--no-verify", "-m", why); err != nil {
 		_, back := git(context.WithoutCancel(ctx), tree,
 			"--literal-pathspecs", "checkout", "--quiet", "HEAD", "--", file)
+
 		return errors.Join(err, back)
 	}
 

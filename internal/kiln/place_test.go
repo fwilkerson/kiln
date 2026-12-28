@@ -19,6 +19,7 @@ func TestNothingIsLeftInRex(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			r, id := repoWithJob(t)
 			log := rextest.Fake(t, `[ "$1" != clear ] || printf `+c.gone)
+
 			err := r.update(t.Context(), func(b *book) error {
 				b.Jobs[id].Block, b.Place = "block:1", c.made
 				return nil
@@ -86,9 +87,11 @@ session*) exit 3 ;;
 new*) echo '{"session_id":"session:new","initial_windows":[{"block_ids":["block:new"]}]}' ;;
 run*) echo '{"block_ids":["block:new"]}' ;;
 esac`)
+
 			err := r.update(t.Context(), func(b *book) error {
 				b.Jobs[other].Block, b.Place = "block:job", c.made
 				b.Jobs["one"] = &Job{ID: "one", State: Working}
+
 				return nil
 			})
 			if err != nil {

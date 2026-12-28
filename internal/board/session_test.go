@@ -37,11 +37,12 @@ func TestKeysReachASession(t *testing.T) {
 	}
 
 	job := func(live rex.Status) kiln.Now {
-		return kiln.Now{Jobs: []kiln.JobNow{{Job: kiln.Job{ID: "a", State: kiln.Working, Block: "block:2"}, Open: true,
+		return kiln.Now{Jobs: []kiln.JobNow{{ID: "a", State: kiln.Working, Block: "block:2", Open: true,
 			Live: live}}}
 	}
 
 	left, right := tea.Key{Code: tea.KeyLeft}, tea.Key{Code: tea.KeyRight}
+
 	letter := func(r rune) tea.Key { return tea.Key{Code: r, Text: string(r)} }
 	enter := tea.Key{Code: tea.KeyEnter}
 	for _, c := range []struct {
@@ -62,8 +63,10 @@ func TestKeysReachASession(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var calls []string
+
 			m := newModel(t.Context(), heard{calls: &calls})
 			m.w, m.h = 100, 40
+
 			next, _ := m.took(looked{now: c.now})
 			m = next.(model)
 			for _, k := range c.keys {
@@ -72,6 +75,7 @@ func TestKeysReachASession(t *testing.T) {
 				next, _ = m.Update(read()) // a key answers what the text shows
 				m = next.(model)
 				m.asked = time.Time{} // as if it had been there for a while
+
 				next, do := m.Update(tea.KeyPressMsg(k))
 				m = next.(model)
 				if do != nil && m.to == nil {
@@ -97,14 +101,15 @@ func TestSessionsStandWithTheJobs(t *testing.T) {
 	m := newModel(t.Context(), nil)
 	m.w, m.h = 100, 40
 	next, _ := m.took(looked{now: kiln.Now{
-		Jobs: []kiln.JobNow{{Job: kiln.Job{ID: "job-asks", State: kiln.Asks}}, {Job: kiln.Job{ID: "job-works",
-			State: kiln.Working}, Open: true}},
+		Jobs: []kiln.JobNow{{ID: "job-asks", State: kiln.Asks}, {ID: "job-works",
+			State: kiln.Working, Open: true}},
 		Tabs: []kiln.TabNow{{Block: "block:1", Name: "tab-asks", Live: rex.Status{State: rex.Blocked}},
 			{Block: "block:2", Name: "tab-works", Live: rex.Status{State: rex.Working}}},
 	}})
 	m = next.(model)
 	text := ansi.Strip(m.draw())
 	at := -1
+
 	for _, want := range []string{waiting, "job-asks", "tab-asks", working, "job-works", "tab-works"} {
 		i := strings.Index(text, want)
 		if i <= at {
@@ -123,12 +128,14 @@ func TestSessionsStandWithTheJobs(t *testing.T) {
 // instead. A key may have led elsewhere since the board read the screen, so m works again after one.
 func TestTheSubmitStepTakesNoWords(t *testing.T) {
 	var calls []string
+
 	m := newModel(t.Context(), heard{calls: &calls, screen: claudetest.SubmitStep})
 	m.w, m.h = 80, 40
 	next, _ := m.took(looked{now: kiln.Now{Tabs: []kiln.TabNow{{Block: "block:1",
 		Live: rex.Status{State: rex.Blocked, Kind: rex.Question}}}}})
 	next, _ = next.Update(detailed{of: next.(model).rows[0],
 		text: claudetest.SubmitStep + "\n\n" + claudetest.Name("bugs-gone")})
+
 	m = next.(model)
 	if foot := ansi.Strip(m.foot()); strings.Contains(foot, "m words") || !strings.Contains(foot, "1 submit") ||
 		!strings.Contains(foot, "q quit") {
@@ -154,6 +161,7 @@ func TestTheSubmitStepTakesNoWords(t *testing.T) {
 	next, _ = next.Update(old)
 	m = next.(model)
 	m.asked = time.Time{} // as if the question had been there for a while
+
 	next, _ = m.Update(tea.KeyPressMsg{Code: 'm', Text: "m"})
 	if why := next.(model).refuses(); why != "" {
 		t.Errorf("right after ← went back to a part, the board takes no words: %s", why)
@@ -168,12 +176,14 @@ func TestTheSubmitStepTakesNoWords(t *testing.T) {
 // failed.
 func TestWordsBehindAFailedKey(t *testing.T) {
 	var calls []string
+
 	m := newModel(t.Context(), heard{calls: &calls, fails: errors.New("no longer asked")})
 	next, _ := m.took(looked{now: kiln.Now{Tabs: []kiln.TabNow{{Block: "block:1",
 		Live: rex.Status{State: rex.Blocked, Kind: rex.Question}}}}})
 	next, _ = next.Update(detailed{of: next.(model).rows[0]})
 	m = next.(model)
 	m.asked = time.Time{} // as if it had been there for a while
+
 	next, do := m.Update(tea.KeyPressMsg{Code: '1', Text: "1"})
 	for _, k := range []tea.Key{{Code: 'm', Text: "m"}, {Code: 'x', Text: "x"}, {Code: tea.KeyEnter}} {
 		next, _ = next.Update(tea.KeyPressMsg(k))
@@ -190,6 +200,7 @@ func TestWordsBehindAFailedKey(t *testing.T) {
 // question is not shown yet.
 func TestWordsFollowTheKeyBeforeThem(t *testing.T) {
 	t.Parallel()
+
 	for _, c := range []struct {
 		fails error
 		want  []string
@@ -205,6 +216,7 @@ func TestWordsFollowTheKeyBeforeThem(t *testing.T) {
 		d := newDesk(t, tab("alpha"), tab("beta"))
 		d.repo = heard{calls: d.calls, fails: c.fails}
 		d.read()
+
 		d.asked = time.Time{} // as if the question had been there for a while
 		for _, k := range []tea.Key{{Text: "1"}, {Text: "3"}, {Text: "m"}, {Text: "x"}, {Code: tea.KeyEnter}, {Text: "j"},
 			{Text: "m"}, {Text: "y"}, {Code: tea.KeyEnter}} {
@@ -237,6 +249,7 @@ func TestWordsFollowTheKeyBeforeThem(t *testing.T) {
 
 		d.press("k")
 		d.press("m")
+
 		if d.input.Value() != c.input {
 			t.Errorf("where Press fails with %v, m brings back %q, want %q", c.fails, d.input.Value(), c.input)
 		}
@@ -256,6 +269,7 @@ func (h heard) Press(_ context.Context, session, key string, asked rex.Status, _
 	}
 
 	*h.calls = append(*h.calls, "press "+session+" "+key)
+
 	return h.fails
 }
 
@@ -265,6 +279,7 @@ func (h heard) Reply(_ context.Context, session, words string, _ rex.Status, saw
 	}
 
 	*h.calls = append(*h.calls, "say "+session+" "+words)
+
 	return h.deaf
 }
 

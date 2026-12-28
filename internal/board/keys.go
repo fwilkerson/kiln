@@ -66,7 +66,9 @@ func (m model) enter() (tea.Model, tea.Cmd) {
 // hints are the keys that do something with a row, for the foot of the board.
 func (m model) hints(r row) [][2]string {
 	var keys [][2]string
+
 	add := func(key, what string) { keys = append(keys, [2]string{key, what}) }
+
 	switch kind, goes := r.asks(), "go to its tab"; {
 	case r.ready(): // all fits into 80 columns
 		if m.sheet != reportSheet {
@@ -75,6 +77,7 @@ func (m model) hints(r row) [][2]string {
 		}
 
 		add("a", "accept")
+
 		for _, p := range r.sheets() {
 			if p.is != m.sheet {
 				add(p.key, p.name)
@@ -106,6 +109,7 @@ func (m model) hints(r row) [][2]string {
 			add("1-9", "answer")
 			add("← →", "parts")
 			add("c", "confirm")
+
 			words = "words"
 		case kind != "":
 			add("1-9", "answer")
@@ -122,6 +126,7 @@ func (m model) hints(r row) [][2]string {
 		}
 
 		add("⏎", goes)
+
 		if r.job == nil {
 			break
 		}
@@ -133,6 +138,7 @@ func (m model) hints(r row) [][2]string {
 		}
 
 		add("r", "look now")
+
 		if r.monitor.On {
 			add("o", "turn off")
 		} else {
@@ -158,6 +164,7 @@ func (m model) lastStep(r row) bool { return m.submits && m.stands() && r.asks()
 // else its first that waits.
 func (m model) leads(r row) *kiln.JobNow {
 	found := r.job
+
 	for i := range m.now.Jobs {
 		j := &m.now.Jobs[i]
 		switch {
@@ -179,6 +186,7 @@ func (m model) leads(r row) *kiln.JobNow {
 // leaf scrolls the text by as much as is on the screen.
 func (m model) leaf(key string) model {
 	_, _, room := m.scrolled()
+
 	by := max(1, room)
 	if key == "pgup" || key == "b" {
 		by = -by
@@ -208,6 +216,7 @@ func (m model) paging(key string) (next model, ok bool) {
 // press takes a key. One that was meant for a row which just left goes to no other row, and does nothing.
 func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
+
 	if m.to == nil && !m.find.typing && m.bad {
 		m.line, m.bad = "", false // the person had the time to read what went wrong
 	}
@@ -324,6 +333,7 @@ func (m model) pressJob(key string, r row) (tea.Model, tea.Cmd) {
 	}
 
 	j := seen.of.job
+
 	switch key {
 	case "a":
 		return m.act("accepted "+j.ID, func() error { return m.repo.Accept(m.ctx, j.Job) })
@@ -341,6 +351,7 @@ func (m model) pressMonitor(key string, w *kiln.MonitorNow) (tea.Model, tea.Cmd)
 	switch key {
 	case "r":
 		m.line, m.bad = w.Name+" looks …", false
+
 		return m, func() tea.Msg {
 			found, err := m.repo.Run(m.ctx, w.Name)
 			return did{what: fmt.Sprintf("%s: %s %s", w.Name, found.What, found.Note), err: err}
@@ -371,7 +382,8 @@ func (m model) pressSession(key string, r row) (tea.Model, tea.Cmd) {
 	// The session's screen shows what the key did. The foot goes on naming the keys, since more parts may follow.
 	m.line = ""
 	id, _ := r.session()
-	return m.send(sending{draft: draft{to: r}, do: func() did {
+
+	return m.send(sending{to: r, do: func() did {
 		return did{err: m.repo.Press(m.ctx, id, answer, seen.of.live(), seen.text)}
 	}})
 }
@@ -400,6 +412,7 @@ func (m model) refuses() string {
 	}
 
 	_, why := m.saw(tells, r)
+
 	return why
 }
 
@@ -419,6 +432,7 @@ func (m model) type_(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil // the board says why above the line
 	case enter:
 		r := m.rows[slices.IndexFunc(m.rows, func(r row) bool { return r.key == to.key })]
+
 		id, name := r.session()
 		what := "told " + name
 		if r.asks() != "" {
@@ -427,13 +441,16 @@ func (m model) type_(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 		seen, _ := m.saw(tells, r) // refuses asked it whether they may go
 		m.to, m.line, m.bad = nil, "…", false
-		return m.send(sending{draft: draft{to: r, words: words}, do: func() did {
+
+		return m.send(sending{to: r, words: words, do: func() did {
 			return did{what: what, err: m.repo.Reply(m.ctx, id, words, seen.of.live(), seen.text)}
 		}})
 	}
 
 	var cmd tea.Cmd
+
 	m.input, cmd = m.input.Update(msg)
+
 	return m, cmd
 }
 
@@ -445,6 +462,7 @@ func (m model) write(r row) (tea.Model, tea.Cmd) {
 	m.drafts = maps.Clone(m.drafts)
 	delete(m.drafts, r.key)
 	m = m.listed()
+
 	focus := m.input.Focus()
 	m = m.roomy()
 	if m.key != r.key && slices.ContainsFunc(m.rows, func(is row) bool { return is.key == r.key }) {
@@ -452,5 +470,6 @@ func (m model) write(r row) (tea.Model, tea.Cmd) {
 	}
 
 	m, read := m.refresh()
+
 	return m, tea.Batch(focus, read)
 }

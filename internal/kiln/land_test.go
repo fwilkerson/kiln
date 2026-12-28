@@ -20,6 +20,7 @@ func TestLandingGoesOnAfterAKill(t *testing.T) {
 		"echo $! >'%[1]s.new'; mv '%[1]s.new' '%[1]s'; while echo; do sleep 0.01; done", first)
 	r, job := shop(t, Config{Gate: []string{gate}}, "")
 	commit(t, r.Tree(job), fixed)
+
 	work, err := git(t.Context(), r.Tree(job), "rev-parse", "HEAD")
 	if err != nil {
 		t.Fatal(err)
@@ -42,11 +43,13 @@ func TestLandingGoesOnAfterAKill(t *testing.T) {
 	}
 
 	until(t, "the gate runs", func() bool { _, err := os.Stat(first); return err == nil })
+
 	if err := killed.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
 
 	_ = killed.Wait()
+
 	if err := r.Settle(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -133,6 +136,7 @@ func TestLandsWhatIsNew(t *testing.T) {
 		{"a merge that resolved a conflict", func(t *testing.T, r *Repo, tree string) {
 			commit(t, r.Top, map[string]string{"a.go": "a of main\n"})
 			commit(t, tree, map[string]string{"a.go": "a of the session\n"})
+
 			if _, err := git(t.Context(), tree, "merge", "main"); err == nil {
 				t.Fatal("the merge met no conflict")
 			}
@@ -148,11 +152,13 @@ func TestLandsWhatIsNew(t *testing.T) {
 			run(t, tree, "reset", "--quiet", "--hard", "main")
 			commit(t, r.Top, map[string]string{"other.go": "other\n"})
 			commit(t, tree, map[string]string{"a.go": "a\n", "b.go": "b\n", "bugs/gone.md": ""})
+
 			if tell, j := finish(t, r, job, false); j.State != Landed {
 				t.Fatalf("the job is %s (%s), and its session is told %q", j.State, j.Note, tell)
 			}
 
 			c.more(t, r, tree)
+
 			before, err := r.tip(t.Context())
 			if err != nil {
 				t.Fatal(err)
@@ -202,12 +208,14 @@ func TestLandsWhatWasTakenBack(t *testing.T) {
 	run(t, tree, "reset", "--quiet", "--hard", "main")
 	commit(t, tree, fixed)
 	commit(t, tree, map[string]string{"extra.go": "package shop\n"})
+
 	if _, j := finish(t, r, job, false); j.State != Landed {
 		t.Fatalf("the job is %s: %s", j.State, j.Note)
 	}
 
 	run(t, tree, "reset", "--quiet", "--hard", "HEAD^")
 	finish(t, r, job, false)
+
 	if _, err := r.show(t.Context(), "extra.go"); err == nil {
 		t.Error("main still holds what the session took back")
 	}
@@ -226,8 +234,10 @@ func TestTheGateKeepsWhatHolds(t *testing.T) {
 		"find . -name cache -o -name same.go ! -newer cache >>'" + seen + "'"}}, "")
 	put(t, r.Top, ".git/info/exclude", "cache\n")
 	commit(t, r.Top, map[string]string{"same.go": "same\n"})
+
 	const other = "bugs-other"
 	run(t, r.Top, "worktree", "add", "--quiet", "-b", "kiln/"+other, r.Tree(other), trunk)
+
 	err := r.update(t.Context(), func(b *book) error {
 		b.Jobs[other] = &Job{ID: other, From: "bugs", Item: "bugs/other.md", State: Working}
 		return nil
@@ -238,6 +248,7 @@ func TestTheGateKeepsWhatHolds(t *testing.T) {
 
 	commit(t, r.Tree(job), fixed)
 	commit(t, r.Tree(other), map[string]string{"other.go": "package shop\n"})
+
 	for _, id := range []string{job, other} {
 		if tell, j := finish(t, r, id, false); j.State != Landed {
 			t.Fatalf("%s is %s (%s), and its session is told %q", id, j.State, j.Note, tell)
@@ -252,6 +263,7 @@ func TestTheGateKeepsWhatHolds(t *testing.T) {
 // until waits for something that another process does.
 func until(t *testing.T, what string, ok func() bool) {
 	t.Helper()
+
 	for end := time.Now().Add(20 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatalf("it takes more than 20 seconds until %s", what)

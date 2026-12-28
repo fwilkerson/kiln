@@ -24,6 +24,7 @@ type find struct {
 // has returns whether what the person looks for is in one of a row's names. Case does not count.
 func (f find) has() func(names []string) bool {
 	want := strings.ToLower(f.wants())
+
 	return func(names []string) bool {
 		return slices.ContainsFunc(names, func(name string) bool {
 			return strings.Contains(strings.ToLower(name), want)
@@ -56,6 +57,7 @@ func (f find) wants() string { return strings.TrimSpace(f.input.Value()) }
 func (m model) all() (tea.Model, tea.Cmd) {
 	m.find.input.Reset()
 	m.find.typing = false
+
 	return m.sift()
 }
 
@@ -101,6 +103,7 @@ func (m model) search() (tea.Model, tea.Cmd) {
 
 	focus := m.find.input.Focus()
 	m, read := m.refresh()
+
 	return m, tea.Batch(focus, read)
 }
 
@@ -108,6 +111,7 @@ func (m model) search() (tea.Model, tea.Cmd) {
 func (m model) sift() (model, tea.Cmd) {
 	key := m.key
 	m.key = "" // or listed would keep that row
+
 	m = m.listed()
 	has := m.find.has()
 	if slices.ContainsFunc(m.rows, func(r row) bool { return r.key == key && has(r.names()) }) {
@@ -146,6 +150,7 @@ func (m model) typeFind(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // typed has the input take a message, such as a key or what the person pastes.
 func (m model) typed(msg tea.Msg) (tea.Model, tea.Cmd) {
 	was := m.find.wants()
+
 	var cmd, read tea.Cmd
 	if m.find.input, cmd = m.find.input.Update(msg); m.find.wants() != was {
 		m, read = m.sift()

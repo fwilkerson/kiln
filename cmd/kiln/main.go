@@ -149,7 +149,9 @@ const landedNothing ended = 4
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
+
 	err := run(ctx, ".", os.Args[1:], os.Stdout)
+
 	var end ended
 	switch {
 	case errors.As(err, &end):
@@ -186,6 +188,7 @@ func events(ctx context.Context, r *kiln.Repo, args []string) error {
 	flags.SetOutput(io.Discard) // the error says what is wrong
 	since := flags.Duration("since", 10*time.Minute, "")
 	all := flags.Bool("all", false, "")
+
 	asJSON := flags.Bool("json", false, "")
 	err := flags.Parse(args)
 	if err == nil && flags.NArg() > 0 {
@@ -198,12 +201,14 @@ func events(ctx context.Context, r *kiln.Repo, args []string) error {
 
 	lines := json.NewEncoder(os.Stdout)
 	lines.SetEscapeHTML(false)
+
 	return r.Events(ctx, time.Now().Add(-*since), *all, func(e kiln.Event) error {
 		if *asJSON {
 			return lines.Encode(e)
 		}
 
 		_, err := fmt.Println(board.Line(e))
+
 		return err
 	})
 }
@@ -283,6 +288,7 @@ func run(ctx context.Context, dir string, args []string, out io.Writer) error {
 	}
 
 	r.Waits = func(what string) { fmt.Fprintln(os.Stderr, "kiln:", what) }
+
 	return c.run(ctx, r, rest)
 }
 
@@ -293,6 +299,7 @@ func start(ctx context.Context, r *kiln.Repo, _ []string) error {
 	}
 
 	fmt.Printf("wrote %s\n\n", strings.Join(wrote, ", "))
+
 	if slices.Contains(wrote, ".kiln/kiln.json") {
 		fmt.Println("Next, name your gate in .kiln/kiln.json: the commands that must pass before any work lands.")
 		fmt.Println("Until you do, it fails, and nothing lands. A good gate has:")
@@ -306,6 +313,7 @@ func start(ctx context.Context, r *kiln.Repo, _ []string) error {
 	fmt.Println("  /kiln:task starts work where what should change is settled, such as a rename")
 	fmt.Println("  kiln on has the monitors look for work, and kiln add lists more of them")
 	fmt.Println("  kiln shows the board")
+
 	return nil
 }
 

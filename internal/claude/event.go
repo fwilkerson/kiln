@@ -130,7 +130,9 @@ func (a Answer) Write(out io.Writer) error {
 	switch {
 	case a.Refuses != "":
 		var reply toolReply
+
 		reply.Output.Name, reply.Output.Decision, reply.Output.Reason = "PreToolUse", "deny", a.Refuses
+
 		return json.NewEncoder(out).Encode(reply)
 	case a.Next != "":
 		return json.NewEncoder(out).Encode(hookReply{Decision: "block", Reason: a.Next})

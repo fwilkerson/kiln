@@ -16,6 +16,7 @@ func TestALookThatHangsShows(t *testing.T) {
 	t.Parallel()
 	d := newDesk(t, atWork("alpha"))
 	next, _ := d.Update(again{})
+
 	d.model = next.(model)
 	d.seen = d.seen.Add(-20 * time.Second)
 	if _, look := d.model.look(); look != nil {
@@ -33,11 +34,13 @@ func TestALookThatHangsShows(t *testing.T) {
 	next, _ = d.Update(did{what: "accepted beta"})
 	d.model = next.(model)
 	d.look(atWork("alpha"))
+
 	if !d.looking {
 		t.Error("no look follows at once, though the one that hung may have missed what was done")
 	}
 
 	d.look(atWork("alpha"))
+
 	if d.looking {
 		t.Error("a look has another one follow at once, though nothing was done")
 	}
@@ -48,6 +51,7 @@ func TestALookThatHangsShows(t *testing.T) {
 func TestNothingSeenIsNoEmptyProject(t *testing.T) {
 	t.Parallel()
 	m := newModel(t.Context(), nil)
+
 	m.w, m.h = 100, 40
 	next, _ := m.Update(looked{err: errors.New("rex is not there")})
 	for _, m := range []model{m, next.(model)} {
@@ -64,6 +68,7 @@ func TestTroubleShowsWhileItLasts(t *testing.T) {
 	t.Parallel()
 	d := newDesk(t, atWork("alpha"))
 	keys := ansi.Strip(d.foot())
+
 	next, _ := d.Update(looked{err: errors.New("rex is lost")})
 	d.model = next.(model)
 	if text := ansi.Strip(d.draw()); !strings.Contains(text, "old: rex is lost") || !strings.Contains(text, "alpha") ||
@@ -72,6 +77,7 @@ func TestTroubleShowsWhileItLasts(t *testing.T) {
 	}
 
 	d.look(atWork("alpha"))
+
 	if text := ansi.Strip(d.draw()); strings.Contains(text, "rex is lost") {
 		t.Errorf("the error stays after a look that went well:\n%s", text)
 	}
@@ -81,6 +87,7 @@ func TestTroubleShowsWhileItLasts(t *testing.T) {
 func TestWhatWentWrongGoesWithTheNextKey(t *testing.T) {
 	t.Parallel()
 	d := newDesk(t, atWork("alpha"))
+
 	next, _ := d.Update(did{err: errors.New("no tab")})
 	d.model = next.(model)
 	if foot := ansi.Strip(d.foot()); !strings.Contains(foot, "no tab") {
@@ -88,6 +95,7 @@ func TestWhatWentWrongGoesWithTheNextKey(t *testing.T) {
 	}
 
 	d.press("space")
+
 	if foot := ansi.Strip(d.foot()); !strings.Contains(foot, "q quit") {
 		t.Errorf("after a key, the foot reads %q, want the keys", foot)
 	}

@@ -41,6 +41,7 @@ func (r *Repo) Hook(ctx context.Context, id string, in io.Reader, out io.Writer)
 	}
 
 	answer, err := r.hear(ctx, id, e)
+
 	return errors.Join(err, answer.Write(out))
 }
 
@@ -78,8 +79,10 @@ func (r *Repo) early(ctx context.Context, j *Job, e claude.Event) (claude.Answer
 		return claude.Answer{}, nil
 	}
 
-	var ahead string
-	var v verdict
+	var (
+		ahead string
+		v     verdict
+	)
 	if err == nil {
 		ahead, v, err = r.committed(ctx, j)
 	}
@@ -191,8 +194,10 @@ func (r *Repo) stop(ctx context.Context, j *Job, e claude.Event) (claude.Answer,
 		return claude.Answer{}, nil // the turn goes on once the session hears that its workflow ended
 	}
 
-	var tell string
-	var err error
+	var (
+		tell string
+		err  error
+	)
 	if len(e.Running) > 0 {
 		if tell, err = r.still(ctx, id, e.Running); err == nil && tell == "" {
 			return claude.Answer{}, nil // the turn goes on once its command ends

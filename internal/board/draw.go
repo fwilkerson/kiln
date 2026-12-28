@@ -75,6 +75,7 @@ func (m model) View() tea.View {
 	v.MouseMode = tea.MouseModeCellMotion
 	v.WindowTitle = "kiln " + m.now.Name
 	v.ProgramStatus = m.status()
+
 	return v
 }
 
@@ -86,6 +87,7 @@ func (m model) below() string {
 	}
 
 	line := m.find.line(m.theme, m.w/2)
+
 	return line + ansi.Truncate(wrong, m.w-ansi.StringWidth(line), "…")
 }
 
@@ -144,7 +146,9 @@ func (m model) detailSize() (w, h int) {
 // not all, the last row says how much is out of sight, and which key shows it.
 func (m model) details() []string {
 	all, from, room := m.scrolled()
+
 	to := min(len(all), from+room)
+
 	var out []string
 	if from > 0 {
 		out = append(out, fmt.Sprintf("↑ %d more: b", from))
@@ -160,6 +164,7 @@ func (m model) details() []string {
 	}
 
 	_, h := m.detailSize()
+
 	return padded(shown, h)
 }
 
@@ -216,13 +221,16 @@ func (m model) foot() string {
 // head says how the project does as a whole.
 func (m model) head() string {
 	left := " " + m.bold.Render(flat(m.now.Name)) + " " + m.dim.Render(flat(m.now.Tip))
+
 	var right []string
+
 	if took := gates(m.now.Log, strip); len(took) > 0 {
 		last := time.Duration(took[len(took)-1] * float64(time.Second)).Round(100 * time.Millisecond)
 		right = append(right, m.dim.Render("gate "+last.String()+" ")+m.agent.Render(chart(took)))
 	}
 
 	on := 0
+
 	for _, w := range m.now.Monitors {
 		if w.On {
 			on++
@@ -237,14 +245,17 @@ func (m model) head() string {
 	}
 
 	end := ansi.Truncate("  "+strings.Join(right, "   ")+" ", m.w*2/3, "…")
+
 	return fit(left, m.w-ansi.StringWidth(end)) + end
 }
 
 // helpLines is the help in lines of w columns.
 func (m model) helpLines(w int) []string {
 	const keyW = 8
+
 	wrap := func(text string, w int) []string { return strings.Split(ansi.Wrap(text, w, ""), "\n") }
 	lines := append(wrap(helpStart, w), "")
+
 	for _, k := range helpKeys {
 		key := k[0]
 		for _, l := range wrap(k[1], w-keyW) {
@@ -255,6 +266,7 @@ func (m model) helpLines(w int) []string {
 
 	lines = append(append(lines, ""), wrap(helpEnd, w)...)
 	square := "▪"
+
 	return append(append(lines, ""), wrap("Each square is one look of a monitor: "+m.good.Render(square)+
 		" found nothing, "+m.found.Render(square)+" found work, "+m.theme.bad.Render(square)+" failed.", w)...)
 }
@@ -287,13 +299,16 @@ func (m model) list(h int) []line {
 	all := m.listAll()
 	at := max(0, slices.IndexFunc(all, func(l line) bool { return l.row != nil && l.row.key == m.key }))
 	from := min(max(0, at-h/2), max(0, len(all)-h))
+
 	return all[from:min(len(all), from+h)]
 }
 
 // listAll is each line of the list. None is drawn yet, since few of them may be shown.
 func (m model) listAll() []line {
 	var all []line
+
 	part := ""
+
 	for i := range m.rows {
 		r := &m.rows[i]
 		if r.part != part {
@@ -381,8 +396,10 @@ func (m model) mark(j *kiln.JobNow) string {
 
 func (m model) monitor(w int, r *kiln.MonitorNow) string {
 	var squares strings.Builder
+
 	ends := looks(m.now.Log, r.Name, strip)
 	squares.WriteString(m.frame.Render(strings.Repeat("·", strip-len(ends))))
+
 	for _, end := range ends {
 		squares.WriteString(m.look_(end).Render("▪"))
 	}
@@ -396,6 +413,7 @@ func (m model) monitor(w int, r *kiln.MonitorNow) string {
 	}
 
 	when := ""
+
 	switch {
 	case !r.On:
 		mark, when = m.dim.Render("○"), "off"
@@ -404,6 +422,7 @@ func (m model) monitor(w int, r *kiln.MonitorNow) string {
 	}
 
 	nameW := min(28, w/3)
+
 	return mark + " " + fit(flat(r.Name), nameW-strip-1) + " " + squares.String() + " " + fit(says, w-nameW-3-7) +
 		fmt.Sprintf("%7s", when)
 }
@@ -459,6 +478,7 @@ func (m model) scrolled() (all []string, from, room int) {
 	}
 
 	most := max(0, len(all)-room)
+
 	switch {
 	case m.help:
 		from = m.helpFrom
@@ -500,6 +520,7 @@ func (m model) wrong() string {
 // chart draws numbers as bars, the largest at full height.
 func chart(numbers []float64) string {
 	top := slices.Max(numbers)
+
 	var text strings.Builder
 	for _, n := range numbers {
 		text.WriteRune(bars[min(int(n/max(top, 1e-9)*float64(len(bars))), len(bars)-1)])
@@ -517,6 +538,7 @@ func ends(text string, w int) string {
 	}
 
 	start := w / 2
+
 	return ansi.Truncate(text, start, "…") + ansi.TruncateLeft(text, start+over, "")
 }
 
@@ -524,6 +546,7 @@ func ends(text string, w int) string {
 func fit(text string, w int) string {
 	w = max(w, 0)
 	text = ansi.Truncate(text, w, "…")
+
 	return text + strings.Repeat(" ", w-ansi.StringWidth(text))
 }
 
@@ -543,6 +566,7 @@ func flat(text string) string {
 // for what stands beside it.
 func folded(text string, w int) []string {
 	var lines []string
+
 	for l := range strings.SplitSeq(strings.TrimRight(text, " \r\n"), "\n") {
 		if ansi.StringWidth(l) > w {
 			width := ansi.StringWidth(strings.TrimRight(ansi.Strip(l), " \r"))
@@ -550,6 +574,7 @@ func folded(text string, w int) []string {
 				marks := []rune(rule)
 				cut := min(max(0, width-w), len(marks)-1)
 				width -= cut
+
 				return string(marks[cut:])
 			})
 

@@ -22,6 +22,7 @@ type switches struct {
 // o does what the foot says it does.
 func TestMonitorSaysWhetherItLooks(t *testing.T) {
 	bugs, hunt := kiln.Monitor{Name: "bugs"}, kiln.Monitor{Name: "hunt"}
+
 	for _, c := range []struct {
 		name               string
 		on, other          bool
@@ -35,11 +36,14 @@ func TestMonitorSaysWhetherItLooks(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			now := kiln.Now{Monitors: []kiln.MonitorNow{{Monitor: bugs, On: c.on}, {Monitor: hunt, On: c.other}}}
+
 			var last string
+
 			m := newModel(t.Context(), switches{last: &last})
 			m.w, m.h = 100, 40
 			next, _ := m.took(looked{now: now})
 			m = next.(model)
+
 			text := ansi.Strip(m.draw())
 			for _, want := range []string{c.head, c.foot} {
 				if !strings.Contains(text, want) {

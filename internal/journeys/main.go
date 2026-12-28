@@ -33,6 +33,7 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
+
 	go func() {
 		// A signal to mise or to go run alone does not get here, and only leaves this process to another parent.
 		for parent := os.Getppid(); os.Getppid() == parent; {
@@ -76,6 +77,7 @@ func build(ctx context.Context, dir, program, commit string) error {
 
 func command(ctx context.Context, dir, name string, args ...string) error {
 	var said bytes.Buffer
+
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, &said, &said
 	if err := cmd.Run(); err != nil {
@@ -112,23 +114,27 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 	}
 
 	defer func() { err = errors.Join(err, clean()) }()
+
 	program := filepath.Join(dir, "bin", "kiln")
 	if err := build(ctx, dir, program, strings.Join(args, "")); err != nil {
 		return err
 	}
 
 	var all sync.WaitGroup
+
 	ends := make([]error, len(journeys))
 	for i, j := range journeys {
 		all.Go(func() { ends[i] = j.take(ctx, filepath.Join(dir, fmt.Sprint(i+1)), program) })
 	}
 
 	all.Wait()
+
 	if ctx.Err() != nil {
 		return errors.New("the journeys were cut off")
 	}
 
 	failed := 0
+
 	for i, j := range journeys {
 		if ends[i] == nil {
 			fmt.Fprintf(out, "passed: %s\n", j.name)
@@ -136,6 +142,7 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 		}
 
 		failed++
+
 		fmt.Fprintf(out, "failed: %s: %v\n", j.name, ends[i])
 	}
 

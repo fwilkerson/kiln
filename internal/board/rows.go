@@ -195,6 +195,7 @@ func (r row) sheets() []leaf {
 	}
 
 	all := []leaf{{diffSheet, "d", "diff"}}
+
 	switch {
 	case r.job.Spec:
 		all = append(all, leaf{sourceSheet, "s", "spec"})
@@ -265,6 +266,7 @@ func gates(log []kiln.Event, most int) []float64 {
 	}
 
 	slices.Reverse(took)
+
 	return took
 }
 
@@ -278,12 +280,14 @@ func looks(log []kiln.Event, monitor string, most int) []string {
 	}
 
 	slices.Reverse(ends)
+
 	return ends
 }
 
 // rows is a row for each thing of a look but the past, which [model.listed] adds.
 func rows(now kiln.Now) []row {
 	var all, works []row
+
 	add := func(waits bool, r row) {
 		if waits {
 			r.part = waiting

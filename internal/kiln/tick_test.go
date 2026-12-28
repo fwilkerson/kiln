@@ -18,6 +18,7 @@ import (
 func TestDoneDuringLook(t *testing.T) {
 	r, job := shop(t, Config{Gate: []string{"true"}}, "")
 	rextest.Fake(t, "exit 1")
+
 	wait, changed := during(t, func() error { return r.Done(t.Context(), job, "it works as meant") })
 	m := Monitor{Name: "bugs", Check: wait + "echo bugs/gone.md", Sessions: 1, Lines: true}
 	if _, err := r.look(t.Context(), m); err != nil {
@@ -60,6 +61,7 @@ func TestJobNames(t *testing.T) {
 func TestLandingDuringLook(t *testing.T) {
 	r, job := shop(t, Config{Gate: []string{"true"}}, "")
 	rextest.Fake(t, "[ \"$1\" != all ] || echo '"+tabThat(`"state":"idle",`+stamped(time.Hour))+"'")
+
 	err := r.update(t.Context(), func(b *book) error { b.Jobs[job].Block = "block:1"; return nil })
 	if err != nil {
 		t.Fatal(err)
@@ -70,6 +72,7 @@ func TestLandingDuringLook(t *testing.T) {
 	})
 
 	m := Monitor{Name: "bugs", Check: wait + "echo other", Sessions: 1, Lines: true}
+
 	now, err := r.look(t.Context(), m)
 	if err := errors.Join(err, <-changed); err != nil || !now.More {
 		t.Errorf("the look is %+v (%v), want it to leave the work for later", now, err)
@@ -80,9 +83,11 @@ func TestLandingDuringLook(t *testing.T) {
 // leaves the developer's own checkout alone.
 func TestLookAfterAKill(t *testing.T) {
 	t.Parallel()
+
 	for name, kill := range map[string]func(t *testing.T, r *Repo){
 		"a lock of git": func(t *testing.T, r *Repo) {
 			t.Helper()
+
 			dir, err := git(t.Context(), r.Tree(".main"), "rev-parse", "--absolute-git-dir")
 			if err != nil {
 				t.Fatal(err)
@@ -94,6 +99,7 @@ func TestLookAfterAKill(t *testing.T) {
 		},
 		"half a checkout": func(t *testing.T, r *Repo) {
 			t.Helper()
+
 			if err := os.Remove(filepath.Join(r.Tree(".main"), ".git")); err != nil {
 				t.Fatal(err)
 			}
@@ -101,6 +107,7 @@ func TestLookAfterAKill(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+
 			r, _ := shop(t, Config{Gate: []string{"true"}}, "")
 			m := Monitor{Name: "lint", Check: "test -e bugs/gone.md", Sessions: 1}
 			if _, err := r.look(t.Context(), m); err != nil {
@@ -109,6 +116,7 @@ func TestLookAfterAKill(t *testing.T) {
 
 			kill(t, r)
 			put(t, r.Top, "bugs/gone.md", "mine\n")
+
 			if now, err := r.look(t.Context(), m); err != nil || now.What != Healthy {
 				t.Errorf("the next look is %s: %v", now.What, err)
 			}
@@ -124,6 +132,7 @@ func TestLookAfterAKill(t *testing.T) {
 func TestLookCutOff(t *testing.T) {
 	t.Parallel()
 	r, _ := shop(t, Config{Gate: []string{"true"}}, "")
+
 	ctx, cancel := context.WithCancel(t.Context())
 	wait, _ := during(t, func() error { cancel(); return nil })
 	if _, err := r.look(ctx, Monitor{Name: "lint", Check: wait + "sleep 30", Sessions: 1}); err == nil {
@@ -147,6 +156,7 @@ func TestLookCutOffAtAStart(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	wait, _ := during(t, func() error { cancel(); return nil })
 	rextest.Fake(t, wait+"exit 1")
+
 	if _, err := r.look(ctx, Monitor{Name: "lint", Check: "echo a.go", Sessions: 1}); err == nil {
 		t.Error("the look that was cut off gives no error")
 	}
@@ -164,6 +174,7 @@ func TestLookCutOffAtAStart(t *testing.T) {
 // TestLookWithoutACheckout checks that the board gets the reason why a check could not even start.
 func TestLookWithoutACheckout(t *testing.T) {
 	t.Parallel()
+
 	r, _ := shop(t, Config{Gate: []string{"true"}}, "")
 	hook := filepath.Join(r.Top, ".git", "hooks", "post-checkout")
 	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
@@ -196,12 +207,14 @@ func TestLookWithoutACheckout(t *testing.T) {
 // TestNext checks that the end of a job has its monitor look again only where work is left and the monitor is on.
 func TestNext(t *testing.T) {
 	t.Parallel()
+
 	r, job := shop(t, Config{Gate: []string{"true"}}, "")
 	for _, c := range []struct{ more, on bool }{{false, true}, {true, false}, {true, true}} {
 		err := r.update(t.Context(), func(b *book) error {
 			b.Jobs[job].State = Ready
 			b.Monitors["bugs"] = &Watch{More: c.more}
 			b.On["bugs"] = c.on
+
 			return nil
 		})
 		if err != nil {
@@ -227,6 +240,7 @@ func TestNext(t *testing.T) {
 func TestNoCheckLooksAgain(t *testing.T) {
 	for _, m := range []Monitor{{Name: "tidy", Sessions: 1}, {Name: "tidy", Sessions: 1, Lines: true}} {
 		r, id := repoWithJob(t)
+
 		items, err := m.look(t.Context(), r.Top, "")
 		if err != nil {
 			t.Fatal(err)
@@ -234,6 +248,7 @@ func TestNoCheckLooksAgain(t *testing.T) {
 
 		job := m.job(items[0], map[string]*Job{})
 		job.ID = id
+
 		if err := r.update(t.Context(), func(b *book) error { b.Jobs[id] = &job; return nil }); err != nil {
 			t.Fatal(err)
 		}
@@ -261,9 +276,11 @@ func TestNoCheckLooksAgain(t *testing.T) {
 func TestOffDuringTick(t *testing.T) {
 	r, job := repoWithJob(t)
 	config(t, r, Config{Gate: []string{"true"}})
+
 	err := r.update(t.Context(), func(b *book) error {
 		delete(b.Jobs, job)
 		b.On["first"], b.On["second"] = true, true
+
 		return nil
 	})
 	if err != nil {
@@ -284,6 +301,7 @@ func TestOffDuringTick(t *testing.T) {
 
 	run(t, r.Top, "add", "--all", monitors)
 	run(t, r.Top, "commit", "--quiet", "-m", "chore: add monitors")
+
 	if err := r.Tick(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -310,19 +328,23 @@ func TestOffDuringTick(t *testing.T) {
 func TestRunSaysWhatItWaitsFor(t *testing.T) {
 	t.Parallel()
 	r, _ := shop(t, Config{Gate: []string{"true"}}, "")
+
 	unlock, err := r.claim(t.Context(), "tick.lock", lookOf("hunt"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	var said []string
+
 	r.Waits = func(what string) {
 		said = append(said, what)
+
 		unlock()
 	}
 
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
+
 	if _, err := r.Run(ctx, "bugs"); err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +358,9 @@ func TestRunSaysWhatItWaitsFor(t *testing.T) {
 // TestSinceWaitsForASession checks that KILN_SINCE stays where it is until sessions were told all that a look found.
 func TestSinceWaitsForASession(t *testing.T) {
 	t.Parallel()
+
 	const commits = "git log --reverse --format=%s $KILN_SINCE..HEAD"
+
 	for _, c := range []struct {
 		name string
 		m    Monitor
@@ -356,6 +380,7 @@ func TestSinceWaitsForASession(t *testing.T) {
 			r, job := repoWithJob(t)
 			config(t, r, Config{Gate: []string{"true"}})
 			run(t, r.Top, "branch", "kiln/bugs/taken") // git then has no place for the branch kiln/bugs of a session
+
 			since, err := r.tip(t.Context())
 			if err != nil {
 				t.Fatal(err)
@@ -368,6 +393,7 @@ func TestSinceWaitsForASession(t *testing.T) {
 				}
 
 				b.Monitors["bugs"] = &Watch{At: time.Now(), Tip: since, Told: c.told}
+
 				return nil
 			})
 			if err != nil {
@@ -375,6 +401,7 @@ func TestSinceWaitsForASession(t *testing.T) {
 			}
 
 			c.m.Name, c.m.Check = "bugs", commits
+
 			for _, subject := range []string{"one", "two"} {
 				run(t, r.Top, "commit", "--quiet", "--allow-empty", "-m", subject)
 			}
@@ -385,6 +412,7 @@ func TestSinceWaitsForASession(t *testing.T) {
 			}
 
 			run(t, r.Top, "commit", "--quiet", "--allow-empty", "-m", "three")
+
 			b, err := r.read()
 			if err != nil {
 				t.Fatal(err)
@@ -418,6 +446,7 @@ func TestWaitingHoldsUpNoOther(t *testing.T) {
 	} {
 		rextest.Fake(t, c.rex)
 		r := &Repo{dir: t.TempDir(), rex: rex.NewServer()}
+
 		err := r.update(t.Context(), func(b *book) error {
 			b.Jobs["bugs-a"] = &Job{ID: "bugs-a", From: "bugs", Item: "a.md", State: Working, Block: "block:1"}
 			return nil
@@ -444,12 +473,15 @@ func during(t *testing.T, change func() error) (check string, changed <-chan err
 	running, goOn := filepath.Join(dir, "running"), filepath.Join(dir, "go-on")
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	t.Cleanup(cancel)
+
 	go func() {
 		for ctx.Err() == nil {
 			if _, err := os.Stat(running); err == nil {
 				err := change()
 				result <- err
+
 				_ = os.WriteFile(goOn, nil, 0o600)
+
 				return
 			}
 

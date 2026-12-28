@@ -22,10 +22,13 @@ type stalled struct{ Repo }
 // reads would run side by side, and hold up the one that matters.
 func TestAGestureReadsOneRowAtATime(t *testing.T) {
 	m := withText(t, 100, 1)
+
 	var reads []tea.Cmd
+
 	update := func(msg tea.Msg) {
 		next, read := m.Update(msg)
 		m = next.(model)
+
 		if read != nil {
 			reads = append(reads, read)
 		}
@@ -44,11 +47,13 @@ func TestAGestureReadsOneRowAtATime(t *testing.T) {
 	}
 
 	update(reads[0]())
+
 	if len(reads) != 2 {
 		t.Fatal("nothing reads the row on which the gesture ended")
 	}
 
 	update(reads[1]())
+
 	if m.shown.of.key != m.key || m.shown.text != "note 5" {
 		t.Errorf("the board shows %q of %q, want the note of %q", m.shown.text, m.shown.of.key, m.key)
 	}
@@ -63,9 +68,11 @@ func TestAStalledReadEnds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m := withText(t, 100, 1)
 		m.repo = stalled{}
+
 		m, read := m.detail()
 		answer := make(chan tea.Msg, 1)
 		go func() { answer <- read() }()
+
 		select {
 		case msg := <-answer:
 			if next, _ := m.Update(msg); next.(model).reading {
@@ -82,6 +89,7 @@ func TestScrollingDrawsNoTextAgain(t *testing.T) {
 	for _, w := range []int{100, 200} {
 		cost := func(lines int) float64 {
 			var m tea.Model = withText(t, w, lines)
+
 			return testing.AllocsPerRun(10, func() {
 				m, _ = m.Update(tea.MouseWheelMsg{X: w - 1, Y: 40, Button: tea.MouseWheelDown})
 				m.View()
@@ -98,6 +106,7 @@ func TestScrollingDrawsNoTextAgain(t *testing.T) {
 // TestTextFollowsItsSizeAndColors checks that a text is drawn again once anything that it is drawn from changes.
 func TestTextFollowsItsSizeAndColors(t *testing.T) {
 	m := withText(t, 100, 1)
+
 	m.shown.text = "- one `two` three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen"
 	was := m.draw()
 	for name, msg := range map[string]tea.Msg{
@@ -107,6 +116,7 @@ func TestTextFollowsItsSizeAndColors(t *testing.T) {
 	} {
 		next, _ := m.Update(msg)
 		changed := next.(model)
+
 		fresh := changed
 		fresh.theme = newTheme(name != "colors")
 		if got := changed.draw(); got == was || got != fresh.draw() {
@@ -155,5 +165,6 @@ func withText(t *testing.T, w, lines int) model {
 	next, _ := m.took(looked{now: now})
 	m = next.(model)
 	next, _ = m.Update(detailed{of: m.rows[0], text: strings.Join(slices.Repeat([]string{"- a `line`"}, lines), "\n")})
+
 	return next.(model)
 }

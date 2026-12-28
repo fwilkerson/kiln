@@ -55,6 +55,7 @@ type turn struct {
 // refused.
 func (m model) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var asked request
+
 	if r.Method != http.MethodPost || r.URL.Path != "/v1/messages" {
 		http.Error(w, "{}", http.StatusNotFound)
 		return
@@ -100,6 +101,7 @@ func (s script) at(said []message) (does turn, ok bool) {
 
 		from += heard
 		asked := 0
+
 		for _, m := range said[from:] {
 			if m.Role == "assistant" {
 				asked++
@@ -123,15 +125,19 @@ func answer(w http.ResponseWriter, does turn, id string, stream bool, gone <-cha
 	used := block{"input_tokens": 1, "output_tokens": 1}
 	whole := block{"id": "msg_" + id, "type": "message", "role": "assistant", "model": "claude", "content": blocks,
 		"stop_reason": reason, "usage": used}
+
 	if !stream {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(whole) // Claude Code may be gone
+
 		return
 	}
 
 	w.Header().Set("Content-Type", "text/event-stream")
+
 	whole["content"], whole["stop_reason"] = []block{}, nil
 	send(w, "message_start", block{"message": whole})
+
 	for i, b := range blocks {
 		start, delta := block{"type": "text", "text": ""}, block{"type": "text_delta", "text": b["text"]}
 		if b["type"] == "tool_use" {
@@ -147,7 +153,9 @@ func answer(w http.ResponseWriter, does turn, id string, stream bool, gone <-cha
 
 	if does.stays {
 		_ = http.NewResponseController(w).Flush()
+
 		<-gone
+
 		return
 	}
 
