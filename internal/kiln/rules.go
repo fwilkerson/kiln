@@ -112,6 +112,7 @@ func (j *Job) meets(f fate, work, sum string) {
 	text(f.held, &j.Held, sum)
 	if f.review == ends {
 		j.Reviewed = false
+		// Kiln cannot tell whether one that still runs is of the work that ended here, so the session runs another.
 		for task := range j.Unheard {
 			j.Unheard[task] = false
 		}
