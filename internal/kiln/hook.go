@@ -184,8 +184,7 @@ func (r *Repo) still(ctx context.Context, id string, running []claude.Task) (tel
 
 	err = r.update(ctx, func(b *book) error {
 		j, err := b.job(id)
-		if err == nil && j.Told != told {
-			j.Told = told
+		if err == nil && j.noteTold(told) {
 			tell = "Commands of yours still run in the background, and your work is judged only once none does. " +
 				"Stop those that you no longer need, such as a server. If you wait for one to end, end your turn " +
 				"again.\n" + list

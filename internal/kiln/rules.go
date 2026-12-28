@@ -28,9 +28,8 @@ var (
 	onWake = fate{ends, stays, stays, stays, stays}
 
 	// a turn ends with work to land. What the developer accepted lasts, as the session may have repaired just
-	// that. Its work needs no other review, so what follows is repairs again, whatever was asked for before.
-	// Here, begins starts no review: it opens again the one that closed
-	onTurn = fate{stays, begins, stays, begins, stays}
+	// that. Its work needs no other review, so what follows is repairs again, whatever was asked for before
+	onTurn = fate{stays, begins, stays, resumes, stays}
 	// a turn ends with work to land, and the session was told more since. That turn ends too, and is the one to judge
 	onOvertakenTurn = fate{stays, ends, stays, stays, stays}
 
@@ -72,7 +71,8 @@ const (
 	stays part = iota
 	ends
 	begins
-	closes // only for a review: it covers what the session did so far, and nothing after that
+	closes  // only for a review: it covers what the session did so far, and nothing after that
+	resumes // only for a review: one that closed covers again all that the session does
 )
 
 // accepted is whether the developer accepted the job's work, and that still counts.
@@ -95,7 +95,7 @@ func (j *Job) applyFate(f fate, work string, held *guarded) {
 		for task := range j.Unheard {
 			j.Unheard[task] = nil
 		}
-	case begins:
+	case resumes:
 		if j.Reviewed != nil {
 			j.Reviewed.Until = ""
 		}
@@ -146,6 +146,18 @@ func (j *Job) mayLand(g guarded, workAccepted bool) bool {
 
 // needsSession is whether the job goes on only by what its session does.
 func (j *Job) needsSession() bool { return j.State == Working && !j.landing() }
+
+// noteTold notes what the session is told as its turn ends, and returns whether that is new. Where it is not, the
+// session heard it last time, and need not hear it again.
+func (j *Job) noteTold(told string) bool {
+	if j.Told == told {
+		return false
+	}
+
+	j.Told = told
+
+	return true
+}
 
 // ranSkill notes that the session ran a skill, in the background where it names a task. review is whether that was a
 // review of the job's work. One in the background counts only once the session hears that it completed.
