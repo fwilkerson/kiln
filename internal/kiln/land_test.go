@@ -21,9 +21,10 @@ import (
 func TestLandingGoesOnAfterAKill(t *testing.T) {
 	t.Parallel()
 	first := filepath.Join(t.TempDir(), "first")
-	// The program is in a group of its own, as mise puts each task. What started it prints all the time.
+	// The program is in a group of its own, as mise puts each task. What started it prints for as long as that runs, and
+	// so ends by itself where the test stops too soon.
 	gate := fmt.Sprintf("if [ -e '%[1]s' ]; then ! kill -0 $(cat '%[1]s'); exit; fi; set -m; sleep 60 & "+
-		"echo $! >'%[1]s.new'; mv '%[1]s.new' '%[1]s'; while echo; do sleep 0.01; done", first)
+		"echo $! >'%[1]s.new'; mv '%[1]s.new' '%[1]s'; while kill -0 $!; do echo; sleep 0.01; done", first)
 	r, id := shop(t, settings.Config{Gate: []string{gate}}, "")
 	commit(t, r.Tree(id), fixed)
 
