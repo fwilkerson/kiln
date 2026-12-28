@@ -3,3 +3,6 @@
 
 # Lay the Go files out as jig does
 f3a619a164ade3c6efb3720ca398bcba3100950b
+
+# Put the declarations in the order that jig checks
+28a4661226e2d3a4ba1aac8181b382229c8d3c97
