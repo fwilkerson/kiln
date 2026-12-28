@@ -1,5 +1,11 @@
 # jig init writes this file, and writes it again after an upgrade of jig, so a change here is lost. A job of this
 # project's own goes in lefthook.yml, which extends this file.
+
+# lefthook prints only what a job that failed printed. To see more, set output or colors in lefthook.yml and run go tool
+# jig init, which then leaves that line out here. lefthook has a line here override the same one there.
+output: false
+colors: false
+
 pre-commit:
   setup:
     # While the jobs run, lefthook hides the changes that are not staged, and only setup still sees them.
