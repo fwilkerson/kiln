@@ -15,10 +15,10 @@ import (
 // TestSayLosesNoWords checks that kiln presses return only where that sends the words, and that the developer reads it
 // where it did not. Return would otherwise allow a command, or answer with whatever choice is marked.
 func TestSayLosesNoWords(t *testing.T) {
-	was := drawn
-	drawn = 200 * time.Millisecond
+	was := maxDraw
+	maxDraw = 200 * time.Millisecond
 
-	t.Cleanup(func() { drawn = was })
+	t.Cleanup(func() { maxDraw = was })
 
 	rule := strings.Repeat("─", 80) + "\n"
 	input := func(text string) string {

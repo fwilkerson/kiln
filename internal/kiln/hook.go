@@ -62,7 +62,7 @@ func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answ
 	}
 
 	if e.Kind == claude.Started {
-		if err := claude.NameTab(os.Getenv(claude.EnvFile), block); err != nil {
+		if err := claude.ExportTab(os.Getenv(claude.EnvFile), block); err != nil {
 			return claude.Answer{}, err
 		}
 	}

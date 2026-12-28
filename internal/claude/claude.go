@@ -7,8 +7,8 @@
 //
 // By what one looks for:
 //
-//	how a session starts      Session is the command, InTab puts it in a tab, and NameTab tells the session which tab.
-//	                          LacksAgent is why one did not start. Effort reads the file of an agent
+//	how a session starts      Session is the command, InTab puts it in a tab, and ExportTab tells the session which
+//	                          one. LacksAgent is why one did not start. Effort reads the file of an agent
 //	what it tells             Hear reads an Event, and an Answer goes back
 //	what one says to it       Say, Reply and Press
 //	what its tab shows        Part is the question there, and Topic, SameQuestion and Submits tell one from another.
@@ -53,7 +53,7 @@ const Session = `exec claude --permission-mode auto --name "$KILN_TITLE" ` +
 // after what is in there.
 const EnvFile = "CLAUDE_ENV_FILE"
 
-// Asked is what a session asks, of the line that its status has on it.
+// Asked is the question in the line of a session's status, without the "answer: " before it.
 func Asked(says string) string { return strings.TrimPrefix(says, "answer: ") }
 
 // Effort is what an agent's file sets for how hard it thinks, or "". Claude Code reads that setting for a subagent, and
@@ -69,26 +69,9 @@ func Effort(agent string) string {
 	return ""
 }
 
-// InTab is the shell command of a tab in which a session runs. session is the command that starts it, such as
-// [Session]. KILN names kiln, which hears [Died] once that command fails.
-//
-// By REX_BLOCK, a hook of Rex tells each Claude Code session to rename the Rex session, and rex finds the one to
-// rename. That one is the developer's, or is shared with other jobs. So Claude Code does not get to know its tab, which
-// is in KILN_BLOCK. [NameTab] tells the session's own shell, where rex would otherwise act on a tab of the developer's.
-func InTab(session string) string {
-	return `PATH="${KILN%/*}:$PATH"; KILN_BLOCK="$REX_BLOCK"; export PATH KILN_BLOCK; unset REX_BLOCK; (` +
-		session + "\n) || echo '" + died + `' | "$KILN" hook`
-}
-
-// LacksAgent is whether Claude Code did not start because it knows no agent by the name it got, from what its tab
-// shows. That is so too in a folder that it does not trust yet.
-func LacksAgent(said string) bool {
-	return strings.Contains(said, "--agent") && strings.Contains(said, "not found")
-}
-
-// NameTab has the commands that a session runs find its tab in REX_BLOCK, as in any other tab. env is the file that
-// [EnvFile] names.
-func NameTab(env, block string) error {
+// ExportTab sets REX_BLOCK to the session's tab for the commands that the session runs, as in any other tab. It adds
+// that to env, the file that [EnvFile] names.
+func ExportTab(env, block string) error {
 	if env == "" || block == "" {
 		return nil
 	}
@@ -101,4 +84,22 @@ func NameTab(env, block string) error {
 	_, err = fmt.Fprintf(f, "export REX_BLOCK='%s'\n", block)
 
 	return errors.Join(err, f.Close())
+}
+
+// InTab is the shell command of a tab in which a session runs. session is the command that starts it, such as
+// [Session]. KILN names kiln, which hears [Died] once that command fails.
+//
+// By REX_BLOCK, a hook of Rex tells each Claude Code session to rename the Rex session, and rex finds the one to
+// rename. That one is the developer's, or is shared with other jobs. So Claude Code does not get to know its tab, which
+// is in KILN_BLOCK. [ExportTab] tells the session's own shell, where rex would otherwise act on a tab of the
+// developer's.
+func InTab(session string) string {
+	return `PATH="${KILN%/*}:$PATH"; KILN_BLOCK="$REX_BLOCK"; export PATH KILN_BLOCK; unset REX_BLOCK; (` +
+		session + "\n) || echo '" + died + `' | "$KILN" hook`
+}
+
+// LacksAgent is whether Claude Code did not start because it knows no agent by the name it got, from what its tab
+// shows. That is so too in a folder that it does not trust yet.
+func LacksAgent(said string) bool {
+	return strings.Contains(said, "--agent") && strings.Contains(said, "not found")
 }
