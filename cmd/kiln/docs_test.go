@@ -215,8 +215,8 @@ echo '// Fixed is what the session wrote.
 const Fixed = true' >>page.go
 rm bugs/last-page.md
 git commit --quiet --all -m "fix: keep the last page"
-hook '` + claudetest.Uses("code-review").String() + `'
-hook '` + claudetest.Stops("The last page is there.").String() + `'
+hook '` + claudetest.Uses("code-review").In("one").String() + `'
+hook '` + claudetest.Stops("The last page is there.").In("one").String() + `'
 `
 
 // promptClaude plays a session that only notes what it was told. Rex's own hook tells it to rename the Rex session,

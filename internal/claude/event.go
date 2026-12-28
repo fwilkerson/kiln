@@ -50,8 +50,8 @@ type Event struct {
 	// Agent is whether an agent of the session tells it, and not the session itself.
 	Agent bool
 
-	// New is whether a session Started with nothing said yet, and Keeps whether what it ran in the background goes on.
-	New, Keeps bool
+	// Keeps is whether what a session that Started ran in the background goes on.
+	Keeps bool
 	// Forgets is whether a session Started with none of what was said before, or with a summary of it.
 	Forgets bool
 	// Words are what a session was Told: a message, or the answer to each part of a question of its own.
@@ -112,8 +112,8 @@ func Hear(in io.Reader) (Event, error) {
 	e := Event{Session: h.Session, Agent: h.Agent != ""}
 	switch h.Name {
 	case "SessionStart":
-		e.Kind, e.New, e.Keeps = Started, h.Source == "startup", h.Source == "compact"
-		e.Forgets = e.New || e.Keeps || h.Source == "clear"
+		e.Kind, e.Keeps = Started, h.Source == "compact"
+		e.Forgets = e.Keeps || h.Source == "startup" || h.Source == "clear"
 	case "UserPromptSubmit":
 		if !strings.HasPrefix(h.Prompt, notified) {
 			e.Kind, e.Words, e.Relayed = Told, []string{h.Prompt}, strings.HasPrefix(h.Prompt, relayed)

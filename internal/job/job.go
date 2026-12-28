@@ -4,7 +4,7 @@
 // of that name says what becomes of it then:
 //
 //	a person      Accept, Told, Drop
-//	the session   SessionStarted, RanSkill, HeardBack, BrokeOff, Closed, Died, NothingToLand
+//	the session   SessionStarted, Left, RanSkill, HeardBack, BrokeOff, Closed, Died, NothingToLand
 //	its turn      TurnEnded, Decide, Heard, NotTold, Remind, StaysOver
 //	its landing   Passed, WasOnMain, Settled
 //	its spec      MustRead, HasRead, FoundVersions
@@ -236,6 +236,9 @@ func (j *Job) HeardBack(task string, completed bool) {
 	delete(j.is.Unheard, task)
 }
 
+// Left notes that the job's session gives its place to another in the same process. That one starts next.
+func (j *Job) Left() { j.is.Starts = true }
+
 // LeftWork has a job that is over wait for the developer after all, since it left work behind that main lacks. note
 // says so.
 func (j *Job) LeftWork(note string) {
@@ -352,10 +355,15 @@ func (j *Job) Reopened() {
 	j.getStuck(note)
 }
 
-// SessionStarted notes that a session started in the job's tab, which names itself where tab is not "". Unless the
+// SessionStarted notes that the job's session started, or goes on. It returns false, and changes nothing, for a session
+// that is not the job's, such as one that this runs. tab is where it is, or "" where that is not known. Unless the
 // session keeps what ran in the background, nobody will hear of that, nor of a review there. The tab may open just
 // now, so this leaves Changed alone.
-func (j *Job) SessionStarted(session, tab string, keeps bool) {
+func (j *Job) SessionStarted(session, tab string, keeps bool) bool {
+	if !j.is.Starts && !j.is.IsOwn(session) {
+		return false
+	}
+
 	j.is.Session, j.is.Starts = session, false
 	if tab != "" {
 		j.is.Block = tab
@@ -364,6 +372,8 @@ func (j *Job) SessionStarted(session, tab string, keeps bool) {
 	if !keeps {
 		j.is.Unheard = nil
 	}
+
+	return true
 }
 
 // Settled notes the commit by which main is about to lose what the job is for. See [OnMain].

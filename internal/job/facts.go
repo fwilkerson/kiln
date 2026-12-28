@@ -44,7 +44,8 @@ type Facts struct {
 	// Block is the job's tab, and Session the session in it.
 	Block   string `json:"block,omitempty"`
 	Session string `json:"session,omitempty"`
-	// Starts is true from when the job's tab opens until its session starts there.
+	// Starts is whether the next session that starts is the job's, since its tab opens or its last one gave way to
+	// another.
 	Starts bool `json:"starts,omitempty"`
 
 	// Reviewed is the last review whose findings the session has, or nil. Rounds counts how often the session heard why
@@ -169,6 +170,9 @@ func (f Facts) AcceptCovers(c Change) *Change {
 
 // Accepts is whether the developer accepted the job's work, and with just c in it. c may be nothing.
 func (f Facts) Accepts(c Change) bool { return f.Accepted != nil && c.same(*f.Accepted) }
+
+// IsOwn is whether a session is the job's own. One that this runs, such as to try its work, tells kiln of itself too.
+func (f Facts) IsOwn(session string) bool { return session == f.Session }
 
 // Kind is "spec" for the build of a spec, "bug" for the fix of a reported bug, and "" for other work of a monitor.
 func (f Facts) Kind() string {

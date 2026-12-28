@@ -470,9 +470,8 @@ func TestRules(t *testing.T) {
 			func(j *Facts) { j.Starts, j.Unheard, j.Session = false, nil, "s2" }, "",
 		},
 		"a session that is compacted still hears of its review": {
-			func(j *Facts) { j.Unheard = map[string]*Review{"a1": {}} },
-			func(_ *testing.T, j *Job) { j.SessionStarted("s2", "", true) },
-			func(j *Facts) { j.Session = "s2" }, "",
+			func(j *Facts) { j.Session, j.Unheard = "s1", map[string]*Review{"a1": {}} },
+			func(_ *testing.T, j *Job) { j.SessionStarted("s1", "", true) }, nil, "",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -63,10 +63,6 @@ func (r *Repo) HookCoordinator(ctx context.Context, in io.Reader, out io.Writer)
 		return nil
 	case e.Kind == claude.Died:
 		return r.coordinatorDied(ctx, block)
-	case e.Kind == claude.Started:
-		if err := claude.ExportTab(os.Getenv(claude.EnvFile), block); err != nil {
-			return err
-		}
 	}
 
 	answer, err := r.hearCoordinator(ctx, e, block)
@@ -193,6 +189,7 @@ func (r *Repo) hearCoordinator(ctx context.Context, e claude.Event, block string
 
 	var answer claude.Answer
 
+	started := false
 	long := len(strings.Fields(notes))
 	tooLong := fmt.Sprintf("%s has %d words, and at most %d keep it worth reading.", settings.Notes, long,
 		coordinator.MostWords)
@@ -200,7 +197,7 @@ func (r *Repo) hearCoordinator(ctx context.Context, e claude.Event, block string
 	err = r.book.Update(ctx, func(b *book.Book) error {
 		c := b.Coordinator
 		if e.Kind == claude.Started {
-			if !c.Started(e.Session, block, server) {
+			if started = c.Started(e.Session, block, server); !started {
 				return nil
 			}
 
@@ -238,6 +235,10 @@ func (r *Repo) hearCoordinator(ctx context.Context, e claude.Event, block string
 
 		return nil
 	})
+
+	if err == nil && started {
+		err = claude.ExportTab(os.Getenv(claude.EnvFile), block)
+	}
 
 	return answer, err
 }

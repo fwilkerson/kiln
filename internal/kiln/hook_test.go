@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -49,6 +50,57 @@ func TestALandingNeedsNoSession(t *testing.T) {
 	}
 }
 
+// TestATrialSessionLeavesTheJobAlone checks that a job stays with its own session, whatever another Claude Code does that
+// this one runs. That one gives kiln its events too, for the same job. The job's own goes on under another ID once it is
+// cleared.
+func TestATrialSessionLeavesTheJobAlone(t *testing.T) {
+	t.Setenv("KILN_BLOCK", "block:7")
+
+	env := filepath.Join(t.TempDir(), "env")
+	t.Setenv(claude.EnvFile, env)
+
+	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
+	hears := func(session string, events ...claudetest.Event) {
+		for _, e := range events {
+			if err := r.Hook(t.Context(), id, strings.NewReader(e.In(session).String()), new(bytes.Buffer)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	change(t, r, id, func(j *job.Facts) { j.Starts = true })
+	hears("mine", claudetest.Starts(claudetest.New))
+
+	was, err := r.Job(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("KILN_BLOCK", "block:8")
+
+	for _, from := range []string{claudetest.New, claudetest.Resumed, claudetest.Compacted, claudetest.Cleared} {
+		hears("trial", claudetest.Starts(from), claudetest.Prompted("Try it."), claudetest.Launches("a1"),
+			claudetest.Stops("Tried."), claudetest.Clears(), claudetest.Closes())
+
+		if j, err := r.Job(id); err != nil || !reflect.DeepEqual(j, was) {
+			t.Errorf("after a trial that starts from %s, the job is\n%+v (%v), want\n%+v", from, j, err, was)
+		}
+	}
+
+	if text, err := os.ReadFile(env); err != nil || strings.Contains(string(text), "block:8") {
+		t.Errorf("the commands of a trial run after %q (%v), want them to keep their own tab", text, err)
+	}
+
+	hears("mine", claudetest.Clears())
+	hears("cleared", claudetest.Starts(claudetest.Cleared))
+	commit(t, r.Tree(id), fixed)
+	hears("cleared", claudetest.Stops("It is back."))
+
+	if j, err := r.Job(id); err != nil || j.State != job.Landed {
+		t.Errorf("once its own session was cleared and did the work, the job is %s (%v), want it landed", j.State, err)
+	}
+}
+
 // TestDoneHasNewWorkReviewed checks that what a session does after kiln done told it of a changed report needs a
 // review, also where one saw work that the session has thrown away since.
 func TestDoneHasNewWorkReviewed(t *testing.T) {
@@ -82,23 +134,21 @@ func TestDoneHasNewWorkReviewed(t *testing.T) {
 	}
 }
 
-// TestHook checks which events of a session's tab end in an answer. Another Claude Code that the session runs there
-// gives kiln events too. A command that never ends would keep the work from being judged, so kiln asks about it once.
+// TestHook checks which events of a session's tab end in an answer. A command that never ends would keep the work from
+// being judged, so kiln asks about it once.
 func TestHook(t *testing.T) {
 	t.Parallel()
 	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
+	change(t, r, id, func(j *job.Facts) { j.Starts = true })
 	commit(t, r.Tree(id), fixed)
 
-	stops := claudetest.Stops("")
-	server := stops.In("mine").Running("b1", "npm run dev")
+	server := claudetest.Stops("").In("mine").Running("b1", "npm run dev")
 	for _, c := range []struct {
 		name  string
 		event claudetest.Event
 		want  string
 	}{
 		{"the session starts", claudetest.Starts(claudetest.New).In("mine"), ""},
-		{"another one starts", claudetest.Starts(claudetest.New).In("other"), ""},
-		{"the other one ends its turn", stops.In("other"), ""},
 		{"a server runs", server, "npm run dev"},
 		{"it still runs", server, ""},
 	} {
@@ -385,6 +435,8 @@ func TestHookLeavesTheReportToTheSession(t *testing.T) {
 // developer's.
 func TestHookNamesTheTab(t *testing.T) {
 	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
+	change(t, r, id, func(j *job.Facts) { j.Starts = true })
+
 	env := filepath.Join(t.TempDir(), "env")
 	t.Setenv(claude.EnvFile, env)
 	t.Setenv("KILN_BLOCK", "block:7")

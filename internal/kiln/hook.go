@@ -62,10 +62,12 @@ func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answ
 		return claude.Answer{}, r.closeDeadTab(ctx, id, block)
 	}
 
+	if e.Agent {
+		return claude.Answer{}, nil
+	}
+
 	if e.Kind == claude.Started {
-		if err := claude.ExportTab(os.Getenv(claude.EnvFile), block); err != nil {
-			return claude.Answer{}, err
-		}
+		return claude.Answer{}, r.sessionStarted(ctx, id, e, block)
 	}
 
 	b, err := r.book.Read()
@@ -74,7 +76,7 @@ func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answ
 	}
 
 	j, err := b.Facts(id)
-	if err != nil || !fromOwnSession(j, e) {
+	if err != nil || !j.IsOwn(e.Session) {
 		return claude.Answer{}, err
 	}
 
@@ -103,14 +105,14 @@ func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answ
 		}
 
 		switch e.Kind {
-		case claude.Started:
-			j.SessionStarted(e.Session, block, e.Keeps)
 		case claude.Heard:
 			j.HeardBack(e.Task, e.Completed)
 		case claude.Failed:
 			j.BrokeOff("Claude Code: " + plain.CodeSpan(e.Error))
 		case claude.Closed:
 			j.Closed()
+		case claude.Left:
+			j.Left()
 		}
 
 		return nil
@@ -138,6 +140,26 @@ func (r *Repo) remindOfRunning(ctx context.Context, id string, running []claude.
 	})
 
 	return tell, err
+}
+
+// sessionStarted notes a session that started, and tells its commands their tab. It leaves alone one that is not the
+// job's own: that may run in another tab.
+func (r *Repo) sessionStarted(ctx context.Context, id string, e claude.Event, block string) error {
+	own := false
+
+	err := r.book.Update(ctx, func(b *book.Book) error {
+		j, err := b.Job(id)
+		if err == nil {
+			own = j.SessionStarted(e.Session, block, e.Keeps)
+		}
+
+		return err
+	})
+	if err != nil || !own {
+		return err
+	}
+
+	return claude.ExportTab(os.Getenv(claude.EnvFile), block)
 }
 
 // turnEnded answers the end of a session's turn: it lands the work, or says what is missing.
@@ -201,18 +223,4 @@ func (r *Repo) whySessionDidNotStart(said string) string {
 	}
 
 	return "its session did not start. Its tab showed:\n\n" + plain.Fence("text", plain.Tail(said, 20))
-}
-
-// fromOwnSession is whether an event is of a job's own session. A session may start another Claude Code in its tab,
-// such as to try a plugin. That one gives kiln its events for the same job, and so does each agent of the session.
-func fromOwnSession(j *job.Facts, e claude.Event) bool {
-	if e.Agent {
-		return false
-	}
-
-	if e.Kind == claude.Started {
-		return j.Starts || j.Session == "" || !e.New
-	}
-
-	return j.Session == "" || e.Session == "" || e.Session == j.Session
 }

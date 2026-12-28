@@ -92,6 +92,9 @@ func Choose(question string, n int) string {
 	return strings.NewReplacer("❯ 1.", "  1.", fmt.Sprintf("  %d.", n), fmt.Sprintf("❯ %d.", n)).Replace(question)
 }
 
+// Clears is the event of a session that gives its place to a new one, which starts from [Cleared].
+func Clears() Event { return Event{"hook_event_name": "SessionEnd", "reason": "clear"} }
+
 // Closes is the event of a session that a person ends.
 func Closes() Event { return Event{"hook_event_name": "SessionEnd", "reason": "prompt_input_exit"} }
 

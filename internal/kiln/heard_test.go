@@ -112,7 +112,7 @@ esac`)
 				t.Errorf("the session heard %d times why its work was refused, want once", n)
 			}
 
-			if err := r.Hook(t.Context(), id, strings.NewReader(claudetest.Stops("done").String()), new(bytes.Buffer)); err != nil {
+			if err := r.Hook(t.Context(), id, strings.NewReader(claudetest.Stops("done").In("mine").String()), new(bytes.Buffer)); err != nil {
 				t.Fatal(err)
 			}
 
