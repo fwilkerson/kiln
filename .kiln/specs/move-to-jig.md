@@ -41,8 +41,8 @@
 - **Given**: the commit that brings the new layout.
 - **When**: `git blame` runs with the project's `.git-blame-ignore-revs`, and the agent `architect` counts which files
   change often.
-- **Then**: both pass over that commit. The architect's text ships to every project, so it speaks of such a file in
-  general.
+- **Then**: both pass over that commit. Only the blank lines that it added still name it, since no older commit has
+  them. The architect's text ships to every project, so it speaks of such a file in general.
 
 ## Constraints
 
@@ -52,7 +52,7 @@
   finding there, and name the rule and the place. Do the same for a kind of automatic change that makes code worse. jig
   then decides on the rule.
 - **Decision**: `CLAUDE.md` says how to run the tests, and which results the gate takes. Keep that true, and as short.
-- **Fact**: `go run github.com/fwilkerson/jig@v0.2.0 init` writes jig's config, and lists what is left to do by hand. A
+- **Fact**: `go run github.com/fwilkerson/jig@v0.2.1 init` writes jig's config, and lists what is left to do by hand. A
   task of the same name in `mise.toml` hides jig's. `go doc github.com/fwilkerson/jig` tells the rest.
 - **Fact**: on a clone of 37ad36d, `go tool jig fix` changed 80 files, with 1,060 lines more and 61 less, and left 4
   findings. A check with all tests in the cache took 2.4 seconds in another folder with another environment.
