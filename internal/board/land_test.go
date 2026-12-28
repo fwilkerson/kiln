@@ -1318,6 +1318,126 @@ func TestWorkThatTheDeveloperMergedIsOver(t *testing.T) {
 	}
 }
 
+// TestWorkWhoseSourceIsGoneWaits checks that work waits for the developer once they took its spec or its report from
+// main, also just before their accept. The board names the file as it was, and still shows it. One more accept lands the
+// work. Where kiln itself deleted the spec with work that landed, what the session adds lands by itself.
+func TestWorkWhoseSourceIsGoneWaits(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		start  func(*testing.T) *shop
+		source string
+		file   string // what the work changes
+		gone   map[string]string
+		late   bool // the work waits already as its source goes
+	}{
+		"a deleted spec":             {build, theSpec, "cart.go", map[string]string{theSpec: ""}, false},
+		"a renamed spec":             {build, theSpec, "cart.go", map[string]string{theSpec: "", ".kiln/specs/till.md": "# Till\n"}, false},
+		"a spec deleted as it waits": {build, theSpec, "billing/cart.go", map[string]string{theSpec: ""}, true},
+		"a deleted report":           {fix, theBug, "cart.go", map[string]string{theBug: ""}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := c.start(t)
+			files := map[string]string{c.file: "package cart\n"}
+
+			if c.source == theBug {
+				files[theBug] = ""
+			}
+
+			s.commit("feat: list carts", files)
+
+			if c.late {
+				s.turn()
+			}
+
+			s.change("docs: call it off", c.gone)
+
+			if c.late {
+				if err := s.accept(); err == nil {
+					t.Error("the accept says that the work landed")
+				}
+			} else if said := s.turn(); strings.Contains(said, "block") {
+				t.Errorf("the session is told %q", said)
+			}
+
+			if s.holds("main", c.file, "") {
+				t.Fatal("the work landed, though its source is gone")
+			}
+
+			s.look()
+			s.shows(waiting)
+
+			if j, err := s.repo.Job(s.job); err != nil || !strings.Contains(j.Note, "no longer holds `"+c.source+"`") ||
+				strings.Contains(j.Note, "another by now") {
+				t.Errorf("the job says %q (%v), want that %s is gone", j.Note, err, c.source)
+			}
+
+			s.press("s")
+			s.shows("What the developer asked for.")
+
+			if err := s.accept(); err != nil || !s.holds("main", c.file, "") {
+				t.Fatalf("the accepted work did not land: %v", err)
+			}
+		})
+	}
+
+	t.Run("a renamed report that the work deletes", func(t *testing.T) {
+		t.Parallel()
+		s := fix(t)
+		s.commit("fix: list carts", map[string]string{"cart.go": "package cart\n", theBug: ""})
+		s.git("mv", theBug, "bugs/other.md")
+		s.change("docs: name it better", nil)
+
+		if said := s.turn(); !strings.Contains(said, "Main no longer holds "+theBug) {
+			t.Errorf("the session has a conflict to resolve, and is told %q", said)
+		}
+
+		if _, err := s.try("rebase", "--quiet", "main"); err == nil {
+			t.Fatal("the rebase met no conflict")
+		}
+
+		s.in(s.tree(), "add", "--all") // git left the report there under its new name
+		s.in(s.tree(), "-c", "core.editor=true", "rebase", "--continue")
+		s.turn()
+		s.look()
+		s.shows(waiting)
+
+		if s.holds("main", "cart.go", "") {
+			t.Error("the work landed, though its report is gone")
+		}
+	})
+
+	t.Run("a spec that kiln deleted, and one built anew", func(t *testing.T) {
+		t.Parallel()
+		s := build(t)
+		s.commit("feat: list carts", map[string]string{"cart.go": "package cart\n"})
+		s.turn()
+		s.commit("feat: sort carts", map[string]string{"sort.go": "package cart\n"})
+		s.turn()
+
+		if !s.holds("main", "sort.go", "") {
+			t.Error("what the session added did not land, though kiln itself deleted the spec")
+		}
+
+		s.hook(claudetest.Tells("Gifts come next.")) // kiln build waits for no session that is at work
+		s.change("docs: ask for gifts", map[string]string{theSpec: "# Checkout, with gifts\n"})
+
+		if _, err := s.repo.Build(s.Context(), s.job); err != nil {
+			t.Fatal(err)
+		}
+
+		s.prompt()
+		s.commit("feat: wrap gifts", map[string]string{"gift.go": "package cart\n"})
+		s.change("docs: no gifts", map[string]string{theSpec: ""})
+		s.turn()
+
+		if s.holds("main", "gift.go", "") {
+			t.Error("the work landed, though its spec is gone")
+		}
+	})
+}
+
 // accept does what kiln accept does.
 func (s *shop) accept() error {
 	j, err := s.repo.Job(s.job)

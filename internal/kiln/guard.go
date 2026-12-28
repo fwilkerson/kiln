@@ -29,6 +29,8 @@ type guarded struct {
 	// Gone are the files that the work changed as the developer accepted it, and changes no longer. Only another accept
 	// settles that, whatever they say to the session.
 	Gone []string `json:"gone,omitempty"`
+	// Withdrawn is the spec or the report that the job is for, where main lacks it, and not by work of the job.
+	Withdrawn string `json:"withdrawn,omitempty"`
 	// Sum stands for the change to all that they want to see. It is "" for none. Two changes with the same sum differ
 	// at most in where their lines stand.
 	Sum string `json:"sum,omitempty"`
@@ -71,9 +73,17 @@ func (r *Repo) Diff(ctx context.Context, j Job) (string, error) {
 	return printable(legible(text)), nil
 }
 
-// Source returns the spec or the bug's report that a job is for, as main held it when the job's work passed.
+// Source returns the spec or the bug's report that a job is for, as main held it when the job's work passed, or last
+// before that.
 func (r *Repo) Source(ctx context.Context, j Job) (string, error) {
-	return git(ctx, r.Top, "show", j.Base+":"+j.Source())
+	commit := j.Base
+	if by, err := r.deletion(ctx, commit, j.Source()); err != nil {
+		return "", err
+	} else if by != "" {
+		commit = by + "^"
+	}
+
+	return git(ctx, r.Top, "show", commit+":"+j.Source())
 }
 
 // behind returns all that some names stand for in a commit: where each leads, where the symlinks in there lead, and
@@ -137,6 +147,22 @@ func (r *Repo) covered(ctx context.Context, c Config, m Monitor, j *Job) (bool, 
 	return j.covers(g), err
 }
 
+// deletion is the commit that took a file from main, up to a commit of main. It is "" where that one holds the file, or
+// where main never did.
+func (r *Repo) deletion(ctx context.Context, commit, file string) (string, error) {
+	if file == "" {
+		return "", nil
+	}
+
+	if there, err := r.version(ctx, commit, file); err != nil || there != "" {
+		return "", err
+	}
+
+	// The last commit that changed the file deleted it. Without --full-history, git may follow a branch that never had
+	// it.
+	return git(ctx, r.Top, "--literal-pathspecs", "rev-list", "-1", "--full-history", commit, "--", file)
+}
+
 // guard finds what waits for the developer in the work of a job that last passed. A build may change its own spec. What
 // they accepted stays in it, also where the project or the monitor no longer asks for that.
 func (r *Repo) guard(ctx context.Context, c Config, m Monitor, j *Job) (g guarded, err error) {
@@ -177,8 +203,12 @@ func (r *Repo) guard(ctx context.Context, c Config, m Monitor, j *Job) (g guarde
 	}
 
 	g.All, g.Gone = m.Ask || was.All, without(known, g.Files)
-	if len(files) == 0 || len(g.Files) == 0 && !g.All {
+	if len(files) == 0 {
 		return g, nil
+	}
+
+	if g.Withdrawn, err = r.withdrawn(ctx, j, j.Base); err != nil || len(g.Files) == 0 && !g.All {
+		return g, err
 	}
 
 	diff := append([]string{"--literal-pathspecs"}, changes(j.Base, j.Moved, "-p", "-U3", "--no-renames")...)
@@ -238,6 +268,17 @@ func (r *Repo) idle(ctx context.Context, c Config) error {
 	return errors.Join(idle...)
 }
 
+// withdrawn names the spec or the report that a job is for, where a commit of main lacks it, and no work of the job
+// took it from there. Else it is "".
+func (r *Repo) withdrawn(ctx context.Context, j *Job, commit string) (string, error) {
+	by, err := r.deletion(ctx, commit, j.Source())
+	if err != nil || by == "" || slices.Contains(j.Commits, by) {
+		return "", err
+	}
+
+	return j.Source(), nil
+}
+
 // same is whether two changes are the same to the developer.
 func (g guarded) same(other guarded) bool {
 	return g.Sum == other.Sum && slices.Equal(g.Gone, other.Gone)
@@ -246,6 +287,16 @@ func (g guarded) same(other guarded) bool {
 // why says what a job's work waits for. accepted is whether the developer accepted it as it was before.
 func (g guarded) why(accepted bool) string {
 	list, gone := spans(g.Files), spans(g.Gone)
+	if g.Withdrawn != "" {
+		note := "Main no longer holds " + span(g.Withdrawn) + ", which this work is for. Drop the job, or accept the " +
+			"work as it is."
+		if list+gone != "" {
+			note += " " + guarded{Files: g.Files, Gone: g.Gone}.why(false)
+		}
+
+		return note
+	}
+
 	switch {
 	case gone != "" && list != "":
 		return "No longer changes " + gone + ", as the work that you accepted did. It changes " + list + "."

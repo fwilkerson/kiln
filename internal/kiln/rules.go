@@ -86,11 +86,15 @@ func (j *Job) covers(g guarded) bool { return j.accepted() && g.same(*j.Accepted
 
 // frees is whether work with g in it may land. It may with just what the developer accepted, which is nothing where
 // they accepted none. covered is whether they accepted this very work, before kiln put it on a newer main. There it
-// need only bring no other file that they want to see.
+// need only bring no other file that they want to see. No accept from before main lost the job's spec or report counts.
 func (j *Job) frees(g guarded, covered bool) bool {
 	var was guarded
 	if j.accepted() {
 		was = *j.Accepted
+	}
+
+	if g.Withdrawn != "" && g.Withdrawn != was.Withdrawn {
+		return false
 	}
 
 	return g.same(was) || covered && len(without(g.Files, was.Files)) == 0

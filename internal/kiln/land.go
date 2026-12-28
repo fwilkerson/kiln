@@ -114,6 +114,33 @@ func (r *Repo) busy(id string) (bool, error) {
 	return false, err
 }
 
+// catchUp notes work of a job that a kiln brought to main, and was killed before it could say so. The session has work
+// after that by now, since a person told it more.
+func (r *Repo) catchUp(ctx context.Context, j *Job) error {
+	if j.Work == j.Took || !r.within(ctx, j.Passed, trunkRef) {
+		return nil
+	}
+
+	commits, err := r.between(ctx, j.Base, j.Passed)
+	if err != nil {
+		return err
+	}
+
+	root := r.root(ctx, j, j.Work, j.Base)
+
+	return r.update(ctx, func(b *book) error {
+		is := b.Jobs[j.ID]
+		if is == nil || !is.lands(j.Lands) {
+			return errEnded
+		}
+
+		is.Landed, is.Took, is.Root, is.Commits = j.Passed, j.Work, root, append(is.Commits, commits...)
+		*j = *is
+
+		return nil
+	})
+}
+
 // commit makes a commit of a tree on a parent, with no checkout. It takes its author and its message from others, the
 // oldest first, or has the message why where there are none.
 func (r *Repo) commit(ctx context.Context, tree, parent, why string, of ...string) (string, error) {
@@ -632,6 +659,8 @@ func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
 
 			return v, err
 		}
+	} else if err := r.catchUp(ctx, j); err != nil {
+		return v, err
 	}
 
 	// Main may hold other rules by now, since both the wait for the lock and a gate take their time.
@@ -672,9 +701,16 @@ func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
 		}
 
 		if len(conflicts) > 0 {
-			return verdict{state: Stuck, note: "its work conflicts with main", tell: "Main moved, and your work " +
-				"conflicts with it. Run `" + r.rebase(ctx, j, work) + "`, and resolve the conflicts so that both " +
-				"changes keep their purpose. The files: " + strings.Join(conflicts, ", ")}, nil
+			tell := "Main moved, and your work conflicts with it. Run `" + r.rebase(ctx, j, work) + "`, and resolve " +
+				"the conflicts so that both changes keep their purpose. The files: " + strings.Join(conflicts, ", ")
+
+			withdrawn, err := r.withdrawn(ctx, j, base)
+			if withdrawn != "" {
+				tell += "\n\nMain no longer holds " + withdrawn + ", which your work is for. Leave that as main has " +
+					"it, also where it has another name there now. The developer then decides whether your work lands."
+			}
+
+			return verdict{state: Stuck, note: "its work conflicts with main", tell: tell}, err
 		}
 
 		head, err := r.strike(ctx, j, moved)

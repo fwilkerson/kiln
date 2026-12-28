@@ -26,9 +26,9 @@
 // What becomes of a job's accept, its landing and its review stands in rules.go, for each thing that may happen to the
 // job. All other code only says what happened.
 //
-// Work that changes what the project calls sensitive stops before main, and [Repo.Accept] lands it, in a process that
-// outlives the board. A finished spec and the report of a fixed bug go from main with the work, in no other version
-// than the session read.
+// Work that changes what the project calls sensitive stops before main, and so does work whose spec or report is gone
+// from there other than by the job. [Repo.Accept] lands it, in a process that outlives the board. A finished spec and
+// the report of a fixed bug go from main with the work, in no other version than the session read.
 //
 // # What kiln keeps
 //

@@ -140,6 +140,25 @@ func TestFinishKeepsTheDevelopersChanges(t *testing.T) {
 	}
 }
 
+// TestFinishKeepsWhatWasCalledOff checks that the rest of a fix waits where the developer deleted its report after a
+// first part had landed and left that there.
+func TestFinishKeepsWhatWasCalledOff(t *testing.T) {
+	t.Parallel()
+	r, job := shop(t, Config{Gate: []string{"true"}}, "recheck: false\n")
+	commit(t, r.Tree(job), map[string]string{"page.go": "package shop\n"})
+
+	if _, j := finish(t, r, job, false); j.State != Landed {
+		t.Fatalf("the first part is %s: %s", j.State, j.Note)
+	}
+
+	commit(t, r.Top, map[string]string{"bugs/gone.md": ""})
+	commit(t, r.Tree(job), map[string]string{"more.go": "package shop\n"})
+
+	if _, j := finish(t, r, job, false); j.State != Ready || !strings.Contains(j.Note, "bugs/gone.md") {
+		t.Errorf("the job is %s: %s", j.State, j.Note)
+	}
+}
+
 // TestFinishLands checks a job's way to main. It waits while its session has only words to show, and then its work
 // lands, in the developer's checkout too.
 func TestFinishLands(t *testing.T) {
@@ -235,6 +254,37 @@ func TestFinishLandsAfterAKill(t *testing.T) {
 
 	if _, j := finish(t, r, job, false); j.State != Landed || !slices.Equal(j.Commits, []string{tip}) {
 		t.Errorf("the job is %s with the commits %q, want it landed as %s", j.State, j.Commits, tip)
+	}
+}
+
+// TestFinishLandsMoreAfterAKill checks that kiln knows the landing that it was killed at, though the developer told the
+// session more before the next kiln looked. What the session added does not wait as if they had deleted the report.
+func TestFinishLandsMoreAfterAKill(t *testing.T) {
+	t.Parallel()
+	r, job := shop(t, Config{Gate: []string{"true"}}, "")
+	commit(t, r.Tree(job), fixed)
+
+	var before Job
+
+	// The landing itself is as real, and the book then forgets it.
+	if _, before = finish(t, r, job, false); before.State != Landed {
+		t.Fatalf("the job is %s: %s", before.State, before.Note)
+	}
+
+	err := r.update(t.Context(), func(b *book) error {
+		j := b.Jobs[job]
+		j.State, j.Landed, j.Took, j.Root, j.Commits = Working, "", "", "", nil
+
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	commit(t, r.Tree(job), map[string]string{"more.go": "package shop\n"})
+
+	if _, j := finish(t, r, job, false); j.State != Landed || len(j.Commits) != len(before.Commits)+1 {
+		t.Errorf("the job is %s with the commits %q: %s", j.State, j.Commits, j.Note)
 	}
 }
 

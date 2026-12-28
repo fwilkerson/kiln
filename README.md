@@ -111,7 +111,8 @@ the session, whose own worktree kiln never changes. No session's word stands in 
 
 Landing moves your local `main`, and updates its files if you have it checked out. kiln never pushes. The spec or the
 bug's report goes from `main` with the work, and the job is over. Its tab closes a minute later, unless you give the
-session more to do there. If the spec or the report changed meanwhile, the session first has to read it again.
+session more to do there. If the spec or the report changed meanwhile, the session first has to read it again. If you
+deleted or renamed it, the work waits for you.
 
 Name the folders and files that you want to see before they change, in `.kiln/kiln.json`:
 
@@ -126,8 +127,9 @@ Work that touches one of them waits, also where it changes what a symlink there 
 the session reports. There, `d` shows the diff, with the sensitive files first, `s` the spec or the bug, and `a`
 accepts. If something is wrong, `m` tells the session. One accept lands the work, also where its session first has to
 repair it because `main` moved. You are asked again only if the change to those files became another by that, or is
-gone, if `main` refused the work, if the job had to wait for you before the repair was done, or if you told the session
-something since. You can close the board right after an accept: the work lands all the same.
+gone, if `main` refused the work, if the spec or the bug's report went from `main` since, if the job had to wait for you
+before the repair was done, or if you told the session something since. You can close the board right after an accept:
+the work lands all the same.
 
 These wait under WAITS ON YOU. The board and `kiln status` show each job's name, which stands for `<job>` here:
 
@@ -136,6 +138,7 @@ These wait under WAITS ON YOU. The board and `kiln status` show each job's name,
 | Work that changes a file that `"ask"` names                                                              | `kiln accept <job>` lands it                                                          |
 | Work that changes `.kiln/` or `.claude/`, such as the gate or a monitor. A build may change its own spec | `kiln accept <job>` lands it                                                          |
 | Work of a monitor that you gave `ask: true`                                                              | `kiln accept <job>` lands it                                                          |
+| Work whose spec or bug report you deleted from `main`, or renamed                                        | `kiln accept <job>` lands it all the same, and `kiln drop <job>` calls it off         |
 | Work that changes a file in which you have uncommitted changes on `main`                                 | commit or undo those changes, then `kiln accept <job>`                                |
 | A session that asks you something, or that ended its turn with nothing to land                           | answer it on the board, or in its tab                                                 |
 | A session that was closed, or that never started                                                         | press return on it on the board, or `kiln say <job> <words>`: both open its tab again |
