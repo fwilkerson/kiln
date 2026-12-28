@@ -61,9 +61,10 @@ func (j Job) Runs(ctx context.Context) bool {
 	return runtime.GOOS == "darwin" && loaded(ctx, j.Label)
 }
 
-// Start has launchd run the job, and returns once it began. began says whether it did since forget was last called.
-// Where launchd runs this very job already, Start leaves it alone. Where the job does not begin, nothing of it is left.
-// The error is a [NotBegun] if launchd took it.
+// Start has launchd run the job, and returns once it began. The job leaves a sign when it begins, which the caller
+// chooses: began looks for that sign, and forget removes the one that an earlier run left. Where launchd runs this very
+// job already, Start leaves it alone. Where the job does not begin, nothing of it is left. The error is a [NotBegun] if
+// launchd took it.
 func (j Job) Start(ctx context.Context, forget func() error, began func() (bool, error)) error {
 	file, err := j.file()
 	if err != nil {
@@ -76,8 +77,8 @@ func (j Job) Start(ctx context.Context, forget func() error, began func() (bool,
 	}
 
 	// Only launchd knows what it has, and only a job that began shows that it can.
-	text := j.text()
-	if was, err := os.ReadFile(file); err == nil && string(was) == text && ran && j.Runs(ctx) {
+	plist := j.plist()
+	if was, err := os.ReadFile(file); err == nil && string(was) == plist && ran && j.Runs(ctx) {
 		return nil
 	}
 
@@ -89,7 +90,7 @@ func (j Job) Start(ctx context.Context, forget func() error, began func() (bool,
 	// What an old job did until now does not count.
 	err = forget()
 	if err == nil {
-		err = j.launch(ctx, file, text)
+		err = j.launch(ctx, file, plist)
 	}
 
 	if err == nil {
@@ -168,7 +169,7 @@ func (j Job) file() (string, error) {
 }
 
 // launch gives launchd the job in a file.
-func (j Job) launch(ctx context.Context, file, text string) error {
+func (j Job) launch(ctx context.Context, file, plist string) error {
 	if err := os.Remove(j.Log); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -177,11 +178,20 @@ func (j Job) launch(ctx context.Context, file, text string) error {
 		return err
 	}
 
-	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+	if err := os.WriteFile(file, []byte(plist), 0o644); err != nil {
 		return err
 	}
 
 	return launchctl(ctx, "bootstrap", domain(), file)
+}
+
+// plist is the content of the job's file, which tells launchd what to run and how often.
+func (j Job) plist() string {
+	e, log := html.EscapeString, html.EscapeString(j.Log)
+	shell := cmp.Or(os.Getenv("SHELL"), "/bin/zsh")
+
+	return fmt.Sprintf(agentFile,
+		e(j.Label), e(shell), e(j.Command), e(j.Kiln), e(j.Dir), int(j.Every.Seconds()), log, log)
 }
 
 // release has launchd let go of the job, and waits until it did.
@@ -195,16 +205,8 @@ func (j Job) release(ctx context.Context) error {
 		}
 	}
 
-	return ctx.Err() // after which nothing asked launchd, which may still run it
-}
-
-// text is what the file of the job holds.
-func (j Job) text() string {
-	e, log := html.EscapeString, html.EscapeString(j.Log)
-	shell := cmp.Or(os.Getenv("SHELL"), "/bin/zsh")
-
-	return fmt.Sprintf(agentFile,
-		e(j.Label), e(shell), e(j.Command), e(j.Kiln), e(j.Dir), int(j.Every.Seconds()), log, log)
+	// Once ctx is cancelled, loaded is false even for a job that launchd still has.
+	return ctx.Err()
 }
 
 // wait returns once the job began. launchd also takes one that cannot run, such as where the login shell fails, or
