@@ -209,7 +209,7 @@ func (f Facts) MayLand(c Change, workAccepted bool) bool {
 
 // MayReopen is whether kiln may go on with the job once more after its tab closed. Else the job waits for the
 // developer. The caller tells [Job.Reopened] either way.
-func (f Facts) MayReopen() bool { return f.Reopened < reopens }
+func (f Facts) MayReopen() bool { return f.Reopened < maxReopens }
 
 // Needs is what the job needs the developer for: [Asks], [Stuck], [Ready], [Permission] or [Stopped]. It is "" for a
 // job that waits for nobody, as while the next step is kiln's. tab is what the job's tab says of that: [Asks] where the
@@ -271,8 +271,9 @@ func (v *Review) close(work string) {
 // open is whether there is a review, and it covers all that the session does.
 func (v *Review) open() bool { return v != nil && v.Until == "" }
 
-// told is the job's Told once the session heard this.
-func (u *Unsaid) told() string { return fmt.Sprintf("%s %v at %s", u.Note, u.Read, u.Work) }
+// key identifies this refusal by its reason, the versions to read and the commit. Kiln keeps it in [Facts.Told], to
+// notice when it would tell the session the same again.
+func (u *Unsaid) key() string { return fmt.Sprintf("%s %v at %s", u.Note, u.Read, u.Work) }
 
 // state is where the job goes by the verdict.
 func (v Verdict) state() State {

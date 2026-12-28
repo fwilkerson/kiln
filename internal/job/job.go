@@ -106,7 +106,7 @@ func (j *Job) BrokeOff(why string) { j.is.Note = why }
 // Closed notes that a person closed the session.
 func (j *Job) Closed() {
 	if j.is.NeedsSession() {
-		j.lose("its session was closed")
+		j.getStuck("its session was closed")
 	}
 }
 
@@ -124,7 +124,7 @@ func (j *Job) Decide(v Verdict, at string, prompts int, lands bool, rounds int) 
 	}
 
 	if v.Landed != "" {
-		j.got(v.OnMain)
+		j.addLanding(v.OnMain)
 	}
 
 	if late {
@@ -138,7 +138,7 @@ func (j *Job) Decide(v Verdict, at string, prompts int, lands bool, rounds int) 
 
 	// A session that heard this before, and committed nothing since, will not do it. The developer has to step in.
 	unsaid := clone(&Unsaid{Note: v.Note, Tell: v.Tell, Read: v.Read, Work: at})
-	if v.Tell != "" && j.is.Rounds < rounds && j.is.Told != unsaid.told() {
+	if v.Tell != "" && j.is.Rounds < rounds && j.is.Told != unsaid.key() {
 		j.applyFate(onRefusal, first{unsaid: unsaid})
 		j.wake()
 
@@ -163,7 +163,7 @@ func (j *Job) Decide(v Verdict, at string, prompts int, lands bool, rounds int) 
 func (j *Job) Died(unborn, broke string) {
 	switch {
 	case j.is.Starts && !j.is.Landing():
-		j.lose(unborn)
+		j.getStuck(unborn)
 	case j.is.State == Working:
 		j.is.Note = broke
 	}
@@ -216,7 +216,7 @@ func (j *Job) Heard(tell string) {
 
 	j.applyFate(onSaid, first{})
 
-	j.is.Told = u.told()
+	j.is.Told = u.key()
 	j.is.Rounds++
 
 	if len(u.Read) > 0 {
@@ -240,7 +240,7 @@ func (j *Job) HeardBack(task string, completed bool) {
 // says so.
 func (j *Job) LeftWork(note string) {
 	if j.is.Over() {
-		j.lose(note)
+		j.getStuck(note)
 	}
 }
 
@@ -268,7 +268,7 @@ func (j *Job) NotTold(tell, note string) {
 	j.applyFate(onSaid, first{})
 
 	if j.is.NeedsSession() {
-		j.lose(note)
+		j.getStuck(note)
 	}
 }
 
@@ -340,7 +340,7 @@ func (j *Job) Remind(told string) bool {
 
 // Reopened notes that kiln went on with a job whose tab was gone, or would have, had [Facts.MayReopen] let it.
 func (j *Job) Reopened() {
-	if j.is.Reopened++; j.is.Reopened <= reopens {
+	if j.is.Reopened++; j.is.Reopened <= maxReopens {
 		return
 	}
 
@@ -349,7 +349,7 @@ func (j *Job) Reopened() {
 		note += ". It said last:\n\n" + j.is.Note
 	}
 
-	j.lose(note)
+	j.getStuck(note)
 }
 
 // SessionStarted notes that a session started in the job's tab, which names itself where tab is not "". Unless the
@@ -434,7 +434,7 @@ func (j *Job) WasOnMain(m OnMain, lands string) bool {
 		return false
 	}
 
-	j.got(m)
+	j.addLanding(m)
 
 	return true
 }
@@ -458,11 +458,11 @@ func Worktree(id string) string { return worktrees + "/" + id }
 // trusted.
 const worktrees = ".kiln/work"
 
-// reopens is how often kiln goes on with a session whose tab closed before it waits for the developer.
-const reopens = 3
+// maxReopens is how often kiln goes on with a session whose tab closed before it waits for the developer.
+const maxReopens = 3
 
-// got notes what main got of the job by one landing.
-func (j *Job) got(m OnMain) {
+// addLanding adds what main got by one landing to what it got of the job before.
+func (j *Job) addLanding(m OnMain) {
 	was := j.is.OnMain
 	m.Commits = append(was.Commits, m.Commits...)
 
@@ -477,14 +477,14 @@ func (j *Job) got(m OnMain) {
 	j.is.OnMain = m
 }
 
-func (j *Job) log(what, note string, commits []string) {
-	j.lines = append(j.lines, Line{At: time.Now(), What: what, Note: note, Commits: commits})
+// getStuck moves the job to [Stuck], where it waits for the developer, since it cannot go on by itself. note says why.
+func (j *Job) getStuck(note string) {
+	j.applyFate(onCannotGoOn, first{})
+	j.to(Stuck, note, "")
 }
 
-// lose has a job wait for the developer, since it cannot go on by itself.
-func (j *Job) lose(note string) {
-	j.applyFate(onLoss, first{})
-	j.to(Stuck, note, "")
+func (j *Job) log(what, note string, commits []string) {
+	j.lines = append(j.lines, Line{At: time.Now(), What: what, Note: note, Commits: commits})
 }
 
 // to moves a job to a state, and logs it. note is kiln's word on why, and said the session's. Each caller has applied

@@ -339,7 +339,7 @@ func TestRules(t *testing.T) {
 			nil, func(_ *testing.T, j *Job) { j.Reopened() }, func(j *Facts) { j.Reopened = 2 }, "",
 		},
 		"a job whose tab keeps closing gets stuck, with no accept": {
-			func(j *Facts) { landing(j); j.Reopened = reopens },
+			func(j *Facts) { landing(j); j.Reopened = maxReopens },
 			func(t *testing.T, j *Job) {
 				if j.is.MayReopen() {
 					t.Error("kiln opens the tab once more")
@@ -349,7 +349,7 @@ func TestRules(t *testing.T) {
 			},
 			func(j *Facts) {
 				moved(j, Stuck, "its tab closed 4 times. It said last:\n\nnote", "")
-				j.Reopened = reopens + 1
+				j.Reopened = maxReopens + 1
 			}, "stuck",
 		},
 		"a job that is over waits for the developer where it left work behind": {

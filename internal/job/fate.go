@@ -45,7 +45,7 @@ var (
 	// the developer drops the job
 	onDrop = fate{ends, ends, ends, ends, ends, ends}
 	// the job cannot go on without the developer, as where its session did not start, was closed or could not be told
-	onLoss = fate{ends, stays, stays, stays, stays, ends}
+	onCannotGoOn = fate{ends, stays, stays, stays, stays, ends}
 )
 
 // part says what becomes of a part of a job.
