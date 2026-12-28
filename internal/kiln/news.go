@@ -145,12 +145,7 @@ func (r *Repo) eye() *eye {
 // work go on first, since a job may need nobody only because kiln goes on with it, and no other kiln may run. It leaves
 // the jobs that are over to [Repo.Settle], which may take long, and which nobody has to wait for.
 func (l *eye) look(ctx context.Context) ([]JobNow, []book.Event, error) {
-	b, err := l.repo.book.Read()
-	if err != nil {
-		return nil, nil, err
-	}
-
-	stalled := l.repo.resume(ctx, b)
+	stalled := l.repo.resume(ctx)
 
 	jobs, blind, err := l.repo.jobs(ctx)
 	if err != nil {
