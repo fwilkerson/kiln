@@ -41,7 +41,7 @@ const (
 		"changes a file that you want to see first: those that \"ask\" in .kiln/kiln.json names, and all in " +
 		".kiln/ and .claude/. To answer, go to its tab and talk to it. All other work lands by itself, and its spec " +
 		"or report goes with it. If it turns out wrong, file a bug with /kiln:bug in Claude Code. For another " +
-		"wish, write a spec with /kiln:shape."
+		"wish, write a spec with /kiln:spec."
 )
 
 var helpKeys = [][2]string{
@@ -285,7 +285,7 @@ func (m model) lines(w int) []string {
 	case !ok && m.find.wants() != "":
 		return m.page("Nothing has this in its name or kind.", false, w-1)
 	case !ok:
-		return m.page("Nothing here yet. Write a spec with `/kiln:shape` in Claude Code, or file a "+
+		return m.page("Nothing here yet. Write a spec with `/kiln:spec` in Claude Code, or file a "+
 			"bug with `/kiln:bug`.", false, w-1)
 	case !m.shows():
 		return nil

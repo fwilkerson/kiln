@@ -8,7 +8,7 @@ argument-hint: <what should change>
 
 In a task, what should change is settled, and nothing is broken. Something broken is a bug, for `/kiln:bug`. If you
 would have to guess what the developer wants to have, write and start nothing. Tell them what is open, and that
-`/kiln:shape` settles it with them.
+`/kiln:spec` settles it with them.
 
 Write `.kiln/specs/<name>.md` in the main checkout, one page for someone who never saw this conversation:
 

@@ -1,11 +1,11 @@
 ---
-name: shape
+name: spec
 description: Writes a spec with the developer, from a first draft to one they approve in .kiln/specs/, and starts its build. The developer starts it with the spec's name or idea.
 argument-hint: <spec name or idea>
 disable-model-invocation: true
 ---
 
-# Shape a spec
+# Write a spec
 
 A spec says what the developer wants, how anyone can tell it works, and what the build must respect. The builder owns
 the design and rarely asks, so the spec holds every answer that only the developer has.
@@ -56,4 +56,4 @@ While the build is at work, the spec can still change: revise it here, and run `
 developer approves. The same session then builds what is new.
 
 The spec goes from main once its work lands. Work that does not do what the spec said is a bug, for `/kiln:bug`. Another
-wish is a new spec, for `/kiln:shape`.
+wish is a new spec, for `/kiln:spec`.

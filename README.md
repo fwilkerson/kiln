@@ -180,14 +180,14 @@ stops at a time limit, so have it started again then.
 
 ## Build a spec
 
-A spec says what you want, and how anyone can tell that it works. In Claude Code, `/kiln:shape` writes one with you in
+A spec says what you want, and how anyone can tell that it works. In Claude Code, `/kiln:spec` writes one with you in
 `.kiln/specs/`. Once you approve, it runs `kiln build <spec>`, which commits the spec and starts a session on it. The
 build shows that each acceptance test of the spec holds in the real program, and keeps a test only where nothing else
 would catch a later break. If it cannot do all that the spec says, it asks you.
 
 While it is at work, you can change the spec, and `kiln build <spec>` tells the session. Once the work passes, it lands
 by itself, and the spec goes. The commit that deletes it says how to print it. Work that does not do
-what its spec said is a bug, for `/kiln:bug`. Another wish is a new spec, for `/kiln:shape`.
+what its spec said is a bug, for `/kiln:bug`. Another wish is a new spec, for `/kiln:spec`.
 
 Some work needs no questions, since what should change is settled and nothing is broken, such as a removal, a rename or
 an upgrade. Ask for it with `/kiln:task` and what should change. Claude Code then writes a spec of one page by itself,
