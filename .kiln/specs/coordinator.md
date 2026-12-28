@@ -138,7 +138,10 @@ the same in other words, and the next project would copy it again.
   does read. Five landings read in full showed nothing that their reports had not said.
 - **Decision**: compaction is Claude Code's, and kiln neither builds nor sets anything for it. The developer has it at
   400,000 tokens, and a smaller size would save next to nothing.
-- **Decision**: a coordinator starts its own agents on Opus at medium effort, and at a higher one only for a hard task.
-  By default they take its xhigh, and cost $85 of the $209 that coordinators did in two days. In one run each, medium
-  brought the same main results for 62% and 82% of the cost. Sonnet did not on the larger task, and saved nothing there.
+- **Decision**: a coordinator's own agents run on Opus at medium effort. kiln sets `CLAUDE_CODE_SUBAGENT_EFFORT=medium`
+  as it starts one, which a project or a machine can change, like its model and effort. So all it has to be told is to
+  name a higher effort in the call for a hard task. `efficiency-c` tried the variable, the call, and neither.
+  `CLAUDE_CODE_EFFORT_LEVEL` would win over both, so kiln must not set it. Without the variable they take its xhigh, and
+  cost $85 of the $209 that coordinators did in two days. In one run each, medium brought the same main results for 62%
+  and 82% of the cost. Sonnet did not on the larger task, and saved nothing there.
 - **Limit**: the build may try things with at most six real sessions, small ones where a small one shows it.
