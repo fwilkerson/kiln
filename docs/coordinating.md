@@ -56,15 +56,16 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
   first, and jig's coordinator tells what these raised, refused and cost. If it earns its place there, ask the developer
   whether kiln takes a list of reviews in `kiln.json`: each gets the range as the first word of its args, and work waits
   until each has run. The same text as a `REVIEW.md` for `/code-review` found too little. (2026-12-28)
-- All packages that `ARCHITECTURE.md` names have moved out of `internal/kiln`. The developer looks over the code of
-  `landing` themselves, and was told that it is in. What they say goes into the review below. (2026-12-28)
+- All packages that `ARCHITECTURE.md` names have moved out of `internal/kiln`. The job `architecture-review` now looks
+  at the whole, and may refactor. Start nothing else in `internal/` meanwhile. The developer said to go on before they
+  read `landing`, so tell them once the code has its final shape. The new jig and `/legible` come after it, since those
+  are about how code reads where it stands. (2026-12-28)
 - The code of `launchd` ran only against a stand-in so far. After the next install, see `kiln off` and `kiln on` work
   with the real one. (2026-12-28)
-- Next, one job reviews the architecture as a whole, and may refactor as needed, as the developer asked. The spec is
-  ready in `/private/tmp/claude-501/s/770079500511/scratchpad/landing-design/architecture-review.md`, with what we
-  noted beside it. Copy it to `.kiln/specs/`, and build it once the developer has looked at `landing` or says to go on,
-  and no other job is at work in `internal/`. It comes before the new jig and `/legible`, since those are about how code
-  reads where it stands. (2026-12-28)
+- A draft of what the board shows of a session is in `.kiln/specs/board-shows-the-task.md`, not committed. The developer
+  wants the task there in place of the live terminal, and values the terminal for its status line. **Do not build it
+  yet**: they think about it, and a session `efficiency-c` first settles some optimizations with you and jig-c.
+  (2026-12-28)
 - Ask the developer: a server that a gate leaves behind as it ends by itself runs on, and may hold
   a port that the next gate needs. I would have kiln end it. (2026-12-28)
 - After that, try `/legible` on kiln's old code, with jig v0.4.0, which is out. The developer asked for it. (2026-12-28)
