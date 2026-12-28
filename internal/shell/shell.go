@@ -1,12 +1,14 @@
 // Package shell runs the commands that a project gives kiln, such as those of its gate or a monitor's check, and ends
 // all that is left of one that kiln cuts off.
 //
-// What a command leaves behind once it ended by itself, such as a dev server, runs on. All that a command started ends
-// with it, also in groups of processes of their own, where kiln cuts it off:
+// All that a command started ends with it, also in groups of processes of their own, in two cases:
 //
-//   - The context of [Run] ends, as at a time limit. Run ends all of it before it returns.
-//   - kiln itself is killed. The command then runs on until the next kiln calls [EndLeftovers] for the same folder,
-//     which it does before it works there again.
+//   - The context of [Run] ends, as at a time limit. Run then ends all of it.
+//   - kiln itself is killed. The command runs on until the next kiln calls [EndLeftovers] for the same folder, which it
+//     does before it works there again.
+//
+// Where a command ends by itself, whether it did well or failed, kiln ends nothing more. A dev server that it left in
+// the background runs on, and no later kiln ends that either. So a gate has to stop what it starts.
 package shell
 
 import (
