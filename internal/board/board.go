@@ -72,10 +72,11 @@ type (
 		err error
 	}
 	detailed struct {
-		// of is the row as the read began, and sent how much had gone to its session. A key that acts on what the
-		// person read takes the row from here, since the list may hold a newer one.
+		// of is the row as the read began. sent is how much had gone to its session, and led how much of that arrived.
+		// A key that acts on what the person read takes the row from here, since the list may hold a newer one.
 		of     row
 		sent   int
+		led    int
 		sheet  sheet
 		text   string
 		screen bool // whether text is what a tab shows, and no Markdown
@@ -143,6 +144,8 @@ type model struct {
 	sending []sending
 	// sent is how much went to each session so far, by the key of its row.
 	sent map[string]int
+	// led is how much of that arrived. Only this may have led on from a part of a question to the next one.
+	led map[string]int
 	// line is shown at the foot: what was done, or why it failed, which stays until the next key. What is wrong for
 	// longer stands below the head.
 	line string
@@ -273,7 +276,10 @@ func (m model) arrived(msg sent) (tea.Model, tea.Cmd) {
 	m.sent = maps.Clone(m.sent)
 	m.sent[msg.key]++
 	line, bad := m.line, m.bad
-	if msg.err != nil {
+	if msg.err == nil {
+		m.led = maps.Clone(m.led)
+		m.led[msg.key]++
+	} else {
 		var lost []string
 		m.sending = slices.DeleteFunc(append([]sending{was}, m.sending...), func(s sending) bool {
 			if s.to.key == msg.key && s.words != "" {
@@ -354,7 +360,8 @@ func (m model) detail() (model, tea.Cmd) {
 			text = plain.Text(text) // only a tab has colors that mean something here
 		}
 
-		return detailed{of: r, sent: m.sent[r.key], sheet: m.sheet, text: text, screen: screen, failed: err != nil}
+		return detailed{of: r, sent: m.sent[r.key], led: m.led[r.key], sheet: m.sheet, text: text, screen: screen,
+			failed: err != nil}
 	}
 }
 
@@ -647,5 +654,5 @@ func newModel(ctx context.Context, repo Repo) model {
 	wanted.Prompt = ""
 	wanted.SetStyles(textinput.Styles{Cursor: wanted.Styles().Cursor})
 	return model{ctx: ctx, repo: repo, input: input, find: find{input: wanted}, theme: newTheme(true), seen: clock(),
-		drafts: map[string]draft{}, sent: map[string]int{}}
+		drafts: map[string]draft{}, sent: map[string]int{}, led: map[string]int{}}
 }

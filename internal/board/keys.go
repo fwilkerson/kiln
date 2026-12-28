@@ -5,7 +5,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -254,8 +253,7 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 
 	if m.help {
-		m.help = false
-		return m, nil
+		return m.closed(), nil
 	}
 
 	if m.sheet != reportSheet {
@@ -441,11 +439,8 @@ func (m model) type_(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 // write has the person write words to the session of a row. It starts from those that were not sent there.
 func (m model) write(r row) (tea.Model, tea.Cmd) {
-	if m.help {
-		m.asked = time.Now() // nobody saw what came up behind it
-	}
-
-	m.to, m.sure, m.help, m.line = &r, nil, false, ""
+	m = m.closed()
+	m.to, m.sure, m.line = &r, nil, ""
 	m.input.SetValue(m.drafts[r.key].words)
 	m.drafts = maps.Clone(m.drafts)
 	delete(m.drafts, r.key)

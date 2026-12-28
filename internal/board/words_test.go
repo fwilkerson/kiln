@@ -259,6 +259,40 @@ func TestWordsAnswerNoQuestionUnread(t *testing.T) {
 			d.pause()
 			d.press("m")
 		},
+		"it came up behind the help, which another key closed": func(d *desk) {
+			write(d)
+			d.press("esc")
+			d.press("?")
+			comesUp(d)
+			d.pause()
+			d.press("esc")
+			d.press("m")
+		},
+		"another session asks the same": func(d *desk) {
+			write(d)
+			d.press("esc")
+			shows(d, "Delete them?")
+			beta := question
+			beta.Block, beta.Name = "beta", "beta"
+			d.look(question, beta)
+			d.press("j")
+			d.read()
+			d.pause()
+			d.press("1")
+			d.press("k")
+			d.read()
+			d.press("m")
+		},
+		"another part came up, and a key failed on it": func(d *desk) {
+			shows(d, "Which orders?")
+			d.look(question, atWork("beta"))
+			d.read()
+			d.pause()
+			d.repo = heard{calls: d.calls, fails: errors.New("no longer asked")}
+			d.press("1")
+			write(d)
+			comesUp(d)
+		},
 		"a click took it off the screen": func(d *desk) {
 			write(d)
 			comesUp(d)
@@ -358,18 +392,20 @@ func TestWordsGoByWhatTheirWriterSaw(t *testing.T) {
 	for _, c := range []struct {
 		name, key, want string
 		arrives, reads  bool // once the key arrived, and once the next part is there
+		fails           error
 	}{
-		{"no key", "", first, true, false},
-		{"a key on its way", "1", "", false, false},
-		{"a key that arrived", "1", "", true, false},
-		{"a key whose part came up", "1", next, true, true},
+		{"no key", "", first, true, false, nil},
+		{"a key on its way", "1", "", false, false, nil},
+		{"a key that arrived", "1", "", true, false, nil},
+		{"a key whose part came up", "1", next, true, true, nil},
+		{"a key that failed", "1", first, true, false, errors.New("no longer asked")},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			var saw []string
 			d := newDesk(t, kiln.TabNow{Block: "alpha", Name: "alpha", Live: rex.Status{State: rex.Blocked,
 				Kind: rex.Question}})
-			d.repo = heard{calls: d.calls, saw: &saw, screen: first}
+			d.repo = heard{calls: d.calls, saw: &saw, screen: first, fails: c.fails}
 			d.read()
 			d.asked = time.Time{} // as if it had been there for a while
 			if c.arrives && c.key != "" {

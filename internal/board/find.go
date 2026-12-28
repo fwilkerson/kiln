@@ -93,7 +93,8 @@ func (m model) listed() model {
 
 // search has the person type what they look for. It goes on from what they looked for before.
 func (m model) search() (tea.Model, tea.Cmd) {
-	m.sure, m.help, m.line, m.find.typing = nil, false, "", true
+	m = m.closed()
+	m.sure, m.line, m.find.typing = nil, "", true
 	if m.sheet != reportSheet {
 		m = m.turn(reportSheet) // which leaves room for the list
 	}

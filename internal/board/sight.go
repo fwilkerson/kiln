@@ -25,8 +25,18 @@ const (
 // next part of a question. They wait for that one, and write words for it before it is there.
 func (m model) asks(now detailed) model {
 	was := m.shown
-	if !now.of.live().Same(was.of.live()) || now.sent == was.sent && !claude.SameQuestion(now.text, was.text) {
+	if now.of.key != was.of.key || !now.of.live().Same(was.of.live()) ||
+		now.led == was.led && !claude.SameQuestion(now.text, was.text) {
 		m.asked = time.Now()
+	}
+
+	return m
+}
+
+// closed closes the help. Nobody saw what came up behind it.
+func (m model) closed() model {
+	if m.help {
+		m.help, m.asked = false, time.Now()
 	}
 
 	return m
@@ -45,7 +55,7 @@ func (m model) heeded(r row) (seen detailed, why string) {
 		return detailed{}, name + " asks something now. Read that first, then ⏎ answers it. esc keeps your words for m"
 	}
 
-	if seen.sent != m.sent[r.key] || m.busy(r.key) {
+	if seen.led != m.led[r.key] || m.busy(r.key) {
 		seen.text = ""
 	}
 
