@@ -45,7 +45,7 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
   notes of a job may change its form before 1.0, and the new kiln then cannot read it. (2026-12-27)
 - `kiln events` never ends by itself, so a script that waits for it hangs. Claude Code's Monitor tool runs it, for 30
   minutes at most, and then has to be started again. (2026-12-27)
-- Give each spec whose build tries things with paid sessions a limit in dollars. The trials of one without cost $45.
+- Say in a spec how many paid sessions its build may try things with. The trials of one that did not say cost $45.
   (2026-12-28, from jig's coordinator)
 - Notes on our trials of specs, prompts and hunters are in `~/Library/Caches/kiln-trial`. (2026-12-27)
 
@@ -54,20 +54,20 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
 - **The session `efficiency-c` leads for the developer on what sessions cost**, in kiln and jig, before `odh` gets kiln
   too. Its numbers are in `~/Library/Caches/efficiency-trial/findings.md`. It asked for four things, and I take them in
   this order, once `architecture-review` has landed. Shape each with the developer. (2026-12-28)
-  1. kiln tells what each job cost, and the model and effort it ran with. Claude Code writes its `cost-state` only as a
-     session exits. The command of a status line gets all of it as JSON while the session runs, subagents included, and
-     lags the exit by cents. `efficiency-c` measured that.
-  2. What kiln says as work lands is enough to go on, so that nobody reads landed work again. One spec with the two
+  1. The coordinator becomes a part of kiln, with one command that starts it with the right model, effort and text. This
+     takes the place of a skill for coordinators. The draft is `.kiln/specs/coordinator.md`, and that for the board
+     waits for it. `efficiency-c` itself tries which model and effort a coordinator needs.
+  2. kiln tells what each job cost, and the model and effort it ran with. The draft is `.kiln/specs/job-cost.md`. No
+     draft is committed yet.
+  3. What kiln says as work lands is enough to go on, so that nobody reads landed work again. One spec with the two
      outputs below. It keeps apart what kiln saw and what the session says, and tells what became of each find of a
      review. A session called one that was older than its change "not important", and a freeze of the board went
      unfiled.
-  3. The coordinator becomes a part of kiln, with one command that starts it with the right model, effort and text. This
-     takes the place of a skill for coordinators. The draft for the board waits for it.
-  4. A limit in dollars for a job, and then model and effort for each kind of job in a file of the project. The
-     developer wants nothing moved to Sonnet unless a trial of that kind of job shows it as good.
+  4. Model and effort for each kind of job, in a file of the project. The developer wants nothing moved to Sonnet unless
+     a trial of that kind of job shows it as good.
 
-  jig v0.4.0 and `/legible` come between 1 and 2. If `odh` starts first, 3 comes before 2. `efficiency-c` itself tries
-  which model and effort a coordinator needs.
+  **No limit in dollars for a job**, the developer says: jobs are not the issue now, and they have seen adverse effects
+  of one. jig v0.4.0 and `/legible` come as soon as the review has landed.
 - jig has a second review, `/legible`, for code that is hard to read. Its `CLAUDE.md` asks for the look in a few jobs
   first, and jig's coordinator tells what these raised, refused and cost. If it earns its place there, ask the developer
   whether kiln takes a list of reviews in `kiln.json`: each gets the range as the first word of its args, and work waits
