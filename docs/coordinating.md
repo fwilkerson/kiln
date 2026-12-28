@@ -54,9 +54,14 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
   first, and jig's coordinator tells what these raised, refused and cost. If it earns its place there, ask the developer
   whether kiln takes a list of reviews in `kiln.json`: each gets the range as the first word of its args, and work waits
   until each has run. The same text as a `REVIEW.md` for `/code-review` found too little. (2026-12-28)
-- `internal/kiln` is taken apart into the packages that `ARCHITECTURE.md` names, one after the other, and `git` is the
-  first. Start nothing else in `internal/kiln` meanwhile. Once all have moved, one more run looks at every package anew:
-  who calls each exported name, and whether it is in the right place. (2026-12-28)
+- `internal/kiln` is taken apart into the packages that `ARCHITECTURE.md` names. `git` has moved. `git-rebase`,
+  `shell-package` and `launchd-package` go side by side, and `settings` follows, since it renames things everywhere. The
+  developer left these four to the coordinator. The interface of `job` goes to them before anything of it is built. Then
+  come `book` and `landing`. Start nothing else in `internal/kiln` meanwhile. Before each move, look for calls that
+  would go the wrong way. Once all have moved, one more run looks at every package anew: who calls each exported name,
+  and whether it is in the right place. (2026-12-28)
+- After that, and once jig-c is done with its current work, raise jig to its latest and try `/legible` on kiln's old
+  code. The developer asked for it. (2026-12-28)
 - The architect now asks before it files bugs. See whether its next run does, around 2027-01-02. (2026-12-27)
 - An early hunt found bugs that nobody filed. `severe.md` with the trial notes names those that still hold and are rare.
   Of the others in `reports59.md`, many are fixed. (2026-12-27)
