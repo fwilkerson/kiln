@@ -160,7 +160,7 @@ func (r *Repo) detach(args ...string) error {
 // started any never took place, so the next [Repo.Tick] looks again.
 func (r *Repo) look(ctx context.Context, m settings.Monitor) (book.Watch, error) {
 	// No session can start without the settings. A look would then be used up for nothing.
-	if _, err := r.Config(ctx); err != nil {
+	if _, err := r.configToWork(ctx); err != nil {
 		return book.Watch{}, err
 	}
 

@@ -76,7 +76,7 @@ func TestPlace(t *testing.T) {
 		made string // the session that kiln made earlier
 		want string
 	}{
-		{"nothing open", []string{far}, "", "new kiln-" + r.Name() + " "},
+		{"nothing open", []string{far}, "", "new kiln-" + r.name() + " "},
 		{"other jobs", []string{far, ours}, "", "run -s session:jobs "},
 		{"the developer's own work", []string{far, ours, mine}, "", "run -s session:mine "},
 		{"both in one of the developer's", []string{mine, tab("both", "job", r.Tree(other)), tab("both", "own", r.Top)}, "",

@@ -79,27 +79,12 @@ func (f field) took(words string, was field) bool {
 // Part is the part of a question that a session's screen shows, with its answers and without the keys. It is "" for a
 // screen that shows none.
 func Part(screen string) string {
-	return strings.TrimSpace(keysLine.ReplaceAllString(Question(screen), ""))
-}
-
-// Question is the part of a session's screen that asks, without colors, or "" where it shows no numbered answers. What
-// stands above it, such as how long a command has run, changes while the question stays.
-func Question(screen string) string {
-	text := strings.TrimSpace(bare(screen))
-	if rules := ruler.FindAllStringIndex(text, -1); len(rules) > 0 {
-		text = text[rules[len(rules)-1][1]:]
-	}
-
-	if !firstChoice.MatchString(text) {
-		return ""
-	}
-
-	return text
+	return strings.TrimSpace(keysLine.ReplaceAllString(question(screen), ""))
 }
 
 // SameQuestion is whether two screens of a session ask the same, or both ask nothing. A question has other line breaks
 // and rules once its tab gets another width.
-func SameQuestion(a, b string) bool { return unwrapped(Question(a)) == unwrapped(Question(b)) }
+func SameQuestion(a, b string) bool { return unwrapped(question(a)) == unwrapped(question(b)) }
 
 // Submits is whether a session's screen, without colors, ends with the last step of a question. That step only submits
 // the answers or cancels, so it drops words. The session's status names the question's first part throughout, so only
@@ -165,6 +150,21 @@ func fieldOf(screen string) (f field, ok bool) {
 	}
 
 	return field{}, true // a line of a question without a number, such as the one that goes on
+}
+
+// question is the part of a session's screen that asks, without colors, or "" where it shows no numbered answers. What
+// stands above it, such as how long a command has run, changes while the question stays.
+func question(screen string) string {
+	text := strings.TrimSpace(bare(screen))
+	if rules := ruler.FindAllStringIndex(text, -1); len(rules) > 0 {
+		text = text[rules[len(rules)-1][1]:]
+	}
+
+	if !firstChoice.MatchString(text) {
+		return ""
+	}
+
+	return text
 }
 
 // squeezed is text without its spaces and line breaks, since Claude Code wraps what it shows.

@@ -25,7 +25,7 @@ func Press(ctx context.Context, server *rex.Server, block, key string, asked rex
 		return err
 	}
 
-	if p.State != rex.Blocked || !p.Same(asked) || Question(saw) == "" || !SameQuestion(screen, saw) {
+	if p.State != rex.Blocked || !p.Same(asked) || question(saw) == "" || !SameQuestion(screen, saw) {
 		return errors.New("the session no longer asks what the board showed, so the key was not sent")
 	}
 
@@ -43,7 +43,7 @@ func Press(ctx context.Context, server *rex.Server, block, key string, asked rex
 // sent has led on from what they saw, as to the next part of a question. Then only the status can tell.
 func Reply(ctx context.Context, server *rex.Server, block, words string, asked rex.Status, saw string) error {
 	return say(ctx, server, block, words, func(p rex.Program, screen string) bool {
-		return p.Same(asked) && (saw == "" || Question(saw) != "" && SameQuestion(screen, saw))
+		return p.Same(asked) && (saw == "" || question(saw) != "" && SameQuestion(screen, saw))
 	})
 }
 
@@ -190,7 +190,7 @@ func say(ctx context.Context, server *rex.Server, block, words string,
 // answers off otherwise.
 func step(p rex.Program, screen, words string) string {
 	words = strings.TrimSpace(words)
-	switch asked := Question(screen); {
+	switch asked := question(screen); {
 	case p.State != rex.Blocked || p.Kind != rex.Question:
 		return ""
 	case strings.EqualFold(words, submits) && Submits(asked):

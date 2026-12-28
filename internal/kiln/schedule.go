@@ -119,7 +119,7 @@ func (r *Repo) ticking() launchd.Job {
 	sum.Write([]byte(r.Top))
 
 	return launchd.Job{
-		Label:   fmt.Sprintf("dev.kiln.tick.%s.%08x", r.Name(), sum.Sum32()),
+		Label:   fmt.Sprintf("dev.kiln.tick.%s.%08x", r.name(), sum.Sum32()),
 		Command: "tick",
 		Dir:     r.Top,
 		Every:   5 * time.Minute,

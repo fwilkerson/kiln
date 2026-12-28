@@ -174,7 +174,7 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 		return Now{}, err
 	}
 
-	now := Now{At: time.Now(), Name: r.Name()}
+	now := Now{At: time.Now(), Name: r.name()}
 	scheduled := r.scheduled(ctx, b)
 
 	for _, p := range programs {
@@ -186,7 +186,7 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 	now.Jobs, programs = jobsNow(b, programs, func() bool { return !scheduled })
 	now.Tabs = r.tabs(ctx, programs)
 
-	c, wrong := r.Config(ctx)
+	c, wrong := r.configToWork(ctx)
 
 	var old error
 	if wrong == nil {

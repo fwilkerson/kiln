@@ -3,7 +3,7 @@
 //
 //	event, err := claude.Hear(os.Stdin) // what a session tells the hook of kiln's plugin
 //	err = claude.Say(ctx, server, block, "Round half up.")
-//	asks := claude.Question(screen)
+//	asks := claude.Part(screen)
 //
 // Its folder claudetest plays Claude Code, so the tests of other packages know nothing of it either. The plugin names
 // the events and the tools that Claude Code tells kiln of, in plugin/hooks/hooks.json.

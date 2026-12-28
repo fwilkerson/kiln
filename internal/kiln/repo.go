@@ -69,9 +69,14 @@ type Repo struct {
 	detached sync.WaitGroup
 }
 
-// Config is what .kiln/kiln.json holds at main's tip. It fails too where main lacks kiln's plugin, since a session's
-// worktree holds only what main does, and no session works without the plugin.
-func (r *Repo) Config(ctx context.Context) (settings.Config, error) {
+// Monitors is each monitor at main's tip that kiln can read, beside an error for the rest.
+func (r *Repo) Monitors(ctx context.Context) ([]settings.Monitor, error) {
+	return settings.ReadMonitors(ctx, r.git)
+}
+
+// configToWork is what .kiln/kiln.json holds at main's tip. Unlike [settings.ReadConfig], it fails too where main lacks
+// kiln's plugin, since a session's worktree holds only what main does, and no session works without the plugin.
+func (r *Repo) configToWork(ctx context.Context) (settings.Config, error) {
 	c, err := settings.ReadConfig(ctx, r.git)
 	if err != nil {
 		return settings.Config{}, err
@@ -87,14 +92,6 @@ func (r *Repo) Config(ctx context.Context) (settings.Config, error) {
 	return c, nil
 }
 
-// Monitors is each monitor at main's tip that kiln can read, beside an error for the rest.
-func (r *Repo) Monitors(ctx context.Context) ([]settings.Monitor, error) {
-	return settings.ReadMonitors(ctx, r.git)
-}
-
-// Name is the repository's name.
-func (r *Repo) Name() string { return filepath.Base(r.Top) }
-
 // effort is what an agent's file at main's tip sets, or "" for the developer's own.
 func (r *Repo) effort(ctx context.Context, agent string) string {
 	file := agents + "/" + agent + ".md"
@@ -106,6 +103,9 @@ func (r *Repo) effort(ctx context.Context, agent string) string {
 
 	return claude.Effort(text)
 }
+
+// name is the repository's name.
+func (r *Repo) name() string { return filepath.Base(r.Top) }
 
 // Find finds the repository that holds dir, which may be in one of its worktrees. kiln may not be able to work there,
 // which only [Repo.Off] does without.

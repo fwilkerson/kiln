@@ -444,7 +444,7 @@ func (r *Repo) noteHeard(ctx context.Context, id, tell string) error {
 // open opens a tab for a job, and starts its session there or goes on with it. Another kiln may have opened it since
 // the caller looked. Then the session there gets the words.
 func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
-	c, err := r.Config(ctx)
+	c, err := r.configToWork(ctx)
 	if err != nil {
 		return err
 	}
@@ -518,7 +518,7 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 	ctx = context.WithoutCancel(ctx)
 	made := b.Place
 	if place == "" {
-		made, j.Block, err = rex.New(ctx, "kiln-"+r.Name(), tab)
+		made, j.Block, err = rex.New(ctx, "kiln-"+r.name(), tab)
 	} else {
 		j.Block, err = rex.Open(ctx, tab)
 	}
@@ -750,7 +750,7 @@ func (r *Repo) settle(ctx context.Context, id string) error {
 
 // start enters a job in the book, and opens its tab. A job that cannot open leaves nothing behind.
 func (r *Repo) start(ctx context.Context, task job.Task, review bool) (*job.Facts, error) {
-	c, err := r.Config(ctx)
+	c, err := r.configToWork(ctx)
 	if err != nil {
 		return nil, err
 	}

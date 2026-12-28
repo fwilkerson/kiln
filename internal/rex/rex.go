@@ -164,9 +164,8 @@ end
 // ErrGone is the error for a tab that is closed.
 var ErrGone = errors.New("its tab is closed")
 
-// The states a program may report, and None for a program that reported nothing.
+// The states a program may report. A program that reported nothing has "".
 const (
-	None    = ""
 	Idle    = "idle"
 	Working = "working"
 	Blocked = "blocked"
