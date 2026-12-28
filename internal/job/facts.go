@@ -44,8 +44,8 @@ type Facts struct {
 	// Block is the job's tab, and Session the session in it.
 	Block   string `json:"block,omitempty"`
 	Session string `json:"session,omitempty"`
-	// Starts is whether the next session that starts is the job's, since its tab opens or its last one gave way to
-	// another.
+	// Starts is true while the job waits for its session to start: from when its tab opens, or its session gives its
+	// place to another, until the next one starts. That one is then the job's, whatever its ID.
 	Starts bool `json:"starts,omitempty"`
 
 	// Reviewed is the last review whose findings the session has, or nil. Rounds counts how often the session heard why

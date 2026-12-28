@@ -50,7 +50,7 @@ type Event struct {
 	// Agent is whether an agent of the session tells it, and not the session itself.
 	Agent bool
 
-	// Keeps is whether what a session that Started ran in the background goes on.
+	// Keeps is whether a session that Started still has what it ran in the background, as after it was compacted.
 	Keeps bool
 	// Forgets is whether a session Started with none of what was said before, or with a summary of it.
 	Forgets bool
