@@ -131,9 +131,10 @@ func (r *Repo) MainHolds(ctx context.Context, path string) (bool, error) {
 }
 
 // MainLacks names the files at or below some paths that the main checkout changed, where main lacks that change. It may
-// be uncommitted, or committed on another branch that is checked out, or in a file that git ignores. While nothing
-// changed, the answer is the last one, since a new one takes several processes.
-func (r *Repo) MainLacks(ctx context.Context, paths ...string) ([]string, error) {
+// be uncommitted, or committed on another branch that is checked out, or in a file that git ignores. It opens only the
+// files that count, as others there may not be readable. While nothing changed, the answer is the last one, since a new
+// one takes several processes.
+func (r *Repo) MainLacks(ctx context.Context, counts func(file string) bool, paths ...string) ([]string, error) {
 	last := &r.lacks
 	last.Lock()
 	defer last.Unlock()
@@ -143,7 +144,7 @@ func (r *Repo) MainLacks(ctx context.Context, paths ...string) ([]string, error)
 		return last.files, err
 	}
 
-	files, err := r.compare(ctx, paths)
+	files, err := r.compare(ctx, counts, paths)
 	if err == nil {
 		last.at, last.files = at, files
 	}
@@ -178,18 +179,20 @@ func (r *Repo) MoveMain(ctx context.Context, head string) (moved bool, refused *
 }
 
 // compare asks git for what [Repo.MainLacks] returns.
-func (r *Repo) compare(ctx context.Context, paths []string) ([]string, error) {
-	left, err := list(ctx, r.Top, []string{"status", "--porcelain", "--no-renames", "--untracked-files=all",
+func (r *Repo) compare(ctx context.Context, counts func(file string) bool, paths []string) ([]string, error) {
+	entries, err := list(ctx, r.Top, []string{"status", "--porcelain", "--no-renames", "--untracked-files=all",
 		"--ignored"}, paths...)
 	if err != nil {
 		return nil, err
 	}
 
-	for i, entry := range left {
-		left[i] = entry[len("?? "):]
-	}
+	var left, ahead []string
 
-	var ahead []string
+	for _, entry := range entries {
+		if file := entry[len("?? "):]; counts(file) {
+			left = append(left, file)
+		}
+	}
 
 	// Where this fails, the branch shares nothing with main, or has no commit yet.
 	if fork, err := r.Fork(ctx, Main, "HEAD"); err == nil {
@@ -198,7 +201,7 @@ func (r *Repo) compare(ctx context.Context, paths []string) ([]string, error) {
 		}
 	}
 
-	ahead = slices.DeleteFunc(ahead, func(file string) bool { return slices.Contains(left, file) })
+	ahead = slices.DeleteFunc(ahead, func(file string) bool { return !counts(file) || slices.Contains(left, file) })
 	if len(left)+len(ahead) == 0 {
 		return nil, nil
 	}

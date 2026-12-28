@@ -237,15 +237,12 @@ func (r *Repo) Spec(ctx context.Context, name string) (string, error) {
 // plugin counts as one file. kiln goes by main alone, so without this list nothing would say why a change does not
 // count.
 func (r *Repo) filesMainLacks(ctx context.Context) ([]string, error) {
-	lacks, err := r.git.MainLacks(ctx, kilns...)
+	lacks, err := r.git.MainLacks(ctx, reads, kilns...)
 
 	var files []string
 
 	for _, file := range lacks {
-		switch {
-		case !reads(file):
-			continue
-		case strings.HasPrefix(file, pluginDir+"/"):
+		if strings.HasPrefix(file, pluginDir+"/") {
 			file = pluginDir
 		}
 
