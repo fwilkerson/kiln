@@ -82,6 +82,8 @@ The build added these, in the same looks:
 - Work that waits begins with `? waits` and why, and a job with nothing to land with `✓ done` and why. An agent reads
   "waits for the developer to look at its work" and "ended with nothing to land" there.
 - What a session says after `kiln done` goes to the log beside the reason that it gave there. It was lost before.
+- A line for an agent goes on in the next one after 390 letters, since Claude Code cuts a line at 500 also in the
+  Monitor tool.
 - A first sentence that holds the head of one of the two parts stands under `says`, and not above both parts.
 
 ## Acceptance tests
@@ -145,8 +147,9 @@ The build added these, in the same looks:
 - **Given**: a session that reported what it fixed, filed and left, and whose work kiln then sent back, as after a gate
   that failed.
 - **When**: the work lands after a last message that tells only of the repair.
-- **Then**: what the session fixed, filed and left still stands there, under the first sentence of the first report,
-  since that one tells what the work does. The board and `--json` hold both reports.
+- **Then**: what the session fixed, filed and left still stands there, under the first sentence of the first report
+  with such lines, or else of the longest one, since that tells what the work does. The same goes for what it reported
+  while a command or an agent of its own still ran. The board and `--json` hold both reports.
 
 ### 10. A spec that was not built as written
 

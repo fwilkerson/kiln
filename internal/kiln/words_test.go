@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/fwilkerson/kiln/internal/job"
-	parts "github.com/fwilkerson/kiln/internal/report"
+	"github.com/fwilkerson/kiln/internal/report"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
@@ -29,7 +29,7 @@ func TestFirst(t *testing.T) {
 // TestReportIsReadAsAsked checks that kiln finds each part of a report in the form in which it asks for them.
 func TestReportIsReadAsAsked(t *testing.T) {
 	var got []string
-	for _, i := range parts.Read(askReport).Items {
+	for _, i := range report.Read(askReport).Items {
 		got = append(got, string(i.Kind)+" "+i.By+" "+i.Why)
 	}
 

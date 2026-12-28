@@ -13,6 +13,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/plain"
+	"github.com/fwilkerson/kiln/internal/report"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
@@ -126,23 +127,30 @@ func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answ
 }
 
 // remindOfRunning has a session end the commands that it no longer needs, since kiln judges its work only once none
-// runs. A server never ends by itself. remindOfRunning says so once, as the session may well wait for a command.
-func (r *Repo) remindOfRunning(ctx context.Context, id string, running []claude.Task) (tell string, err error) {
+// runs. A server never ends by itself. remindOfRunning says so once, as the session may well wait for a command. What
+// the session reported stays, since it may say only that it stopped the server next.
+func (r *Repo) remindOfRunning(ctx context.Context, id string, e claude.Event) (tell string, err error) {
 	told, list := "running", ""
-	for _, t := range running {
+	for _, t := range e.Running {
 		told += " " + t.ID
 		list += "\n- " + t.About
 	}
 
 	err = r.book.Update(ctx, func(b *book.Book) error {
 		j, err := b.Job(id)
-		if err == nil && j.Remind(told) {
+		if err != nil {
+			return err
+		}
+
+		j.ReportedEarly(e.Said)
+
+		if j.Remind(told) {
 			tell = "Commands of yours still run in the background, and your work is judged only once none does. " +
 				"Stop those that you no longer need, such as a server. If you wait for one to end, end your turn " +
 				"again.\n" + list
 		}
 
-		return err
+		return nil
 	})
 
 	return tell, err
@@ -181,7 +189,19 @@ func (r *Repo) sessionStarted(ctx context.Context, id string, e claude.Event, bl
 func (r *Repo) turnEnded(ctx context.Context, j *job.Facts, e claude.Event) (claude.Answer, error) {
 	id := j.ID
 	if len(j.Unheard) > 0 || slices.ContainsFunc(e.Running, func(t claude.Task) bool { return !t.Command }) {
-		return claude.Answer{}, nil // the turn goes on once the session hears that its workflow ended
+		// The turn goes on once the session hears that its workflow ended. Most say only that they wait for it.
+		if len(report.Read(e.Said).Items) == 0 {
+			return claude.Answer{}, nil
+		}
+
+		return claude.Answer{}, r.book.Update(ctx, func(b *book.Book) error {
+			j, err := b.Job(id)
+			if err == nil {
+				j.ReportedEarly(e.Said)
+			}
+
+			return err
+		})
 	}
 
 	var (
@@ -189,7 +209,7 @@ func (r *Repo) turnEnded(ctx context.Context, j *job.Facts, e claude.Event) (cla
 		err  error
 	)
 	if len(e.Running) > 0 {
-		if tell, err = r.remindOfRunning(ctx, id, e.Running); err == nil && tell == "" {
+		if tell, err = r.remindOfRunning(ctx, id, e); err == nil && tell == "" {
 			return claude.Answer{}, nil // the turn goes on once its command ends
 		}
 	} else {

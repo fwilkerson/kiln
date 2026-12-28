@@ -149,7 +149,7 @@ func (j *Job) Decide(v Verdict, at string, prompts int, lands bool, rounds int) 
 	unsaid := clone(&Unsaid{Note: v.Note, Tell: v.Tell, Read: v.Read, Work: at})
 	if v.Tell != "" && j.is.Rounds < rounds && j.is.Told != unsaid.key() {
 		j.applyFate(onRefusal, first{unsaid: unsaid})
-		j.keepReport(j.is.Said)
+		j.keepLast(v.Said)
 		j.keepReport(v.Said)
 		j.wake()
 
@@ -378,6 +378,13 @@ func (j *Job) Reopened() {
 	j.getStuck(note)
 }
 
+// ReportedEarly keeps what the session said as its turn ended before its work could be judged.
+func (j *Job) ReportedEarly(said string) {
+	if !j.is.Over() && j.is.State != Asks {
+		j.keepReport(said)
+	}
+}
+
 // ReviewBegins notes how a review by a skill begins, which the session is about to run.
 func (j *Job) ReviewBegins(skill string, s ReviewStart) {
 	if j.is.Begun == nil {
@@ -455,9 +462,7 @@ func (j *Job) Told(person bool, work string) {
 // TurnEnded notes that a turn ended with the words said, and with work to land up to a commit. prompts is the job's
 // Prompts as kiln began to judge that turn, which found that the work needs no more reviews.
 func (j *Job) TurnEnded(work, said string, prompts int) {
-	if said != j.is.Said {
-		j.keepReport(j.is.Said) // the developer said more before that work landed
-	}
+	j.keepLast(said) // the developer said more before that work landed
 
 	j.is.Said = said
 	if j.is.Prompts == prompts {
@@ -545,6 +550,17 @@ func (j *Job) getStuck(note string) {
 	j.to(Stuck, note, "")
 }
 
+// keepLast keeps the last report of the session as it says something else. Where the job was over, or had no work left
+// as it asked something, that work is no matter of what comes now, and the log has all that was said of it.
+func (j *Job) keepLast(next string) {
+	switch {
+	case j.is.Over(), j.is.State == Asks:
+		j.is.Earlier = nil
+	case next != j.is.Said:
+		j.keepReport(j.is.Said)
+	}
+}
+
 // keepReport keeps what the session said of work that does not land now, for the line that tells how the work ends.
 func (j *Job) keepReport(said string) {
 	if said != "" && !slices.Contains(j.is.Earlier, said) {
@@ -563,24 +579,15 @@ func (j *Job) to(s State, note, said string) {
 		return
 	}
 
-	// What it said as it asked something was no report of work, and what it said as it was over is in the log.
-	if was := j.is.State; said != j.is.Said && (was == Working || was == Ready || was == Stuck) {
-		j.keepReport(j.is.Said)
-	}
-
+	j.keepLast(said)
 	j.is.State, j.is.Note, j.is.Said, j.is.Changed = s, note, said, time.Now()
 
-	is := j.Facts()
-	if s == Landed || s == Done {
-		j.is.Earlier = nil
-	}
-
 	o := Outcome{}
-	if s == Ready || is.Over() {
-		o = is.Outcome()
+	if s == Ready || s == Asks || j.is.Over() {
+		o = j.Facts().Outcome()
 	}
 
-	j.log(string(s), is.Report(), is.Commits, o)
+	j.log(string(s), j.is.Report(), j.is.Commits, o)
 }
 
 // wake puts a job back to work, unless it is at work.

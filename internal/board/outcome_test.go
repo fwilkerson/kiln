@@ -154,6 +154,9 @@ func TestReportsThatLackTheParts(t *testing.T) {
 			"what legible"},
 		"reviews that found nothing": {landing("It works.\n\n- clean (legible): fine\n- clean (code-review): fine"), "",
 			"became"},
+		"a try that names a review": {landing("It works.\n\n- tried (code-review): the cases"), lacks, "found nothing"},
+		"a line too long for Claude Code": {landing("It works.\n\n- left: " + strings.Repeat("the fee ", 80) + "Why: rare"),
+			"why: rare", strings.Repeat("the fee ", 63)},
 		"nobody reviewed it": {with(), "nobody reviewed", "became"},
 		"reviews that saw all": {with(job.RanReview{Review: "legible", Later: 2}, job.RanReview{Review: "read"}),
 			"they saw every commit", "came after"},
@@ -189,6 +192,28 @@ func TestSentBackWorkKeepsItsReport(t *testing.T) {
 				t.Errorf("%s does not read %q in\n%s", who, want, text)
 			}
 		}
+	}
+
+	for _, c := range [][3]string{ // two reports, and what the lead is
+		{"The tax is right. It was rounded twice.", "The lint passes.", "The tax is right."},
+		{"The tax is right. It was rounded twice.", "The lint passes.\n- tried: it", "The tax is right."},
+		{"I wait.", "The tax is right. It was rounded twice.", "The tax is right."},
+		{"I wait for the review of all that.", "The tax is right.\n- fixed: it", "The tax is right."},
+	} {
+		is := landing(c[1])
+		is.Earlier = []string{c[0]}
+
+		if got := outcomeOf(is).Lead; got != c[2] {
+			t.Errorf("the reports %q have the lead %q, want %q", c[:2], got, c[2])
+		}
+	}
+
+	dropped := landing("The gate failed.")
+	dropped.What, dropped.Why, dropped.Saw, dropped.Earlier = string(job.Dropped), dropped.Note, nil, []string{"It works."}
+
+	if got := outcomeOf(dropped).markdown(""); !strings.HasPrefix(got, "The gate failed.") ||
+		!strings.Contains(got, "\n> It works.") || strings.Contains(got, "> The gate") {
+		t.Errorf("the board shows this of dropped work:\n%s", got)
 	}
 
 	text := outcomeOf(e).markdown("")

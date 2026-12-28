@@ -182,6 +182,12 @@ func (o outcome) brief() string {
 		lines = append(lines, "the whole report is in "+logFile)
 	}
 
+	// Claude Code passes on 500 characters of a line that a monitor of an agent prints. A line that goes on is indented
+	// further, so that no words of a report stand where a line of kiln's begins.
+	for i, l := range lines {
+		lines[i] = strings.ReplaceAll(ansi.Wrap(l, 390, ""), "\n", "\n      ")
+	}
+
 	return strings.Join(lines, "\n  ")
 }
 
@@ -245,7 +251,7 @@ func (o outcome) kilnSaw() (all []entry) {
 // quotes, so that no heading in one passes for kiln's. An event with no more than a note shows just that. commits
 // describes what landed, or is "".
 func (o outcome) markdown(commits string) string {
-	if o.Saw == nil && len(o.Items) == 0 && len(o.said) < 2 { // such as for a job that was dropped
+	if o.Saw == nil && len(o.Items) == 0 && len(o.Earlier) == 0 { // such as for a job that was dropped
 		return strings.TrimSpace(o.Note + "\n\n" + commits)
 	}
 
@@ -523,7 +529,7 @@ func outcomeOf(e book.Event) outcome {
 	o := outcome{Event: e}
 
 	for _, said := range append(slices.Clone(e.Earlier), strings.TrimPrefix(e.Note, e.Why)) {
-		if said = strings.TrimSpace(said); said != "" {
+		if said = strings.TrimSpace(said); said != "" && !slices.Contains(o.said, said) {
 			o.said = append(o.said, said)
 		}
 	}

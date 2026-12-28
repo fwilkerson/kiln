@@ -86,24 +86,41 @@ func TestNeeds(t *testing.T) {
 }
 
 // TestReportsOfWorkSentBack checks that what the session reported of work which was sent back is told of as that work
-// lands, and not again with what lands later.
+// ends, and not again with what comes later.
 func TestReportsOfWorkSentBack(t *testing.T) {
 	t.Parallel()
 
-	j := New(Task{ID: "tax"}, nil)
-	j.Decide(Verdict{Note: "the gate failed", Tell: "repair it", Said: "built"}, "c1", 0, false, 3)
+	refused := func(j *Job) {
+		j.ReportedEarly("early")
+		j.Decide(Verdict{Note: "the gate failed", Tell: "repair it", Said: "built"}, "c1", j.is.Prompts, false, 3)
+	}
+	lands := func(j *Job, said string) {
+		j.TurnEnded("c2", said, j.is.Prompts)
+		j.Decide(Verdict{Landed: "main1", Took: "c2", Said: said}, "c2", j.is.Prompts, true, 3)
+	}
+	told := func(j *Job) { j.Told(true, "c2") }
+	asks := func(j *Job) { j.Decide(Verdict{Said: "which?"}, "c2", j.is.Prompts, false, 3) }
 
-	for _, c := range []struct {
-		said    string
-		earlier []string
-	}{{"repaired", []string{"built"}}, {"more", nil}} {
-		j.Decide(Verdict{Landed: "main1", Took: "c2", Said: c.said}, "c2", j.is.Prompts, false, 3)
+	for name, c := range map[string]struct {
+		does    func(*Job)
+		earlier []string // what the last line of the log tells of
+		why     string
+	}{
+		"it lands":                 {func(j *Job) { refused(j); lands(j, "repaired") }, []string{"early", "built"}, ""},
+		"more lands":               {func(j *Job) { refused(j); lands(j, "repaired"); told(j); lands(j, "more") }, nil, ""},
+		"more lands without words": {func(j *Job) { refused(j); lands(j, "repaired"); lands(j, "more") }, nil, ""},
+		"it was not needed": {func(j *Job) { refused(j); j.NothingToLand("no need"); j.StaysOver("I am done") },
+			[]string{"early", "built"}, ""},
+		"it was taken back":           {func(j *Job) { refused(j); asks(j) }, []string{"early", "built"}, ""},
+		"other work lands after that": {func(j *Job) { refused(j); asks(j); told(j); lands(j, "other") }, nil, ""},
+		"it is dropped":               {func(j *Job) { refused(j); j.Drop() }, []string{"early", "built"}, "the gate failed"},
+	} {
+		j := New(Task{ID: "tax"}, nil)
+		c.does(j)
 
-		if l := j.lines[len(j.lines)-1]; l.Note != c.said || !slices.Equal(l.Earlier, c.earlier) {
-			t.Errorf("work lands with the report %q and %q before it, want %q and %q", l.Note, l.Earlier, c.said, c.earlier)
+		if l := j.lines[len(j.lines)-1]; !slices.Equal(l.Earlier, c.earlier) || l.Why != c.why {
+			t.Errorf("%s: the log tells of %q, and why: %q, want %q and %q", name, l.Earlier, l.Why, c.earlier, c.why)
 		}
-
-		j.Told(true, "c2")
 	}
 }
 

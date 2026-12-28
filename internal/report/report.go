@@ -60,18 +60,25 @@ func (i Item) IsFind(ran []string) bool {
 // Tells is whether the item says what a review by a skill found, or that it found nothing.
 func (i Item) Tells(skill string) bool {
 	by, _, _ := strings.Cut(i.By, " ")
-	return by == skill
+	return by == skill && i.Kind != Tried
 }
 
-// Read reads all that a session reported of its work, the oldest first. kiln may have sent the work back in between.
-// Then the first report with items tells what the work does, and those after it only what is new.
+// Read reads all that a session reported of its work, the oldest first. kiln may have sent the work back in between, or
+// the session said on its way that it waits for something. So the lead is that of the first report which tells what
+// became of the work, or else of the longest.
 func Read(said ...string) Report {
-	var all Report
+	var (
+		all  Report
+		main = -1 // where the report with the lead is
+	)
 
-	for _, text := range said {
+	for i, text := range said {
 		r := parse(text)
-		if len(all.Items) == 0 {
-			all.Lead, all.Rest = r.Lead, r.Rest
+		tells := func(i Item) bool { return i.Kind != Tried }
+
+		if first := !slices.ContainsFunc(all.Items, tells); first &&
+			(main < 0 || slices.ContainsFunc(r.Items, tells) || len(text) > len(said[main])) {
+			main, all.Lead = i, r.Lead
 		}
 
 		for _, item := range r.Items {
@@ -81,13 +88,20 @@ func Read(said ...string) Report {
 		}
 	}
 
+	if len(all.Items) == 0 {
+		for i, text := range said {
+			r := parse(text)
+			if i != main && r.Lead != "" {
+				all.Rest = append(all.Rest, r.Lead)
+			}
+
+			all.Rest = append(all.Rest, r.Rest...)
+		}
+	}
+
 	slices.SortStableFunc(all.Items, func(a, b Item) int {
 		return slices.Index(kinds, a.Kind) - slices.Index(kinds, b.Kind)
 	})
-
-	if len(all.Items) > 0 {
-		all.Rest = nil
-	}
 
 	return all
 }

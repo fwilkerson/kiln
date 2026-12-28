@@ -134,6 +134,34 @@ func TestDoneHasNewWorkReviewed(t *testing.T) {
 	}
 }
 
+// TestEarlyReportsStay checks that what a session reports while something of its own still runs is there as its work
+// lands, though its last words are of something else. Words that it waits for an agent are no report.
+func TestEarlyReportsStay(t *testing.T) {
+	t.Parallel()
+
+	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
+	hears := func(e claudetest.Event) {
+		if err := r.Hook(t.Context(), id, strings.NewReader(e.String()), new(bytes.Buffer)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	const whole = "It is back.\n\n- left: the menu"
+
+	commit(t, r.Tree(id), fixed)
+	hears(claudetest.Launches("a2"))
+	hears(claudetest.Stops("I wait for the agent."))
+	hears(claudetest.Stops(whole))
+	hears(claudetest.BackgroundEnded("a2", claudetest.Completed))
+	hears(claudetest.Stops("It is back, and a server runs.").Running("b1", "npm run dev"))
+	hears(claudetest.Stops("I stopped the server."))
+
+	j, err := r.Job(id)
+	if want := []string{whole, "It is back, and a server runs."}; err != nil || !slices.Equal(j.Earlier, want) {
+		t.Errorf("the job is %s, and has the reports %q (%v), want %q", j.State, j.Earlier, err, want)
+	}
+}
+
 // TestHook checks which events of a session's tab end in an answer. A command that never ends would keep the work from
 // being judged, so kiln asks about it once.
 func TestHook(t *testing.T) {

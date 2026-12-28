@@ -45,8 +45,8 @@ func (r *Repo) Run(ctx context.Context, monitor string) (book.Watch, error) {
 	return r.look(ctx, m)
 }
 
-// report matches the path of a report.
-var report = regexp.MustCompile(`^` + settings.Reports + `/[^/\n]+\.md$`)
+// bugReport matches the path of a bugReport.
+var bugReport = regexp.MustCompile(`^` + settings.Reports + `/[^/\n]+\.md$`)
 
 var notAlphanumeric = regexp.MustCompile(`[^a-z0-9]+`)
 
@@ -265,7 +265,7 @@ func taskFor(m settings.Monitor, item string, taken func(id string) bool) job.Ta
 		t.ID = slug(m.Name, item, taken)
 	}
 
-	if report.MatchString(item) {
+	if bugReport.MatchString(item) {
 		t.Source = item
 	}
 

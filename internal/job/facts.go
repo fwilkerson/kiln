@@ -107,7 +107,8 @@ type OnMain struct {
 
 // Outcome is what a [Line] tells of work that landed, waits or never landed, beside its note.
 type Outcome struct {
-	// Why is kiln's word on why the work waits, with which the note begins. The rest of that is the session's.
+	// Why is kiln's word on why the work waits or did not land, with which the note begins. The rest of that is the
+	// session's.
 	Why string `json:"why,omitempty"`
 	Saw *Saw   `json:"saw,omitempty"`
 	// Earlier is [Facts.Earlier].
@@ -305,8 +306,11 @@ func (f Facts) NeedsSession() bool { return f.State == Working && !f.Landing() &
 // Outcome is what a line on the job tells beside its note.
 func (f Facts) Outcome() Outcome {
 	o := Outcome{Earlier: f.Earlier}
-	if f.State == Ready || f.State == Landed || f.State == Done {
+	switch f.State {
+	case Ready, Landed, Done:
 		o.Why, o.Saw = f.Note, f.Saw
+	case Dropped:
+		o.Why = f.Note
 	}
 
 	return o
