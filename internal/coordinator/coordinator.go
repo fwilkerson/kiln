@@ -9,7 +9,6 @@
 package coordinator
 
 import (
-	"cmp"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -34,16 +33,6 @@ type Word struct {
 // Block is its tab, or "" where it has none that kiln knows of.
 func (c *Coordinator) Block() string { return c.kept.Block }
 
-// BlockIn is its tab in the server of Rex that runs now, or "" where a restart of Rex has ended the session since. Rex
-// may have brought the tab back then, with only a shell in it.
-func (c *Coordinator) BlockIn(server string) string {
-	if c.kept.Server != server {
-		return ""
-	}
-
-	return c.kept.Block
-}
-
 // Closed is for a session that the developer ended. The next one begins anew.
 func (c *Coordinator) Closed() { c.kept.Session, c.kept.Block = "", "" }
 
@@ -55,10 +44,12 @@ func (c *Coordinator) Died(block, why string, lost bool) {
 	}
 
 	c.kept.Block, c.kept.Server = "", ""
-	if c.kept.Opening {
-		c.kept.Failed = why
-		c.kept.Failures++
+	if !c.kept.Opening {
+		return // it had started, so what is lost is an earlier one, of which the tab still tells
 	}
+
+	c.kept.Failed = why
+	c.kept.Failures++
 
 	if lost || c.kept.Failures > 1 {
 		c.kept.Session = ""
@@ -132,10 +123,11 @@ func (c *Coordinator) Replied(reply, notes string) {
 // Session is the session that is the coordinator, or "".
 func (c *Coordinator) Session() string { return c.kept.Session }
 
-// SessionToResume is the session to go on with now that its tab is gone, or "" where a new one begins. A developer
-// closes the tab of a coordinator that is done. A restart of Rex ends it too, and then server is another than before.
-func (c *Coordinator) SessionToResume(server string) string {
-	if c.kept.Server == server {
+// SessionToResume is the session to go on with now that none runs, or "" where a new one begins. A developer closes the
+// tab of a coordinator that is done. A restart of Rex ends it too, and then server is another than before. Where the
+// tab is still open, something else ended the session.
+func (c *Coordinator) SessionToResume(server string, open bool) string {
+	if c.kept.Server == server && !open {
 		return ""
 	}
 
@@ -149,8 +141,7 @@ func (c *Coordinator) Started(session, block, server string) bool {
 		return false
 	}
 
-	c.kept.Session, c.kept.Block = session, block
-	c.kept.Server = cmp.Or(server, c.kept.Server) // Rex may not have answered
+	c.kept.Session, c.kept.Block, c.kept.Server = session, block, server
 	c.kept.Opening, c.kept.Failures = false, 0
 	c.kept.Long = 0 // each start tells anew of notes that are too long
 

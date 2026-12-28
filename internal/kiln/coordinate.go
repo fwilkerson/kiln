@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,18 +42,21 @@ func (r *Repo) Coordinate(ctx context.Context) (did string, err error) {
 			pluginDir, r.ToCommit(pluginDir))
 	}
 
-	shell := "" // the tab in whose shell the developer typed the command. An agent's commands know their tab too
-	if os.Getenv(claude.InSession) == "" && term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stdout.Fd()) {
+	// The tab in whose shell the developer typed the command. An agent's commands know their tab too. A shell in tmux
+	// knows the one where tmux started, which need not show it.
+	shell := ""
+	if os.Getenv(claude.InSession) == "" && os.Getenv("TMUX") == "" &&
+		term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stdout.Fd()) {
 		shell = rex.Here()
 	}
 
-	block, did, cmd, err := r.openCoordinator(ctx, c, shell)
+	block, did, run, err := r.openCoordinator(ctx, c, shell)
 	if err != nil {
 		return "", err
 	}
 
-	if cmd != nil {
-		return "", r.coordinateHere(ctx, block, cmd)
+	if run != nil {
+		return "", run()
 	}
 
 	shown := rex.Focus(ctx, block)
@@ -179,6 +183,18 @@ func (r *Repo) coordinateHere(ctx context.Context, block string, session *exec.C
 	return errors.Join(ran, err, why)
 }
 
+// coordinates is whether the coordinator runs in the tab of a program. A tab that kiln opened closes as it ends. That
+// of the developer's shell stays, and there a kiln holds a lock meanwhile, which goes with it however it ends.
+func (r *Repo) coordinates(b *book.Book, p rex.Program) bool {
+	if p.Block != b.Coordinator.Block() || !p.Restored {
+		return p.Block == b.Coordinator.Block()
+	}
+
+	held, err := r.book.Held(book.Coordinating())
+
+	return held && err == nil
+}
+
 // coordinatorDied notes that Claude Code broke off in the coordinator's tab, or never started there. A tab that kiln
 // opened closes by itself, as this process is the last thing that runs in it.
 func (r *Repo) coordinatorDied(ctx context.Context, block string) error {
@@ -213,7 +229,7 @@ func (r *Repo) hearCoordinator(ctx context.Context, e claude.Event, block string
 
 	switch e.Kind {
 	case claude.Started:
-		server, _ = rex.Instance(ctx) // without it, the server that the book has counts
+		server, _ = rex.Instance(ctx) // without it, the session goes on once more than it has to
 	case claude.Ended:
 		if !r.closedByHand(ctx, block) {
 			return claude.Answer{}, nil // the next kiln coordinate goes on with it
@@ -287,10 +303,10 @@ func (r *Repo) hearCoordinator(ctx context.Context, e claude.Event, block string
 }
 
 // openCoordinator returns the tab of the coordinator, and what it did to have one, in words that follow its name. shell
-// is the tab in whose shell the developer typed the command, or "". Where the coordinator is to run there, cmd is what
-// the caller runs for that, and else nil.
+// is the tab in whose shell the developer typed the command, or "". Where the coordinator is to run there, the caller
+// calls run, which returns once it ended. Else run is nil.
 func (r *Repo) openCoordinator(ctx context.Context, c settings.Config, shell string) (
-	block, did string, cmd *exec.Cmd, err error) {
+	block, did string, run func() error, err error) {
 	unlock, err := r.book.Lock(ctx, book.MovingTabs()) // or two would start
 	if err != nil {
 		return "", "", nil, err
@@ -313,10 +329,14 @@ func (r *Repo) openCoordinator(ctx context.Context, c settings.Config, shell str
 		return "", "", nil, err
 	}
 
-	was := b.Coordinator.BlockIn(server)
-	if open, err := r.rex.IsOpen(ctx, was); err != nil {
+	programs, err := r.rex.All(ctx)
+	if err != nil {
 		return "", "", nil, err
-	} else if open { // so it runs there, or is about to, once the developer trusts the folder
+	}
+
+	was := b.Coordinator.Block()
+	at := slices.IndexFunc(programs, func(p rex.Program) bool { return p.Block == was })
+	if at >= 0 && r.coordinates(b, programs[at]) { // or it is about to, once the developer trusts the folder
 		return was, " is open already, in its tab", nil, nil
 	}
 
@@ -326,7 +346,7 @@ func (r *Repo) openCoordinator(ctx context.Context, c settings.Config, shell str
 	}
 
 	on := c.Coordinator.WithEnv()
-	session := b.Coordinator.SessionToResume(server)
+	session := b.Coordinator.SessionToResume(server, at >= 0)
 	name, prompt, did := r.coordinatorName(), beginCoordinating, " coordinates this project now, in a tab of its own"
 
 	if session != "" {
@@ -340,16 +360,10 @@ func (r *Repo) openCoordinator(ctx context.Context, c settings.Config, shell str
 		}
 	}
 
-	// That tab may be gone. A shell in tmux outlives the tab where tmux started, and still has its ID.
-	inShell, err := r.rex.IsOpen(ctx, shell)
-	if err != nil {
-		return "", "", nil, err
-	}
-
 	err = r.book.Update(ctx, func(b *book.Book) error {
 		b.Coordinator.Opens(session)
 
-		if inShell {
+		if shell != "" {
 			b.Coordinator.TakesOver(shell, server)
 		}
 
@@ -361,11 +375,21 @@ func (r *Repo) openCoordinator(ctx context.Context, c settings.Config, shell str
 
 	tab := rex.Tab{Place: place, Label: name, Dir: r.Top, Command: claude.InTab(c.Session),
 		Env: map[string]string{"KILN": self, "KILN_REPO": r.Top, CoordinatorEnv: "1", "KILN_TITLE": name,
+			"KILN_JOB":   "", // which a shell has where Rex brought back the tab of a job
 			"KILN_AGENT": "kiln:coordinator", "KILN_MODEL": on.Model, "KILN_EFFORT": on.Effort,
 			"KILN_PLUGIN": filepath.Join(r.Top, pluginDir), "KILN_SESSION": session, "KILN_PROMPT": prompt,
 			claude.AgentEffort: on.AgentEffort}}
-	if inShell {
-		return shell, "", tab.CommandHere(), nil
+	if shell != "" {
+		ended, err := r.book.Lock(ctx, book.Coordinating())
+		if err != nil {
+			return "", "", nil, err
+		}
+
+		return shell, "", func() error {
+			defer ended()
+
+			return r.coordinateHere(ctx, shell, tab.CommandHere())
+		}, nil
 	}
 
 	ctx = context.WithoutCancel(ctx) // once Rex has opened the tab, the book has to say so

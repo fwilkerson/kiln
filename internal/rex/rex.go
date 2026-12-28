@@ -66,7 +66,8 @@ type Program struct {
 	// session it is in. Each may be "".
 	Title, Label, Session string
 	// Restored is whether Rex itself brought the tab back after a restart. It has the ID, the label and the text from
-	// before, and only a shell runs in it, with whatever was started there since.
+	// before, and only a shell runs in it, with whatever was started there since. A tab that the developer opened for a
+	// shell looks the same.
 	Restored bool
 }
 

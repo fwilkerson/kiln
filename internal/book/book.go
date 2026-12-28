@@ -18,6 +18,7 @@
 //	Ticking, Looking      the looks of all monitors
 //	Scheduling            what launchd runs
 //	MovingTabs            the tabs and worktrees of all jobs, as they open and close, and the coordinator's tab
+//	Coordinating          the coordinator in a tab of the developer's, for as long as it runs
 //	Store.Update          the book and the log, for a moment
 //
 // In another order, two kilns could wait for each other for good:

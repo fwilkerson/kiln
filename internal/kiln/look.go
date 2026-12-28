@@ -323,7 +323,7 @@ func (r *Repo) tabs(ctx context.Context, b *book.Book, programs []rex.Program) [
 	var waits, works []TabNow
 
 	for _, p := range programs {
-		t := TabNow{Block: p.Block, Live: p.Status, Coordinates: p.Block == b.Coordinator.Block()}
+		t := TabNow{Block: p.Block, Live: p.Status, Coordinates: r.coordinates(b, p)}
 		if p.App != claude.App || !t.Coordinates && (t.Idle() || !r.git.HasFolder(ctx, p.Dir)) {
 			continue
 		}

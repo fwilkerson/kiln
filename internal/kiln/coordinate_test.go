@@ -112,23 +112,26 @@ func TestCoordinateRunsWhereItWasTyped(t *testing.T) {
 	starts := tells(claudetest.Starts(claudetest.New))
 
 	for _, c := range []struct {
-		name, before, does string // before is the session that Rex cut off as it restarted
+		name, before, does string // before is a session that was cut off
+		server             string // the server of Rex where that was
 		prompt, err        string
 		next               string // the session with which the next one goes on
 	}{
-		{"the developer ends it", "", starts + tells(claudetest.Closes()), beginCoordinating, "", ""},
-		{"it goes on", "mine", starts + tells(claudetest.Closes()), goOnCoordinating, "", ""},
-		{"it ends without a word", "", starts, beginCoordinating, "was cut off", "mine"},
-		{"it breaks off", "", starts + "exit 1", beginCoordinating, "was cut off", "mine"},
-		{"it never starts", "", "exit 1", beginCoordinating, "did not start", ""},
+		{"the developer ends it", "", starts + tells(claudetest.Closes()), "", beginCoordinating, "", ""},
+		{"Rex restarted", "mine", starts + tells(claudetest.Closes()), "first", goOnCoordinating, "", ""},
+		{"kiln was killed", "mine", starts + tells(claudetest.Closes()), "second", goOnCoordinating, "", ""},
+		{"it ends without a word", "", starts, "", beginCoordinating, "was cut off", "mine"},
+		{"it breaks off", "", starts + "exit 1", "", beginCoordinating, "was cut off", "mine"},
+		{"it never starts", "", "exit 1", "", beginCoordinating, "did not start", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
 			t.Setenv("REX_BLOCK", "block:1")
+			t.Setenv("KILN_JOB", "a job whose tab this was")
 			opens(t, r, c.before)
 
 			if err := r.book.Update(t.Context(), func(b *book.Book) error {
-				b.Coordinator.TakesOver("block:1", "first")
+				b.Coordinator.TakesOver("block:1", c.server)
 				return nil
 			}); err != nil {
 				t.Fatal(err)
@@ -138,12 +141,13 @@ func TestCoordinateRunsWhereItWasTyped(t *testing.T) {
 all) echo '[{"block":"block:1","restored":true}]' ;;
 server) echo '{"instance_id":"second"}' ;;
 session) exit 3 ;;
+capture) echo 'No conversation found with session ID: an earlier one' ;;
 esac`)
 			saw := filepath.Join(t.TempDir(), "saw")
-			config := settings.Config{Session: `echo "$KILN_BLOCK $KILN_PROMPT" >'` + saw + `'; ` + c.does}
+			config := settings.Config{Session: `echo "$KILN_BLOCK $KILN_JOB$KILN_PROMPT" >'` + saw + `'; ` + c.does}
 
-			block, _, here, err := r.openCoordinator(t.Context(), config, "block:1")
-			if err != nil || here == nil {
+			_, _, run, err := r.openCoordinator(t.Context(), config, "block:1")
+			if err != nil || run == nil {
 				t.Fatalf("the coordinator does not run where the command was typed (%v)", err)
 			}
 
@@ -152,7 +156,7 @@ esac`)
 				t.Errorf("beside it, another kiln coordinate says %q (%v)", did, err)
 			}
 
-			err = r.coordinateHere(t.Context(), block, here)
+			err = run()
 			if c.err == "" && err != nil || c.err != "" && (err == nil || !strings.Contains(err.Error(), c.err)) {
 				t.Errorf("it ends with the error %v, want %q in it", err, c.err)
 			}
@@ -181,7 +185,7 @@ esac`)
 				t.Errorf("kiln still takes %s for the coordinator's tab", got)
 			}
 
-			if got := b.Coordinator.SessionToResume("second"); got != c.next {
+			if got := b.Coordinator.SessionToResume("second", true); got != c.next {
 				t.Errorf("the next one goes on with %q, want %q", got, c.next)
 			}
 		})

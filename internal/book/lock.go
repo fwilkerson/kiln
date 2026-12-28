@@ -102,6 +102,9 @@ func (s *Store) TryLock(ctx context.Context, a Act) (unlock func(), err error) {
 	return unlock, nil
 }
 
+// Coordinating is to run the coordinator in a tab of the developer's, until it ends.
+func Coordinating() Act { return Act{file: "coordinator.lock"} }
+
 // EndingTurn is to judge what a job's session left as it ended its turn, and to land it. It locks what [Landing] does.
 func EndingTurn(job string) Act { return Act{landLock(job), "the end of a turn of " + job} }
 
