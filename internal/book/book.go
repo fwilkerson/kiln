@@ -140,6 +140,16 @@ func (b *Book) Jobs() []job.Facts {
 	return all
 }
 
+// LeaveAlone has a job's monitor leave alone what its check found, for as long as the check finds it. Where no check
+// found the job, there is nothing to leave alone, and the monitor looks again when it is due.
+func (b *Book) LeaveAlone(j job.Facts) {
+	if j.Item != "" {
+		w := b.Watch(j.From)
+		w.Dropped = append(w.Dropped, j.Item)
+		w.Told = slices.DeleteFunc(w.Told, func(item string) bool { return item == j.Item })
+	}
+}
+
 // Log adds an event that happens now. What happens to a job gets to the log by itself.
 func (b *Book) Log(e Event) {
 	e.At = time.Now()
@@ -177,6 +187,21 @@ func (b *Book) take(j *job.Job) {
 // New is what kiln keeps in a folder, which need not be there yet. waits is told what a call waits for, where another
 // kiln may be at that for an hour. It may be nil.
 func New(dir string, waits func(what string)) *Store { return &Store{dir: dir, waits: waits} }
+
+// Job is where a job stands now, or the error of [Book.Job].
+func (s *Store) Job(id string) (job.Facts, error) {
+	b, err := s.Read()
+	if err != nil {
+		return job.Facts{}, err
+	}
+
+	j, err := b.Facts(id)
+	if err != nil {
+		return job.Facts{}, err
+	}
+
+	return *j, nil
+}
 
 // KeepOutput keeps what the gate printed on a job's work, in place of what it printed before, and returns the file.
 func (s *Store) KeepOutput(job string, printed []byte) (file string, err error) {

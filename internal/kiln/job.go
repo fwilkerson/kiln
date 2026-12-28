@@ -9,7 +9,6 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -230,8 +229,7 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 			return errToLand
 		}
 
-		is := j.Facts()
-		leave(b, &is)
+		b.LeaveAlone(j.Facts())
 
 		return nil
 	})
@@ -251,7 +249,7 @@ func (r *Repo) Drop(ctx context.Context, seen job.Facts) error {
 
 		was = j.Facts()
 		if j.Drop() {
-			leave(b, &was)
+			b.LeaveAlone(was)
 		}
 
 		return nil
@@ -304,19 +302,7 @@ func (r *Repo) Focus(ctx context.Context, id string) error {
 }
 
 // Job returns a job as it is now.
-func (r *Repo) Job(id string) (job.Facts, error) {
-	b, err := r.book.Read()
-	if err != nil {
-		return job.Facts{}, err
-	}
-
-	j, err := b.Facts(id)
-	if err != nil {
-		return job.Facts{}, err
-	}
-
-	return *j, nil
-}
+func (r *Repo) Job(id string) (job.Facts, error) { return r.book.Job(id) }
 
 // Press presses a key in a session's tab, as [claude.Press] does. saw is what [Repo.Screen] returned as the developer
 // chose the key.
@@ -954,16 +940,6 @@ func howItLands(j job.Task) string {
 
 // inOwnTab is whether this process runs in the tab of a job, and ends as that closes.
 func inOwnTab(j *job.Facts) bool { return j.Block != "" && j.Block == os.Getenv("KILN_BLOCK") }
-
-// leave has a job's monitor leave alone what its check found, for as long as the check finds it. Where no check found
-// the job, there is nothing to leave alone, and the monitor looks again when it is due.
-func leave(b *book.Book, j *job.Facts) {
-	if j.Item != "" {
-		w := b.Watch(j.From)
-		w.Dropped = append(w.Dropped, j.Item)
-		w.Told = slices.DeleteFunc(w.Told, func(item string) bool { return item == j.Item })
-	}
-}
 
 // reread tells a session of specs and reports that main holds in a version it has not read. The session may have
 // deleted them in its worktree. rebase is the command by which it puts its work on main.
