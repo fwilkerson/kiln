@@ -1,0 +1,52 @@
+# jig init writes this file, and writes it again after an upgrade of jig, so a change here is lost. A rule of this
+# project's own goes in .golangci.yml, which jig check runs too.
+version: "2"
+
+run:
+  # The paths in reports start at the module's root, and not at this file.
+  relative-path-mode: gomod
+
+linters:
+  default: standard
+  enable:
+    - lll
+    - modernize
+    - nlreturn
+    - unparam
+    - whitespace
+    - wsl_v5
+  settings:
+    lll:
+      line-length: 120
+      tab-width: 4
+    nlreturn:
+      block-size: 2
+    staticcheck:
+      # The default checks without ST1005, which rejects a message that rightly starts with a name, such as
+      # "Rex gave no answer", and without QF, which staticcheck means as offers of an editor and not as problems.
+      checks: ["all", "-ST1000", "-ST1003", "-ST1005", "-ST1016", "-ST1020", "-ST1021", "-ST1022", "-QF*"]
+    wsl_v5:
+      # A value and the line that completes it stand together right above the block that uses them, as in cmd := ... and
+      # cmd.Dir = dir above if err := cmd.Run(). With the default of 1, a blank line would come between the two.
+      cuddle-max-statements: 2
+      disable:
+        # It would do the same to cmd.Env = append(os.Environ(), "A=B").
+        - append
+  exclusions:
+    generated: strict
+    presets:
+      - std-error-handling
+    rules:
+      - linters: [lll]
+        path: _test\.go$
+      # A table keeps one row on each line, so a line may be wide if it starts as a row does: {"a", 1 or "a": 1 or A: 1
+      - linters: [lll]
+        source: '^\s*(\{|("[^"]*"|[\w.]+):\s)'
+
+formatters:
+  enable:
+    - gofmt
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

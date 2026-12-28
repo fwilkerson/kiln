@@ -1,0 +1,19 @@
+# jig init writes this file, and writes it again after an upgrade of jig, so a change here is lost. A task or a tool of
+# this project's own goes in mise.toml, which also takes the place of what has the same name here.
+#
+# It holds only a version, tools and tasks, with no template: mise loads such a file without asking whether to trust it.
+min_version = "2026.12.12"
+
+[tools]
+go = "1.27.5" # as in go.mod
+golangci-lint = "2.16.0"
+lefthook = "2.3.3"
+rumdl = "0.4.2"
+
+[tasks.check]
+description = "Check the whole repository, and change nothing"
+run = "go tool jig check"
+
+[tasks.fix]
+description = "Fix what a tool can in the files you name, or in all"
+run = "go tool jig fix"

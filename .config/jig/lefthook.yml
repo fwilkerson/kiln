@@ -1,0 +1,11 @@
+# jig init writes this file, and writes it again after an upgrade of jig, so a change here is lost. A job of this
+# project's own goes in lefthook.yml, which extends this file.
+pre-commit:
+  setup:
+    # While the jobs run, lefthook hides the changes that are not staged, and only setup still sees them.
+    - run: git diff --name-only -z >"$(git rev-parse --git-dir)/jig-unstaged"
+  jobs:
+    # It fixes the staged files and adds each fix to the commit itself. With stage_fixed, lefthook would put lines that
+    # are not staged back in the wrong place.
+    - name: jig
+      run: mise exec -- go tool jig hook

@@ -1,0 +1,5 @@
+# Commits that changed only the layout of the code. GitHub's blame passes over them. For git to do so in this clone:
+# git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Lay the Go files out as jig does
+f3a619a164ade3c6efb3720ca398bcba3100950b

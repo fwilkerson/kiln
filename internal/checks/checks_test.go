@@ -1,4 +1,4 @@
-// Package checks tests the checks of this repository: the tasks of mise.toml, and the hook that lefthook.yml sets up.
+// Package checks tests what this repository checks beside jig: the tasks of mise.toml, and the hooks of lefthook.yml.
 package checks
 
 import (
@@ -61,7 +61,7 @@ func TestMisspelledOptionIsRefused(t *testing.T) {
 func TestNothingComesFromNpm(t *testing.T) {
 	t.Parallel()
 
-	for _, file := range []string{"mise.toml", "mise.lock"} {
+	for _, file := range []string{"mise.toml", "mise.lock", ".config/mise/conf.d/jig.toml", ".config/mise/mise.lock"} {
 		text, err := files.All.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
@@ -79,23 +79,22 @@ func TestNothingComesFromNpm(t *testing.T) {
 	}
 }
 
-// TestPartOfAFileIsCommittedAsItIs checks that a commit leaves what is not staged of a file where it is. If the
-// staged part needs a fix, the commit changes nothing and names the file.
-func TestPartOfAFileIsCommittedAsItIs(t *testing.T) {
+// TestPartOfAFileIsNotFixed checks that a commit changes nothing and names the file where the staged part of one needs a
+// fix. What is not staged of it stays where it is.
+func TestPartOfAFileIsNotFixed(t *testing.T) {
 	t.Parallel()
 
 	long := workflow("log([" + strings.Repeat("\"word\", ", 24) + "]);\n\nlog(args);\n\nlog(args);")
 
 	tidy := "package kiln\n\nfunc Alpha() int {\n\treturn 1\n}\n\nfunc Gamma() int {\n\treturn 3\n}\n"
 	zeta := "func Zeta() int {\n\treturn 26\n}\n\n"
-	for _, test := range []struct{ name, file, staged, old, unstaged, says string }{
-		{"tidy", "parts.go", tidy, "\treturn 3", "\t// Not staged.\n\treturn 3", ""},
+	for _, test := range []struct{ name, file, staged, old, unstaged string }{
 		{"style", "parts.go", strings.Replace(tidy, "func Alpha", zeta+"func Alpha", 1), "\treturn 3",
-			"\t// Not staged.\n\treturn 3", "parts.go"},
-		{"format", "plugin/workflows/parts.js", long, "log(args);\n\nlog", "log(args);\n\n// Not staged.\nlog",
-			"plugin/workflows/parts.js"},
-		{"plugin", ".claude/skills/kiln/agents/fixer.md", "one\ntwo\n", "two", "not staged\ntwo",
-			".claude/skills/kiln/agents/fixer.md"},
+			"\t// Not staged.\n\treturn 3"},
+		{"format", "plugin/workflows/parts.js", long, "log(args);\n\nlog", "log(args);\n\n// Not staged.\nlog"},
+		{"plugin", ".claude/skills/kiln/agents/fixer.md", "one\ntwo\n", "two", "not staged\ntwo"},
+		// jig stops this one, and the copy of the plugin has to wait for it.
+		{"markdown", "plugin/agents/fixer.md", strings.Repeat("word ", 30) + "end\n\ntwo\n", "two", "not staged\ntwo"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
@@ -108,8 +107,8 @@ func TestPartOfAFileIsCommittedAsItIs(t *testing.T) {
 
 			staged := c.run(t, "git", "write-tree")
 			said, err := c.try(t, "git", "commit", "-m", "feat: change a part")
-			if refused := err != nil; refused != (test.says != "") || !strings.Contains(said, test.says) {
-				t.Errorf("the commit gives %v, want it to say %q:\n%s", err, test.says, said)
+			if err == nil || !strings.Contains(said, test.file) {
+				t.Errorf("the commit gives %v, want it to stop and name %q:\n%s", err, test.file, said)
 			}
 
 			if got := c.read(t, test.file); got != text {
@@ -123,47 +122,24 @@ func TestPartOfAFileIsCommittedAsItIs(t *testing.T) {
 	}
 }
 
-// TestPassedTestsAreNotRunAgain checks that what passed in a session counts for its commit, and for the gate in its own
-// checkout. Each has an environment of its own, and the test that they run depends on every variable that it sees.
-func TestPassedTestsAreNotRunAgain(t *testing.T) {
+// TestPluginNamedByItsPathStops checks that a commit which names a file of the plugin, and not its copy, stops and says
+// what to do. The same commit with both then holds both.
+func TestPluginNamedByItsPathStops(t *testing.T) {
 	t.Parallel()
 	c := newClone(t)
-	c.put(t, "seen/seen_test.go", `// Package seen reads its whole environment.
-package seen
 
-import (
-	"os"
-	"strings"
-	"testing"
-)
+	const file, twin = "plugin/agents/fixer.md", ".claude/skills/kiln/agents/fixer.md"
+	c.put(t, file, "new\n")
 
-func TestSeen(*testing.T) {
-	for _, v := range os.Environ() {
-		name, _, _ := strings.Cut(v, "=")
-		os.Getenv(name)
-	}
-}
-`)
-
-	session := clone{dir: c.dir, env: append(slices.Clone(c.env), "KILN_JOB=one", "TMPDIR="+t.TempDir())}
-	for i, v := range session.env {
-		if path, ok := strings.CutPrefix(v, "PATH="); ok {
-			session.env[i] = "PATH=" + t.TempDir() + ":" + path
-		}
+	if said, err := c.try(t, "git", "commit", "-m", "feat: change an agent", file); err == nil ||
+		!strings.Contains(said, twin) {
+		t.Fatalf("the commit gives %v, want it to stop and name %s:\n%s", err, twin, said)
 	}
 
-	session.run(t, "mise", "run", "--locked", "test")
+	c.run(t, "git", "commit", "-m", "feat: change an agent", file, twin)
 
-	passed := regexp.MustCompile(`ok .*/seen\s+\(cached\)`)
-	if said, err := c.commit(t); err != nil || !passed.MatchString(said) {
-		t.Errorf("the commit gives %v, want it to pass without running the test again:\n%s", err, said)
-	}
-
-	c.run(t, "git", "worktree", "add", "--quiet", "--detach", ".kiln/work/.gate")
-
-	c.dir = filepath.Join(c.dir, ".kiln/work/.gate")
-	if said, err := c.gate(t); err != nil || !passed.MatchString(said) {
-		t.Errorf("the gate gives %v, want it to pass without running the test again:\n%s", err, said)
+	if got := c.run(t, "git", "show", "HEAD:"+twin) + c.run(t, "git", "status", "--short"); got != "new\n" {
+		t.Errorf("after the commit, the copy and what is left to commit are:\n%s", got)
 	}
 }
 
@@ -188,8 +164,8 @@ func TestPluginShipsOnlyWorkflows(t *testing.T) {
 func TestStaleLockIsNamed(t *testing.T) {
 	t.Parallel()
 	c := newClone(t)
-	pinned := regexp.MustCompile(`(?m)^lefthook = ".*"`)
-	c.put(t, "mise.toml", pinned.ReplaceAllString(c.read(t, "mise.toml"), `lefthook = "2.0.0"`))
+	pinned := regexp.MustCompile(`(?m)^"aqua:oxc-project/oxc/oxlint" = ".*"`)
+	c.put(t, "mise.toml", pinned.ReplaceAllString(c.read(t, "mise.toml"), `"aqua:oxc-project/oxc/oxlint" = "1.0.0"`))
 	c.gateRefuses(t, "mise run lock")
 }
 
@@ -402,7 +378,7 @@ func newClone(t *testing.T) clone {
 	t.Helper()
 
 	c := clone{dir: t.TempDir()}
-	for _, name := range []string{"plugin", ".claude/skills/kiln"} {
+	for _, name := range []string{".config", "plugin", ".claude/skills/kiln"} {
 		dir, err := fs.Sub(files.All, name)
 		if err != nil {
 			t.Fatal(err)
@@ -413,8 +389,8 @@ func newClone(t *testing.T) clone {
 		}
 	}
 
-	for _, name := range []string{".oxlintrc.json", "go.mod", "go.sum", "internal/checks/workflow.d.ts", "lefthook.yml",
-		"mise.lock", "mise.toml", "tsconfig.json"} {
+	for _, name := range []string{".oxlintrc.json", ".rumdl.toml", "go.mod", "go.sum", "internal/checks/repair/main.go",
+		"internal/checks/workflow.d.ts", "lefthook.yml", "mise.lock", "mise.toml", "tsconfig.json"} {
 		text, err := files.All.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -440,6 +416,7 @@ func newClone(t *testing.T) clone {
 	})
 
 	c.env = append(c.env, "PATH="+bin+":/usr/bin:/bin")
+	c.run(t, "mise", "exec", "--locked", "--", "go", "mod", "tidy") // it holds little of the code
 	c.run(t, "git", "init", "--quiet", "-b", "main")
 	c.run(t, "git", "config", "user.name", "Test")
 	c.run(t, "git", "config", "user.email", "test@example.com")

@@ -1,57 +1,56 @@
-# This file pins the tools for work on kiln, and holds its tasks. Run mise tasks to list them. A commit, the gate, CI and
-# a developer at a terminal all run these. lefthook.yml names the task that checks each kind of file.
+# This file pins the tools for work on kiln that jig lacks, and holds kiln's tasks. Run mise tasks to list them. A commit,
+# the gate, CI and a developer at a terminal all run these. lefthook.yml names the task that checks each kind of file.
 #
-# It holds only a version, tools and tasks, with no template: mise loads such a file without asking whether to trust it.
-# To raise a tool, change its version here and run mise run lock. Nothing comes from npm.
-min_version = "2026.12.12"
+# jig brings Go, the tools for Go and Markdown, and their versions, in .config/mise/conf.d/jig.toml.
+#
+# This file holds only tools and tasks, with no template: mise loads such a file without asking whether to trust it. To
+# raise a tool, change its version here and run mise run lock. Nothing comes from npm.
 
 [tools]
 "aqua:oxc-project/oxc/oxfmt" = "0.83.0"   # the short name takes it from npm
 "aqua:oxc-project/oxc/oxlint" = "1.98.0"
 "github:microsoft/TypeScript" = "7.1.2"
-go = "1.27.5"                             # go.mod names it too
-lefthook = "2.3.3"
 
 [tasks.check]
-description = "Run each check on every file, and change nothing. Run it with --locked, or mise may rewrite mise.lock"
+description = "Run each check on every file, and change nothing. Run it with --locked, or mise may rewrite its lock files"
 # The first one alone, since a tool that the lock file lacks makes each other check fail with words that mislead.
 run = [
   { task = "lock:check" },
-  { tasks = ["style:check", "format:check", "plugin:check", "vet", "types", "lint", "test"] },
+  { tasks = ["jig:check", "format:check", "plugin:check", "types", "lint"] },
 ]
 
 [tasks.fix]
-description = "Fix all that a tool can fix: the style of the Go files, the format of the workflows, the copy of the plugin"
-run = [{ task = "style" }, { task = "format" }, { task = "plugin" }] # in this order, so the copy is of formatted files
+description = "Fix all that a tool can fix: what jig does, the format of the workflows, and the copy of the plugin"
+run = ["go tool jig fix", { task = "fix:plugin" }] # in this order, so the copy is of files that jig fixed
+
+[tasks."fix:plugin"]
+description = "Fix what jig leaves alone. The commit hook runs this on a copy of what is staged"
+run = [{ task = "format" }, { task = "plugin" }]
 
 [tasks.hooks]
 description = "Have git run the checks of the staged files on each commit in this clone"
 run = "lefthook install"
+
+[tasks."jig:check"]
+description = "Check the Go and Markdown files as jig does in each Go project, and run the tests"
+run = "go tool jig check"
 
 [tasks.journeys]
 description = "Take kiln through its main journeys in the real Rex and Claude Code, or the kiln of a commit you name"
 run = "go run ./internal/journeys"
 
 [tasks.lock]
-description = "Bring mise.lock up to date with the tools above, for each platform that CI and developers use"
+description = "Bring the lock files up to date with the tools here and in jig.toml, for each platform that CI and developers use"
 run = "mise lock --platform linux-x64,macos-arm64,macos-x64"
 
 [tasks."lock:check"]
-description = "Check that mise.lock holds the tools above"
+description = "Check that the lock files hold those tools"
 run = """
 mise lock --check --platform linux-x64,macos-arm64,macos-x64 >/dev/null || {
-  echo "mise.lock does not hold the tools of mise.toml. Run this, and commit mise.lock: mise run lock" >&2
+  echo "The lock files do not hold the tools that mise is to use. Run this, and commit what it changes: mise run lock" >&2
   exit 1
 }
 """
-
-[tasks.style]
-description = "Fix the style of the Go files, and list what is left to fix by hand"
-run = "go tool style"
-
-[tasks."style:check"]
-description = "List what is wrong with the style of the Go files"
-run = "go tool style -l"
 
 [tasks.format]
 description = "Format the workflows"
@@ -79,10 +78,6 @@ diff -r --exclude=plugin.go plugin .claude/skills/kiln || {
 }
 """
 
-[tasks.vet]
-description = "Run go vet on each package"
-run = "go vet -trimpath ./..."
-
 [tasks.types]
 description = "Check the types in the workflows"
 run = "tsc"
@@ -90,19 +85,3 @@ run = "tsc"
 [tasks.lint]
 description = "Lint the workflows"
 run = "oxlint --deny-warnings plugin/workflows"
-
-[tasks.test]
-description = "Test each package"
-# Go answers from an earlier run while the variables that a test read stand. A session, a hook, a terminal and the gate
-# each have their own, so the tests see only these. They are the same wherever the tests run in a clone. And -trimpath
-# keeps the path of the checkout out of what Go builds, so a pass in one worktree counts in each other.
-run = '''
-go=$(go env GOROOT)/bin
-mise=$(command -v mise)
-env -i \
-  HOME="$HOME" \
-  PATH="$go:${mise%/*}:/usr/bin:/bin:/usr/sbin:/sbin" \
-  GOPATH="$(go env GOPATH)" GOMODCACHE="$(go env GOMODCACHE)" GOCACHE="$(go env GOCACHE)" \
-  MISE_DATA_DIR="${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}" \
-  go test -trimpath ./...
-'''

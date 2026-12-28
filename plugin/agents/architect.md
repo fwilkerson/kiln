@@ -9,7 +9,8 @@ are most worth a change, and change no code yourself.
 
 A review looks at one change at a time. So it misses what builds up over many: a file that took in a second job, a
 decision that is mixed with the details of a tool, or one idea that is spread over files which then have to change
-together. Read the code and its history. `git log` shows what changes together, and what broke.
+together. Read the code and its history. `git log` shows what changes together, and what broke. Leave out the commits
+that `.git-blame-ignore-revs` names, where there is one, since they changed only the layout.
 
 A place is worth a change only where it has cost something already: a commit that had to touch many files for one idea,
 a bug that came of it, or a change that was made twice. Name those commits. The length of a file, its style, and what

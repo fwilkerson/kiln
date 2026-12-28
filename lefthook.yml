@@ -1,61 +1,31 @@
-# This file names each check of a change, and the files that need it. Each check is a task of mise.toml.
-# git runs the checks of the staged files on each commit, once mise run hooks has run in the clone.
+# This file names each check of a change that jig leaves to kiln, and the files that need it. Each check is a task of
+# mise.toml. git runs the checks of the staged files on each commit, once mise run hooks has run in the clone.
 
-# The hook takes lefthook from mise.toml, whatever else is on PATH. Without mise, sh says so and the commit fails.
-# --locked keeps mise from changing mise.lock on its own.
+# The hook takes lefthook from mise, whatever else is on PATH. Without mise, sh says so and the commit fails.
+# --locked keeps mise from changing its lock files on its own.
 lefthook: mise exec --locked -- lefthook
 
+extends:
+  - .config/jig/lefthook.yml
+
 pre-commit:
+  # The first job that fails ends the run. After jig has stopped a commit, the copy of the plugin would be of files that
+  # jig has yet to fix.
+  piped: true
   setup:
-    # While the jobs run, lefthook hides what is not staged of a file. It puts that back by line number, so a job that
-    # changes such a file moves it. The job fix needs to know these files, and only setup still sees them.
-    - run: git -c core.quotePath=false diff --name-only >"$(git rev-parse --git-dir)/unstaged"
+    # jig keeps a list of its own, and deletes it. Only setup still sees what is not staged, as jig's file says.
+    - run: git diff --name-only -z >"$(git rev-parse --git-dir)/kiln-unstaged"
   jobs:
     - name: lock
-      glob: ["mise.toml", "mise.lock"]
+      glob: ["mise.toml", "mise.lock", ".config/mise/**"]
       run: mise run --locked lock:check
 
-    # It fixes a copy of what is staged, and takes over each file that this changed. A file with other changes that are
-    # not staged stops the commit before anything has changed, since nothing could tell where they belong after the fix.
-    - name: fix
-      glob: ["*.go", "plugin/**", ".claude/skills/kiln/**"]
-      run: |
-        set -e
-        list=$(git rev-parse --git-dir)/unstaged
-        unstaged=$(cat "$list")
-        rm "$list"
-        tmp=$(mktemp -d)
-        trap 'rm -rf "$tmp"' EXIT
-        new=$tmp/new
-        tree=$(git write-tree)
-        copy() { GIT_INDEX_FILE="$tmp/index" git -c core.quotePath=false "$@"; }
-        copy read-tree "$tree" # git's own index also lists the files of git add -N, which the commit does not hold
-        copy checkout-index --all --prefix="$new/"
-        (cd "$new" && mise run --locked fix)
-        fixed=$(copy --work-tree="$new" ls-files --modified --others --exclude-standard)
-        [ -n "$fixed" ] || exit 0
-        mixed=$(printf '%s\n' "$fixed" | grep -Fx "$unstaged" | while IFS= read -r f; do
-          cmp -s "$new/$f" "$f" || [ ! -e "$new/$f" -a ! -e "$f" ] || echo "$f"
-        done)
-        if [ -n "$mixed" ]; then
-          echo "The commit needs a fix in files that also have changes which are not staged:"
-          echo "$mixed"
-          echo "Nothing has changed. Stage these files whole, or run this and stage your part again: mise run fix"
-          exit 1
-        fi
-        printf '%s\n' "$fixed" | while IFS= read -r f; do
-          if [ -e "$new/$f" ]; then
-            mkdir -p "$(dirname "$f")"
-            cp "$new/$f" "$f"
-          else
-            rm -f "$f"
-          fi
-          git add --all -- "$f"
-        done
+    # jig's file says what this job runs. The name alone puts it here, before the copy of the plugin and the tests.
+    - name: jig
 
-    - name: vet
-      glob: ["*.go", "go.mod", "go.sum"]
-      run: mise run --locked vet
+    - name: plugin
+      glob: ["plugin/**", ".claude/skills/kiln/**"]
+      run: mise exec -- go run ./internal/checks/repair
 
     - name: types
       glob: ["plugin/workflows/*.js", "internal/checks/*.d.ts", "tsconfig.json"]
@@ -66,7 +36,7 @@ pre-commit:
       run: mise run --locked lint
 
     - name: test
-      run: mise run --locked test
+      run: mise exec -- go tool jig test
 
 pre-push:
   jobs:

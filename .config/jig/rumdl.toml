@@ -1,0 +1,22 @@
+# jig init writes this file, and writes it again after an upgrade of jig, so a change here is lost. A setting of this
+# project's own goes in .rumdl.toml, which extends this file.
+[global]
+enable = ["MD013", "MD057", "MD060"]
+exclude = ["**/testdata/**"]
+line-length = 120
+# With a cache, rumdl would leave a .rumdl_cache directory in the project.
+cache = false
+
+# MD013 wraps a paragraph that holds a line over 120 columns. It leaves code blocks, tables and headings as they are.
+[MD013]
+reflow = true
+code-blocks = false
+tables = false
+headings = false
+
+# MD057 finds a link to a file that is not there.
+
+# MD060 pads each cell of a table, and writes the row under the header as |-----|.
+[MD060]
+enabled = true
+style = "aligned-no-space"

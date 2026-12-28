@@ -1,0 +1,2 @@
+# The Markdown rules of this project. jig init wrote this file once and leaves it alone, so add your own settings here.
+extends = ".config/jig/rumdl.toml"
