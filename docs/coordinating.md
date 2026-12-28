@@ -16,6 +16,10 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
 - **Start jobs side by side.** Wait only where one depends on another, or where they are very likely to conflict.
   (2026-12-27)
 - **You may install kiln when it is needed.** Then close the developer's board and open it again. (2026-12-27)
+- **Install from the checkout, and not from a release.** We install often, and GitHub's runners are slow and may fail. A
+  release is a checkpoint for us, for others, and for a project that needs a stable kiln. (2026-12-28)
+- **Accept work that the two of you have settled.** Read the diff, and run `kiln accept <job>` where it does what you
+  agreed on. What surprises you, or goes beyond that, is still the developer's to accept. (2026-12-28)
 - **Push and release when you judge it right.** As the developer's peer, you answer for the design and the upkeep of the
   repositories that you look after. (2026-12-27)
 - **No sleeps in a fix.** kiln gives events to wait for instead. (2026-12-27)
@@ -49,9 +53,9 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
   first, and jig's coordinator tells what these raised, refused and cost. If it earns its place there, ask the developer
   whether kiln takes a list of reviews in `kiln.json`: each gets the range as the first word of its args, and work waits
   until each has run. The same text as a `REVIEW.md` for `/code-review` found too little. (2026-12-28)
-- v0.8.0 does not hear the answers to a session's questions, so work asked for that way still lands without a review.
-  Release and install the next kiln once no project has a job open, and tell jig's coordinator, who starts none until
-  then. (2026-12-28)
+- `internal/kiln` is taken apart into the packages that `ARCHITECTURE.md` names, one after the other, and `git` is the
+  first. Start nothing else in `internal/kiln` meanwhile. Once all have moved, one more run looks at every package anew:
+  who calls each exported name, and whether it is in the right place. (2026-12-28)
 - The architect now asks before it files bugs. See whether its next run does, around 2027-01-02. (2026-12-27)
 - An early hunt found bugs that nobody filed. `severe.md` with the trial notes names those that still hold and are rare.
   Of the others in `reports59.md`, many are fixed. (2026-12-27)

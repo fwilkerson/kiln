@@ -25,8 +25,9 @@ a thing its right owner is worth its price.
 A name is the known term where there is one, or else the word that users see. One from the potter's craft is for what
 has neither.
 
-The code is on its way there. Each move has a spec of its own. Until then, new code in `internal/kiln` keeps to the same
-lines, so that it can move: a rule takes facts, and what runs git knows no job.
+The code is on its way there. Each move has a spec of its own, and may change what an earlier one exported. Until then,
+new code in `internal/kiln` keeps to the same lines, so that it can move: a rule takes facts, and what runs git knows no
+job.
 
 | Package   | Its subject                                                | Where that is today                |
 |-----------|------------------------------------------------------------|------------------------------------|
