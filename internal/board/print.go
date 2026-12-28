@@ -45,6 +45,33 @@ func Line(e book.Event) string {
 	return strings.TrimSuffix(cmp.Or(id, "the monitor "+e.From)+": "+e.What+" "+ansi.Truncate(note, most, "…"), " ")
 }
 
+// News is [Line] for the coordinator, with the whole report of a session, since nothing else tells it what surprised
+// that one. Claude Code passes on 500 characters of a line, and 3000 of what comes at once.
+func News(e book.Event) string {
+	parts, report := []string{Line(e)}, strings.TrimSpace(e.Note)
+
+	switch job.State(e.What) {
+	case job.Landed, job.Done, job.Ready:
+		if !strings.HasSuffix(parts[0], report) {
+			parts = append(parts, strings.Split(report, "\n")...)
+		}
+	}
+
+	for i, part := range parts {
+		parts[i] = ansi.Wrap(flat(part), 400, "")
+	}
+
+	lines, left := strings.Split(strings.Join(parts, "\n"), "\n"), 2500
+	for i, line := range lines {
+		if left -= len("\n  ") + len(line); left < 0 {
+			lines = append(lines[:i], "The rest of the report is in .git/kiln/log.jsonl.")
+			break
+		}
+	}
+
+	return strings.Join(lines, "\n  ") // so that no report passes for a line of kiln's
+}
+
 // Print writes the board as plain text, for an agent or a pipe to read. Each thing on it takes one line, whatever a
 // check or a session wrote, and nothing is left out.
 func Print(out io.Writer, now kiln.Now) {
@@ -71,8 +98,12 @@ func Print(out io.Writer, now kiln.Now) {
 
 	for _, t := range now.Tabs {
 		who := "at work"
-		if t.Waits() {
+
+		switch {
+		case t.Waits():
 			who = "waits on you"
+		case t.Idle():
+			who = "idle"
 		}
 
 		line("tab %s: %s, %s: %s", t.Block, t.Name, who, t.Says())

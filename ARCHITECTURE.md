@@ -10,7 +10,7 @@ kiln takes work that a developer approved to main, and calls them only when it n
 
 A package has one subject, and earns its place in one of three ways:
 
-- **It guards rules.** Only its own code changes what they protect: `job`.
+- **It guards rules.** Only its own code changes what they protect: `job`, `coordinator`.
 - **It changes with someone else's releases**: `claude`, `rex`.
 - **A reader looks for it there**: all others, such as `landing`, `git` and `settings`.
 
@@ -25,25 +25,26 @@ a thing its right owner is worth its price.
 A name is the known term where there is one, or else the word that users see. One from the potter's craft is for what
 has neither.
 
-| Package     | Its subject                                                                                      |
-|-------------|--------------------------------------------------------------------------------------------------|
-| `job`       | the rules: what a job is, whom it waits for, what may land                                       |
-| `landing`   | the way from the end of a turn to main. It speaks to no session, and returns what to tell it     |
-| `git`       | commits, merges and worktrees. It knows no job                                                   |
-| `book`      | what kiln keeps on disk, and its locks                                                           |
-| `settings`  | what the project tells kiln: `kiln.json`, its monitors, and where its specs and reports are      |
-| `monitor`   | when a monitor looks, what work its check finds, and what of that gets a session                 |
-| `shell`     | running the project's commands, and ending all that they started                                 |
-| `launchd`   | when macOS runs kiln                                                                             |
-| `claude`    | what Claude Code sends, draws and takes                                                          |
-| `rex`       | how tabs open, close and tell their state                                                        |
-| `kiln`      | what one can ask of kiln, with about a method per command: sessions, tabs, the look of a monitor |
-| `board`     | the screen of `kiln`, and what `kiln status` prints                                              |
-| `plain`     | text that is safe to show: no colors, no hidden characters, quoted in Markdown                   |
-| `coprocess` | one program that keeps running and answers many requests, for `git` and `rex`                    |
-| `githooks`  | what git's hooks run in this repository, and its tests. Nothing of it is in kiln                 |
-| `journeys`  | the program that takes kiln through its main journeys in the real Rex and Claude Code            |
-| `release`   | the program that builds the files of a release, and tries one that is out                        |
+| Package       | Its subject                                                                                          |
+|---------------|------------------------------------------------------------------------------------------------------|
+| `job`         | the rules: what a job is, whom it waits for, what may land                                           |
+| `coordinator` | the rules of a coordinator: which session is it, and which words of the developer its notes may lack |
+| `landing`     | the way from the end of a turn to main. It speaks to no session, and returns what to tell it         |
+| `git`         | commits, merges and worktrees. It knows no job                                                       |
+| `book`        | what kiln keeps on disk, and its locks                                                               |
+| `settings`    | what the project tells kiln: `kiln.json`, its monitors, and where its specs and reports are          |
+| `monitor`     | when a monitor looks, what work its check finds, and what of that gets a session                     |
+| `shell`       | running the project's commands, and ending all that they started                                     |
+| `launchd`     | when macOS runs kiln                                                                                 |
+| `claude`      | what Claude Code sends, draws and takes                                                              |
+| `rex`         | how tabs open, close and tell their state                                                            |
+| `kiln`        | what one can ask of kiln, with about a method per command: sessions, tabs, the look of a monitor     |
+| `board`       | the screen of `kiln`, and what `kiln status` prints                                                  |
+| `plain`       | text that is safe to show: no colors, no hidden characters, quoted in Markdown                       |
+| `coprocess`   | one program that keeps running and answers many requests, for `git` and `rex`                        |
+| `githooks`    | what git's hooks run in this repository, and its tests. Nothing of it is in kiln                     |
+| `journeys`    | the program that takes kiln through its main journeys in the real Rex and Claude Code                |
+| `release`     | the program that builds the files of a release, and tries one that is out                            |
 
 ## What lasts
 
@@ -65,7 +66,7 @@ They change when the developer changes their mind about kiln, and not when a too
 | When macOS runs kiln                      | `internal/launchd`          | hardly ever                         |
 
 Each of these turns the other's words into kiln's, so that a release changes one place. Only `plugin/hooks/hooks.json`
-has to name Claude Code's events and tools as well, since Claude Code reads it.
+and `plugin/monitors/monitors.json` have to use Claude Code's own words as well, since Claude Code reads them.
 
 ## Boundaries
 
@@ -80,7 +81,8 @@ has to name Claude Code's events and tools as well, since Claude Code reads it.
 ## Left out on purpose
 
 - **A service that keeps running.** Each kiln process reads what is on disk, does its part and ends. Where someone waits
-  for that one, as a session does for its hook, another does the rest and ends as well.
+  for that one, as a session does for its hook, another does the rest and ends as well. `kiln news` runs for as long as
+  the session of a coordinator, which starts and ends it.
 - **A board fed by events.** It looks at everything anew each second, so nothing that it missed can leave it wrong.
 - **Other terminals and other agents.** The packages for Rex and Claude Code keep their changes out. They do not make
   either replaceable.

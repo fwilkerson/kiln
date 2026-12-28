@@ -14,6 +14,7 @@ const (
 	New       = "startup"
 	Resumed   = "resume"
 	Compacted = "compact"
+	Cleared   = "clear"
 )
 
 // How work in the background ends, for [BackgroundEnded].
@@ -133,6 +134,11 @@ func Question(asks string, answers ...string) string {
 
 // Refused is whether the answer to an event keeps the session from its tool.
 func Refused(answer string) bool { return strings.Contains(answer, `"permissionDecision":"deny"`) }
+
+// Relayed is the event of a session that got the message of another.
+func Relayed(words string) Event {
+	return Prompted("<cross-session-message from=\"other\">\n" + words + "\n</cross-session-message>")
+}
 
 // Resumes is the event of a session that has an agent go on which had ended.
 func Resumes(agent string) Event {

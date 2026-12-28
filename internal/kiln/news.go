@@ -20,28 +20,27 @@ import (
 // the event's What may be [job.Working]. For a job that needs the developer, it is what [JobNow.Needs] says, and the
 // note is all of what is asked.
 func (r *Repo) Events(ctx context.Context, since time.Time, all bool, tell func(book.Event) error) error {
-	n := newNews(since, all)
+	return r.follow(ctx, newNews(since, all), tell)
+}
 
-	eye := r.eye()
+// News is [Repo.Events] for the coordinator, which looked at the jobs itself as it started. So it tells only of what
+// comes after that. A look that fails does not end it, since nobody would start it again.
+func (r *Repo) News(ctx context.Context, tell func(book.Event) error) error {
+	n := newNews(time.Now(), false)
+	n.quiet = true
+
 	for {
-		jobs, log, err := eye.look(ctx)
-		if ctx.Err() != nil {
-			return nil
-		} else if err != nil {
-			return err
+		var deaf error
+
+		_ = r.follow(ctx, n, func(e book.Event) error {
+			deaf = tell(e)
+			return deaf
+		})
+		if ctx.Err() != nil || deaf != nil {
+			return deaf
 		}
 
-		for _, e := range n.whatIsNew(jobs, log, func(j JobNow) (book.Event, bool) { return eye.needs(ctx, j) }) {
-			if err := tell(e); err != nil {
-				return err
-			}
-		}
-
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-time.After(lookEvery):
-		}
+		time.Sleep(lookEvery)
 	}
 }
 
@@ -117,6 +116,8 @@ type news struct {
 	all   bool
 	since time.Time
 	begun bool
+	// quiet is whether it tells nothing of what the first look finds.
+	quiet bool
 	read  int // how many events of the log it has told of, or passed over
 	// broken is the last look of each monitor that is broken.
 	broken map[string]book.Event
@@ -139,6 +140,31 @@ type told map[string]string
 
 func (r *Repo) eye() *eye {
 	return &eye{repo: r, shown: map[string]shown{}}
+}
+
+// follow tells what is new at each look, until ctx ends.
+func (r *Repo) follow(ctx context.Context, n *news, tell func(book.Event) error) error {
+	eye := r.eye()
+	for {
+		jobs, log, err := eye.look(ctx)
+		if ctx.Err() != nil {
+			return nil
+		} else if err != nil {
+			return err
+		}
+
+		for _, e := range n.whatIsNew(jobs, log, func(j JobNow) (book.Event, bool) { return eye.needs(ctx, j) }) {
+			if err := tell(e); err != nil {
+				return err
+			}
+		}
+
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(lookEvery):
+		}
+	}
 }
 
 // look returns each job as it is now, and the log. What the book says holds also while Rex does not answer. It has
@@ -288,6 +314,10 @@ func (n *news) whatIsNew(jobs []JobNow, log []book.Event, needs func(JobNow) (bo
 			works.At = time.Now()
 			tell = append(tell, works)
 		}
+	}
+
+	if begins && n.quiet {
+		return nil
 	}
 
 	return tell

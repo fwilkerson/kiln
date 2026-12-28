@@ -114,7 +114,7 @@ func Looking(monitor string) Act { return Act{tickLock, "the look of " + monitor
 // MovingMain is to work in the checkout where work passes the gate, and to move main, for a job.
 func MovingMain(job string) Act { return Act{"land.lock", "the landing of " + job} }
 
-// MovingTabs is to open or close the tabs of jobs, with their worktrees.
+// MovingTabs is to open or close the tabs of jobs, with their worktrees, or to open the coordinator's.
 func MovingTabs() Act { return Act{file: "tabs.lock"} }
 
 // Resuming is to go on with a job that another kiln left on its way to main, and to tell its session what comes of it.

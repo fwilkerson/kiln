@@ -112,6 +112,11 @@ func (r *Repo) CanRun(ctx context.Context) ([]Choice, error) {
 
 // CanSay names whom [Repo.Say] can tell something: the jobs, and the sessions that are no job.
 func (r *Repo) CanSay(ctx context.Context) ([]Choice, error) {
+	b, err := r.book.Read()
+	if err != nil {
+		return nil, err
+	}
+
 	jobs, others, blind, err := r.hearing(ctx)
 
 	var can []Choice
@@ -120,7 +125,7 @@ func (r *Repo) CanSay(ctx context.Context) ([]Choice, error) {
 		can = append(can, Choice{Name: j.ID})
 	}
 
-	for _, t := range r.tabs(ctx, others) {
+	for _, t := range r.tabs(ctx, b, others) {
 		if claude.TakesWords(t.Live) {
 			can = append(can, Choice{Name: t.Block, What: t.Name})
 		}

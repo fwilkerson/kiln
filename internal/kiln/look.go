@@ -54,7 +54,8 @@ type Now struct {
 	Tip      string // main's tip: its short ID and its subject
 	Jobs     []JobNow
 	Monitors []MonitorNow
-	// Tabs are the sessions that are no job, while they work or wait for the developer.
+	// Tabs are the sessions that are no job, while they work or wait for the developer, and the coordinator for as long
+	// as it is open.
 	Tabs []TabNow
 	// Open are the tabs in which Claude Code runs, whatever it does there.
 	Open []string
@@ -75,6 +76,8 @@ type TabNow struct {
 	// Name says what the session is about.
 	Name string
 	Live rex.Status
+	// Coordinates is whether it is the project's coordinator, which [Repo.Coordinate] started.
+	Coordinates bool
 }
 
 // Needs is [job.Facts.Needs] by what the job's tab says now. The board, what it tells Rex, each command and each
@@ -154,7 +157,7 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 	}
 
 	now.Jobs, programs = jobsNow(b, programs, func() bool { return !scheduled })
-	now.Tabs = r.tabs(ctx, programs)
+	now.Tabs = r.tabs(ctx, b, programs)
 
 	c, wrong := r.configToWork(ctx)
 
@@ -199,8 +202,22 @@ func (r *Repo) Spec(ctx context.Context, name string) (string, error) {
 	return r.git.MainFile(ctx, path.Join(settings.Specs, name+".md"))
 }
 
+// Idle is whether the session neither works nor asks anything.
+func (t TabNow) Idle() bool {
+	return t.Live.State != rex.Blocked && t.Live.State != rex.Working && len(t.Live.Steps) == 0
+}
+
 // Says is one line on what the session does or asks, as its program says it.
-func (t TabNow) Says() string { return doing(t.Live) }
+func (t TabNow) Says() string {
+	switch {
+	case t.Coordinates && t.Idle():
+		return "coordinates, and is idle"
+	case t.Coordinates:
+		return "coordinates: " + doing(t.Live)
+	}
+
+	return doing(t.Live)
+}
 
 // Waits is whether the session waits for the developer.
 func (t TabNow) Waits() bool { return t.Live.State == rex.Blocked }
@@ -300,14 +317,14 @@ func (r *Repo) specsWithoutJob(ctx context.Context, b *book.Book) ([]string, err
 	return names, err
 }
 
-// tabs picks the sessions of this repository that work or wait from the programs that are no job. Those that wait come
-// first.
-func (r *Repo) tabs(ctx context.Context, programs []rex.Program) []TabNow {
+// tabs picks the sessions of this repository that work or wait from the programs that are no job, and the coordinator.
+// Those that wait come first.
+func (r *Repo) tabs(ctx context.Context, b *book.Book, programs []rex.Program) []TabNow {
 	var waits, works []TabNow
 
 	for _, p := range programs {
-		busy := p.State == rex.Blocked || p.State == rex.Working || len(p.Steps) > 0
-		if p.App != claude.App || !busy || !r.git.HasFolder(ctx, p.Dir) {
+		t := TabNow{Block: p.Block, Live: p.Status, Coordinates: p.Block == b.Coordinator.Block()}
+		if p.App != claude.App || !t.Coordinates && (t.Idle() || !r.git.HasFolder(ctx, p.Dir)) {
 			continue
 		}
 
@@ -316,7 +333,11 @@ func (r *Repo) tabs(ctx context.Context, programs []rex.Program) []TabNow {
 			title = ""
 		}
 
-		t := TabNow{Block: p.Block, Name: cmp.Or(title, p.Label, p.Session, claude.Untitled), Live: p.Status}
+		t.Name = cmp.Or(title, p.Label, p.Session, claude.Untitled)
+		if t.Coordinates {
+			t.Name = r.coordinatorName()
+		}
+
 		if t.Waits() {
 			waits = append(waits, t)
 		} else {

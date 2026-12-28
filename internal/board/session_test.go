@@ -114,6 +114,27 @@ func TestSessionsStandWithTheJobs(t *testing.T) {
 	}
 }
 
+// TestTheCoordinatorIsAKeyAway checks that the board shows the coordinator as such, also while it is idle, and that one
+// key goes to its tab from any row.
+func TestTheCoordinatorIsAKeyAway(t *testing.T) {
+	t.Parallel()
+
+	d := newDesk(t, kiln.TabNow{Block: "asks", Name: "mine", Live: rex.Status{State: rex.Blocked}},
+		kiln.TabNow{Block: "leads", Name: "shop-c", Coordinates: true, Live: rex.Status{State: rex.Idle}})
+	if text := ansi.Strip(d.draw()); !strings.Contains(text, "coordinates, and is idle") {
+		t.Errorf("the board does not tell which session coordinates:\n%s", text)
+	}
+
+	next, do := d.Update(tea.KeyPressMsg{Code: 'C', Text: "C"})
+	d.model = next.(model)
+
+	do()
+
+	if want := []string{"focus leads"}; !slices.Equal(*d.calls, want) {
+		t.Errorf("C asks for %q, want %q", *d.calls, want)
+	}
+}
+
 // TestTheSubmitStepTakesNoWords checks that the board offers no m on a question's last step, and says what to do
 // instead. A key may have led elsewhere since the board read the screen, so m works again after one.
 func TestTheSubmitStepTakesNoWords(t *testing.T) {

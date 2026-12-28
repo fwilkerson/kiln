@@ -11,15 +11,17 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
+	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/plugin"
 )
 
 // TestStatusListsSessionsThatAreNoJob checks that a session which the developer started is listed while it asks or
-// works. It may do so in the main checkout or in any worktree. Nothing else in Rex is listed. A script stands in for
-// rex.
+// works, and the coordinator at any time. It may do so in the main checkout or in any worktree. Nothing else in Rex is
+// listed. A script stands in for rex.
 func TestStatusListsSessionsThatAreNoJob(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -56,6 +58,16 @@ func TestStatusListsSessionsThatAreNoJob(t *testing.T) {
 		`{"block":"block:6","title":"no folder","records":[{"state":"blocked",` + app + `}]}`,
 		`{"block":"block:7","title":"cargo","dir":"` + shop + `","records":[{"state":"working","app":"cargo"}]}`,
 		`{"block":"block:8"}`,
+		`{"block":"block:9","title":"any","dir":"` + shop + `","records":[{"state":"idle",` + app + `}]}`,
+	}
+
+	held := filepath.Join(shop, ".git/kiln/book.json")
+	if err := os.MkdirAll(filepath.Dir(held), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(held, []byte(`{"coordinator":{"block":"block:9"}}`), 0o600); err != nil {
+		t.Fatal(err)
 	}
 
 	answer := "[" + strings.Join(tabs, ",") + "]"
@@ -96,9 +108,37 @@ func TestStatusListsSessionsThatAreNoJob(t *testing.T) {
 		"tab block:1: Round a discount, waits on you: Half up? (Yes · No)",
 		"tab block:2: cart, at work: Run the tests",
 		"tab block:3: mine, at work: at work",
+		"tab block:9: shop-c, idle: coordinates, and is idle",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("kiln status lists the tabs\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// TestTheCoordinatorGetsTheReport checks that what a session reports below its first line reaches the coordinator, which
+// goes by nothing else. Claude Code cuts a line after 500 characters, and the whole after 3000.
+func TestTheCoordinatorGetsTheReport(t *testing.T) {
+	t.Parallel()
+
+	event := func(rest string) book.Event {
+		return book.Event{What: string(job.Landed), Job: "a", Note: "It prints.\n\n" + strings.Repeat("word ", 200) + rest}
+	}
+
+	news := News(event("\n\nThe tax was wrong before."))
+	if !strings.HasPrefix(news, "a landed: It prints.\n") || !strings.Contains(news, "The tax was wrong before.") {
+		t.Errorf("the coordinator hears %q, want how the job ended, and the surprise", news)
+	}
+
+	for _, text := range []string{news, News(event(strings.Repeat("\nword", 2000)))} {
+		for line := range strings.Lines(text) {
+			if len(line) > 500 {
+				t.Errorf("a line has %d characters: %s", len(line), line)
+			}
+		}
+
+		if len(text) > 3000 {
+			t.Errorf("the news has %d characters", len(text))
+		}
 	}
 }
 

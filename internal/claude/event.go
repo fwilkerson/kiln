@@ -24,15 +24,19 @@ const (
 	Stopped      // it ended its turn
 	Failed       // its turn broke off
 	Closed       // a person ended it
+	Left         // another takes its place in the same process, as with /clear, and Started tells of that next
 	Died         // Claude Code failed in its tab, or never started there
 )
 
-// Answer is what kiln has to say to an event. At most one of its fields is set.
+// Answer is what kiln has to say to an event. Shows may come with Next or Knows, and else at most one field is set.
 type Answer struct {
 	// Refuses keeps a session from the skill that it Tries. The session gets it as the skill's result.
 	Refuses string
 	// Next has a session that Stopped go on, with this as its next message.
 	Next string
+	// Knows is what a session that Started has to know. Claude Code gives it no more than 10,000 characters of it, and
+	// the name of a file with the rest.
+	Knows string
 	// Shows is for the developer to read in the session's tab.
 	Shows string
 }
@@ -47,8 +51,14 @@ type Event struct {
 
 	// New is whether a session Started with nothing said yet, and Keeps whether what it ran in the background goes on.
 	New, Keeps bool
+	// Forgets is whether a session Started with none of what was said before, or with a summary of it.
+	Forgets bool
 	// Words are what a session was Told: a message, or the answer to each part of a question of its own.
 	Words []string
+	// Questions holds the part of the question that each of the Words answers. It is empty for a message.
+	Questions []string
+	// Relayed is whether the Words are a message of another session.
+	Relayed bool
 	// Skill is the skill that a session Tries or Used, or "" for another tool.
 	Skill string
 	// Task is the work in the background that a session Heard of, or began with the tool it Used. It is "" for none.
@@ -80,7 +90,10 @@ func (a Answer) Write(out io.Writer) error {
 
 		return json.NewEncoder(out).Encode(reply)
 	case a.Next != "":
-		return json.NewEncoder(out).Encode(hookReply{Decision: "block", Reason: a.Next})
+		return json.NewEncoder(out).Encode(hookReply{Decision: "block", Reason: a.Next, Message: a.Shows})
+	case a.Knows != "":
+		return json.NewEncoder(out).Encode(hookReply{Message: a.Shows,
+			Output: &startReply{Name: "SessionStart", Context: a.Knows}})
 	case a.Shows != "":
 		return json.NewEncoder(out).Encode(hookReply{Message: a.Shows})
 	}
@@ -99,9 +112,10 @@ func Hear(in io.Reader) (Event, error) {
 	switch h.Name {
 	case "SessionStart":
 		e.Kind, e.New, e.Keeps = Started, h.Source == "startup", h.Source == "compact"
+		e.Forgets = e.New || e.Keeps || h.Source == "clear"
 	case "UserPromptSubmit":
 		if !strings.HasPrefix(h.Prompt, notified) {
-			e.Kind, e.Words = Told, []string{h.Prompt}
+			e.Kind, e.Words, e.Relayed = Told, []string{h.Prompt}, strings.HasPrefix(h.Prompt, relayed)
 			break
 		}
 
@@ -113,7 +127,11 @@ func Hear(in io.Reader) (Event, error) {
 		e.Kind, e.Skill = Tries, h.skill()
 	case "PostToolUse":
 		if h.Tool == "AskUserQuestion" { // no UserPromptSubmit tells of an answer
-			e.Kind, e.Words = Told, slices.Collect(maps.Values(h.Result.Answers))
+			e.Kind, e.Questions = Told, slices.Sorted(maps.Keys(h.Result.Answers))
+			for _, question := range e.Questions {
+				e.Words = append(e.Words, h.Result.Answers[question])
+			}
+
 			break
 		}
 
@@ -132,8 +150,11 @@ func Hear(in io.Reader) (Event, error) {
 		e.Kind, e.Error = Failed, h.Error
 	case "SessionEnd":
 		// Any other reason may be a closed tab or a restart, after which kiln goes on with the session.
-		if h.Reason == "prompt_input_exit" {
+		switch h.Reason {
+		case "prompt_input_exit":
 			e.Kind = Closed
+		case "clear", "resume":
+			e.Kind = Left
 		}
 	case "Died":
 		e.Kind = Died
@@ -147,6 +168,9 @@ const died = `{"hook_event_name": "Died"}`
 
 // notified starts the prompt by which Claude Code tells a session that its background work ended.
 const notified = "<task-notification>"
+
+// relayed starts the prompt by which Claude Code gives a session the message of another.
+const relayed = "<cross-session-message"
 
 // taskEnd matches the start of that prompt, which says what ended, and how.
 var taskEnd = regexp.MustCompile(`^` + notified +
@@ -184,12 +208,20 @@ type hookEvent struct {
 	} `json:"background_tasks"`
 }
 
-// hookReply is what a hook answers a Stop event. Block makes the session go on, with Reason as its next message.
-// Message is for the developer.
+// hookReply is what a hook answers a Stop or a SessionStart event. Block makes the session go on, with Reason as its
+// next message. Message is for the developer.
 type hookReply struct {
 	Decision string `json:"decision,omitempty"`
 	Reason   string `json:"reason,omitempty"`
 	Message  string `json:"systemMessage,omitempty"`
+
+	Output *startReply `json:"hookSpecificOutput,omitempty"`
+}
+
+// startReply is what a hook answers a SessionStart event to have the session know Context.
+type startReply struct {
+	Name    string `json:"hookEventName"`
+	Context string `json:"additionalContext"`
 }
 
 // toolReply is what a hook answers a PreToolUse event to refuse the tool. The session gets Reason as the tool's result.

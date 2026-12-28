@@ -37,8 +37,8 @@ var (
 // The help, around the list of helpKeys.
 const (
 	helpStart = "Each job is a Claude Code session in a tab of its own, with a branch and a worktree of its own. A " +
-		"session that you started in this repository yourself is here too, while it works or asks something. kiln " +
-		"never closes it, and lands nothing for it."
+		"session that you started in this repository yourself is here too, while it works or asks something, and the " +
+		"coordinator for as long as it is open. kiln never closes them, and lands nothing for them."
 	helpEnd = "A job waits on you when its session asks something, when its work was refused too often, or when it " +
 		"changes a file that you want to see first: those that \"ask\" in .kiln/kiln.json names, and all in " +
 		".kiln/ and .claude/. To answer, go to its tab and talk to it. All other work lands by itself, and its spec " +
@@ -49,6 +49,7 @@ const (
 var helpKeys = [][2]string{
 	{"↑ ↓", "select"},
 	{"⏎", "go to the tab of the job or the session, or of a monitor's session, or build the spec"},
+	{"C", "go to the tab of the coordinator, whatever is selected. kiln coordinate starts one"},
 	{"space", "scroll the text, and b scrolls back"},
 	{"m", "say something to the session, from here, or answer its question in words of your own. A question's last step takes none, and neither does a permission. esc keeps what you wrote, and m brings it back"},
 	{"1-9", "answer the question that the session asks, or let it do what it asks to do"},
@@ -423,8 +424,12 @@ func (m model) row(r row, w int) string {
 		return m.columns(w, m.mark(r.job), r.job.ID, says, shortDuration(m.now.At.Sub(r.job.Started)))
 	case r.tab != nil:
 		mark := m.spinning()
-		if r.part == waiting {
+
+		switch {
+		case r.part == waiting:
 			mark = m.you.Render("?")
+		case r.tab.Idle():
+			mark = m.dim.Render("○")
 		}
 
 		return m.columns(w, mark, r.tab.Name, flat(r.tab.Says()), "")

@@ -256,6 +256,22 @@ func Focus(ctx context.Context, block string) error {
 // Here is whether this process runs in a tab. That of a job's session does not say so, as claude.InTab has it.
 func Here(block string) bool { return block == os.Getenv("REX_BLOCK") }
 
+// Instance tells one run of Rex's server from the next. A restart closes each tab, or opens it again by itself.
+func Instance(ctx context.Context) (string, error) {
+	out, err := run(ctx, "server", "status", "--json")
+	if err != nil {
+		return "", err
+	}
+
+	var s struct {
+		Instance string `json:"instance_id"`
+	}
+
+	err = json.Unmarshal(out, &s)
+
+	return s.Instance, err
+}
+
 // IsBlock is whether a word is the ID of a tab.
 func IsBlock(id string) bool { return strings.HasPrefix(id, "block:") }
 

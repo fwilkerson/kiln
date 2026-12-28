@@ -206,6 +206,25 @@ esac`)
 	}
 }
 
+// TestTheCoordinatorHearsOnlyWhatIsNew checks that the coordinator hears nothing of how the jobs stood as it started,
+// since it looks at that itself, and then hears of what comes.
+func TestTheCoordinatorHearsOnlyWhatIsNew(t *testing.T) {
+	n := newNews(time.Now(), false)
+	n.quiet = true
+
+	needs := func(j JobNow) (book.Event, bool) {
+		return book.Event{What: string(j.State), Job: j.ID}, j.State == job.Asks
+	}
+	if got := n.whatIsNew([]JobNow{{ID: "a", State: job.Asks}}, nil, needs); len(got) != 0 {
+		t.Errorf("as it starts, the coordinator hears %+v, want nothing", got)
+	}
+
+	landed := []book.Event{{At: time.Now().Add(time.Second), What: string(job.Landed), Job: "b"}}
+	if got := n.whatIsNew([]JobNow{{ID: "a", State: job.Asks}}, landed, needs); len(got) != 1 || got[0].Job != "b" {
+		t.Errorf("then the coordinator hears %+v, want only that b landed", got)
+	}
+}
+
 // TestWaitGoesByWhatItWaitedFor checks that work which is dropped does not pass for landed, where the job had landed
 // something before its session got more to do.
 func TestWaitGoesByWhatItWaitedFor(t *testing.T) {

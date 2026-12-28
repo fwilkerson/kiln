@@ -17,7 +17,8 @@ Turn on Remote Control in Rex's Settings, under General. Without it, the board c
 
 This is the board, which `kiln` shows. The top lists what waits on you, what is at work, how your monitors do and what
 landed. The rest shows what you select, such as a session's tab as it is now. The foot names the keys that act on it. A
-Claude Code session that you started in the repository yourself is listed too, while it works or asks you something.
+Claude Code session that you started in the repository yourself is listed too, while it works or asks you something, and
+the [coordinator](#decide-what-to-build-with-a-coordinator) for as long as it is open.
 
 LATELY holds the last 25 jobs that are over. To find any other, press `/` and type a part of its name, or its kind:
 `spec`, `bug` or the name of a monitor. The whole list then shows only what has that, and what waits on you. Return has
@@ -159,6 +160,34 @@ These wait under WAITS ON YOU. The board and `kiln status` show each job's name,
 
 `kiln drop <job>` closes a job's tab, and deletes its work.
 
+## Decide what to build with a coordinator
+
+A coordinator is a session of Claude Code for the whole project. You talk through with it what to build. It writes the
+specs, starts the jobs that you settled, and hears by itself when one lands or needs someone. Start it, or go back to
+it, with:
+
+```sh
+kiln coordinate
+```
+
+On the board, `C` goes to its tab. It goes on until you type `/exit` or close the tab. After a restart of Rex or your
+Mac, the same command takes up the same conversation.
+
+`.kiln/coordinating.md` holds what the next coordinator has to know, such as what you decided, and what this one may do
+without asking you. The first one writes and commits it. kiln keeps what you type to a coordinator in `.git/kiln/`, and
+has it bring that file up to date from your words as a new one starts, and after a compaction. Above 700 words, kiln
+tells you and the coordinator that it is too long.
+
+A coordinator thinks hard, on Opus 5.6 at the effort `xhigh`, and its own agents at `medium`. Change that for the
+project with `"coordinator"` in `.kiln/kiln.json`, or for your Mac alone with these variables, which win over the
+project. Each takes effect as the next session starts:
+
+```sh
+export KILN_COORDINATOR_MODEL=sonnet
+export KILN_COORDINATOR_EFFORT=high
+export KILN_COORDINATOR_AGENT_EFFORT=low
+```
+
 ## Have an agent or a script follow along
 
 The board tells you what goes on. These tell an agent or a script, also while no board is open:
@@ -175,7 +204,7 @@ A line on a question holds the question and its answers, so an agent can answer 
 `kiln say <job> <words>`. It goes on from several choices with the word `Next`, and sends all answers off with
 `Submit answers`, where the line shows these. Where only you can go on, as with a permission or with work to accept, the
 line says so. In Claude Code, have the Monitor tool run either, and the session hears each line as it comes. The tool
-stops at a time limit, so have it started again then.
+stops at a time limit, so have it started again then. A coordinator needs none of this.
 
 ## What to know before you leave it running
 
@@ -278,13 +307,14 @@ the same way. `kiln on` and `kiln off` do so for every monitor there is. One tha
 
 kiln reads `.kiln/kiln.json` as `main` holds it, so commit a change to have it count. Only the gate is required:
 
-| Setting                                     | What it does                                                                                                                                                                                                                           |
-|---------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `"gate": ["go vet ./...", "go test ./..."]` | the commands that must pass before work lands. They run in a checkout of kiln's own, which holds what git does and what earlier gates left in ignored files. So have them install what they need                                       |
-| `"review": "/code-review medium"`           | the skill that must have reviewed the work, with its arguments. `kiln init` sets this one. Without it, nothing is reviewed                                                                                                             |
-| `"ask": ["billing/"]`                       | the folders and files, from the top of the repository, that you want to see before they change. Work that touches one waits for you. The board says so if a name matches nothing on `main`                                             |
-| `"rounds": 5`                               | how often kiln sends work back before the job waits for you                                                                                                                                                                            |
-| `"session": "exec ./my-claude.sh"`          | the shell command that starts a session, in place of Claude Code in auto mode. It gets `KILN_PROMPT`, `KILN_TITLE`, `KILN_AGENT`, `KILN_EFFORT`, its tab in Rex as `KILN_BLOCK` and, to go on with a session, its ID in `KILN_SESSION` |
+| Setting                                     | What it does                                                                                                                                                                                                                                                                                                                                                                                     |
+|---------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `"gate": ["go vet ./...", "go test ./..."]` | the commands that must pass before work lands. They run in a checkout of kiln's own, which holds what git does and what earlier gates left in ignored files. So have them install what they need                                                                                                                                                                                                 |
+| `"review": "/code-review medium"`           | the skill that must have reviewed the work, with its arguments. `kiln init` sets this one. Without it, nothing is reviewed                                                                                                                                                                                                                                                                       |
+| `"ask": ["billing/"]`                       | the folders and files, from the top of the repository, that you want to see before they change. Work that touches one waits for you. The board says so if a name matches nothing on `main`                                                                                                                                                                                                       |
+| `"rounds": 5`                               | how often kiln sends work back before the job waits for you                                                                                                                                                                                                                                                                                                                                      |
+| `"session": "exec ./my-claude.sh"`          | the shell command that starts a session, in place of Claude Code in auto mode. It gets `KILN_PROMPT`, `KILN_TITLE`, `KILN_AGENT`, `KILN_EFFORT`, its tab in Rex as `KILN_BLOCK` and, to go on with a session, its ID in `KILN_SESSION`. A coordinator also has `KILN_MODEL`, and the folder of kiln's plugin as `KILN_PLUGIN`, which `--plugin-dir` has to name, or it hears nothing of the jobs |
+| `"coordinator": {"effort": "high"}`         | what a coordinator runs on: `"model"`, `"effort"`, and `"agentEffort"` for its own agents                                                                                                                                                                                                                                                                                                        |
 
 `kiln help` lists every command.
 

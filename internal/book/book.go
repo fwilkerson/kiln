@@ -1,5 +1,5 @@
-// Package book holds what kiln keeps in .git/kiln from one run to the next: the book of jobs and monitors, the log of
-// what happened, and the locks. It keeps things and decides nothing.
+// Package book holds what kiln keeps in .git/kiln from one run to the next: the book of jobs, monitors and the
+// coordinator, the log of what happened, and the locks. It keeps things and decides nothing.
 //
 // Each kiln process reads the [Book] anew, and changes it only in [Store.Update], on what the disk holds by then. A
 // kiln that is killed in the middle of a change leaves the book as it was before, or with all of the change. The log
@@ -17,7 +17,7 @@
 //	MovingMain            main, and the checkout where work passes the gate, which all jobs share
 //	Ticking, Looking      the looks of all monitors
 //	Scheduling            what launchd runs
-//	MovingTabs            the tabs and worktrees of all jobs, as they open and close
+//	MovingTabs            the tabs and worktrees of all jobs, as they open and close, and the coordinator's tab
 //	Store.Update          the book and the log, for a moment
 //
 // In another order, two kilns could wait for each other for good:
@@ -44,6 +44,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/fwilkerson/kiln/internal/coordinator"
 	"github.com/fwilkerson/kiln/internal/job"
 )
 
@@ -55,6 +56,8 @@ type Book struct {
 	Ticked bool
 	// Place is the ID of the Rex session that kiln made for its tabs, or "". It goes with the last tab in it.
 	Place string
+	// Coordinator is the session with which the developer decides what to build.
+	Coordinator *coordinator.Coordinator
 
 	jobs     map[string]*job.Job
 	monitors map[string]*Watch
@@ -197,7 +200,8 @@ func (s *Store) MakeDir() error { return os.MkdirAll(s.dir, 0o755) }
 
 // Read returns the book as it is now.
 func (s *Store) Read() (*Book, error) {
-	p := page{Jobs: map[string]*job.Job{}, Monitors: map[string]*Watch{}, On: map[string]bool{}}
+	p := page{Jobs: map[string]*job.Job{}, Monitors: map[string]*Watch{}, On: map[string]bool{},
+		Coordinator: new(coordinator.Coordinator)}
 
 	text, err := os.ReadFile(s.path("book.json"))
 	if err == nil {
@@ -208,7 +212,8 @@ func (s *Store) Read() (*Book, error) {
 		return nil, err
 	}
 
-	return &Book{On: p.On, Ticked: p.Ticks, Place: p.Place, jobs: p.Jobs, monitors: p.Monitors}, nil
+	return &Book{On: p.On, Ticked: p.Ticks, Place: p.Place, Coordinator: p.Coordinator, jobs: p.Jobs,
+		monitors: p.Monitors}, nil
 }
 
 // TickLog is the file for what the kiln tick prints that launchd runs.
@@ -239,7 +244,7 @@ func (s *Store) Update(ctx context.Context, change func(*Book) error) error {
 
 	slices.SortStableFunc(b.events, func(a, b Event) int { return a.At.Compare(b.At) })
 
-	text, err := json.MarshalIndent(page{b.jobs, b.monitors, b.On, b.Ticked, b.Place}, "", "  ")
+	text, err := json.MarshalIndent(page{b.jobs, b.monitors, b.On, b.Ticked, b.Place, b.Coordinator}, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -263,6 +268,8 @@ type page struct {
 	On       map[string]bool     `json:"on"`
 	Ticks    bool                `json:"ticks"`
 	Place    string              `json:"place"`
+
+	Coordinator *coordinator.Coordinator `json:"coordinator"`
 }
 
 // logLines moves the lines that a job gathered as it changed to the events that [Store.Update] writes to the log.

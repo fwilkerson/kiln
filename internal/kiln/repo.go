@@ -25,8 +25,10 @@
 //	the board          Now is all there is to know at a moment. Screen, Diff, Source, Spec and Commits show one
 //	                   thing in full
 //	who types a name   CanBuild, CanAccept and the like say which ones a command can take now
+//	                   Coordinate takes them to the session with which they decide what to build
 //	who follows a job  Wait and Events tell what becomes of it, and Job and Tree where it is
-//	a session          Hook hears what it does, and Done ends a job that has nothing to land
+//	a session          Hook hears what it does, and Done ends a job that has nothing to land. HookCoordinator and
+//	                   News are for the coordinator
 //	kiln by itself     Tick does what is due. Follow, Land and Settle go on with a job, also after a kill
 //
 // This package also writes the first message of each session. What a session hears later of its work, landing writes.

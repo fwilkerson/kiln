@@ -1,0 +1,7 @@
+[
+  {
+    "name": "jobs",
+    "description": "kiln's jobs",
+    "command": "[ -z \"$KILN_COORDINATOR\" ] || exec \"${KILN:-kiln}\" news"
+  }
+]

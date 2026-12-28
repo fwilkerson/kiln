@@ -56,6 +56,7 @@ const usage = `kiln builds specs and maintains a codebase, with Claude Code sess
 
   kiln                    show the board
   kiln status             print the board once
+  kiln coordinate         go to the session with which you decide what to build, or start it
   kiln build <spec>       commit .kiln/specs/<spec>.md, and have a session build it, or build what changed in it
   kiln run <monitor>      have a monitor look for work now, and start sessions on what it finds
   kiln accept <job>       land work that waits for you, and close its tab
@@ -84,6 +85,7 @@ A session and launchd run these:
 
   kiln done <why>         end a job that has nothing to land
   kiln hook               take an event of a session from Claude Code, on standard input
+  kiln news               tell the coordinator of each job that ends or needs someone, until it is stopped
   kiln land <job>         go on with the landing of a job, unless another kiln is at it
   kiln tick [<monitor>]   do what is due, once; or what follows as a job of a monitor ends
 
@@ -108,6 +110,14 @@ var commands = map[string]command{
 		now, err := r.Now(ctx)
 		if err == nil {
 			board.Print(os.Stdout, now)
+		}
+
+		return err
+	}},
+	"coordinate": {0, 0, nil, func(ctx context.Context, r *kiln.Repo, _ []string) error {
+		did, err := r.Coordinate(ctx)
+		if did != "" {
+			fmt.Println(did)
 		}
 
 		return err
@@ -148,7 +158,17 @@ var commands = map[string]command{
 		return r.Done(ctx, os.Getenv("KILN_JOB"), strings.Join(args, " "))
 	}},
 	"hook": {0, 0, nil, func(ctx context.Context, r *kiln.Repo, _ []string) error {
-		return r.Hook(ctx, os.Getenv("KILN_JOB"), os.Stdin, os.Stdout)
+		if id := os.Getenv("KILN_JOB"); id != "" {
+			return r.Hook(ctx, id, os.Stdin, os.Stdout)
+		}
+
+		return r.HookCoordinator(ctx, os.Stdin, os.Stdout)
+	}},
+	"news": {0, 0, nil, func(ctx context.Context, r *kiln.Repo, _ []string) error {
+		return r.News(ctx, func(e book.Event) error {
+			_, err := fmt.Println(board.News(e))
+			return err
+		})
 	}},
 	"land": {1, 1, nil, func(ctx context.Context, r *kiln.Repo, args []string) error {
 		return r.Land(ctx, args[0])
@@ -265,6 +285,7 @@ func initRepo(ctx context.Context, r *kiln.Repo, _ []string) error {
 
 	fmt.Printf("Read what kiln init wrote, and commit it on main:\n  %s\n\nThen:\n", r.ToCommit(wrote...))
 	fmt.Println("  claude, once, to trust this folder. Claude Code uses no plugin of a folder before that")
+	fmt.Println("  kiln coordinate starts a session with which you decide what to build, and which starts the jobs")
 	fmt.Println("  /kiln:spec in Claude Code writes a spec with you, and /kiln:bug files a bug")
 	fmt.Println("  /kiln:task starts work where what should change is settled, such as a rename")
 	fmt.Println("  kiln on has the monitors look for work, and kiln add lists more of them")
@@ -322,7 +343,7 @@ func run(ctx context.Context, dir string, args []string, out io.Writer) error {
 	}
 
 	// A session may be in another repository as it ends its turn.
-	if name := first(args); name == "hook" || name == "done" {
+	if name := first(args); slices.Contains([]string{"hook", "done", "news"}, name) {
 		dir = cmp.Or(os.Getenv("KILN_REPO"), dir)
 	}
 

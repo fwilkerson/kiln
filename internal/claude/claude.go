@@ -44,14 +44,25 @@ const (
 
 // Session is the shell command that starts a session, or goes on with one. The variables are those of the setting
 // "session" in kiln.json.
+//
+// Claude Code loads a plugin from the folder of a project by itself, but not the monitors in it. It does load them from
+// the folder that KILN_PLUGIN names: https://code.claude.com/docs/en/plugins/loading
 const Session = `exec claude --permission-mode auto --name "$KILN_TITLE" ` +
-	`${KILN_AGENT:+--agent "$KILN_AGENT"} ${KILN_EFFORT:+--effort "$KILN_EFFORT"} ` +
+	`${KILN_AGENT:+--agent "$KILN_AGENT"} ${KILN_MODEL:+--model "$KILN_MODEL"} ` +
+	`${KILN_EFFORT:+--effort "$KILN_EFFORT"} ${KILN_PLUGIN:+--plugin-dir "$KILN_PLUGIN"} ` +
 	`${KILN_SESSION:+--resume "$KILN_SESSION"} ` +
 	`${KILN_PROMPT:+"$KILN_PROMPT"}`
 
 // EnvFile is the variable that names a file to the hooks of a session. Claude Code runs each command of the session
 // after what is in there.
 const EnvFile = "CLAUDE_ENV_FILE"
+
+// AgentEffort is the variable that sets how hard the agents of a session think, unless a call names another effort. By
+// default they take that of the session.
+const AgentEffort = "CLAUDE_CODE_SUBAGENT_EFFORT"
+
+// InSession is the variable that Claude Code sets for each command of a session. A person's own shell lacks it.
+const InSession = "AI_AGENT"
 
 // Asked is the question in the line of a session's status, without the "answer: " before it.
 func Asked(says string) string { return strings.TrimPrefix(says, "answer: ") }

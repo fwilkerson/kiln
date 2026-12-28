@@ -65,8 +65,20 @@ func (r *Repo) Reply(ctx context.Context, id, words string, asked rex.Status, sa
 
 // Say sends the developer's words to the session of a job, and opens its tab again as [Repo.Focus] does. id may be a
 // session's tab too. A session that asks a question takes the words for the answer. Say fails where the session shows
-// something that takes no words, such as a permission to give.
+// something that takes no words, such as a permission to give. The coordinator hears it where another session says
+// them, or they would count as the developer's.
 func (r *Repo) Say(ctx context.Context, id, words string) error {
+	if os.Getenv(claude.InSession) != "" {
+		b, err := r.book.Read()
+		if err != nil {
+			return err
+		}
+
+		if id == b.Coordinator.Block() {
+			words = voice + "Another session says: " + words
+		}
+	}
+
 	return r.say(ctx, id, words, claude.Say)
 }
 
@@ -167,16 +179,13 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 			"KILN_PROMPT": openingPrompt(j, words)}}
 	// Once Rex has opened the tab, the book has to say so, even where the developer stops this kiln.
 	ctx = context.WithoutCancel(ctx)
-	made := b.Place
-	if place == "" {
-		made, j.Block, err = rex.OpenInNewSession(ctx, "kiln-"+r.name(), tab)
-	} else {
-		j.Block, err = rex.Open(ctx, tab)
-	}
 
+	made, block, err := r.openTab(ctx, b, tab)
 	if err != nil {
 		return err
 	}
+
+	j.Block = block
 
 	return r.book.Update(ctx, func(b *book.Book) error {
 		b.Place = made
@@ -190,8 +199,19 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 	})
 }
 
-// place is the ID of the Rex session where a job's tab opens, or "" where kiln has to make one. The board comes first,
-// then the developer's other work on this repository, then its other jobs, then the session that kiln made.
+// openTab opens a tab in the place that [Repo.place] gave. made is the Rex session that kiln made, now or before.
+func (r *Repo) openTab(ctx context.Context, b *book.Book, tab rex.Tab) (made, block string, err error) {
+	if tab.Place == "" {
+		return rex.OpenInNewSession(ctx, "kiln-"+r.name(), tab)
+	}
+
+	block, err = rex.Open(ctx, tab)
+
+	return b.Place, block, err
+}
+
+// place is the ID of the Rex session where a tab of kiln's opens, or "" where kiln has to make one. The board comes
+// first, then the developer's other work on this repository, then its other jobs, then the session that kiln made.
 func (r *Repo) place(ctx context.Context, b *book.Book) (string, error) {
 	programs, err := r.rex.All(ctx)
 	if err != nil {

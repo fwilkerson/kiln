@@ -99,7 +99,8 @@ the same in other words, and the next project would copy it again.
   unless the developer asks for a change. The developer has seen some that cost most of their tokens by writing to them.
 - **Decision**: that is right after a compaction, and as a new coordinator starts, also by `/clear`, but not as one
   resumes. No hook gives it a turn before a compaction or at `/exit`. Where Claude Code compacts an idle conversation,
-  the edit comes with the next turn, whoever starts it. Nobody has tried that case.
+  the edit comes with the next turn, whoever starts it. The build saw that: a job landed after `/compact`, and the
+  edit came with that news.
 - **Decision**: a new coordinator looks at kiln's status before it edits, since it knows of no landing otherwise.
 - **Decision**: kiln then hands over what the developer typed, each with the last paragraph of the reply before it. It
   saves both outside git as Claude Code's hooks bring them, and leaves out what kiln itself or another session typed. It

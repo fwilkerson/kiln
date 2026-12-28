@@ -4,8 +4,9 @@
 //	.kiln/monitors/*.md    what looks for work on a schedule, a file for each: [Monitor]
 //	.kiln/specs/*.md       what to build, a file for each
 //	bugs/*.md              what to fix, a file for each
+//	.kiln/coordinating.md  what the developer decided, for the next coordinator
 //
-// The last two are for sessions to read, and kiln goes by their paths alone.
+// The last three are for sessions to read, and kiln goes by their paths alone.
 //
 // Each field of a Config or a Monitor names its key, what the key means, and what kiln does without it. A key that kiln
 // does not know is an error, so that a slip in one does not pass for a setting. One in kiln.json keeps all work from
@@ -22,10 +23,12 @@
 package settings
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/fwilkerson/kiln/internal/claude"
@@ -37,6 +40,8 @@ const (
 	File    = ".kiln/kiln.json" // the [Config]
 	Specs   = ".kiln/specs"     // a file for each spec
 	Reports = "bugs"            // a file for each bug that somebody filed
+	// Notes is what a coordinator has to know that nothing else tells. It is for sessions to read.
+	Notes = ".kiln/coordinating.md"
 )
 
 // Config is .kiln/kiln.json.
@@ -56,8 +61,23 @@ type Config struct {
 	Rounds int `json:"rounds"`
 	// Session is the shell command that starts a session, or goes on with one. It gets KILN_PROMPT, KILN_TITLE,
 	// KILN_AGENT, KILN_EFFORT and KILN_SESSION, the ID of the session to go on with. KILN_BLOCK is its tab in Rex. By
-	// default it is [claude.Session], which runs claude in auto mode.
+	// default it is [claude.Session], which runs claude in auto mode. For a coordinator it also gets KILN_MODEL, and in
+	// KILN_PLUGIN the folder that --plugin-dir has to name, or the session hears nothing of the jobs.
 	Session string `json:"session"`
+	// Coordinator is how a coordinator thinks. See [Coordinator] for what holds without it.
+	Coordinator Coordinator `json:"coordinator"`
+}
+
+// Coordinator is on what a coordinator and its own agents run. Each value is one that
+// Claude Code takes. A variable of the machine wins over the project, since it is the developer there who pays.
+type Coordinator struct {
+	// Model is claude-opus-5-6 by default, and Effort xhigh. The variables are KILN_COORDINATOR_MODEL and
+	// KILN_COORDINATOR_EFFORT.
+	Model  string `json:"model"`
+	Effort string `json:"effort"`
+	// AgentEffort is medium by default. Its agents would else take its own effort, which costs more and finds hardly
+	// more. The variable is KILN_COORDINATOR_AGENT_EFFORT.
+	AgentEffort string `json:"agentEffort"`
 }
 
 // IsReview is whether a skill is the project's review.
@@ -70,6 +90,15 @@ func (c Config) IsReview(skill string) bool {
 func (c Config) Reviewer() (skill, args string) {
 	skill, args, _ = strings.Cut(strings.TrimPrefix(c.Review, "/"), " ")
 	return skill, args
+}
+
+// Here is c with what this machine sets in its place.
+func (c Coordinator) Here() Coordinator {
+	return Coordinator{
+		Model:       cmp.Or(os.Getenv("KILN_COORDINATOR_MODEL"), c.Model),
+		Effort:      cmp.Or(os.Getenv("KILN_COORDINATOR_EFFORT"), c.Effort),
+		AgentEffort: cmp.Or(os.Getenv("KILN_COORDINATOR_AGENT_EFFORT"), c.AgentEffort),
+	}
 }
 
 // ReadConfig reads the [Config] at main's last commit.
@@ -86,7 +115,8 @@ func ReadConfig(ctx context.Context, main *git.Repo) (Config, error) {
 }
 
 func parseConfig(text string) (Config, error) {
-	c := Config{Rounds: 5, Session: claude.Session}
+	c := Config{Rounds: 5, Session: claude.Session, Coordinator: Coordinator{Model: "claude-opus-5-6",
+		Effort: "xhigh", AgentEffort: "medium"}}
 
 	read := json.NewDecoder(strings.NewReader(text))
 	read.DisallowUnknownFields()

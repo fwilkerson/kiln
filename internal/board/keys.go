@@ -64,6 +64,19 @@ func (m model) enter() (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// goToCoordinator goes to the coordinator's tab, whatever row is selected.
+func (m model) goToCoordinator() (tea.Model, tea.Cmd) {
+	for _, t := range m.now.Tabs {
+		if t.Coordinates {
+			return m.act("went to "+t.Name, func() error { return m.repo.Focus(m.ctx, t.Block) })
+		}
+	}
+
+	m.line, m.bad = "no coordinator is open. kiln coordinate starts one", true
+
+	return m, nil
+}
+
 // hints are the keys that do something with a row, for the foot of the board.
 func (m model) hints(r row) [][2]string {
 	var keys [][2]string
@@ -263,6 +276,8 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.move(len(m.rows))
 	case "enter":
 		return m.enter()
+	case "C":
+		return m.goToCoordinator()
 	default:
 		if !ok {
 			return m, nil
