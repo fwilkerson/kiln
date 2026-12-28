@@ -20,14 +20,15 @@ type Status struct {
 	Project string
 }
 
-// Allowed returns the entries of allow that [Settings] put into these settings.
+// Allowed returns what auto mode was given to allow, read back from the JSON that [Settings] made. It leaves out the
+// entry that stands for Claude Code's own rules.
 func Allowed(settings string) []string {
 	var passed flagSettings
 	if json.Unmarshal([]byte(settings), &passed) != nil || passed.AutoMode == nil {
 		return nil
 	}
 
-	return slices.DeleteFunc(passed.AutoMode.Allow, func(entry string) bool { return entry == ownRules })
+	return slices.DeleteFunc(passed.AutoMode.Allow, func(entry string) bool { return entry == defaultRules })
 }
 
 // HearStatus reads a [Status], in the JSON that Claude Code gives the command. A status without a cost is an error, and
@@ -96,7 +97,7 @@ func Settings(top, project, command string, allow []string) string {
 
 	passed := flagSettings{Line: line}
 	if len(allow) > 0 {
-		passed.AutoMode = &autoMode{Allow: append([]string{ownRules}, allow...)}
+		passed.AutoMode = &autoMode{Allow: append([]string{defaultRules}, allow...)}
 	}
 
 	text, _ := json.Marshal(passed) // strings and a number always do
@@ -104,9 +105,9 @@ func Settings(top, project, command string, allow []string) string {
 	return string(text)
 }
 
-// ownRules stands for the rules that Claude Code ships, in a list of rules for auto mode. Without it, the list would
-// replace them.
-const ownRules = "$defaults"
+// defaultRules stands for the rules that Claude Code ships, in a list of rules for auto mode. Without it, the list
+// would replace them.
+const defaultRules = "$defaults"
 
 // refresh is after how many seconds Claude Code runs the command again.
 const refresh = 5

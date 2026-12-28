@@ -72,8 +72,8 @@ type Config struct {
 }
 
 // Coordinator holds the model and the effort of a coordinator, the effort of the agents that it starts, and what it may
-// do. A model or an effort is one that Claude Code takes. There, a variable of the machine wins over the project, since
-// it is the developer at that machine who pays.
+// do. The model and both efforts are values that Claude Code takes. For these three, a variable of the machine wins
+// over the project, since it is the developer at that machine who pays.
 type Coordinator struct {
 	// Model is claude-opus-5-6 by default, and Effort xhigh. The variables are KILN_COORDINATOR_MODEL and
 	// KILN_COORDINATOR_EFFORT.

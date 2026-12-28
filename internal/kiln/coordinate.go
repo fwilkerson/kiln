@@ -275,7 +275,7 @@ func (r *Repo) hearCoordinator(ctx context.Context, e claude.Event, block string
 
 			// First, since Claude Code may cut off the end of a long answer. The settings are those that auto mode got
 			// as this session started, and kiln.json may say something else by now.
-			answer.Knows = mayDo(claude.Allowed(os.Getenv("KILN_SETTINGS"))) + "\n\n" + answer.Knows
+			answer.Knows = permissionsMessage(claude.Allowed(os.Getenv("KILN_SETTINGS"))) + "\n\n" + answer.Knows
 
 			return nil
 		}
@@ -451,17 +451,6 @@ func didNotStart(c *coordinator.Coordinator) error {
 	return fmt.Errorf("the coordinator did not start. The next kiln coordinate %s", next)
 }
 
-// mayDo tells the coordinator what the developer allows it, since Claude Code shows a session nothing of what auto mode
-// got. It says so too where that is nothing, since a conversation that goes on may hold an earlier list.
-func mayDo(allow []string) string {
-	if len(allow) == 0 {
-		return voice + "The developer has listed nothing in " + settings.File + " that you may do unasked."
-	}
-
-	return voice + "The developer lets you do this unasked, by \"coordinator\" in " + settings.File + ":\n\n- " +
-		strings.Join(allow, "\n- ")
-}
-
 // noteTyped notes what the developer typed, and leaves out what kiln or another session did.
 func noteTyped(c *coordinator.Coordinator, e claude.Event) {
 	if e.Relayed {
@@ -480,4 +469,16 @@ func noteTyped(c *coordinator.Coordinator, e claude.Event) {
 
 		c.Told(time.Now(), words, question)
 	}
+}
+
+// permissionsMessage tells the coordinator what it may do unasked, since Claude Code does not show a session the rules
+// that auto mode got for it. An empty list gets a message too, since a conversation that goes on may hold an earlier
+// one.
+func permissionsMessage(allow []string) string {
+	if len(allow) == 0 {
+		return voice + "The developer has listed nothing in " + settings.File + " that you may do unasked."
+	}
+
+	return voice + "The developer lets you do this unasked, by \"coordinator\" in " + settings.File + ":\n\n- " +
+		strings.Join(allow, "\n- ")
 }

@@ -14,7 +14,7 @@
 //	what one says to it       Say, Reply and Press, and TakesWords is whether it would hear
 //	what it costs             HearStatus reads a Status, which Settings has Claude Code tell. OwnStatusLine is what
 //	                          the developer set up in that place
-//	what it may do            Settings tells auto mode, and Allowed reads it from there
+//	what it may do            Settings tells auto mode, and Allowed reads that back from the JSON of Settings
 //	what its tab shows        Part is the question there, and Topic, SameQuestion and Submits tell one from another.
 //	                          Asked reads its status. Mark and Rule are signs that Claude Code draws
 //
