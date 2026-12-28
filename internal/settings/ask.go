@@ -47,7 +47,7 @@ func (c Config) CheckAsk(ctx context.Context, main *git.Repo) error {
 // paths that these lead to are among them too, and so is each symlink on the way. Those outside the repository are left
 // out, and kiln does not search a folder there for symlinks that lead back.
 func (c Config) Sensitive(ctx context.Context, repo *git.Repo, commit string) ([]string, error) {
-	at, err := checkoutAt(ctx, repo, commit)
+	at, err := newCheckout(ctx, repo, commit)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +66,7 @@ func (c Config) Sensitive(ctx context.Context, repo *git.Repo, commit string) ([
 
 		all = append(all, passed...)
 
-		folder, inside := at.file(end)
+		folder, inside := at.relative(end)
 		if !inside {
 			continue
 		}
@@ -96,19 +96,10 @@ var rulesDirs = []string{".kiln", claude.Folder}
 // checkout is the main checkout as it is with a commit in it. The commit tells what is at each path that it holds, and
 // the disk tells of all others: those outside the repository, and those that git does not track.
 type checkout struct {
-	repo   *git.Repo
-	commit string
-	top    fs.FileInfo
-	links  map[string]string // where each symlink in the commit leads, by its path in lower case, as [Under] has it
-}
-
-// file is the path in the repository of a place on the disk, and whether the place is in there.
-func (c checkout) file(place string) (string, bool) {
-	if place == c.repo.Top {
-		return "", true
-	}
-
-	return strings.CutPrefix(place, c.repo.Top+"/")
+	repo    *git.Repo
+	commit  string
+	topInfo fs.FileInfo       // of repo.Top, to know it by whatever path a symlink takes there
+	links   map[string]string // where each symlink in the commit leads, by its path in lower case, as [Under] has it
 }
 
 // follow goes along a path in the repository as the system does. It returns the symlinks in the repository that it
@@ -131,14 +122,14 @@ func (c checkout) follow(ctx context.Context, name string) (passed []string, end
 		if target == "" {
 			end = next
 			// The disk may know the repository by other paths too, such as one in another case.
-			if is, err := os.Stat(next); err == nil && os.SameFile(is, c.top) {
+			if is, err := os.Stat(next); err == nil && os.SameFile(is, c.topInfo) {
 				end = c.repo.Top
 			}
 
 			continue
 		}
 
-		if file, inside := c.file(next); inside {
+		if file, inside := c.relative(next); inside {
 			passed = append(passed, file)
 		}
 
@@ -158,7 +149,7 @@ func (c checkout) follow(ctx context.Context, name string) (passed []string, end
 
 // readlink is where the symlink at a place leads, or "" where there is none.
 func (c checkout) readlink(ctx context.Context, place string) (string, error) {
-	file, inside := c.file(place)
+	file, inside := c.relative(place)
 	if target, link := c.links[strings.ToLower(file)]; inside && link {
 		return target, nil
 	}
@@ -177,7 +168,21 @@ func (c checkout) readlink(ctx context.Context, place string) (string, error) {
 	return target, nil
 }
 
-func checkoutAt(ctx context.Context, repo *git.Repo, commit string) (checkout, error) {
+// relative is the path in the repository of a place on the disk, and whether the place is in there.
+func (c checkout) relative(place string) (string, bool) {
+	if place == c.repo.Top {
+		return "", true
+	}
+
+	return strings.CutPrefix(place, c.repo.Top+"/")
+}
+
+// gitPath writes a name from the setting "ask" as git writes a path. It is "" for the whole repository.
+func gitPath(name string) string { return path.Clean("/" + name)[1:] }
+
+// newCheckout reads what a checkout of the commit would hold, for its paths to be followed. It changes nothing on the
+// disk.
+func newCheckout(ctx context.Context, repo *git.Repo, commit string) (checkout, error) {
 	c := checkout{repo: repo, commit: commit, links: map[string]string{}}
 
 	held, err := repo.Symlinks(ctx, commit)
@@ -189,10 +194,7 @@ func checkoutAt(ctx context.Context, repo *git.Repo, commit string) (checkout, e
 		c.links[strings.ToLower(link)] = target
 	}
 
-	c.top, err = os.Stat(repo.Top)
+	c.topInfo, err = os.Stat(repo.Top)
 
 	return c, err
 }
-
-// gitPath writes a name from the setting "ask" as git writes a path. It is "" for the whole repository.
-func gitPath(name string) string { return path.Clean("/" + name)[1:] }
