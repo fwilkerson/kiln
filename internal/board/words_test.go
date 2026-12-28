@@ -215,49 +215,103 @@ func TestTheNextRowGetsNoKeyAfterWords(t *testing.T) {
 	})
 }
 
-// TestWordsAnswerNoQuestionUnread checks that words do not answer a question that came up while the developer wrote
-// them, until they had the time to see it. That holds too for a part of a question that they did not go to themselves.
+// TestWordsAnswerNoQuestionUnread checks that words do not answer a question that the developer had no time to see,
+// however it came up. Once they had, return sends the words.
 func TestWordsAnswerNoQuestionUnread(t *testing.T) {
 	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		question := kiln.TabNow{Block: "alpha", Name: "alpha", Live: rex.Status{State: rex.Blocked, Kind: rex.Question,
-			Says: "answer: Delete the old orders?"}}
-		part := func(text string) heard {
-			return heard{screen: text + "\n" + claudetest.Answers("Yes", "No")}
-		}
+	question := kiln.TabNow{Block: "alpha", Name: "alpha", Live: rex.Status{State: rex.Blocked, Kind: rex.Question,
+		Says: "answer: Delete the old orders?"}}
+	shows := func(d *desk, asked string) {
+		d.repo = heard{calls: d.calls, screen: asked + "\n" + claudetest.Answers("Yes", "No")}
+	}
 
-		for name, was := range map[string]kiln.TabNow{"at work": atWork("alpha"), "another part": question} {
-			d := newDesk(t, was)
-			show := func(screen string) {
-				h := part(screen)
-				h.calls = d.calls
-				d.repo = h
-			}
+	comesUp := func(d *desk) {
+		shows(d, "Delete them?")
+		d.look(question, atWork("beta"))
+		d.read()
+	}
 
-			show("Which orders?")
-			d.read()
+	write := func(d *desk) {
+		d.press("m")
+		d.press("rename the flag")
+	}
+
+	for name, unread := range map[string]func(d *desk){
+		"the board has no text of it yet": func(d *desk) {
+			write(d)
+			d.look(question, atWork("beta"))
+		},
+		"it came up as they wrote": func(d *desk) {
+			write(d)
+			comesUp(d)
+		},
+		"it came up before m brought the words back": func(d *desk) {
+			write(d)
+			d.press("esc")
+			comesUp(d)
 			d.press("m")
-			d.press("rename the flag")
+		},
+		"it came up behind the help": func(d *desk) {
+			write(d)
+			d.press("esc")
+			d.press("?")
+			comesUp(d)
 			d.pause()
-			show("Delete them?")
-			if d.look(question); name == "at work" {
-				d.press("enter")
-			}
-
+			d.press("m")
+		},
+		"a click took it off the screen": func(d *desk) {
+			write(d)
+			comesUp(d)
+			next, _ := d.Update(tea.MouseClickMsg{X: 3, Y: headRows + 4})
+			d.model = next.(model)
+			d.pause()
+		},
+		"another question came up after a key": func(d *desk) {
+			first := question
+			first.Live.Says = "answer: Which orders?"
+			shows(d, "Which orders?")
+			d.look(first, atWork("beta"))
 			d.read()
-			d.press("enter")
-			if text := ansi.Strip(d.draw()); len(*d.calls) > 0 || !strings.Contains(text, "alpha asks something now") ||
-				!strings.Contains(text, "›\n rename the flag") {
-				t.Errorf("%s: the words went out as %q, or are gone, or nothing says why:\n%s", name, *d.calls, text)
-			}
-
 			d.pause()
-			d.press("enter")
-			if want := []string{"say alpha rename the flag"}; !slices.Equal(*d.calls, want) {
-				t.Errorf("%s: once the question was there to see, the words ask for %q, want %q", name, *d.calls, want)
-			}
-		}
-	})
+			d.press("1")
+			write(d)
+			comesUp(d)
+		},
+		"another part came up by itself": func(d *desk) {
+			shows(d, "Which orders?")
+			d.look(question, atWork("beta"))
+			d.read()
+			write(d)
+			d.pause()
+			comesUp(d)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				d := newDesk(t, atWork("alpha"), atWork("beta"))
+				d.read()
+				unread(d)
+				d.press("enter")
+				text := ansi.Strip(d.draw())
+				if slices.Contains(*d.calls, "say alpha rename the flag") ||
+					!strings.Contains(text, "alpha asks something now") ||
+					!strings.Contains(text, "›\n rename the flag") {
+					t.Errorf("the words went out as %q, or are gone, or nothing says why:\n%s", *d.calls, text)
+				}
+
+				d.press("esc")
+				d.press("k")
+				comesUp(d)
+				d.pause()
+				d.press("m")
+				d.press("enter")
+				if !slices.Contains(*d.calls, "say alpha rename the flag") {
+					t.Errorf("once the question was there to see, return asks for %q", *d.calls)
+				}
+			})
+		})
+	}
 }
 
 // TestWordsAreForOneJob checks that words do not go to a later job of the same name.
@@ -277,6 +331,22 @@ func TestWordsAreForOneJob(t *testing.T) {
 	d.press("enter")
 	if text := ansi.Strip(d.draw()); len(*d.calls) > 0 || !strings.Contains(text, "›\n x") {
 		t.Errorf("the words went out as %q, or are gone:\n%s", *d.calls, text)
+	}
+}
+
+// TestWordsCoverNoQuestion checks that a message of many lines leaves room for a question that it would answer.
+func TestWordsCoverNoQuestion(t *testing.T) {
+	t.Parallel()
+	d := newDesk(t, atWork("alpha"))
+	d.w, d.h = 80, 24
+	d.press("m")
+	next, _ := d.Update(tea.PasteMsg{Content: strings.Repeat("and so on\n", 40)})
+	d.model = next.(model)
+	d.repo = heard{calls: d.calls, screen: "Delete them?\n" + claudetest.Answers("Yes", "No")}
+	d.look(kiln.TabNow{Block: "alpha", Name: "alpha", Live: rex.Status{State: rex.Blocked, Kind: rex.Question}})
+	d.read()
+	if text := ansi.Strip(d.draw()); !strings.Contains(text, "Delete them?") || !strings.Contains(text, "2. No") {
+		t.Errorf("the board does not show the question:\n%s", text)
 	}
 }
 
@@ -301,6 +371,7 @@ func TestWordsGoByWhatTheirWriterSaw(t *testing.T) {
 				Kind: rex.Question}})
 			d.repo = heard{calls: d.calls, saw: &saw, screen: first}
 			d.read()
+			d.asked = time.Time{} // as if it had been there for a while
 			if c.arrives && c.key != "" {
 				d.press(c.key)
 			}

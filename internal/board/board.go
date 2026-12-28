@@ -119,8 +119,10 @@ type model struct {
 	ends []kiln.Event
 	find find
 	selection
-	// shown is what is selected, in full, as the last read found it. See stands.
+	// shown is what is selected, in full, as the last read found it, and asked is when what it asks came up. See stands
+	// and asks.
 	shown detailed
+	asked time.Time
 	// reading is whether a read of a row is under way. The next one waits for it, so that a gesture over the list does
 	// not start one for each row that it passes.
 	reading bool
@@ -132,7 +134,6 @@ type model struct {
 	// no letter of a message is taken for a key, whatever the session does meanwhile.
 	input textarea.Model
 	to    *row
-	view  view
 	// drafts are the words that were not sent, by the key of their row. m brings them back.
 	drafts map[string]draft
 	// sure is the question that waits for y, or nil. The foot shows it until it is answered.
@@ -219,8 +220,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.came = time.Now()
 			}
 
+			m = m.asks(msg)
 			m.shown, m.submits = msg, claude.Submits(ansi.Strip(msg.text))
-			m = m.watched(msg)
 		}
 
 		return m.refresh()
@@ -453,9 +454,16 @@ func (m model) refresh() (model, tea.Cmd) {
 }
 
 // roomy gives the input as many lines as its words take, up to all between the head and the foot's other lines. Of more
-// words than that, it shows those around the cursor.
+// words than that, it shows those around the cursor. A question that the words would answer keeps most of that room.
 func (m model) roomy() model {
-	m.input.MaxHeight = max(1, m.h-headRows-footRows)
+	room := m.h - headRows - footRows
+	if m.to != nil && slices.ContainsFunc(m.rows, func(r row) bool {
+		return r.key == m.to.key && r.asks() == rex.Question
+	}) {
+		room /= 3
+	}
+
+	m.input.MaxHeight = max(1, room)
 	m.input.SetWidth(m.w)
 	m.input, _ = m.input.Update(nil) // which scrolls to the cursor
 	return m
@@ -557,6 +565,10 @@ func (m model) took(msg looked) (tea.Model, tea.Cmd) {
 			// The row went, so its place now holds the one that followed it.
 			m.key = m.rows[min(at, len(m.rows)-1)].key
 		}
+	}
+
+	if m.to != nil {
+		m = m.roomy() // its session may ask something by now
 	}
 
 	if r, _ := m.selected(); m.sheet != reportSheet && !r.ready() {

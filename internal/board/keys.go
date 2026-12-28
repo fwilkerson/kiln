@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -440,9 +441,8 @@ func (m model) type_(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 // write has the person write words to the session of a row. It starts from those that were not sent there.
 func (m model) write(r row) (tea.Model, tea.Cmd) {
-	m.view = view{}
-	if m.shown.of.key == r.key {
-		m.view.detailed = m.shown
+	if m.help {
+		m.asked = time.Now() // nobody saw what came up behind it
 	}
 
 	m.to, m.sure, m.help, m.line = &r, nil, false, ""

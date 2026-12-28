@@ -21,19 +21,26 @@ const (
 	tells               // sends words, which a session that asks takes for the answer
 )
 
-// view is what the person saw of the session that they write to.
-type view struct {
-	detailed
+// asks notes when something came up on the screen that the person has yet to see. What they sent may have led to the
+// next part of a question. They wait for that one, and write words for it before it is there.
+func (m model) asks(now detailed) model {
+	was := m.shown
+	if !now.of.live().Same(was.of.live()) || now.sent == was.sent && !claude.SameQuestion(now.text, was.text) {
+		m.asked = time.Now()
+	}
 
-	// since is when something came up there that nothing they sent had led to.
-	since time.Time
+	return m
 }
 
-// heeded is [model.saw] for words. Only a question has to have been seen. Words may follow a key or other words at
-// once, to the next part of the same question. Its text is not there yet, so the one that they saw is left out.
+// heeded is [model.saw] for words. Only a question has to be on the screen, for as long as it takes to see. Words may
+// follow a key or other words at once, to the next part of the same question. Its text is not there yet, so the one
+// that they saw is left out.
 func (m model) heeded(r row) (seen detailed, why string) {
-	seen = m.view.detailed
-	if r.asks() == rex.Question && (!seen.of.live().Same(r.live()) || time.Since(m.view.since) < glance) {
+	if m.shows() && m.key == r.key { // a click may select another row while they write
+		seen = m.shown
+	}
+
+	if r.asks() == rex.Question && (!seen.of.live().Same(r.live()) || time.Since(m.asked) < glance) {
 		_, name := r.session()
 		return detailed{}, name + " asks something now. Read that first, then ⏎ answers it. esc keeps your words for m"
 	}
@@ -53,7 +60,7 @@ func (m model) heeded(r row) (seen detailed, why string) {
 // its job.
 func (m model) saw(does deed, r row) (seen detailed, why string) {
 	if does == tells {
-		return m.heeded(r) // the row that they write to stays the same, whichever is selected
+		return m.heeded(r) // the row that they write to stays, though another left
 	}
 
 	left := m.unnoticed(m.moved)
@@ -93,19 +100,4 @@ func (m model) unnoticed(since time.Time) *row {
 	}
 
 	return nil
-}
-
-// watched notes what came on the screen of the session that the person writes to.
-func (m model) watched(now detailed) model {
-	if m.to == nil || m.to.key != now.of.key {
-		return m
-	}
-
-	was := m.view
-	m.view.detailed = now
-	if !now.of.live().Same(was.of.live()) || now.sent == was.sent && !claude.SameQuestion(now.text, was.text) {
-		m.view.since = time.Now()
-	}
-
-	return m
 }

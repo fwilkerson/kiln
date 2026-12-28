@@ -16,7 +16,7 @@
 - **When**: the session asks a question, and they press return before they could see it.
 - **Then**: nothing goes to the session. The board keeps the words, and says that the session asks something now. That
   holds too where the question came up since the board last looked. Once it was on the screen for half a second, return
-  answers it.
+  answers it. A long message leaves room for it.
 
 ### 2. Words that are meant for a question still arrive
 

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -69,7 +70,9 @@ func TestKeysReachASession(t *testing.T) {
 				m.reading = false // one that began before is not run here
 				_, read := m.detail()
 				next, _ = m.Update(read()) // a key answers what the text shows
-				next, do := next.Update(tea.KeyPressMsg(k))
+				m = next.(model)
+				m.asked = time.Time{} // as if it had been there for a while
+				next, do := m.Update(tea.KeyPressMsg(k))
 				m = next.(model)
 				if do != nil && m.to == nil {
 					next, _ = m.Update(do())
@@ -149,7 +152,9 @@ func TestTheSubmitStepTakesNoWords(t *testing.T) {
 	next, do := m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
 	next, _ = next.Update(do())
 	next, _ = next.Update(old)
-	next, _ = next.Update(tea.KeyPressMsg{Code: 'm', Text: "m"})
+	m = next.(model)
+	m.asked = time.Time{} // as if the question had been there for a while
+	next, _ = m.Update(tea.KeyPressMsg{Code: 'm', Text: "m"})
 	if why := next.(model).refuses(); why != "" {
 		t.Errorf("right after ← went back to a part, the board takes no words: %s", why)
 	}
@@ -167,7 +172,9 @@ func TestWordsBehindAFailedKey(t *testing.T) {
 	next, _ := m.took(looked{now: kiln.Now{Tabs: []kiln.TabNow{{Block: "block:1",
 		Live: rex.Status{State: rex.Blocked, Kind: rex.Question}}}}})
 	next, _ = next.Update(detailed{of: next.(model).rows[0]})
-	next, do := next.Update(tea.KeyPressMsg{Code: '1', Text: "1"})
+	m = next.(model)
+	m.asked = time.Time{} // as if it had been there for a while
+	next, do := m.Update(tea.KeyPressMsg{Code: '1', Text: "1"})
 	for _, k := range []tea.Key{{Code: 'm', Text: "m"}, {Code: 'x', Text: "x"}, {Code: tea.KeyEnter}} {
 		next, _ = next.Update(tea.KeyPressMsg(k))
 	}
@@ -198,12 +205,14 @@ func TestWordsFollowTheKeyBeforeThem(t *testing.T) {
 		d := newDesk(t, tab("alpha"), tab("beta"))
 		d.repo = heard{calls: d.calls, fails: c.fails}
 		d.read()
+		d.asked = time.Time{} // as if the question had been there for a while
 		for _, k := range []tea.Key{{Text: "1"}, {Text: "3"}, {Text: "m"}, {Text: "x"}, {Code: tea.KeyEnter}, {Text: "j"},
 			{Text: "m"}, {Text: "y"}, {Code: tea.KeyEnter}} {
 			next, _ := d.Update(tea.KeyPressMsg(k))
 			d.model = next.(model)
 			if k.Text == "j" {
 				d.read() // or beta would ask what nobody read
+				d.asked = time.Time{}
 			}
 		}
 
