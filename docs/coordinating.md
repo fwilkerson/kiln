@@ -86,10 +86,16 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
 
   Tell jig-c what it raised and cost, and above all which finds were refused. In jig, a look cost about $0.13 to $0.24.
   Whether kiln's everyday jobs run it too is the developer's to choose.
-- The developer wants output that suits agents, who run the gates: little of it, and no color. They wrote that to jig-c
-  of both projects. The next jig prints one line on a pass. With it, have the tasks of `mise.toml` and the commit hook
-  print nothing on a pass either. A gate that passed printed 37 lines, none in color, and kiln shows a session only the
-  end of one that failed. One output for all, with no flag. (2026-12-28)
+- The developer wants two outputs in jig and in kiln, as jig-c relayed: one for people, with color and a good layout,
+  and a brief one for agents. A person reads it if stdout is a terminal and `AI_AGENT` is not set. All else gets the one
+  for agents: a pipe, the gate, CI. There is no flag. `CLAUDECODE` tells nothing, since IDE extensions set it where the
+  developer types. `NO_COLOR` at a terminal drops the color and keeps the layout. Both name the same things. A test sets
+  `AI_AGENT` itself for what it starts. (2026-12-28)
+
+  In kiln this is for `kiln status`, and for what `kiln build <spec>` and `kiln run <monitor>` say, which tell a person
+  how an agent should wait. Write a spec once `landing` has moved, and show the developer the look before the build.
+  With the next jig, take the setting of the output out of `lefthook.yml`, since jig's own file has it then, and have
+  the tasks of `mise.toml` print nothing to agents on a pass. A gate that passed printed 37 lines.
 - Most of the time of `jig check` with nothing changed is `go test` looking whether its results still hold. jig-c puts
   it at 2.4 of 3.1 seconds, and blames the many files that the tests of `internal/kiln` and `internal/board` touch.
   Measure that once the packages have moved. (2026-12-28)
