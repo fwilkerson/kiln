@@ -58,9 +58,15 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
   moved, and `settings` is at work. The developer approved the shape of `job`, which is next: private fields, a copy to
   read, and a method for each thing that happens to it. A fresh agent vets the draft first, as they suggested. Then come
   `book` and `landing`. Start nothing else in `internal/kiln` meanwhile. Before each move, look for calls that would go
-  the wrong way. Once all have moved, one more run looks at every package anew: who calls each exported name, and
-  whether it is in the right place. It also sees to `internal/launchd/internal/limit`, a package only for a test's sake,
-  though we wanted no folder `internal` within another. (2026-12-28)
+  the wrong way. (2026-12-28)
+- Once all have moved, one job reviews the architecture as a whole, and may refactor as needed. The developer asked for
+  that, since a fresh look at the draft of `job` found what its author had missed. What made it work: it began with
+  `ARCHITECTURE.md` and the code, wrote down its own design before it saw ours, and tried ours on the real code. So the
+  spec asks for the same. It looks at who calls each exported name, whether that is in the right place, and at
+  `internal/launchd/internal/limit`, a package only for a test's sake, though we wanted no folder `internal` within
+  another. Nothing changes for a user, and each change is a commit of its own. It asks the developer before it undoes
+  something they decided, or adds or drops a package of the table. It comes before jig v0.3.0 and `/legible`, since
+  those are about how code reads where it stands. (2026-12-28)
 - Ask the developer, once all have moved: a server that a gate leaves behind as it ends by itself runs on, and may hold
   a port that the next gate needs. I would have kiln end it. (2026-12-28)
 - After that, try `/legible` on kiln's old code, with jig v0.3.0. The developer asked for it. (2026-12-28)
