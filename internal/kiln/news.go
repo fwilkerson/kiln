@@ -226,7 +226,7 @@ func (n *news) take(jobs []JobNow, log []book.Event, needs func(JobNow) (book.Ev
 		switch job.State(e.What) {
 		case job.Asks, job.Stuck, job.Ready: // which the jobs below tell, for as long as it is so
 			continue
-		case job.Landed, job.Done, job.State(job.Dropped):
+		case job.Landed, job.Done, job.Dropped:
 			over := n.landed[e.Job]
 			n.landed[e.Job] = e.What == string(job.Landed)
 			if over && !n.landed[e.Job] {

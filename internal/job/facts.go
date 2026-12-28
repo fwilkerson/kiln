@@ -238,7 +238,7 @@ func (f Facts) Needs(tab string) string {
 func (f Facts) NeedsSession() bool { return f.State == Working && !f.Landing() && f.Unsaid == nil }
 
 // Over is whether nothing more happens to the job.
-func (f Facts) Over() bool { return f.State == Done || f.State == Landed }
+func (f Facts) Over() bool { return f.State == Done || f.State == Landed || f.State == Dropped }
 
 // OwesReview is whether what the session commits next needs a review before it can land. asked is whether the project
 // asks for one of such work.

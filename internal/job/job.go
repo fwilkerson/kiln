@@ -30,7 +30,6 @@ import (
 const (
 	Started = "started"
 	Refused = "refused" // its work, or what the developer accepted
-	Dropped = "dropped"
 )
 
 // The words for what a job needs the developer for, beside the states [Asks], [Stuck] and [Ready]. No [Line] has
@@ -74,6 +73,7 @@ const (
 	Ready   State = "ready"   // its work passed, and lands once the developer accepts it
 	Landed  State = "landed"  // its work is on main
 	Done    State = "done"    // its session found nothing to land, and said why
+	Dropped State = "dropped" // the developer dropped it, and kiln takes it away. It never comes to another state
 )
 
 // New is a job whose tab is about to open. read holds what main has of each spec and report.
@@ -113,6 +113,10 @@ func (j *Job) Closed() {
 // Unsaid, until [Job.Heard] or [Job.NotTold]. at is the commit that the verdict is on, and lands whether that was on
 // its way to main. prompts is the job's Prompts as its turn ended, and rounds how often kiln sends work back.
 func (j *Job) Decide(v Verdict, at string, prompts int, lands bool, rounds int) (tell string) {
+	if j.is.State == Dropped && v.Landed == "" {
+		return ""
+	}
+
 	late := lands && !j.is.LandsNow(at) // the developer said more meanwhile, so this is no longer what they wait for
 	if late && v.Landed == "" {
 		return ""
@@ -164,8 +168,19 @@ func (j *Job) Died(unborn, broke string) {
 	}
 }
 
-// Drop notes that the developer dropped the job. Whoever keeps it deletes it then.
-func (j *Job) Drop() { j.log(Dropped, j.is.Report(), nil) }
+// Drop notes that the developer dropped the job. It returns false, and changes nothing, where they did before. Whoever
+// keeps the job deletes it once its tab and its work are gone.
+func (j *Job) Drop() bool {
+	if j.is.State == Dropped {
+		return false
+	}
+
+	j.applyFate(onDrop, first{})
+	j.is.State, j.is.Changed = Dropped, time.Now()
+	j.log(string(Dropped), j.is.Report(), nil)
+
+	return true
+}
 
 // Facts is where the job stands now.
 func (j *Job) Facts() Facts { return j.is.clone() }
@@ -354,9 +369,9 @@ func (j *Job) SessionStarted(session, tab string, keeps bool) {
 func (j *Job) Settled(by string) { j.is.Settled = by }
 
 // StaysOver notes that a turn ended with nothing to land after the job was over. Its tab stays open for whoever reads
-// that turn, so Changed is now.
+// that turn, so Changed is now. The tab of a dropped job closes all the same.
 func (j *Job) StaysOver() {
-	if j.is.Over() {
+	if j.is.Over() && j.is.State != Dropped {
 		j.is.Changed = time.Now()
 	}
 }
@@ -458,8 +473,12 @@ func (j *Job) lose(note string) {
 }
 
 // to moves a job to a state, and logs it. note is kiln's word on why, and said the session's. Each caller has applied
-// the job's fate before.
+// the job's fate before. A job that was dropped stays so, whatever its session or a landing still says.
 func (j *Job) to(s State, note, said string) {
+	if j.is.State == Dropped {
+		return
+	}
+
 	j.is.State, j.is.Note, j.is.Said, j.is.Changed = s, note, said, time.Now()
 	j.log(string(s), j.is.Report(), j.is.Commits)
 }

@@ -11,7 +11,18 @@ import (
 // to [rex.Server] as arguments too, such as "screen block:1", and prints the answer.
 func Fake(t *testing.T, script string) (log string) {
 	t.Helper()
-	dir := t.TempDir()
+
+	dir, log := Folder(t, script)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	return log
+}
+
+// Folder is [Fake] for a test that runs beside others. Only a process with the folder dir first in its PATH finds the
+// script.
+func Folder(t *testing.T, script string) (dir, log string) {
+	t.Helper()
+	dir = t.TempDir()
 
 	log = filepath.Join(dir, "log")
 	text := `#!/bin/sh
@@ -32,7 +43,5 @@ done
 		t.Fatal(err)
 	}
 
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-
-	return log
+	return dir, log
 }

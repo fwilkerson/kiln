@@ -240,18 +240,33 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 }
 
 // Drop closes a job's tab, and deletes its work. seen is the job as the developer saw it. A monitor then leaves what
-// its check found alone, for as long as the check goes on finding it.
+// its check found alone, for as long as the check goes on finding it. The book says first that the job was dropped, so
+// [Repo.Settle] finishes what a killed Drop began.
 func (r *Repo) Drop(ctx context.Context, seen job.Facts) error {
-	b, err := r.book.Read()
+	var was job.Facts
+
+	err := r.book.Update(ctx, func(b *book.Book) error {
+		j, err := unchanged(b, seen)
+		if err != nil {
+			return err
+		}
+
+		was = j.Facts()
+		if j.Drop() {
+			leave(b, &was)
+		}
+
+		return nil
+	})
 	if err != nil {
 		return err
 	}
 
-	if _, err := unchanged(b, seen); err != nil {
-		return err
+	if inOwnTab(&was) {
+		return r.detach("drop", was.ID) // this process ends with that tab, and so before the work is gone
 	}
 
-	return r.end(ctx, seen.ID, true)
+	return r.end(ctx, was.ID)
 }
 
 // Focus shows the tab of a job, and opens it again if it was closed. id may be a session's tab too.
@@ -326,8 +341,8 @@ func (r *Repo) Say(ctx context.Context, id, words string) error {
 }
 
 // Settle ends each job that has been over for a minute: it closes the tab and deletes the worktree. A job whose
-// worktree holds work after all waits for the developer. A landing that was cut off goes on. Once the last tab is
-// closed, by whomever, the Rex session that kiln made for them goes too.
+// worktree holds work after all waits for the developer, unless they dropped it. A landing that was cut off goes on.
+// Once the last tab is closed, by whomever, the Rex session that kiln made for them goes too.
 func (r *Repo) Settle(ctx context.Context) error {
 	b, err := r.book.Read()
 	if err != nil {
@@ -453,9 +468,8 @@ func (r *Repo) discard(ctx context.Context, j *job.Facts, read, why string) (now
 	}
 }
 
-// end closes a job's tab, deletes its worktree and its branch, and forgets the job. dropped is whether the developer
-// asked for that.
-func (r *Repo) end(ctx context.Context, id string, dropped bool) error {
+// end closes a job's tab, deletes its worktree and its branch, and forgets the job.
+func (r *Repo) end(ctx context.Context, id string) error {
 	return git.Patiently(ctx, func() error {
 		unlock, err := r.book.Lock(ctx, book.MovingTabs())
 		if err != nil {
@@ -464,13 +478,13 @@ func (r *Repo) end(ctx context.Context, id string, dropped bool) error {
 
 		defer unlock()
 
-		return r.endLocked(ctx, id, dropped)
+		return r.endLocked(ctx, id)
 	})
 }
 
 // endLocked is end for a caller that holds the lock for [book.MovingTabs]. It does not wait for another git, since the
 // board settles before each look. A later try goes on from where this one stopped.
-func (r *Repo) endLocked(ctx context.Context, id string, dropped bool) error {
+func (r *Repo) endLocked(ctx context.Context, id string) error {
 	b, err := r.book.Read()
 	if err != nil {
 		return err
@@ -482,7 +496,7 @@ func (r *Repo) endLocked(ctx context.Context, id string, dropped bool) error {
 	}
 
 	// The developer may accept a job in its own tab. This process ends with that tab, so it closes last.
-	own := j.Block != "" && j.Block == os.Getenv("KILN_BLOCK")
+	own := inOwnTab(j)
 	if j.Block != "" && !own {
 		if err := rex.Close(ctx, j.Block); err != nil {
 			return err
@@ -501,17 +515,7 @@ func (r *Repo) endLocked(ctx context.Context, id string, dropped bool) error {
 		return err
 	}
 
-	err = r.book.Update(ctx, func(b *book.Book) error {
-		if kept, _ := b.Job(id); kept != nil && dropped {
-			kept.Drop()
-			leave(b, j)
-		}
-
-		b.Remove(id)
-
-		return nil
-	})
-	if err != nil {
+	if err := r.book.Update(ctx, func(b *book.Book) error { b.Remove(id); return nil }); err != nil {
 		return err
 	}
 
@@ -558,6 +562,10 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 	kept, err := b.Facts(j.ID)
 	if err != nil {
 		return err
+	}
+
+	if kept.State == job.Dropped {
+		return fmt.Errorf("%s was dropped, so its tab stays closed", j.ID)
 	}
 
 	if here, err := rex.Here(ctx, kept.Block); err != nil {
@@ -763,7 +771,7 @@ func (r *Repo) say(ctx context.Context, id, words string,
 	return err
 }
 
-// settle ends a job that is over, unless its worktree holds work.
+// settle ends a job that is over, unless its worktree holds work that the developer did not drop.
 func (r *Repo) settle(ctx context.Context, id string) error {
 	unlock, err := r.book.Lock(ctx, book.MovingTabs())
 	if err != nil {
@@ -783,7 +791,7 @@ func (r *Repo) settle(ctx context.Context, id string) error {
 		return nil
 	}
 
-	if r.worktree(id).Exists() {
+	if j.State != job.Dropped && r.worktree(id).Exists() {
 		left, ahead, err := r.unlanded(ctx, j)
 		if err != nil {
 			return err
@@ -801,7 +809,7 @@ func (r *Repo) settle(ctx context.Context, id string) error {
 		}
 	}
 
-	return r.endLocked(ctx, id, false)
+	return r.endLocked(ctx, id)
 }
 
 // start enters a job in the book, and opens its tab. A job that cannot open leaves nothing behind.
@@ -844,7 +852,7 @@ func (r *Repo) start(ctx context.Context, task job.Task, review bool) (*job.Fact
 	}
 
 	if err := r.open(ctx, j, ""); err != nil {
-		return nil, errors.Join(err, r.end(context.WithoutCancel(ctx), task.ID, false))
+		return nil, errors.Join(err, r.end(context.WithoutCancel(ctx), task.ID))
 	}
 
 	return j, nil
@@ -940,6 +948,9 @@ func howItLands(j job.Task) string {
 
 	return text
 }
+
+// inOwnTab is whether this process runs in the tab of a job, and ends as that closes.
+func inOwnTab(j *job.Facts) bool { return j.Block != "" && j.Block == os.Getenv("KILN_BLOCK") }
 
 // leave has a job's monitor leave alone what its check found, for as long as the check finds it. Where no check found
 // the job, there is nothing to leave alone, and the monitor looks again when it is due.

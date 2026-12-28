@@ -130,7 +130,7 @@ func Ends(log []Event) []Event {
 		switch e.What {
 		case job.Started:
 			delete(known, e.Job)
-		case string(job.Landed), string(job.Done), job.Dropped:
+		case string(job.Landed), string(job.Done), string(job.Dropped):
 			at, ok := known[e.Job]
 			switch {
 			case !ok:

@@ -93,8 +93,8 @@ func TestLatelyListsAJobOnce(t *testing.T) {
 	var log []book.Event
 
 	for i, e := range []book.Event{{What: job.Started}, {What: string(job.Landed), Note: "first"},
-		{What: string(job.Landed), Note: "second"}, {What: job.Dropped, Note: "third"}, {What: job.Started},
-		{What: job.Dropped, Note: "fourth"}} {
+		{What: string(job.Landed), Note: "second"}, {What: string(job.Dropped), Note: "third"}, {What: job.Started},
+		{What: string(job.Dropped), Note: "fourth"}} {
 		e.Job, e.At = "a", time.Unix(int64(i), 0)
 		log = append(log, e)
 	}

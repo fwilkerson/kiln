@@ -380,6 +380,24 @@ func TestRules(t *testing.T) {
 			}, nil, "",
 		},
 
+		"a drop ends all that was to come of a job": {
+			func(j *Facts) { landing(j); unsaid(j) }, func(_ *testing.T, j *Job) { j.Drop() },
+			func(j *Facts) { ended(j); anew(j); j.State, j.Held, j.Reviewed, j.Unsaid = Dropped, nil, nil, nil }, "dropped",
+		},
+		"a job that was dropped stays so, whatever its session and a landing still say": {
+			func(j *Facts) { *j = Facts{State: Dropped} },
+			func(t *testing.T, j *Job) {
+				j.Told(true, "c1")
+				j.TurnEnded("c1", "", 1)
+				j.Died("no trust", "")
+				j.LeftWork("work is left")
+
+				if tell := j.Decide(refusal, "c1", 1, false, 3); j.Drop() || tell != "" {
+					t.Errorf("it is dropped once more, or its session is told %q", tell)
+				}
+			}, func(j *Facts) { j.Prompts = 1 }, "",
+		},
+
 		"an accept frees just the change that was accepted": {
 			nil,
 			func(t *testing.T, j *Job) {

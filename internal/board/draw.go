@@ -463,7 +463,7 @@ func (m model) row(r row, w int) string {
 	}
 
 	mark, note := m.good.Render("✓"), r.event.Note
-	if r.event.What == job.Dropped {
+	if r.event.What == string(job.Dropped) {
 		mark = m.dim.Render("✗")
 	}
 

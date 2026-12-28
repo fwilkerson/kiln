@@ -233,13 +233,13 @@ func TestWaitGoesByWhatItWaitedFor(t *testing.T) {
 
 		dropped <- r.book.Update(t.Context(), func(b *book.Book) error {
 			b.Remove(id)
-			b.Log(book.Event{What: job.Dropped, Job: id})
+			b.Log(book.Event{What: string(job.Dropped), Job: id})
 
 			return nil
 		})
 	}()
 
-	if e, err := r.Wait(t.Context(), id, func(book.Event) error { return nil }); err != nil || e.What != job.Dropped {
+	if e, err := r.Wait(t.Context(), id, func(book.Event) error { return nil }); err != nil || e.What != string(job.Dropped) {
 		t.Errorf("the wait ends with %q (%v), want %s", e.What, err, job.Dropped)
 	}
 

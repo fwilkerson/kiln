@@ -121,6 +121,10 @@ func (r *Repo) finish(ctx context.Context, id, said string) (tell string, err er
 		return "", err
 	}
 
+	if j.State == job.Dropped {
+		return "", nil
+	}
+
 	if j.Over() {
 		// The job stays over, unless its session has work to land after all. Words to the session put it back to work.
 		left, ahead, err := r.unlanded(ctx, j)

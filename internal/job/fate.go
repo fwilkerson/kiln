@@ -42,6 +42,8 @@ var (
 		Stuck:  {ends, ends, stays, stays, stays, ends},
 	}
 
+	// the developer drops the job
+	onDrop = fate{ends, ends, ends, ends, ends, ends}
 	// the job cannot go on without the developer, as where its session did not start, was closed or could not be told
 	onLoss = fate{ends, stays, stays, stays, stays, ends}
 )
@@ -75,8 +77,12 @@ const (
 	resumes // only for a review: one that closed covers again all that the session does
 )
 
-// applyFate changes each part of the job as its fate says.
+// applyFate changes each part of the job as its fate says. Nothing begins again for a job that was dropped.
 func (j *Job) applyFate(f fate, with first) {
+	if j.is.State == Dropped {
+		return
+	}
+
 	applyPart(f.accept, &j.is.Accepted, j.is.Held)
 	applyPart(f.landing, &j.is.Lands, with.work)
 	applyPart(f.held, &j.is.Held, with.held)

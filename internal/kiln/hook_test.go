@@ -521,6 +521,7 @@ func TestMain(m *testing.M) {
 		r, err := Open(context.Background(), ".")
 		if err == nil {
 			err = r.Tick(context.Background())
+			r.AwaitDetached()
 		}
 
 		if err != nil {
@@ -529,6 +530,20 @@ func TestMain(m *testing.M) {
 
 		return
 	case len(os.Args) > 1 && os.Args[1] == "tick":
+		return
+	case len(os.Args) == 3 && os.Args[1] == "drop":
+		r, err := Open(context.Background(), ".")
+		if err == nil {
+			var j job.Facts
+			if j, err = r.Job(os.Args[2]); err == nil {
+				err = r.Drop(context.Background(), j)
+			}
+		}
+
+		if err != nil {
+			fmt.Println(err)
+		}
+
 		return
 	case len(os.Args) == 3 && os.Args[1] == "land":
 		r, err := Open(context.Background(), ".")
