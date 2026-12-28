@@ -54,40 +54,6 @@ func (r *Repo) died(ctx context.Context, id, block string) error {
 	return rex.Close(ctx, block) // this process runs in it, so nothing may follow
 }
 
-// early refuses the review that a job owes until its work is committed, since the review would miss the rest. A job
-// whose work landed owes none until its session does more.
-func (r *Repo) early(ctx context.Context, j *job.Facts, e claude.Event) (claude.Answer, error) {
-	c, m, err := r.rules(ctx, j)
-	if !c.Reviews(e.Skill) {
-		return claude.Answer{}, err
-	}
-
-	if err == nil && !j.OwesReview(asksReview(c, m, j)) {
-		return claude.Answer{}, nil
-	}
-
-	var (
-		ahead string
-		v     job.Verdict
-	)
-	if err == nil {
-		ahead, v, err = r.committed(ctx, j)
-	}
-
-	why := v.Tell
-	switch {
-	case err != nil:
-		why = plain.Quoted("kiln could not look at your work", err) // a hook that only fails would let the review run
-	case why == "" && ahead == "" && j.Landed == "":
-		why = "Your branch holds no commit that main lacks."
-	case why == "":
-		return claude.Answer{}, nil
-	}
-
-	return claude.Answer{Refuses: "kiln: the review did not start, since it looks only at what is committed. Start " +
-		"it again once all of your work is. " + why}, nil
-}
-
 // hear sees to an event of a job's session, and returns what the session or the developer is to hear.
 func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answer, error) {
 	block := os.Getenv("KILN_BLOCK")
@@ -115,73 +81,27 @@ func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answ
 	case claude.Stopped:
 		return r.stop(ctx, j, e)
 	case claude.Tries:
-		return r.early(ctx, j, e)
-	}
-
-	reviews, err := r.reviewed(ctx, j, e)
-	if err != nil {
-		return claude.Answer{}, err
-	}
-
-	var (
-		work    string
-		review  *job.Review
-		unknown error
-	)
-
-	if reviews || e.Kind == claude.Told {
-		if work, err = r.worktree(id).Head(ctx); err != nil {
+		why, err := r.landing.TooEarly(ctx, id, e.Skill)
+		if err != nil || why == "" {
 			return claude.Answer{}, err
 		}
 
-		unknown = r.noteFoundVersions(ctx, j) // a person's words count all the same
+		return claude.Answer{Refuses: "kiln: the review did not start, since it looks only at what is committed. " +
+			"Start it again once all of your work is. " + why}, nil
+	case claude.Told:
+		return claude.Answer{}, r.landing.Told(ctx, id, !fromKiln(e.Words))
+	case claude.Used:
+		return claude.Answer{}, r.landing.RanSkill(ctx, id, e.Skill, e.Task)
 	}
 
-	if reviews {
-		review, err = r.scope(ctx, j, work)
-		if err := errors.Join(unknown, err); err != nil {
-			return claude.Answer{}, err
-		}
-	}
-
-	return claude.Answer{}, errors.Join(unknown, r.book.Update(ctx, func(b *book.Book) error {
+	return claude.Answer{}, r.book.Update(ctx, func(b *book.Book) error {
 		j, err := b.Job(id)
 		if err == nil {
-			applySessionEvent(j, e, block, review, work)
+			applySessionEvent(j, e, block)
 		}
 
 		return err
-	}))
-}
-
-// reviewed is whether an event is of a review of a job's work. Once that landed, the session may review it again. This
-// says nothing of the work that follows.
-func (r *Repo) reviewed(ctx context.Context, j *job.Facts, e claude.Event) (bool, error) {
-	if e.Kind != claude.Used {
-		return false, nil
-	}
-
-	c, err := r.Config(ctx)
-	if err != nil || !c.Reviews(e.Skill) {
-		return false, err
-	}
-
-	return r.news(ctx, j, job.Branch(j.ID))
-}
-
-// scope is what a review covers that starts on a job's work up to a commit. One that finds only what another covers
-// already has yet to see what the session was asked for since, so that still needs a review.
-func (r *Repo) scope(ctx context.Context, j *job.Facts, work string) (*job.Review, error) {
-	if j.Reviewed == nil || j.Reviewed.Until == "" {
-		return &job.Review{}, nil
-	}
-
-	changed, err := r.hasChangedSince(ctx, work, j.Reviewed.Until)
-	if err != nil || changed {
-		return &job.Review{}, err
-	}
-
-	return &job.Review{Until: work}, nil
+	})
 }
 
 // still has a session end the commands that it no longer needs, since kiln judges its work only once none runs. A
@@ -223,7 +143,7 @@ func (r *Repo) stop(ctx context.Context, j *job.Facts, e claude.Event) (claude.A
 			return claude.Answer{}, nil // the turn goes on once its command ends
 		}
 	} else {
-		tell, err = r.finish(ctx, id, e.Said)
+		tell, err = r.landing.EndTurn(ctx, id, e.Said)
 	}
 
 	if err != nil {
@@ -270,29 +190,25 @@ func (r *Repo) whySessionDidNotStart(said string) string {
 	return "its session did not start. Its tab showed:\n\n" + plain.Fence("text", plain.Tail(said, 20))
 }
 
-// applySessionEvent tells a job what Claude Code reports of its session: that it started or closed, was told something,
-// ran a skill, heard from an agent, or failed. That may change whether the job's work lands. tab is the one that the
-// event comes from, or "". review is what a review of the job's work covers, or nil where the event is of none. work
-// matters only for a message: it is the session's last commit as that came, and what a person asks for after it needs a
-// new review.
-func applySessionEvent(j *job.Job, e claude.Event, tab string, review *job.Review, work string) {
+// applySessionEvent tells a job what Claude Code reports of its session: that it started or closed, heard from an
+// agent, or failed. tab is the one that the event comes from, or "". What bears on the way to main, such as that the
+// session was told something, goes to the package landing.
+func applySessionEvent(j *job.Job, e claude.Event, tab string) {
 	switch e.Kind {
 	case claude.Started:
 		j.SessionStarted(e.Session, tab, e.Keeps)
 	case claude.Heard:
 		j.HeardBack(e.Task, e.Completed)
-	case claude.Told:
-		kilns := len(e.Words) > 0 && !slices.ContainsFunc(e.Words, func(words string) bool {
-			return !strings.HasPrefix(words, voice)
-		})
-		j.Told(!kilns, work)
-	case claude.Used:
-		j.RanSkill(e.Task, review)
 	case claude.Failed:
 		j.BrokeOff("Claude Code: " + plain.Span(e.Error))
 	case claude.Closed:
 		j.Closed()
 	}
+}
+
+// fromKiln is whether each of the words that a session got is kiln's own.
+func fromKiln(words []string) bool {
+	return len(words) > 0 && !slices.ContainsFunc(words, func(w string) bool { return !strings.HasPrefix(w, voice) })
 }
 
 // hears is whether an event is of a job's own session. A session may start another Claude Code in its tab, such as to

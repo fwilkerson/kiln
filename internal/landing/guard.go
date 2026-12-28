@@ -1,8 +1,7 @@
-package kiln
+package landing
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 	"unicode"
@@ -14,38 +13,28 @@ import (
 
 // Diff is what the work of a job that is [job.Ready] changes, with the files first that it waits for. It holds what the
 // session did, and not what kiln deletes as it lands.
-func (r *Repo) Diff(ctx context.Context, j job.Facts) (string, error) {
-	c, m, err := r.rules(ctx, &j)
+func (w *Way) Diff(ctx context.Context, j job.Facts) (string, error) {
+	c, m, err := w.rules(ctx, &j)
 	if err != nil {
 		return "", err
 	}
 
-	g, err := r.guard(ctx, c, m, &j)
+	g, err := w.guard(ctx, c, m, &j)
 	if err != nil {
 		return "", err
 	}
 
-	text, err := r.git.Diff(ctx, j.Base, j.Moved, g.Files...)
+	text, err := w.git.Diff(ctx, j.Base, j.Moved, g.Files...)
 
 	return printable(text), err
 }
 
-// Source returns the spec or the bug's report that a job is for, as its session last read it.
-func (r *Repo) Source(ctx context.Context, j job.Facts) (string, error) {
-	version := j.Read[j.Source]
-	if version == "" {
-		return "", fmt.Errorf("main did not hold %s as the session of %s began", j.Source, j.ID)
-	}
-
-	return r.git.Text(ctx, version)
-}
-
 // guard finds what waits for the developer in the work of a job that last passed. A build may change its own spec. What
 // they accepted stays in it, also where the project or the monitor no longer asks for that.
-func (r *Repo) guard(
+func (w *Way) guard(
 	ctx context.Context, c settings.Config, m settings.Monitor, j *job.Facts,
 ) (g job.Change, err error) {
-	files, err := r.git.Changed(ctx, j.Base, j.Moved)
+	files, err := w.git.Changed(ctx, j.Base, j.Moved)
 	if err != nil {
 		return g, err
 	}
@@ -53,7 +42,7 @@ func (r *Repo) guard(
 	var sensitive []string
 
 	for _, commit := range []string{j.Base, j.Moved} { // the work may lay a symlink, and change what is behind it
-		names, err := c.Sensitive(ctx, r.git, commit)
+		names, err := c.Sensitive(ctx, w.git, commit)
 		if err != nil {
 			return g, err
 		}
@@ -86,7 +75,7 @@ func (r *Repo) guard(
 		return g, nil
 	}
 
-	if g.Withdrawn, err = r.withdrawn(ctx, j, j.Base); err != nil || len(g.Files) == 0 && !g.All {
+	if g.Withdrawn, err = w.withdrawn(ctx, j, j.Base); err != nil || len(g.Files) == 0 && !g.All {
 		return g, err
 	}
 
@@ -95,23 +84,23 @@ func (r *Repo) guard(
 		shown = nil // which is all of them
 	}
 
-	g.Sum, err = r.git.Fingerprint(ctx, j.Base, j.Moved, shown...)
+	g.Sum, err = w.git.Fingerprint(ctx, j.Base, j.Moved, shown...)
 
 	return g, err
 }
 
 // withdrawn names the spec or the report that a job is for, where a commit of main lacks it, and neither kiln nor work
 // of the job took it from there. Else it is "".
-func (r *Repo) withdrawn(ctx context.Context, j *job.Facts, commit string) (string, error) {
+func (w *Way) withdrawn(ctx context.Context, j *job.Facts, commit string) (string, error) {
 	if j.Source == "" {
 		return "", nil
 	}
 
-	if there, err := r.git.Version(ctx, commit, j.Source); err != nil || there != "" {
+	if there, err := w.git.Version(ctx, commit, j.Source); err != nil || there != "" {
 		return "", err
 	}
 
-	by, err := r.git.Removal(ctx, commit, j.Source)
+	by, err := w.git.Removal(ctx, commit, j.Source)
 	if err != nil || by != "" && by == j.Settled {
 		return "", err
 	}
@@ -121,12 +110,12 @@ func (r *Repo) withdrawn(ctx context.Context, j *job.Facts, commit string) (stri
 
 // workAccepted is whether the developer accepted the very work that is on its way to main. Then it lands once it
 // passes, and need not look the same: on a newer main, other lines may stand around the change.
-func (r *Repo) workAccepted(ctx context.Context, c settings.Config, m settings.Monitor, j *job.Facts) (bool, error) {
+func (w *Way) workAccepted(ctx context.Context, c settings.Config, m settings.Monitor, j *job.Facts) (bool, error) {
 	if j.Accepted == nil || !j.LandsNow(j.Work) {
 		return false, nil
 	}
 
-	g, err := r.guard(ctx, c, m, j)
+	g, err := w.guard(ctx, c, m, j)
 
 	return j.Accepts(g), err
 }

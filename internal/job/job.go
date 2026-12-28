@@ -5,7 +5,7 @@
 //
 //	a person      Accept, Told, Drop
 //	the session   SessionStarted, RanSkill, HeardBack, BrokeOff, Closed, Died, NothingToLand
-//	its turn      TurnEnded, Decide, Heard, NotTold, Remind, StaysOver
+//	its turn      TurnEnded, Decide, Heard, NotTold, TellsAgain, Remind, StaysOver
 //	its landing   Passed, WasOnMain, Settled
 //	its spec      MustRead, HasRead, FoundVersions
 //	its tab       Opens, Opened, Reopened, LeftWork, WordsArrived
@@ -392,6 +392,10 @@ func (j *Job) TakeLines() []Line {
 
 	return lines
 }
+
+// TellsAgain notes that a kiln is about to tell the session why its work was refused, where another was killed before
+// it did. Changed is now, so that no other says it too.
+func (j *Job) TellsAgain() { j.is.Changed = time.Now() }
 
 // Told notes that the session was told something, by a person or by kiln. work is its last commit before that.
 func (j *Job) Told(person bool, work string) {

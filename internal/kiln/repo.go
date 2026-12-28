@@ -1,20 +1,16 @@
-// Package kiln starts Claude Code sessions that build specs and fix what monitors find, and lands their work on main.
+// Package kiln is what one can ask of kiln, with about a method for each command. It starts Claude Code sessions that
+// build specs and fix what monitors find, and has their work land on main.
 //
 // A session works in a tab of the terminal Rex, in a worktree of its own, and kiln leaves the work to it. What must
-// not depend on a model's word, kiln does itself, each time the session ends its turn:
-//
-//	turn ends ─▶ committed? ─▶ reviewed? ─▶ put on main ─▶ gate ─▶ monitor's check ─▶ main
-//	    ▲            │             │            │            │            │
-//	    └────────────┴─────────────┴── what is missing, as the session's next message
-//
-// From the third step on, kiln goes by the session's last commit, and works in a checkout of its own. That is
-// .kiln/work/.gate, and it stays from one gate to the next, for what tools keep there. The session's worktree and
-// branch stay as the session left them, also once its work landed. What it changes after that is what lands next.
+// not depend on a model's word, kiln does itself, each time the session ends its turn. The package landing takes the
+// work from there to main, and its page says what has to hold before main moves. It returns what the session has to do,
+// and this package tells it.
 //
 // Claude Code runs [Repo.Hook] at that moment, since kiln's plugin holds a Stop hook. The session still has all it
 // learned, so it takes up a failure where it stands. It asks the developer in its own tab, and waits there. A review
 // that the session starts before its work is committed is refused at once, by a PreToolUse hook. While the session has
-// yet to hear from an agent or a workflow of its own, such as that review, its turn is not over.
+// yet to hear from an agent or a workflow of its own, such as that review, its turn is not over. The session's worktree
+// and branch stay as the session left them, also once its work landed. What it changes after that is what lands next.
 //
 //	repo, err := kiln.Open(ctx, ".")
 //	job, err := repo.Build(ctx, "checkout") // a session starts on .kiln/specs/checkout.md
@@ -27,9 +23,7 @@
 // What becomes of a job's accept, its landing and its review as something happens to it, the package job decides. All
 // other code only says what happened.
 //
-// Work that changes what the project calls sensitive stops before main, and so does work whose spec or report is gone
-// from there other than by the job. [Repo.Accept] lands it, in a process that outlives the board. A finished spec and
-// the report of a fixed bug go from main with the work, in no other version than the session read.
+// Work that waits for the developer lands by [Repo.Accept], in a process that outlives the board.
 //
 // The package book holds what kiln keeps from one run to the next. A kiln that is killed leaves at worst a job whose
 // tab is open or closed. Its Lands says what was on its way to main, its Unsaid what its session has yet to hear, and
@@ -47,6 +41,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/git"
+	"github.com/fwilkerson/kiln/internal/landing"
 	"github.com/fwilkerson/kiln/internal/rex"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
@@ -67,6 +62,8 @@ type Repo struct {
 	// server, and starts no process.
 	git *git.Repo
 	rex *rex.Server
+	// landing is the way of a job's work to main.
+	landing *landing.Way
 	// detached counts the processes of [Repo.detach] that still run.
 	detached sync.WaitGroup
 }
@@ -123,6 +120,7 @@ func Find(ctx context.Context, dir string) (*Repo, error) {
 			r.Waits(what)
 		}
 	})
+	r.landing = landing.New(g, r.book)
 
 	return r, nil
 }

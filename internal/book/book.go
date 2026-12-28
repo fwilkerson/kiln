@@ -23,7 +23,7 @@
 //
 //   - An accept waits until another process has landed the work. So it holds no lock meanwhile.
 //   - A job at its landing waits for main. So whoever has main never waits for the landing of a job.
-//   - A landing and a look open tabs. So whoever moves tabs waits for neither.
+//   - A look opens tabs. So whoever moves tabs waits for no look.
 //   - Scheduling waits until a kiln tick has begun and changed the book. So a tick never waits for Scheduling.
 //   - All of them change the book. So a change of it waits for no lock, and makes no other change.
 package book

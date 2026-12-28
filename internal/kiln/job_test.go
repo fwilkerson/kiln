@@ -2,9 +2,7 @@ package kiln
 
 import (
 	"context"
-	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -12,12 +10,25 @@ import (
 	"time"
 
 	"github.com/fwilkerson/kiln/internal/book"
-	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
+	"github.com/fwilkerson/kiln/internal/landing/landingtest"
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
+
+// These are for each test here, under a short name.
+var (
+	fixed  = landingtest.Fixed
+	commit = landingtest.Commit
+	jobIn  = landingtest.In
+	put    = landingtest.Put
+	run    = landingtest.Run
+	runGit = landingtest.Git
+)
+
+// said is what a session says last.
+const said = "I fixed it."
 
 // aWait is less than the minute for which kiln waits for another git, and more than it needs without a lock.
 const aWait = 15 * time.Second
@@ -355,37 +366,25 @@ func TestSettleDoesNotWait(t *testing.T) {
 	}
 }
 
-// jobIn returns a job of the book, for a test to change.
-func jobIn(t *testing.T, b *book.Book, id string) *job.Job {
+// addPlugin commits a file of kiln's plugin to main, which stands for all of it, unless one is there.
+func addPlugin(t *testing.T, top string) {
 	t.Helper()
 
-	j, err := b.Job(id)
-	if err != nil {
-		t.Fatal(err)
+	if _, err := os.Stat(filepath.Join(top, pluginDir)); err != nil {
+		commit(t, top, map[string]string{pluginDir + "/a": "a\n"})
 	}
-
-	return j
 }
 
-// repoWithJob makes a repository with one bug report, and a job of the monitor bugs at work on it.
-func repoWithJob(t *testing.T) (r *Repo, id string) {
+// config commits kiln.json to main, which then holds kiln's plugin too.
+func config(t *testing.T, r *Repo, c settings.Config) {
 	t.Helper()
-	top := t.TempDir()
-	run(t, top, "init", "--quiet", "-b", "main")
-	run(t, top, "config", "user.name", "Test")
-	run(t, top, "config", "user.email", "test@example.com")
-	run(t, top, "config", "commit.gpgsign", "false")
+	landingtest.Config(t, r.Top, c)
+	addPlugin(t, r.Top)
+}
 
-	if err := os.MkdirAll(filepath.Join(top, "bugs"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.WriteFile(filepath.Join(top, "bugs", "gone.md"), []byte("# Gone\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	run(t, top, "add", "--all")
-	run(t, top, "commit", "--quiet", "-m", "docs: report a bug")
+// opened opens the repository in a folder.
+func opened(t *testing.T, top string) *Repo {
+	t.Helper()
 
 	r, err := Open(t.Context(), top)
 	if err != nil {
@@ -394,48 +393,20 @@ func repoWithJob(t *testing.T) (r *Repo, id string) {
 
 	t.Cleanup(r.AwaitDetached)
 
-	id = "bugs-gone"
-	run(t, top, "worktree", "add", "--quiet", "-b", "kiln/"+id, r.Tree(id), "main")
-
-	read, err := r.git.Versions(t.Context(), git.Main, settings.Reports)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	err = r.book.Update(t.Context(), func(b *book.Book) error {
-		b.Add(jobtest.New(t, job.Facts{ID: id, From: "bugs", Item: "bugs/gone.md", Source: "bugs/gone.md", State: job.Working, Read: read}))
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return r, id
+	return r
 }
 
-func run(t *testing.T, dir string, args ...string) {
+// repoWithJob is [landingtest.Project], with the ID of its job.
+func repoWithJob(t *testing.T) (r *Repo, id string) {
 	t.Helper()
-
-	if _, err := runGit(t.Context(), dir, args...); err != nil {
-		t.Fatal(err)
-	}
+	return opened(t, landingtest.Project(t)), landingtest.Job
 }
 
-// runGit runs git as the developer or a session does.
-func runGit(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = dir
-	// A commit hook runs the tests with GIT_DIR set, and git would then change the repository of the commit.
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
+// shop is [landingtest.Shop], where main holds kiln's plugin too.
+func shop(t *testing.T, c settings.Config, keys string) (r *Repo, id string) {
+	t.Helper()
+	top := landingtest.Shop(t, c, keys)
+	addPlugin(t, top)
 
-	var failed strings.Builder
-
-	cmd.Stderr = &failed
-
-	out, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("git %q: %w: %s%s", args, err, failed.String(), out)
-	}
-
-	return strings.TrimSuffix(string(out), "\n"), nil
+	return opened(t, top), landingtest.Job
 }

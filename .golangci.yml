@@ -55,6 +55,21 @@ linters:
           deny:
             - pkg: github.com/fwilkerson/kiln
               desc: internal/book keeps what it is given, and decides nothing. Of kiln's packages, it knows only job. Have the caller pass it in
+        landing:
+          files: ["**/internal/landing/**"]
+          list-mode: lax
+          allow:
+            - github.com/fwilkerson/kiln/internal/book
+            - github.com/fwilkerson/kiln/internal/git
+            - github.com/fwilkerson/kiln/internal/job
+            - github.com/fwilkerson/kiln/internal/landing
+            - github.com/fwilkerson/kiln/internal/monitor
+            - github.com/fwilkerson/kiln/internal/plain
+            - github.com/fwilkerson/kiln/internal/settings
+            - github.com/fwilkerson/kiln/internal/shell
+          deny:
+            - pkg: github.com/fwilkerson/kiln
+              desc: internal/landing takes work to main, and knows nothing of sessions and their tabs. Return what the session has to do, and have internal/kiln tell it
         monitor:
           files: ["**/internal/monitor/**"]
           list-mode: lax

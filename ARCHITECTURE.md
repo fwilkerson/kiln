@@ -12,7 +12,7 @@ A package has one subject, and earns its place in one of three ways:
 
 - **It guards rules.** Only its own code changes what they protect: `job`.
 - **It changes with someone else's releases**: `claude`, `rex`.
-- **A reader looks for it there**: `git`, `shell`, `settings`, `monitor`, `book`, `launchd`.
+- **A reader looks for it there**: `landing`, `git`, `shell`, `settings`, `monitor`, `book`, `launchd`.
 
 Rules take facts and return decisions. They run nothing and read nothing. A package exports what callers need to report
 or ask, and no way to set what a rule protects. Someone new should guess from `ls internal` where a change goes. If they
@@ -25,21 +25,17 @@ a thing its right owner is worth its price.
 A name is the known term where there is one, or else the word that users see. One from the potter's craft is for what
 has neither.
 
-The code is on its way there. Each move has a spec of its own, and may change what an earlier one exported. Until then,
-new code in `internal/kiln` keeps to the same lines, so that it can move: a rule takes facts, and what runs git knows no
-job.
-
-| Package    | Its subject                                                      | Where that is today                |
-|------------|------------------------------------------------------------------|------------------------------------|
-| `job`      | the rules: what a job is, whom it waits for, what may land       | `internal/job`                     |
-| `landing`  | the way from the end of a turn to main                           | `finish.go`, `land.go`, `guard.go` |
-| `git`      | commits, merges and worktrees. It knows no job                   | `internal/git`                     |
-| `book`     | what kiln keeps on disk, and its locks                           | `internal/book`                    |
-| `settings` | what the project tells kiln: `kiln.json` and its monitors        | `internal/settings`                |
-| `monitor`  | running a monitor's check, and what work it found                | `internal/monitor`                 |
-| `shell`    | running the project's commands, and ending all that they started | `internal/shell`                   |
-| `launchd`  | when macOS runs kiln                                             | `internal/launchd`                 |
-| `kiln`     | what one can ask of kiln, with about a method per command        | there, beside all of the above     |
+| Package    | Its subject                                                                                      |
+|------------|--------------------------------------------------------------------------------------------------|
+| `job`      | the rules: what a job is, whom it waits for, what may land                                       |
+| `landing`  | the way from the end of a turn to main. It speaks to no session, and returns what to tell it     |
+| `git`      | commits, merges and worktrees. It knows no job                                                   |
+| `book`     | what kiln keeps on disk, and its locks                                                           |
+| `settings` | what the project tells kiln: `kiln.json`, its monitors, and where its specs and reports are      |
+| `monitor`  | running a monitor's check, and what work it found                                                |
+| `shell`    | running the project's commands, and ending all that they started                                 |
+| `launchd`  | when macOS runs kiln                                                                             |
+| `kiln`     | what one can ask of kiln, with about a method per command: sessions, tabs, when a monitor looks  |
 
 ## What lasts
 

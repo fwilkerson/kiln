@@ -6,7 +6,7 @@ of its own, and lands on main once it passes.
 
 You own this code and its design. The developer decides what kiln is for, and has a say in how it feels to use.
 
-`go doc ./internal/kiln` tells how work gets from a session to main.
+`go doc ./internal/landing` tells how work gets from a session to main.
 
 ## What the code does not say
 
