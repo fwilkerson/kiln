@@ -1,11 +1,9 @@
 package kiln
 
 import (
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/fwilkerson/kiln/internal/monitor"
 	"github.com/fwilkerson/kiln/internal/settings"
@@ -25,54 +23,6 @@ func TestBuilderAsksBeforePartialWorkLands(t *testing.T) {
 	if told := strings.Join(strings.Fields(string(text)), " "); !strings.Contains(told,
 		"ask the developer with the AskUserQuestion tool before you end your turn") {
 		t.Errorf("the builder is told %q", told)
-	}
-}
-
-// TestDepsGo checks that deps-go names each module with a newer release that is a week old, though younger ones follow
-// it. A look that cannot ask for the releases is broken.
-func TestDepsGo(t *testing.T) {
-	t.Parallel()
-	dir, proxy := t.TempDir(), t.TempDir()
-
-	now := time.Now()
-	for module, releases := range map[string]map[string]time.Time{
-		"weekly": {"v1.0.0": now.AddDate(0, 0, -60), "v1.1.0": now.AddDate(0, 0, -35), "v1.2.0": now.AddDate(0, 0, -1)},
-		"young":  {"v1.0.0": now.AddDate(0, 0, -60), "v1.1.0": now.AddDate(0, 0, -1)},
-		"newest": {"v1.0.0": now.AddDate(0, 0, -60)},
-	} {
-		at := "example.com/" + module + "/@v/"
-
-		var list string
-		for version, day := range releases {
-			list += version + "\n"
-			put(t, proxy, at+version+".mod", "module example.com/"+module+"\n")
-			info := `{"Version":"` + version + `","Time":"` + day.UTC().Format(time.RFC3339) + `"}`
-			put(t, proxy, at+version+".info", info)
-		}
-
-		put(t, proxy, at+"list", list)
-	}
-
-	put(t, dir, "go.mod", "module example.com/shop\n\ngo 1.21\n\nrequire (\n\texample.com/newest v1.0.0\n"+
-		"\texample.com/weekly v1.0.0\n\texample.com/young v1.0.0\n)\n")
-
-	env := func(proxy string) string {
-		return "export GOPROXY='" + proxy + "' GOSUMDB=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=-modcacherw " +
-			"GOMODCACHE='" + filepath.Join(dir, "cache") + "'; "
-	}
-
-	m := shippedMonitor(t, "deps-go")
-	check := m.Check
-	m.Check = env("file://"+proxy) + "go list -mod=mod -m all >/dev/null; " + check
-
-	items, err := monitor.Check(t.Context(), m, dir, "")
-	if want := []string{"example.com/weekly"}; err != nil || !slices.Equal(items, want) {
-		t.Errorf("the check finds %q (%v), want %q", items, err, want)
-	}
-
-	m.Check = env("off") + check
-	if items, err := monitor.Check(t.Context(), m, dir, ""); err == nil {
-		t.Errorf("with no proxy, the check finds %q, want it broken", items)
 	}
 }
 
@@ -113,6 +63,18 @@ func TestFlakyGo(t *testing.T) {
 				t.Errorf("the look says %v, want what go printed", err)
 			}
 		})
+	}
+}
+
+// TestShippedMonitorsAreReal checks that kiln can read each monitor that it ships. Otherwise a project hears of the fault
+// only after kiln add.
+func TestShippedMonitorsAreReal(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range Shipped() {
+		if m := shippedMonitor(t, name); !strings.Contains(m.Prompt, "{{found}}") {
+			t.Errorf("the session of %s does not hear what the check found", name)
+		}
 	}
 }
 

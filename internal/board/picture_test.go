@@ -69,7 +69,7 @@ func sample(t *testing.T) model {
 		looks string
 	}{
 		{"bugs", "bugs/last-page-is-lost.md", time.Hour, "hhhfhhhhhfhf"},
-		{"deps-go", "", 24 * time.Hour, "hhfhhhh"},
+		{"deps", "", 24 * time.Hour, "hhfhhhh"},
 		{"flaky-go", "", 20 * time.Hour, "hhhhfhh"},
 	} {
 		var last string
@@ -88,8 +88,8 @@ func sample(t *testing.T) model {
 	}
 
 	now.Log = append(now.Log,
-		book.Event{At: ago(26 * time.Hour), What: string(job.Landed), Job: "deps-go", JobTotalUSD: 1.27,
-			Note: "The three modules with new releases are up to date."},
+		book.Event{At: ago(26 * time.Hour), What: string(job.Landed), Job: "deps", JobTotalUSD: 1.27,
+			Note: "Two modules and one action are at their new versions."},
 		book.Event{At: ago(5 * time.Hour), What: string(job.Landed), Job: "bugs-tax-is-rounded-twice", JobTotalUSD: 2.61,
 			Note: "Tax is rounded once, on the order's total."})
 

@@ -257,13 +257,43 @@ starts the session, and tells you what the page says.
 A monitor looks for work on a schedule, and starts a session on what it finds. kiln ships five. Each command below
 copies one into `.kiln/monitors/`, for you to change and commit. `kiln init` ran the first:
 
-| Command                 | What it does                                                                                   |
-|-------------------------|------------------------------------------------------------------------------------------------|
-| `kiln add bugs`         | fixes each report in `bugs/`                                                                   |
-| `kiln add deps-go`      | raises each Go module that has a newer version at least 7 days old, a session for each         |
-| `kiln add flaky-go`     | fixes Go tests that fail with the race detector on, each night                                 |
-| `kiln add hunt`         | hunts for bugs in what landed lately, each night, and files reports for `bugs` to fix          |
-| `kiln add architecture` | looks each week for where the code is hardest to change, and asks you before a task changes it |
+| Command                 | What it does                                                                                    |
+|-------------------------|-------------------------------------------------------------------------------------------------|
+| `kiln add bugs`         | fixes each report in `bugs/`                                                                    |
+| `kiln add deps`         | raises Go modules, Go itself, tools of mise and GitHub Actions, [all in one job](#dependencies) |
+| `kiln add flaky-go`     | fixes Go tests that fail with the race detector on, each night                                  |
+| `kiln add hunt`         | hunts for bugs in what landed lately, each night, and files reports for `bugs` to fix           |
+| `kiln add architecture` | looks each week for where the code is hardest to change, and asks you before a task changes it  |
+
+### Dependencies
+
+The monitor `deps` looks once a day at `go.mod`, `mise.toml` and `.github/workflows/` at the top of your repository, and
+passes over those you do not have. One job raises all that is due:
+
+- A version is due once it has been out for 7 days, so that others meet a bad or hijacked release first. Go goes to a
+  new minor version too, such as from 1.27 to 1.28.
+- A version that fixes a known vulnerability is due at once. For Go code, that is one in a function that your code
+  calls, as govulncheck finds it. For a tool, it is any that `mise audit` lists.
+
+Where a raise breaks the project and the session cannot adapt the code, it asks you. What you have it leave out, it
+notes with the reason in `.kiln/left-out.json`, and that waits for your accept. The monitor finds it again once a newer
+version is due, or a vulnerability affects the project.
+
+To have the same job raise more, write a command that prints a line for each thing that is out of date, such as
+`postgres 18.2 (versions.txt has 18.1)`, and name it in your copy of the monitor: `check: kiln deps ./tools/outdated`.
+The rest of the check stays kiln's, and gets better as you upgrade kiln.
+
+`kiln deps` prints what is due now. It does not look at these:
+
+- modules that only other modules require, unless your code reaches a vulnerability in one, and modules that `go.mod`
+  replaces
+- actions that have no releases on GitHub, that a branch names, or that a commit names which has neither a tag nor its
+  version in a comment beside it
+- tools for which mise does not know when a version came out, unless it fixes a vulnerability
+- vulnerabilities of actions
+
+A Go module is as old as its commit says, since Go's module proxy tells no other date. GitHub answers 60 questions an
+hour without a login. If you have many actions, or private ones, set `GH_TOKEN` in `~/.zprofile`.
 
 ### Write your own
 

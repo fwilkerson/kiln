@@ -29,6 +29,7 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/board"
 	"github.com/fwilkerson/kiln/internal/book"
+	"github.com/fwilkerson/kiln/internal/deps"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/settings"
@@ -68,6 +69,7 @@ const usage = `kiln builds specs and maintains a codebase, with Claude Code sess
   kiln on [<monitor>]     have each monitor look by itself whenever it is due, or only the one you name
   kiln off [<monitor>]    stop that, for each monitor or for one
   kiln add [<monitor>]    copy a monitor that kiln ships into .kiln/monitors/; or list them
+  kiln deps [<command>]   list what is out of date in go.mod, mise.toml and the workflows, and what the command lists
   kiln init               write .kiln/, and kiln's plugin into .claude/skills/kiln/; again after an upgrade
 
 To write a spec, type /kiln:spec in Claude Code.
@@ -183,7 +185,9 @@ var commands = map[string]command{
 
 		return r.Tick(ctx)
 	}},
-	// run does these two by itself. zsh works outside of a repository too, and your own status line needs no kiln.
+	// run does these by itself. zsh works outside of a repository too, and your own status line needs no kiln. deps is
+	// about the checkout that it runs in, which may be a worktree, and needs none that kiln can work in.
+	"deps":       {0, 1, nil, nil},
 	"statusline": {0, 0, nil, nil},
 	"zsh":        {0, -1, nil, nil},
 }
@@ -357,6 +361,13 @@ func run(ctx context.Context, dir string, args []string, out io.Writer) error {
 		return statusLine(ctx, dir, out)
 	case "zsh":
 		return complete(ctx, dir, rest, out)
+	case "deps":
+		lines, err := deps.Find(ctx, dir, first(rest))
+		for _, line := range lines {
+			fmt.Fprintln(out, line)
+		}
+
+		return err
 	}
 
 	r, err := open(ctx, dir, first(args))

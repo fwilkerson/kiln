@@ -90,7 +90,7 @@ func TestChoicesAreWhatACommandTakes(t *testing.T) {
 	check("wait", r.CanWait, works, "built", "changed", "deaf", "edited")
 	check("say", r.CanSay, "block:own", works, "built", "changed", "edited", "over")
 	check("run", r.CanRun, "bugs", "lint")
-	check("add", r.CanAdd, "architecture", "deps-go", "flaky-go", "hunt")
+	check("add", r.CanAdd, "architecture", "deps", "flaky-go", "hunt")
 
 	mustGit(t, r.Top, "checkout", "--quiet", "-b", "other")
 	check("build on another branch", r.CanBuild, "changed", "free")

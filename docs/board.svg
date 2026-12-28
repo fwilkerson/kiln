@@ -73,7 +73,7 @@
 <text x="797.2" y="220" textLength="16.8" lengthAdjust="spacingAndGlyphs">in</text>
 <text x="822.4" y="220" textLength="25.2" lengthAdjust="spacingAndGlyphs">30m</text>
 <text x="32.8" y="239" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#3fb950">●</text>
-<text x="49.6" y="239" textLength="58.8" lengthAdjust="spacingAndGlyphs">deps-go</text>
+<text x="49.6" y="239" textLength="33.6" lengthAdjust="spacingAndGlyphs">deps</text>
 <text x="184.0" y="239" textLength="42.0" lengthAdjust="spacingAndGlyphs" fill="#6e7681">·····</text>
 <text x="226.0" y="239" textLength="16.8" lengthAdjust="spacingAndGlyphs" fill="#3fb950">▪▪</text>
 <text x="242.8" y="239" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#e3b341">▪</text>
@@ -114,17 +114,17 @@
 <text x="772.0" y="372" textLength="16.8" lengthAdjust="spacingAndGlyphs">5h</text>
 <text x="797.2" y="372" textLength="42.0" lengthAdjust="spacingAndGlyphs">$2.61</text>
 <text x="32.8" y="391" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#3fb950">✓</text>
-<text x="49.6" y="391" textLength="58.8" lengthAdjust="spacingAndGlyphs">deps-go</text>
-<text x="293.2" y="391" textLength="25.2" lengthAdjust="spacingAndGlyphs" fill="#8b949e">The</text>
-<text x="326.8" y="391" textLength="42.0" lengthAdjust="spacingAndGlyphs" fill="#8b949e">three</text>
-<text x="377.2" y="391" textLength="58.8" lengthAdjust="spacingAndGlyphs" fill="#8b949e">modules</text>
-<text x="444.4" y="391" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#8b949e">with</text>
-<text x="486.4" y="391" textLength="25.2" lengthAdjust="spacingAndGlyphs" fill="#8b949e">new</text>
-<text x="520.0" y="391" textLength="67.2" lengthAdjust="spacingAndGlyphs" fill="#8b949e">releases</text>
-<text x="595.6" y="391" textLength="25.2" lengthAdjust="spacingAndGlyphs" fill="#8b949e">are</text>
-<text x="629.2" y="391" textLength="16.8" lengthAdjust="spacingAndGlyphs" fill="#8b949e">up</text>
-<text x="654.4" y="391" textLength="16.8" lengthAdjust="spacingAndGlyphs" fill="#8b949e">to</text>
-<text x="679.6" y="391" textLength="42.0" lengthAdjust="spacingAndGlyphs" fill="#8b949e">date.</text>
+<text x="49.6" y="391" textLength="33.6" lengthAdjust="spacingAndGlyphs">deps</text>
+<text x="293.2" y="391" textLength="25.2" lengthAdjust="spacingAndGlyphs" fill="#8b949e">Two</text>
+<text x="326.8" y="391" textLength="58.8" lengthAdjust="spacingAndGlyphs" fill="#8b949e">modules</text>
+<text x="394.0" y="391" textLength="25.2" lengthAdjust="spacingAndGlyphs" fill="#8b949e">and</text>
+<text x="427.6" y="391" textLength="25.2" lengthAdjust="spacingAndGlyphs" fill="#8b949e">one</text>
+<text x="461.2" y="391" textLength="50.4" lengthAdjust="spacingAndGlyphs" fill="#8b949e">action</text>
+<text x="520.0" y="391" textLength="25.2" lengthAdjust="spacingAndGlyphs" fill="#8b949e">are</text>
+<text x="553.6" y="391" textLength="16.8" lengthAdjust="spacingAndGlyphs" fill="#8b949e">at</text>
+<text x="578.8" y="391" textLength="42.0" lengthAdjust="spacingAndGlyphs" fill="#8b949e">their</text>
+<text x="629.2" y="391" textLength="25.2" lengthAdjust="spacingAndGlyphs" fill="#8b949e">new</text>
+<text x="662.8" y="391" textLength="75.6" lengthAdjust="spacingAndGlyphs" fill="#8b949e">versions.</text>
 <text x="763.6" y="391" textLength="25.2" lengthAdjust="spacingAndGlyphs">26h</text>
 <text x="797.2" y="391" textLength="42.0" lengthAdjust="spacingAndGlyphs">$1.27</text>
 <text x="16.0" y="410" textLength="840.0" lengthAdjust="spacingAndGlyphs" fill="#6e7681">────────────────────────────────────────────────────────────────────────────────────────────────────</text>

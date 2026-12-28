@@ -35,6 +35,7 @@ has neither.
 | `book`        | what kiln keeps on disk, and its locks                                                               |
 | `settings`    | what the project tells kiln: `kiln.json`, its monitors, and where its specs and reports are          |
 | `monitor`     | when a monitor looks, what work its check finds, and what of that gets a session                     |
+| `deps`        | what a project depends on that is out of date, for the monitor of that name                          |
 | `shell`       | running the project's commands, and ending all that they started                                     |
 | `launchd`     | when macOS runs kiln                                                                                 |
 | `claude`      | what Claude Code sends, draws and takes                                                              |
@@ -64,6 +65,7 @@ They change when the developer changes their mind about kiln, and not when a too
 | What Claude Code sends, draws and takes   | `internal/claude`           | each of its releases                |
 | How tabs open, close and tell their state | `internal/rex`              | each of its releases                |
 | What a session is told                    | `plugin/`                   | each model. A better one needs less |
+| What go, mise and GitHub say of versions  | `internal/deps`             | mise most of all                    |
 | When macOS runs kiln                      | `internal/launchd`          | hardly ever                         |
 
 Each of these turns the other's words into kiln's, so that a release changes one place. Only `plugin/hooks/hooks.json`

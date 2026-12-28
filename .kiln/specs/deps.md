@@ -48,7 +48,9 @@ afterwards.
 - **Given**: a Go project that calls code with a known vulnerability, in a module or in Go's own library, and whose fix
   came out yesterday.
 - **When**: the monitor looks.
-- **Then**: the job raises it to the lowest version with the fix, and the report names the vulnerability.
+- **Then**: the job raises it to the lowest version with the fix, and the report names the vulnerability. Where a newer
+  line of versions is due by age anyway, it is the lowest with the fix in that line, or the next look would raise it
+  again.
 
 ### 4. A vulnerability that the code does not reach
 
@@ -60,7 +62,7 @@ afterwards.
 
 - **Given**: a tool in `mise.toml` with a known vulnerability, and whose fix came out yesterday.
 - **When**: the monitor looks.
-- **Then**: it is raised to the lowest version with the fix.
+- **Then**: it is raised to the lowest version with the fix, as in test 3.
 
 ### 6. An action keeps its form
 
@@ -99,9 +101,10 @@ afterwards.
 
 - **Given**: a job that asked about a raise that breaks the project.
 - **When**: the developer says to leave that one out.
-- **Then**: the others land. The project notes the version that was left out, and why. The monitor finds it again once a
-  newer version is due, or a vulnerability affects the project, and not before. A session that leaves one out without
-  being told to cannot land that unseen: the work waits for the developer's accept.
+- **Then**: the project notes the version that was left out, and why, in `.kiln/left-out.json`. The others land once the
+  developer accepts the work with that note. The monitor finds it again once a newer version is due, or a vulnerability
+  affects the project, and not before. A session that leaves one out without being told to cannot land that unseen,
+  since kiln cannot tell the two apart: any work with such a note waits for the accept.
 
 ## Constraints
 

@@ -98,6 +98,12 @@ linters:
           deny:
             - pkg: github.com/fwilkerson/kiln
               desc: internal/monitor runs a check and says what gets a session, and starts none. Have internal/kiln do that
+        deps:
+          files: ["**/internal/deps/**"]
+          list-mode: lax
+          deny:
+            - pkg: github.com/fwilkerson/kiln
+              desc: internal/deps looks at a project as anyone could, and knows nothing of monitors and jobs. Have the caller pass it in
         settings:
           files: ["**/internal/settings/*.go"]
           list-mode: lax
