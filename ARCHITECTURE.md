@@ -12,7 +12,7 @@ A package has one subject, and earns its place in one of three ways:
 
 - **It guards rules.** Only its own code changes what they protect: `job`.
 - **It changes with someone else's releases**: `claude`, `rex`.
-- **A reader looks for it there**: `git`, `shell`, `settings`, `book`, `launchd`.
+- **A reader looks for it there**: `git`, `shell`, `settings`, `monitor`, `book`, `launchd`.
 
 Rules take facts and return decisions. They run nothing and read nothing. A package exports what callers need to report
 or ask, and no way to set what a rule protects. Someone new should guess from `ls internal` where a change goes. If they
@@ -36,6 +36,7 @@ job.
 | `git`      | commits, merges and worktrees. It knows no job                   | `internal/git`                     |
 | `book`     | what kiln keeps on disk, and its locks                           | `internal/book`                    |
 | `settings` | what the project tells kiln: `kiln.json` and its monitors        | `internal/settings`                |
+| `monitor`  | running a monitor's check, and what work it found                | `monitor.go`                       |
 | `shell`    | running the project's commands, and ending all that they started | `internal/shell`                   |
 | `launchd`  | when macOS runs kiln                                             | `internal/launchd`                 |
 | `kiln`     | what one can ask of kiln, with about a method per command        | there, beside all of the above     |

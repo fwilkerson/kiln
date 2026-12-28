@@ -56,10 +56,10 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
   first, and jig's coordinator tells what these raised, refused and cost. If it earns its place there, ask the developer
   whether kiln takes a list of reviews in `kiln.json`: each gets the range as the first word of its args, and work waits
   until each has run. The same text as a `REVIEW.md` for `/code-review` found too little. (2026-12-28)
-- `internal/kiln` is taken apart into the packages that `ARCHITECTURE.md` names. All have moved but `landing`. Its draft
-  is `/private/tmp/claude-501/s/770079500511/scratchpad/landing-design/landing.md`, tried in the clone beside
-  it. The developer looks at the interface first, and says whether there may be a package `monitor`. Build it after
-  `cut-off`, which it needs. Start nothing else in `internal/kiln` meanwhile. (2026-12-28)
+- `internal/kiln` is taken apart into the packages that `ARCHITECTURE.md` names. All have moved but `landing`. The
+  developer approved its interface and a package `monitor`, and looks over the code themselves once it is in. Its spec
+  is ready in `/private/tmp/claude-501/s/770079500511/scratchpad/landing-design/landing-package.md`. Copy it to
+  `.kiln/specs/` and build it once `cut-off` has landed. Start nothing else in `internal/kiln` meanwhile. (2026-12-28)
 - The locks: their order stands in `go doc ./internal/book`. They hid two states of a job after a kill: refused, and its
   session not told; dropped, and not gone yet. The job `cut-off` puts both in the book, and takes out the lock of an
   accept. (2026-12-28)
