@@ -20,9 +20,21 @@ const (
 	cutOff = voice + "You were cut off. Go on from where you stopped."
 )
 
-// demand is [Repo.Say] for the job's Unsaid, of which tell is what to do. Where the session cannot be told, the board
-// says so, and kiln has to say it anew.
-func (r *Repo) demand(ctx context.Context, id, tell string) error {
+// noteHeard notes that the session of a job was told what to do. A kiln that is killed before this has the next one say
+// it again.
+func (r *Repo) noteHeard(ctx context.Context, id, tell string) error {
+	return r.book.Update(context.WithoutCancel(ctx), func(b *book.Book) error {
+		if j, _ := b.Job(id); j != nil {
+			j.Heard(tell)
+		}
+
+		return nil
+	})
+}
+
+// tellSession tells a job's session what it has to do before its work can land, and notes that it heard. Where the
+// session cannot be told, the board says so, and kiln has to say it anew.
+func (r *Repo) tellSession(ctx context.Context, id, tell string) error {
 	failed := r.Say(ctx, id, voice+tell)
 	if failed == nil {
 		return r.noteHeard(ctx, id, tell)
@@ -37,18 +49,6 @@ func (r *Repo) demand(ctx context.Context, id, tell string) error {
 
 		return err
 	}))
-}
-
-// noteHeard notes that the session of a job was told what to do. A kiln that is killed before this has the next one say
-// it again.
-func (r *Repo) noteHeard(ctx context.Context, id, tell string) error {
-	return r.book.Update(context.WithoutCancel(ctx), func(b *book.Book) error {
-		if j, _ := b.Job(id); j != nil {
-			j.Heard(tell)
-		}
-
-		return nil
-	})
 }
 
 // askReview is the part of a session's first message that asks for the review. A session may decline a review that only
@@ -69,19 +69,6 @@ func askReview(c settings.Config, base string, j job.Task) string {
 		"sends back, "+
 		"unless the developer said more before you committed them.",
 		skill, args)
-}
-
-// first is what a job's session is told as its tab opens: the job, where the session never started, and otherwise
-// words.
-func first(j *job.Facts, words string) string {
-	switch {
-	case j.Session != "":
-		return words
-	case words == "" || words == cutOff:
-		return j.Prompt
-	}
-
-	return j.Prompt + "\n\n" + words
 }
 
 // fromKiln is whether each of the words that a session got is kiln's own.
@@ -110,4 +97,17 @@ func howItLands(j job.Task) string {
 	}
 
 	return text
+}
+
+// openingPrompt is what a job's session is told as its tab opens: the job, where the session never started, and
+// otherwise words.
+func openingPrompt(j *job.Facts, words string) string {
+	switch {
+	case j.Session != "":
+		return words
+	case words == "" || words == cutOff:
+		return j.Prompt
+	}
+
+	return j.Prompt + "\n\n" + words
 }

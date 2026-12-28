@@ -81,7 +81,7 @@ esac`)
 				t.Error("another kiln told the session while the first might still be at it")
 			}
 
-			change(t, r, id, func(j *job.Facts) { j.Changed = j.Changed.Add(-2 * settles) })
+			change(t, r, id, func(j *job.Facts) { j.Changed = j.Changed.Add(-2 * lingerTime) })
 
 			if jobs, _, err := r.jobs(t.Context()); err != nil || jobs[0].Waits() {
 				t.Errorf("the job needs the developer for %q (%v), want kiln to go on with it", jobs[0].Needs(), err)
@@ -129,7 +129,7 @@ esac`)
 func TestOneKilnTellsTheSession(t *testing.T) {
 	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	change(t, r, id, func(j *job.Facts) {
-		j.Session, j.Unsaid, j.Changed = "mine", &job.Unsaid{Tell: "Mend it."}, time.Now().Add(-2*settles)
+		j.Session, j.Unsaid, j.Changed = "mine", &job.Unsaid{Tell: "Mend it."}, time.Now().Add(-2*lingerTime)
 	})
 
 	slow, goOn := filepath.Join(t.TempDir(), "slow"), filepath.Join(t.TempDir(), "go")

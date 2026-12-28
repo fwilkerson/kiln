@@ -77,10 +77,10 @@ func (r *Repo) Screen(ctx context.Context, block string, columns, rows int) (str
 }
 
 const (
-	// goesOn is how long a session may take to tell kiln of words that it got.
-	goesOn = 5 * time.Second
-	// starts is goesOn for a session that has to start first.
-	starts = 20 * time.Second
+	// hearTime is how long a session may take to tell kiln of words that it got.
+	hearTime = 5 * time.Second
+	// startupTime is hearTime for a session that has to start first.
+	startupTime = 20 * time.Second
 )
 
 // open opens a tab for a job, and starts its session there or goes on with it. Another kiln may have opened it since
@@ -155,7 +155,8 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 	tab := rex.Tab{Place: place, Label: j.ID, Dir: r.Tree(j.ID),
 		Command: claude.InTab(c.Session),
 		Env: map[string]string{"KILN": self, "KILN_REPO": r.Top, "KILN_JOB": j.ID, "KILN_TITLE": j.ID,
-			"KILN_AGENT": j.Agent, "KILN_EFFORT": r.effort(ctx, j.Agent), "KILN_SESSION": j.Session, "KILN_PROMPT": first(j, words)}}
+			"KILN_AGENT": j.Agent, "KILN_EFFORT": r.effort(ctx, j.Agent), "KILN_SESSION": j.Session,
+			"KILN_PROMPT": openingPrompt(j, words)}}
 	// Once Rex has opened the tab, the book has to say so, even where the developer stops this kiln.
 	ctx = context.WithoutCancel(ctx)
 	made := b.Place
@@ -239,7 +240,7 @@ func (r *Repo) revive(ctx context.Context) error {
 	var failed []error
 
 	for _, j := range b.Jobs() {
-		if !j.NeedsSession() || time.Since(j.Changed) < settles {
+		if !j.NeedsSession() || time.Since(j.Changed) < lingerTime {
 			continue
 		}
 
@@ -289,10 +290,10 @@ func (r *Repo) say(ctx context.Context, id, words string,
 		return job.ErrDropped
 	}
 
-	limit := goesOn
+	limit := hearTime
 	err = say(ctx, r.rex, j.Block, words)
 	if errors.Is(err, rex.ErrGone) {
-		limit = starts
+		limit = startupTime
 		err = r.open(ctx, j, words)
 	}
 

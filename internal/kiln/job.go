@@ -197,7 +197,7 @@ func (r *Repo) Land(ctx context.Context, id string) error {
 	}
 
 	if tell != "" {
-		return r.demand(ctx, id, tell)
+		return r.tellSession(ctx, id, tell)
 	}
 
 	j, err := r.Job(id)
@@ -205,7 +205,7 @@ func (r *Repo) Land(ctx context.Context, id string) error {
 		return err
 	}
 
-	return r.soon(&j)
+	return r.detachFollow(&j)
 }
 
 // Settle ends each job that has been over for a minute: it closes the tab and deletes the worktree. A job whose
@@ -220,7 +220,7 @@ func (r *Repo) Settle(ctx context.Context) error {
 	var failed []error
 
 	for _, j := range b.Jobs() {
-		if j.Over() && time.Since(j.Changed) > settles {
+		if j.Over() && time.Since(j.Changed) > lingerTime {
 			failed = append(failed, r.settle(ctx, j.ID))
 		}
 	}
@@ -254,9 +254,9 @@ func (r *Repo) Source(ctx context.Context, j job.Facts) (string, error) {
 // Tree is the job's worktree.
 func (r *Repo) Tree(id string) string { return r.worktree(id).Dir }
 
-// settles is how long a landed job's tab stays open, for whoever is reading it. A job that is just starting has no tab
-// for a moment either.
-const settles = time.Minute
+// lingerTime is how long a landed job's tab stays open, for whoever is reading it. A job that is just starting has no
+// tab for a moment either.
+const lingerTime = time.Minute
 
 // approve commits a spec as the main checkout holds it, unless main holds that.
 func (r *Repo) approve(ctx context.Context, spec, file string) error {
@@ -332,7 +332,7 @@ func (r *Repo) endLocked(ctx context.Context, id string) error {
 	}
 
 	// What is left to do once this tab is closed takes a process that outlives it.
-	return errors.Join(r.soon(j), rex.Close(ctx, j.Block))
+	return errors.Join(r.detachFollow(j), rex.Close(ctx, j.Block))
 }
 
 // resume has each landing go on that no kiln is at, such as where one was killed, and has each session hear what a

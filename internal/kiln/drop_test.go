@@ -84,7 +84,7 @@ esac`)
 			}
 
 			if _, err := r.Job(id); err == nil {
-				change(t, r, id, func(j *job.Facts) { j.Changed = j.Changed.Add(-2 * settles) })
+				change(t, r, id, func(j *job.Facts) { j.Changed = j.Changed.Add(-2 * lingerTime) })
 			}
 
 			if out, _ := kiln("tick"); out != "" {

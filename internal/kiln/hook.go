@@ -31,8 +31,9 @@ func (r *Repo) Hook(ctx context.Context, id string, in io.Reader, out io.Writer)
 	return r.noteHeard(ctx, id, strings.TrimPrefix(answer.Next, voice))
 }
 
-// died sees to a job whose tab outlived its session, and closes that tab. The job keeps what Claude Code said last.
-func (r *Repo) died(ctx context.Context, id, block string) error {
+// closeDeadTab sees to a job whose tab outlived its session, and closes that tab. The job keeps what Claude Code said
+// last.
+func (r *Repo) closeDeadTab(ctx context.Context, id, block string) error {
 	said, err := rex.Text(ctx, block)
 	if err != nil {
 		return err
@@ -58,7 +59,7 @@ func (r *Repo) died(ctx context.Context, id, block string) error {
 func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answer, error) {
 	block := os.Getenv("KILN_BLOCK")
 	if e.Kind == claude.Died {
-		return claude.Answer{}, r.died(ctx, id, block)
+		return claude.Answer{}, r.closeDeadTab(ctx, id, block)
 	}
 
 	if e.Kind == claude.Started {
@@ -73,13 +74,13 @@ func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answ
 	}
 
 	j, err := b.Facts(id)
-	if err != nil || !hears(j, e) {
+	if err != nil || !fromOwnSession(j, e) {
 		return claude.Answer{}, err
 	}
 
 	switch e.Kind {
 	case claude.Stopped:
-		return r.stop(ctx, j, e)
+		return r.turnEnded(ctx, j, e)
 	case claude.Tries:
 		why, err := r.landing.TooEarly(ctx, id, e.Skill)
 		if err != nil || why == "" {
@@ -94,19 +95,31 @@ func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answ
 		return claude.Answer{}, r.landing.RanSkill(ctx, id, e.Skill, e.Task)
 	}
 
+	// What bears on the way to main went to the package landing, above. These are for the job itself.
 	return claude.Answer{}, r.book.Update(ctx, func(b *book.Book) error {
 		j, err := b.Job(id)
-		if err == nil {
-			applySessionEvent(j, e, block)
+		if err != nil {
+			return err
 		}
 
-		return err
+		switch e.Kind {
+		case claude.Started:
+			j.SessionStarted(e.Session, block, e.Keeps)
+		case claude.Heard:
+			j.HeardBack(e.Task, e.Completed)
+		case claude.Failed:
+			j.BrokeOff("Claude Code: " + plain.CodeSpan(e.Error))
+		case claude.Closed:
+			j.Closed()
+		}
+
+		return nil
 	})
 }
 
-// still has a session end the commands that it no longer needs, since kiln judges its work only once none runs. A
-// server never ends by itself. still says so once, as the session may well wait for a command.
-func (r *Repo) still(ctx context.Context, id string, running []claude.Task) (tell string, err error) {
+// remindOfRunning has a session end the commands that it no longer needs, since kiln judges its work only once none
+// runs. A server never ends by itself. remindOfRunning says so once, as the session may well wait for a command.
+func (r *Repo) remindOfRunning(ctx context.Context, id string, running []claude.Task) (tell string, err error) {
 	told, list := "running", ""
 	for _, t := range running {
 		told += " " + t.ID
@@ -127,8 +140,8 @@ func (r *Repo) still(ctx context.Context, id string, running []claude.Task) (tel
 	return tell, err
 }
 
-// stop answers the end of a session's turn: it lands the work, or says what is missing.
-func (r *Repo) stop(ctx context.Context, j *job.Facts, e claude.Event) (claude.Answer, error) {
+// turnEnded answers the end of a session's turn: it lands the work, or says what is missing.
+func (r *Repo) turnEnded(ctx context.Context, j *job.Facts, e claude.Event) (claude.Answer, error) {
 	id := j.ID
 	if len(j.Unheard) > 0 || slices.ContainsFunc(e.Running, func(t claude.Task) bool { return !t.Command }) {
 		return claude.Answer{}, nil // the turn goes on once the session hears that its workflow ended
@@ -139,7 +152,7 @@ func (r *Repo) stop(ctx context.Context, j *job.Facts, e claude.Event) (claude.A
 		err  error
 	)
 	if len(e.Running) > 0 {
-		if tell, err = r.still(ctx, id, e.Running); err == nil && tell == "" {
+		if tell, err = r.remindOfRunning(ctx, id, e.Running); err == nil && tell == "" {
 			return claude.Answer{}, nil // the turn goes on once its command ends
 		}
 	} else {
@@ -175,7 +188,7 @@ func (r *Repo) stop(ctx context.Context, j *job.Facts, e claude.Event) (claude.A
 		answer.Shows = "kiln: this needs you: " + j.Note
 	}
 
-	return answer, r.soon(j)
+	return answer, r.detachFollow(j)
 }
 
 // whySessionDidNotStart says why a session did not start, from what its tab shows.
@@ -190,25 +203,9 @@ func (r *Repo) whySessionDidNotStart(said string) string {
 	return "its session did not start. Its tab showed:\n\n" + plain.Fence("text", plain.Tail(said, 20))
 }
 
-// applySessionEvent tells a job what Claude Code reports of its session: that it started or closed, heard from an
-// agent, or failed. tab is the one that the event comes from, or "". What bears on the way to main, such as that the
-// session was told something, goes to the package landing.
-func applySessionEvent(j *job.Job, e claude.Event, tab string) {
-	switch e.Kind {
-	case claude.Started:
-		j.SessionStarted(e.Session, tab, e.Keeps)
-	case claude.Heard:
-		j.HeardBack(e.Task, e.Completed)
-	case claude.Failed:
-		j.BrokeOff("Claude Code: " + plain.CodeSpan(e.Error))
-	case claude.Closed:
-		j.Closed()
-	}
-}
-
-// hears is whether an event is of a job's own session. A session may start another Claude Code in its tab, such as to
-// try a plugin. That one gives kiln its events for the same job, and so does each agent of the session.
-func hears(j *job.Facts, e claude.Event) bool {
+// fromOwnSession is whether an event is of a job's own session. A session may start another Claude Code in its tab,
+// such as to try a plugin. That one gives kiln its events for the same job, and so does each agent of the session.
+func fromOwnSession(j *job.Facts, e claude.Event) bool {
 	if e.Agent {
 		return false
 	}

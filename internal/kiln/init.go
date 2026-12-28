@@ -188,7 +188,7 @@ func (r *Repo) outdated(ctx context.Context) error {
 			return err
 		}
 
-		if worded(held) != worded(string(ours)) {
+		if lettersAndDigits(held) != lettersAndDigits(string(ours)) {
 			return other
 		}
 
@@ -238,5 +238,7 @@ func (r *Repo) writePlugin() error {
 	return r.put(stamp, []byte(r.self+"\n"))
 }
 
-// worded is text without all but its ASCII letters and digits, which a formatter leaves alone.
-func worded(text string) string { return unsafe.ReplaceAllString(strings.ToLower(text), "") }
+// lettersAndDigits is the ASCII letters and digits of text, in lower case. A formatter leaves those alone.
+func lettersAndDigits(text string) string {
+	return notAlphanumeric.ReplaceAllString(strings.ToLower(text), "")
+}

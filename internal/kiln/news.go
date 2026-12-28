@@ -31,7 +31,7 @@ func (r *Repo) Events(ctx context.Context, since time.Time, all bool, tell func(
 			return err
 		}
 
-		for _, e := range n.take(jobs, log, func(j JobNow) (book.Event, bool) { return eye.needs(ctx, j) }) {
+		for _, e := range n.whatIsNew(jobs, log, func(j JobNow) (book.Event, bool) { return eye.needs(ctx, j) }) {
 			if err := tell(e); err != nil {
 				return err
 			}
@@ -81,7 +81,7 @@ func (r *Repo) Wait(ctx context.Context, id string, tell func(book.Event) error)
 			return book.Event{}, cmp.Or(err, errors.New("the log does not say how "+id+" ended"))
 		}
 
-		if e, certain := eye.needs(ctx, jobs[at]); told.adds(e, certain) {
+		if e, certain := eye.needs(ctx, jobs[at]); told.note(e, certain) {
 			if err := tell(e); err != nil {
 				return book.Event{}, err
 			}
@@ -229,8 +229,8 @@ func (n *news) justBroke(e book.Event) bool {
 	return !ok || digits.ReplaceAllString(was.Note, "") != digits.ReplaceAllString(e.Note, "")
 }
 
-// take returns what there is to tell of a look. needs is [eye.needs].
-func (n *news) take(jobs []JobNow, log []book.Event, needs func(JobNow) (book.Event, bool)) []book.Event {
+// whatIsNew returns what a look found that was not told yet, and notes it as told. needs is [eye.needs].
+func (n *news) whatIsNew(jobs []JobNow, log []book.Event, needs func(JobNow) (book.Event, bool)) []book.Event {
 	begins := !n.begun
 
 	var tell []book.Event
@@ -281,7 +281,7 @@ func (n *news) take(jobs []JobNow, log []book.Event, needs func(JobNow) (book.Ev
 	for _, j := range jobs {
 		e, certain := needs(j)
 		switch {
-		case n.told.adds(e, certain):
+		case n.told.note(e, certain):
 			tell = append(tell, e)
 		case begins && !certain && !j.Over():
 			works := book.EventOf(&j.Facts, string(job.Working), "")
@@ -293,8 +293,9 @@ func (n *news) take(jobs []JobNow, log []book.Event, needs func(JobNow) (book.Ev
 	return tell
 }
 
-// adds is whether what [eye.needs] returned is news. A job that needs nothing for a while may need the same again.
-func (t told) adds(e book.Event, certain bool) bool {
+// note records what a job needs, as [eye.needs] returned it, and returns whether that is news. A job that needs nothing
+// for a while may need the same again.
+func (t told) note(e book.Event, certain bool) bool {
 	if !certain {
 		if e.What == "" {
 			delete(t, e.Job)

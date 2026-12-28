@@ -28,13 +28,13 @@ func (r *Repo) AwaitDetached() { r.detached.Wait() }
 func (r *Repo) Follow(ctx context.Context, monitor string) error {
 	var err error
 	if monitor != "" {
-		err = r.next(ctx, monitor)
+		err = r.lookForRest(ctx, monitor)
 	}
 
 	select {
 	case <-ctx.Done():
 		return errors.Join(err, ctx.Err())
-	case <-time.After(settles + time.Second):
+	case <-time.After(lingerTime + time.Second):
 	}
 
 	return errors.Join(err, r.Settle(ctx))
@@ -126,8 +126,8 @@ func (r *Repo) detach(args ...string) error {
 	return nil
 }
 
-// soon has [Repo.Follow] run for a job in a process of its own, since the session waits for this one.
-func (r *Repo) soon(j *job.Facts) error {
+// detachFollow has [Repo.Follow] run for a job in a process of its own, since the session waits for this one.
+func (r *Repo) detachFollow(j *job.Facts) error {
 	monitor := j.From
 	if j.Spec {
 		monitor = "" // though one may have the spec's name

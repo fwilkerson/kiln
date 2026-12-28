@@ -256,7 +256,7 @@ func TestNext(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if err := r.next(t.Context(), "bugs"); err != nil {
+		if err := r.lookForRest(t.Context(), "bugs"); err != nil {
 			t.Fatal(err)
 		}
 

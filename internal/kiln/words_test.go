@@ -18,7 +18,7 @@ func TestFirst(t *testing.T) {
 		{"abc", cutOff, cutOff},
 	} {
 		j := job.Facts{Prompt: "Fix it.", Session: c.session}
-		if got := first(&j, c.words); got != c.want {
+		if got := openingPrompt(&j, c.words); got != c.want {
 			t.Errorf("the session %q, opened with %q, is told %q, want %q", c.session, c.words, got, c.want)
 		}
 	}

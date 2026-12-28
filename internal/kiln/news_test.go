@@ -61,7 +61,7 @@ func TestEventsTellWhatIsNew(t *testing.T) {
 
 			var got []string
 
-			for _, e := range n.take(look.jobs, log, func(j JobNow) (book.Event, bool) {
+			for _, e := range n.whatIsNew(look.jobs, log, func(j JobNow) (book.Event, bool) {
 				return book.Event{What: j.Needs(), Job: j.ID, Note: j.Note}, j.Waits()
 			}) {
 				about := e.Job

@@ -48,7 +48,7 @@ func (r *Repo) Run(ctx context.Context, monitor string) (book.Watch, error) {
 // report matches the path of a report.
 var report = regexp.MustCompile(`^` + settings.Reports + `/[^/\n]+\.md$`)
 
-var unsafe = regexp.MustCompile(`[^a-z0-9]+`)
+var notAlphanumeric = regexp.MustCompile(`[^a-z0-9]+`)
 
 // look runs a monitor's check at main's tip, and starts sessions on what it finds. A look that was cut off before it
 // started any never took place, so the next [Repo.Tick] looks again.
@@ -176,8 +176,8 @@ func (r *Repo) look(ctx context.Context, m settings.Monitor) (book.Watch, error)
 	return now, errors.Join(failed, err)
 }
 
-// next has a monitor that is on look again where its last look found more work than it could start.
-func (r *Repo) next(ctx context.Context, name string) error {
+// lookForRest has a monitor that is on look again where its last look found more work than it could start.
+func (r *Repo) lookForRest(ctx context.Context, name string) error {
 	unlock, err := r.book.Lock(ctx, book.Looking(name))
 	if err != nil {
 		return err
@@ -229,7 +229,7 @@ func jobsOf(name string, jobs []JobNow) []monitor.Job {
 func slug(monitor, item string, taken func(id string) bool) string {
 	const half = claude.MaxName / 2
 
-	name := unsafe.ReplaceAllString(strings.ToLower(strings.TrimSuffix(item, ".md")), "-")
+	name := notAlphanumeric.ReplaceAllString(strings.ToLower(strings.TrimSuffix(item, ".md")), "-")
 	// The monitor bugs finds bugs/a-report.md, and one bugs in the name is enough.
 	name = strings.TrimPrefix(strings.Trim(name, "-"), monitor+"-")
 	id := strings.Trim(monitor+"-"+name, "-")

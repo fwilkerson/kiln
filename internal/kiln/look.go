@@ -32,9 +32,9 @@ type JobNow struct {
 
 	Open bool
 	Live rex.Status
-	// Still is whether a job at work goes on only once the developer sees to it. Its session has stopped, or its tab is
-	// closed and no kiln looks by itself.
-	Still bool
+	// Halted is whether a job at work goes on only once the developer sees to it. Its session has stopped, or its tab
+	// is closed and no kiln looks by itself.
+	Halted bool
 }
 
 // MonitorNow is a monitor with how its last look ended.
@@ -87,7 +87,7 @@ func (j JobNow) Needs() string {
 		tab = string(job.Asks)
 	case asks:
 		tab = job.Permission
-	case j.Still:
+	case j.Halted:
 		tab = job.Stopped
 	}
 
@@ -106,11 +106,11 @@ func (j JobNow) Says() (words string, live bool) {
 		// The person's words ended the landing of accepted work, and the session is still at them. Whatever gives the
 		// job another note ends this.
 		return job.SaidMore, false
-	case j.Unsaid != nil && (j.Still || !j.Open):
+	case j.Unsaid != nil && (j.Halted || !j.Open):
 		return "kiln is about to tell its session why its work was refused", false
-	case j.State == job.Working && !j.Open && j.Still:
+	case j.State == job.Working && !j.Open && j.Halted:
 		return "its tab is closed. ⏎ on the board goes on with it", false
-	case j.State == job.Working && j.opens():
+	case j.State == job.Working && j.tabIsOpening():
 		return "its tab opens", false
 	case j.State == job.Working && !j.Open:
 		return "its tab is closed. kiln goes on with it at its next look", false
@@ -173,7 +173,7 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 			Next: last.At.Add(m.Every)})
 	}
 
-	if now.Specs, err = r.waiting(ctx, b); err != nil {
+	if now.Specs, err = r.specsWithoutJob(ctx, b); err != nil {
 		return now, err
 	}
 
@@ -205,24 +205,14 @@ func (t TabNow) Says() string { return doing(t.Live) }
 // Waits is whether the session waits for the developer.
 func (t TabNow) Waits() bool { return t.Live.State == rex.Blocked }
 
-// kilns are the places of all that kiln reads from main.
-var kilns = []string{settings.File, settings.Monitors, settings.Specs, agents, pluginDir}
+// kilnPaths are the places of all that kiln reads from main.
+var kilnPaths = []string{settings.File, settings.Monitors, settings.Specs, agents, pluginDir}
 
-// opens is whether the job has no tab since one is about to open, or did after Rex was asked. A kiln that was killed
-// there never opens it.
-func (j JobNow) opens() bool {
-	limit := steady
-	if j.Block == "" {
-		limit = settles
-	}
-
-	return !j.Open && time.Since(j.Changed) < limit
-}
-
-// still is the job's Still. alone is whether no kiln looks by itself.
-func (j JobNow) still(alone func() bool) bool {
+// isHalted is whether a job at work goes on only once the developer sees to it. alone is whether no kiln looks by
+// itself.
+func (j JobNow) isHalted(alone func() bool) bool {
 	switch {
-	case j.State != job.Working || j.opens():
+	case j.State != job.Working || j.tabIsOpening():
 		return false
 	case !j.Open:
 		return alone()
@@ -235,11 +225,22 @@ func (j JobNow) still(alone func() bool) bool {
 		min(time.Since(j.Live.Since), time.Since(j.Changed)) >= steady
 }
 
+// tabIsOpening is whether the job's tab is missing only because it is just being opened, or opened after Rex was asked.
+// That holds for a short time, since a kiln that was killed there never opens it.
+func (j JobNow) tabIsOpening() bool {
+	limit := steady
+	if j.Block == "" {
+		limit = lingerTime
+	}
+
+	return !j.Open && time.Since(j.Changed) < limit
+}
+
 // filesMainLacks names each file of kiln's that the main checkout changed, where main does not have that change. The
 // plugin counts as one file. kiln goes by main alone, so without this list nothing would say why a change does not
 // count.
 func (r *Repo) filesMainLacks(ctx context.Context) ([]string, error) {
-	lacks, err := r.git.MainLacks(ctx, reads, kilns...)
+	lacks, err := r.git.MainLacks(ctx, isKilnFile, kilnPaths...)
 
 	var files []string
 
@@ -283,6 +284,22 @@ func (r *Repo) jobs(ctx context.Context) (jobs []JobNow, blind, err error) {
 	return jobs, blind, nil
 }
 
+// specsWithoutJob lists the specs in main that no job is for.
+func (r *Repo) specsWithoutJob(ctx context.Context, b *book.Book) ([]string, error) {
+	files, err := r.git.MainFiles(ctx, settings.Specs)
+
+	var names []string
+
+	for _, file := range files {
+		name, ok := strings.CutSuffix(path.Base(file), ".md")
+		if _, err := b.Job(name); ok && err != nil {
+			names = append(names, name)
+		}
+	}
+
+	return names, err
+}
+
 // tabs picks the sessions of this repository that work or wait from the programs that are no job. Those that wait come
 // first.
 func (r *Repo) tabs(ctx context.Context, programs []rex.Program) []TabNow {
@@ -310,22 +327,6 @@ func (r *Repo) tabs(ctx context.Context, programs []rex.Program) []TabNow {
 	return append(waits, works...)
 }
 
-// waiting lists the specs in main that no job is for.
-func (r *Repo) waiting(ctx context.Context, b *book.Book) ([]string, error) {
-	files, err := r.git.MainFiles(ctx, settings.Specs)
-
-	var names []string
-
-	for _, file := range files {
-		name, ok := strings.CutSuffix(path.Base(file), ".md")
-		if _, err := b.Job(name); ok && err != nil {
-			names = append(names, name)
-		}
-	}
-
-	return names, err
-}
-
 // doing is one line on what a session does, or on what it asks.
 func doing(s rex.Status) string {
 	if s.State == rex.Blocked {
@@ -341,6 +342,21 @@ func doing(s rex.Status) string {
 	return cmp.Or(s.Says, "at work")
 }
 
+// isKilnFile is whether kiln reads a file from main, or a session does as a part of the plugin.
+func isKilnFile(file string) bool {
+	dir, name := path.Split(file)
+	text := path.Ext(name) == ".md"
+
+	switch {
+	case dir == settings.Monitors+"/", dir == settings.Specs+"/", strings.HasPrefix(dir, agents+"/"):
+		return text
+	case strings.HasPrefix(dir, pluginDir+"/"):
+		return file == stamp || !strings.HasPrefix(name, ".") // such as .DS_Store
+	}
+
+	return file == settings.File
+}
+
 // jobsNow is each job with what its tab says, and the programs that are no job's. Those that wait for the developer
 // come first, then the newest. alone is whether no kiln looks by itself, which costs a process to find out.
 func jobsNow(b *book.Book, programs []rex.Program, alone func() bool) (jobs []JobNow, others []rex.Program) {
@@ -352,7 +368,7 @@ func jobsNow(b *book.Book, programs []rex.Program, alone func() bool) (jobs []Jo
 			programs = slices.Delete(programs, at, at+1)
 		}
 
-		live.Still = live.still(alone)
+		live.Halted = live.isHalted(alone)
 		jobs = append(jobs, live)
 	}
 
@@ -369,19 +385,4 @@ func jobsNow(b *book.Book, programs []rex.Program, alone func() bool) (jobs []Jo
 	})
 
 	return jobs, programs
-}
-
-// reads is whether kiln reads a file from main, or a session does as a part of the plugin.
-func reads(file string) bool {
-	dir, name := path.Split(file)
-	text := path.Ext(name) == ".md"
-
-	switch {
-	case dir == settings.Monitors+"/", dir == settings.Specs+"/", strings.HasPrefix(dir, agents+"/"):
-		return text
-	case strings.HasPrefix(dir, pluginDir+"/"):
-		return file == stamp || !strings.HasPrefix(name, ".") // such as .DS_Store
-	}
-
-	return file == settings.File
 }
