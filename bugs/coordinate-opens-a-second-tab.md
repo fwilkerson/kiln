@@ -21,5 +21,11 @@ Typed at a shell in a tab of Rex, `kiln coordinate` runs the coordinator in that
 holds for a new coordinator, and for one that goes on after a restart cut it off. All else that kiln does with a
 coordinator works there as it does now, such as `C` on the board and the news of jobs.
 
+Once the coordinator ends, the developer is back at the prompt of that shell, as after `claude`. Where nobody typed the
+command at a shell, such as an agent that runs it, it opens a tab as it does now.
+
 Where the project's coordinator is open already in another tab, the command still goes to that one, and starts no
 second.
+
+The spec `coordinator` had asked for a tab of its own. The developer has seen that since, and on 28 December 2026 asked
+for the original tab instead.
