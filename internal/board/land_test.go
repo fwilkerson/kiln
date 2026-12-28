@@ -103,7 +103,8 @@ func TestAMonitorThatLeadsOutStopsNoOther(t *testing.T) {
 }
 
 // TestANameThatGuardsNothingIsTrouble checks that the developer sees which name in "ask" matches nothing. A name that
-// lies in another is no trouble. Work goes on landing.
+// lies in another is no trouble, nor is one in another spelling that a Mac's disk takes for the same. Work goes on
+// landing.
 func TestANameThatGuardsNothingIsTrouble(t *testing.T) {
 	t.Parallel()
 	s := build(t)
@@ -113,11 +114,13 @@ func TestANameThatGuardsNothingIsTrouble(t *testing.T) {
 	}
 
 	s.change("chore: ask", map[string]string{
-		".kiln/kiln.json": kilnJSON("biling/", "billing", "billing/tax.go", "taxes/", "taxes/tax.go")})
+		"caf\xc3\xa9/eu/tax.go": tax("5"),
+		".kiln/kiln.json": kilnJSON("biling/", "billing", "billing/tax.go", "taxes/", "taxes/tax.go", "Billing/TAX.go",
+			"cafe\xcc\x81/EU/tax.go")})
 	s.look()
 
 	const want = `biling/ in "ask" matches nothing on main`
-	if text := s.text(); !strings.Contains(text, want) || strings.Contains(text, "/tax.go") {
+	if text := s.text(); !strings.Contains(text, want) || strings.Count(text, "matches nothing") != 1 {
 		t.Errorf("the board does not show %q alone:\n%s", want, text)
 	}
 
@@ -1177,6 +1180,7 @@ func TestSensitiveWorkWaitsBehindASymlink(t *testing.T) {
 		"a file behind one":                {"taxes/tax.go", map[string]string{"taxes": "rates"}, "rates/tax.go", false},
 		"another file behind it":           {"taxes/tax.go", map[string]string{"taxes": "rates"}, "rates/cart.go", true},
 		"one in another case":              {"Taxes/", map[string]string{"taxes": "Rates"}, "rates/tax.go", false},
+		"one in another Unicode form":      {"a/", map[string]string{"a": "cafe\xcc\x81"}, "caf\xc3\xa9/tax.go", false},
 		"one in .claude":                   {"", map[string]string{".claude/skills/ours": "../../skills/ours"}, "skills/ours/SKILL.md", false},
 		"one in .kiln":                     {"", map[string]string{".kiln/monitors/todos.md": "../../todos.md"}, "todos.md", false},
 		"one behind another":               {"a/", map[string]string{"a": "b", "b": "rates"}, "rates/tax.go", false},

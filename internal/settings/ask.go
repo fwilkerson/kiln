@@ -11,6 +11,9 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/git"
 )
@@ -26,15 +29,12 @@ func (c Config) CheckAsk(ctx context.Context, main *git.Repo) error {
 			continue // the whole repository
 		}
 
-		dir, _ := path.Split(file)
-		dir = strings.TrimSuffix(dir, "/")
-
-		there, err := main.MainFiles(ctx, dir)
+		found, err := onMain(ctx, main, file)
 		if err != nil {
 			return err
 		}
 
-		if !slices.Contains(there, dir+"/"+path.Base(file)) {
+		if !found {
 			idle = append(idle, fmt.Errorf("%s in \"ask\" matches nothing on main", name))
 		}
 	}
@@ -70,7 +70,7 @@ func (c Config) Sensitive(ctx context.Context, repo *git.Repo, commit string) ([
 		all = append(all, folder)
 
 		for link := range at.links {
-			if Under(link, folder) && !slices.Contains(todo, link) {
+			if link := string(link); Under(link, folder) && !slices.Contains(todo, link) {
 				todo = append(todo, link)
 			}
 		}
@@ -79,11 +79,10 @@ func (c Config) Sensitive(ctx context.Context, repo *git.Repo, commit string) ([
 	return all, nil
 }
 
-// Under is whether a file is the one with that name, or lies in the folder with that name. A Mac's disk does not tell
-// .Claude from .claude, so neither does this.
+// Under is whether a file is the one with that name, or lies in the folder with that name, as [diskPath] compares them.
 func Under(file, name string) bool {
-	file, name = strings.ToLower(file), strings.ToLower(gitPath(name))
-	return name == "" || file == name || strings.HasPrefix(file, name+"/")
+	at, top := onDisk(file), onDisk(gitPath(name))
+	return top == "" || at == top || strings.HasPrefix(string(at), string(top)+"/")
 }
 
 // rulesDirs hold the gate and what sessions are told. So a change there waits for the developer in each project.
@@ -95,10 +94,14 @@ type checkout struct {
 	top     string
 	topInfo fs.FileInfo // to know the top by whatever path a symlink takes there
 
-	// Both have their paths in lower case, as [Under] has them.
-	holds map[string]bool   // each file, symlink and folder in the commit
-	links map[string]string // where each symlink leads that is in the commit, or that git does not track
+	holds map[diskPath]bool   // each file, symlink and folder in the commit
+	links map[diskPath]string // where each symlink leads that is in the commit, or that git does not track
 }
+
+// diskPath is a path in the one spelling that stands for all those which a Mac's disk takes for the same: in any case,
+// and with an accent as a character of its own or not. All that compares paths here compares these. Where a disk tells
+// some apart, more work waits for the developer than has to.
+type diskPath string
 
 // follow goes along a path in the repository as the system does. It returns the symlinks in the repository that it
 // passed, and the place on the disk where it ended, which is "" where symlinks lead in a circle.
@@ -145,8 +148,8 @@ func (c checkout) follow(name string) (passed []string, end string) {
 // readlink is where the symlink at a place leads, or "" where there is none.
 func (c checkout) readlink(place string) string {
 	file, inside := c.relative(place)
-	if key := strings.ToLower(file); inside && c.holds[key] {
-		return c.links[key] // the disk may have another commit there
+	if at := onDisk(file); inside && (c.holds[at] || c.links[at] != "") {
+		return c.links[at] // the disk may have another commit there, or know the link in one spelling alone
 	}
 
 	target, _ := os.Readlink(place) // which fails where no symlink is
@@ -169,7 +172,7 @@ func gitPath(name string) string { return path.Clean("/" + name)[1:] }
 // newCheckout reads what a checkout of the commit would hold, for its paths to be followed. It changes nothing on the
 // disk.
 func newCheckout(ctx context.Context, repo *git.Repo, commit string) (checkout, error) {
-	c := checkout{top: repo.Top, holds: map[string]bool{}, links: map[string]string{}}
+	c := checkout{top: repo.Top, holds: map[diskPath]bool{}, links: map[diskPath]string{}}
 
 	files, err := repo.Versions(ctx, commit)
 	if err != nil {
@@ -177,8 +180,8 @@ func newCheckout(ctx context.Context, repo *git.Repo, commit string) (checkout, 
 	}
 
 	for file := range files {
-		for at := strings.ToLower(file); at != "." && !c.holds[at]; at = path.Dir(at) {
-			c.holds[at] = true
+		for at := file; at != "." && !c.holds[onDisk(at)]; at = path.Dir(at) {
+			c.holds[onDisk(at)] = true
 		}
 	}
 
@@ -188,7 +191,7 @@ func newCheckout(ctx context.Context, repo *git.Repo, commit string) (checkout, 
 	}
 
 	for link, target := range links {
-		c.links[strings.ToLower(link)] = target
+		c.links[onDisk(link)] = target
 	}
 
 	untracked, err := repo.Untracked(ctx)
@@ -197,13 +200,45 @@ func newCheckout(ctx context.Context, repo *git.Repo, commit string) (checkout, 
 	}
 
 	for _, file := range untracked {
-		key := strings.ToLower(file)
-		if target, err := os.Readlink(filepath.Join(repo.Top, file)); err == nil && !c.holds[key] {
-			c.links[key] = target
+		at := onDisk(file)
+		if target, err := os.Readlink(filepath.Join(repo.Top, file)); err == nil && !c.holds[at] {
+			c.links[at] = target
 		}
 	}
 
 	c.topInfo, err = os.Stat(repo.Top)
 
 	return c, err
+}
+
+func onDisk(file string) diskPath {
+	// This is what Unicode calls a canonical caseless match. A letter in another case can have other accents, and the
+	// order of accents can depend on their case, so they are taken apart both before and after.
+	return diskPath(norm.NFD.String(cases.Fold().String(norm.NFD.String(file))))
+}
+
+// onMain is whether main holds a path, in any spelling. Main can hold a folder in several.
+func onMain(ctx context.Context, main *git.Repo, file string) (bool, error) {
+	at := []string{""}
+
+	for part := range strings.SplitSeq(file, "/") {
+		var next []string
+
+		for _, dir := range at {
+			there, err := main.MainFiles(ctx, dir)
+			if err != nil {
+				return false, err
+			}
+
+			for _, entry := range there {
+				if onDisk(path.Base(entry)) == onDisk(part) {
+					next = append(next, entry)
+				}
+			}
+		}
+
+		at = next
+	}
+
+	return len(at) > 0, nil
 }

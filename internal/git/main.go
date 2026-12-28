@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -105,7 +106,7 @@ func (r *Repo) MainFiles(ctx context.Context, dir string) ([]string, error) {
 	for len(tree) > 0 {
 		entry, rest, _ := bytes.Cut(tree, []byte{0})
 		_, name, _ := strings.Cut(string(entry), " ")
-		files = append(files, dir+"/"+name)
+		files = append(files, path.Join(dir, name))
 		tree = rest[min(len(id)/2, len(rest)):]
 	}
 
