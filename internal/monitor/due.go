@@ -14,12 +14,14 @@ type Job struct {
 	Item string
 	// Spec is whether it builds a spec that has the monitor's name, and so takes none of its sessions.
 	Spec bool
-	// Works is whether its session is at work. One that waits for the developer keeps its item, and holds up no other.
+	// Works is whether its session is at work. One that waits for the developer keeps its item, but leaves its place to
+	// another session where the monitor has Lines.
 	Works bool
 }
 
-// Due is whether a monitor may look at a time, after its last look. More work has it look early, once a session is free
-// for it.
+// Due is whether it is time for a monitor to look for work again: its Every has passed since the last look, and now is
+// within its hours. If the last look left work for later, it is due within them as soon as a session is free. A look
+// that is a day overdue may start outside the hours.
 func Due(m settings.Monitor, now time.Time, last book.Watch, jobs []Job) bool {
 	since := last.At.Add(m.Every)
 	if last.At.IsZero() {
@@ -55,7 +57,8 @@ func Pick(m settings.Monitor, items, skip []string, jobs []Job) (next []string, 
 	return next, more
 }
 
-// free is how many more sessions of a monitor may start.
+// free is how many more sessions of a monitor may start. Without Lines, it is none while the monitor has any job of its
+// own, even one that waits for the developer.
 func free(m settings.Monitor, jobs []Job) int {
 	left := m.Sessions
 
