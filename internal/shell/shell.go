@@ -8,7 +8,7 @@
 //   - kiln itself is killed. The command runs on until the next kiln calls [Clean] for the same checkout, as it does
 //     before it works there again.
 //
-// The session of processes that the command leads tells what it started, and so does a mark in the environment, for a
+// The session of processes that the command leads tells what it started, and so does a [Mark] in the environment, for a
 // program that began a session of its own. One is missed there only where it did that, the program that started it is
 // gone, and the mark cannot be read: it got a new environment, or came with macOS, which hides those.
 //
@@ -19,7 +19,6 @@ package shell
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -56,9 +55,9 @@ func Run(ctx context.Context, dir, command string, out, failed io.Writer, env ..
 		`exec /bin/bash --posix -o pipefail -c "$3"`
 
 	// A command that this one runs through another kiln has a mark of its own beside this one, since the names differ.
-	mark := "STARTED_BY_KILN_" + rand.Text()
+	mark := NewMark()
 
-	cmd := exec.CommandContext(ctx, "/bin/bash", "-c", noted, "bash", dir+noteSuffix, mark, command)
+	cmd := exec.CommandContext(ctx, "/bin/bash", "-c", noted, "bash", dir+noteSuffix, string(mark), command)
 
 	var left error // why something of it may still run after a cut-off. The next Clean then tries again
 
@@ -74,7 +73,7 @@ func Run(ctx context.Context, dir, command string, out, failed io.Writer, env ..
 		return name == "KILN" || strings.HasPrefix(name, "KILN_")
 	})
 
-	cmd.Env = append(append(cmd.Env, env...), mark+"=1")
+	cmd.Env = append(append(cmd.Env, env...), string(mark))
 	cmd.SysProcAttr = &unix.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error { left = endAll(cmd.Process.Pid, mark); return left }
 	// It prints into files. A pipe would break once kiln is killed, and could end the command, but not all it started.

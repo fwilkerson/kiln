@@ -18,6 +18,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/settings"
+	"github.com/fwilkerson/kiln/internal/shell"
 	"github.com/fwilkerson/kiln/plugin"
 )
 
@@ -374,6 +375,7 @@ func monitor(t *testing.T, text string) error {
 func out(env []string) string { return strings.TrimPrefix(env[len(env)-1], "OUT=") }
 
 // project makes a Go project, and the environment of a developer who has kiln, and stand-ins for Rex and Claude Code.
+// All that runs in that environment ends with the test.
 func project(t *testing.T, claude string) (top string, env []string) {
 	t.Helper()
 	top = repository(t)
@@ -391,7 +393,15 @@ func project(t *testing.T, claude string) (top string, env []string) {
 		t.Fatalf("go build: %v\n%s", err, text)
 	}
 
-	return top, append(cleanEnv(), "PATH="+bin+":"+os.Getenv("PATH"), "OUT="+scratch(t))
+	mark := shell.NewMark()
+	// This runs before the folders are deleted, since they were made first.
+	t.Cleanup(func() {
+		if err := mark.EndAll(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	return top, append(cleanEnv(), string(mark), "PATH="+bin+":"+os.Getenv("PATH"), "OUT="+t.TempDir())
 }
 
 func put(t *testing.T, file, text string, mode os.FileMode) {
@@ -422,7 +432,7 @@ func real(args []string) error {
 func repository(t *testing.T) (top string) {
 	t.Helper()
 
-	top = filepath.Join(scratch(t), "shop")
+	top = filepath.Join(t.TempDir(), "shop")
 	if err := os.Mkdir(top, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -431,20 +441,6 @@ func repository(t *testing.T) (top string) {
 		"git config user.email test@example.com; git config commit.gpgsign false")
 
 	return top
-}
-
-// scratch is a directory that may still be in use as the test ends, since kiln leaves a kiln tick running.
-func scratch(t *testing.T) string {
-	t.Helper()
-
-	dir, err := os.MkdirTemp("", "kiln-docs-")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-
-	return dir
 }
 
 func sh(t *testing.T, dir string, env []string, commands string) string {

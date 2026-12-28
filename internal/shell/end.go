@@ -2,6 +2,7 @@ package shell
 
 import (
 	"bytes"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -15,6 +16,17 @@ import (
 
 	"golang.org/x/sys/unix"
 )
+
+// Mark is a variable for the environment of a program, as "NAME=value". What that program starts inherits it. So the
+// mark finds all of that, also where the program that started it is gone.
+type Mark string
+
+// NewMark makes a mark that nothing has yet.
+func NewMark() Mark { return Mark("STARTED_BY_KILN_" + rand.Text() + "=1") }
+
+// EndAll ends each program that has the mark, and each that one of these started. It returns once none of them runs.
+// The tests of kiln's own program end with it what they started.
+func (m Mark) EndAll() error { return endAll(0, m) }
 
 // noteSuffix, after the path of a folder, names the file that notes which command [Run] has there: its process, when
 // that began, and its mark. Run deletes the file once the command ended, so one that is left is of a kiln that was
@@ -36,7 +48,7 @@ func (p process) is(was process) bool {
 // endAll ends all that a command started, and returns once nothing of it runs. That is each program in the session that
 // root leads, unless root is 0, each that has the mark, and each that one of these started. It asks them first, since a
 // git that is killed leaves its locks behind, in the developer's repository too, and kills what is left after a second.
-func endAll(root int, mark string) error {
+func endAll(root int, mark Mark) error {
 	found := map[int]process{}
 
 	for _, by := range []struct {
@@ -101,7 +113,7 @@ func endLeftovers(dir string) error {
 	root, _ := strconv.Atoi(words[0])
 
 	began, err := time.Parse(time.ANSIC, strings.Join(words[1:6], " "))
-	if mark := words[6]; root <= 1 || err != nil || mark == "" {
+	if mark := Mark(words[6]); root <= 1 || err != nil || mark == "" {
 		return os.Remove(dir + noteSuffix) // the kiln was killed before the command began
 	}
 
@@ -115,7 +127,7 @@ func endLeftovers(dir string) error {
 		root = 0
 	}
 
-	if err := endAll(root, words[6]); err != nil {
+	if err := endAll(root, Mark(words[6])); err != nil {
 		return fmt.Errorf("an earlier run in %s: %w", dir, err)
 	}
 
@@ -125,7 +137,7 @@ func endLeftovers(dir string) error {
 // pauseAll suspends all that [endAll] is to end, with SIGSTOP, so that none of it starts another program before it gets
 // its signal. It returns what it suspended, and adds that to found, which holds what earlier calls suspended. A program
 // whose parent is in found is suspended too, even if that parent is gone.
-func pauseAll(root int, mark string, found map[int]process) (paused map[int]process, err error) {
+func pauseAll(root int, mark Mark, found map[int]process) (paused map[int]process, err error) {
 	paused = map[int]process{}
 
 	for more := true; more; {

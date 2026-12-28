@@ -5,8 +5,12 @@ import (
 	"encoding/json"
 	"io"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/fwilkerson/kiln/internal/book"
 )
@@ -52,6 +56,36 @@ func TestHelpIsNeverAName(t *testing.T) {
 			if err := run(t.Context(), nowhere, args, &out); err != nil || !strings.HasPrefix(out.String(), usage) {
 				t.Errorf("kiln %s says %q (%v), want the usage", strings.Join(args, " "), out.String(), err)
 			}
+		}
+	}
+}
+
+// TestNothingOutlivesAProject checks that a kiln which a test left running ends with that test, though what started it is
+// gone.
+func TestNothingOutlivesAProject(t *testing.T) {
+	t.Parallel()
+
+	var left int
+
+	t.Run("project", func(t *testing.T) {
+		top, env := project(t, "")
+
+		// Once it has opened the repository, which makes the folder, it waits a minute before it closes tabs.
+		said := sh(t, top, env, `kiln tick "" >"$OUT/tick" 2>&1 & echo $!
+until [ -d .git/kiln ]; do sleep 0.05; done`)
+
+		var err error
+		if left, err = strconv.Atoi(strings.TrimSpace(said)); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	// One that ended has its number until the system has taken note.
+	for end := time.Now().Add(2 * time.Second); left != 0 && unix.Kill(left, 0) == nil; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			_ = unix.Kill(left, unix.SIGKILL)
+
+			t.Fatal("the kiln still runs")
 		}
 	}
 }
