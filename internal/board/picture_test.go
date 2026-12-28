@@ -95,7 +95,7 @@ func sample(t *testing.T) model {
 
 	m := newModel(t.Context(), nil)
 	m.w, m.h = 100, 40
-	next, _ := m.took(looked{now: now})
+	next, _ := m.showLook(looked{now: now})
 	m = next.(model)
 	m.shown.of, m.shown.screen = m.rows[0], true
 	m.shown.text = m.you.Render(" ☐ Refunds ") + "\n\n" +

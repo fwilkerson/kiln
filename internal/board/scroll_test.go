@@ -68,7 +68,7 @@ func TestAStalledReadEnds(t *testing.T) {
 		m := withText(t, 100, 1)
 		m.repo = stalled{}
 
-		m, read := m.detail()
+		m, read := m.readSelected()
 		answer := make(chan tea.Msg, 1)
 		go func() { answer <- read() }()
 
@@ -164,7 +164,7 @@ func withText(t *testing.T, w, lines int) model {
 
 	m := newModel(t.Context(), nil)
 	m.w, m.h = w, 50
-	next, _ := m.took(looked{now: now})
+	next, _ := m.showLook(looked{now: now})
 	m = next.(model)
 	next, _ = m.Update(detailed{of: m.rows[0], text: strings.Join(slices.Repeat([]string{"- a `line`"}, lines), "\n")})
 

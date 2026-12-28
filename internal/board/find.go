@@ -34,7 +34,7 @@ func (f find) has() func(names []string) bool {
 
 // line says what the list is cut down to, or "" where it is not. It takes at most w columns.
 func (f find) line(t theme, w int) string {
-	words := t.you.Render(ends(f.wants(), w/2))
+	words := t.you.Render(cutMiddle(f.wants(), w/2))
 	if f.typing {
 		words = f.input.View()
 	}
@@ -53,20 +53,21 @@ func (f find) line(t theme, w int) string {
 // wants is what the person looks for, or "".
 func (f find) wants() string { return strings.TrimSpace(f.input.Value()) }
 
-// all has the list hold everything again.
-func (m model) all() (tea.Model, tea.Cmd) {
+// clearFind has the list hold everything again.
+func (m model) clearFind() (tea.Model, tea.Cmd) {
 	m.find.input.Reset()
 	m.find.typing = false
 
 	return m.sift()
 }
 
-// listed is the rows that the list holds now. Three stay whatever the person looks for: what waits on them, the row
-// that they write to, and the one that is selected. The last may have waited until they answered it.
+// listed fills m.rows with what the list holds now, and counts what the search found. Three stay whatever the person
+// looks for: what waits on them, the row that they write to, and the one that is selected. The last may have waited
+// until they answered it.
 func (m model) listed() model {
 	m.rows, m.find.hits, m.find.older = nil, 0, 0
 	has := m.find.has()
-	for _, r := range m.kept() {
+	for _, r := range m.currentRows() {
 		found := has(r.names())
 		if found {
 			m.find.hits++
@@ -95,7 +96,7 @@ func (m model) listed() model {
 
 // search has the person type what they look for. It goes on from what they looked for before.
 func (m model) search() (tea.Model, tea.Cmd) {
-	m = m.closed()
+	m = m.closeHelp()
 	m.sure, m.line, m.find.typing = nil, "", true
 	if m.sheet != reportSheet {
 		m = m.turn(reportSheet) // which leaves room for the list
@@ -132,7 +133,7 @@ func (m model) sift() (model, tea.Cmd) {
 func (m model) typeFind(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc":
-		return m.all()
+		return m.clearFind()
 	case "enter":
 		m.find.typing = false
 		return m, nil
@@ -141,14 +142,14 @@ func (m model) typeFind(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "up":
 		return m.move(-1)
 	case "pgdown", "pgup":
-		return m.leaf(msg.String()), nil
+		return m.scrollPage(msg.String()), nil
 	}
 
-	return m.typed(msg)
+	return m.updateFind(msg)
 }
 
-// typed has the input take a message, such as a key or what the person pastes.
-func (m model) typed(msg tea.Msg) (tea.Model, tea.Cmd) {
+// updateFind has the input take a message, such as a key or what the person pastes.
+func (m model) updateFind(msg tea.Msg) (tea.Model, tea.Cmd) {
 	was := m.find.wants()
 
 	var cmd, read tea.Cmd

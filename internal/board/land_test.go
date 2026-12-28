@@ -1709,7 +1709,7 @@ func (s *shop) later() {
 // look has the board look at the project, and read what is selected.
 func (s *shop) look() {
 	s.looking, s.clearing = false, false // those that began before are not run here
-	m, clear := s.model.clear()
+	m, clear := s.model.clearEnded()
 	next, _ := m.Update(clear())
 	m, look := next.(model).look()
 	next, _ = m.Update(look())
@@ -1741,7 +1741,7 @@ func (s *shop) press(key string) {
 		s.model = next.(model)
 	}
 
-	if !s.stands() {
+	if !s.upToDate() {
 		s.read()
 	}
 }
@@ -1767,7 +1767,7 @@ func (s *shop) put(dir string, files map[string]string) {
 
 func (s *shop) read() {
 	s.reading = false // one that began before is not run here
-	m, read := s.detail()
+	m, read := s.readSelected()
 	if s.model = m; read != nil {
 		next, _ := s.Update(read())
 		s.model = next.(model)

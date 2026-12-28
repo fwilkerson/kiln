@@ -103,7 +103,7 @@ func TestMarkdownKeepsTheWords(t *testing.T) {
 func TestPickCoversTheRow(t *testing.T) {
 	m := newTheme(true)
 	start, _, _ := strings.Cut(m.picked.Render(" "), " ")
-	if got := m.pick(m.good.Render("a") + " b"); !strings.Contains(got, start+" b") {
+	if got := m.highlight(m.good.Render("a") + " b"); !strings.Contains(got, start+" b") {
 		t.Errorf("pick = %q, want the background %q before the last word too", got, start)
 	}
 }

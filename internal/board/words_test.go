@@ -61,11 +61,11 @@ func TestAfterMOrSlashNoLetterIsAKey(t *testing.T) {
 			d.repo = heard{calls: d.calls, screen: claudetest.SubmitStep}
 		},
 		"a monitor": func(d *desk) {
-			next, _ := d.took(looked{now: kiln.Now{Monitors: []kiln.MonitorNow{{Name: "bugs"}}}})
+			next, _ := d.showLook(looked{now: kiln.Now{Monitors: []kiln.MonitorNow{{Name: "bugs"}}}})
 			d.model = next.(model)
 		},
 		"a question of the board": func(d *desk) {
-			next, _ := d.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{{ID: "a", State: job.Ready}}}})
+			next, _ := d.showLook(looked{now: kiln.Now{Jobs: []kiln.JobNow{{ID: "a", State: job.Ready}}}})
 			d.model = next.(model)
 			d.read()
 			d.left = nil // as if the developer had chosen the job
@@ -166,7 +166,7 @@ func TestNoRowForAClosedTab(t *testing.T) {
 		d.press(key)
 	}
 
-	next, _ := d.took(looked{now: kiln.Now{}})
+	next, _ := d.showLook(looked{now: kiln.Now{}})
 	if rows := next.(model).rows; len(rows) > 0 {
 		t.Errorf("the board still holds %d rows", len(rows))
 	}
@@ -213,14 +213,14 @@ func TestTheNextRowGetsNoKeyAfterWords(t *testing.T) {
 				now.Open = []string{"alpha"}
 			}
 
-			next, _ := d.took(looked{now: now})
+			next, _ := d.showLook(looked{now: now})
 			d.model = next.(model)
 			d.read()
 			d.press("m")
 			d.press("esc")
 
 			for range 2 {
-				next, _ = d.took(looked{now: now})
+				next, _ = d.showLook(looked{now: now})
 				d.model = next.(model)
 				d.read()
 			}
@@ -376,7 +376,7 @@ func TestWordsAreForOneJob(t *testing.T) {
 	d := newDesk(t)
 	look := func(started time.Time) {
 		j := job.Facts{ID: "bugs", State: job.Working, Started: started}
-		next, _ := d.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{{Facts: j}}}})
+		next, _ := d.showLook(looked{now: kiln.Now{Jobs: []kiln.JobNow{{Facts: j}}}})
 		d.model = next.(model)
 	}
 
@@ -456,7 +456,7 @@ func TestWordsGoByWhatTheirWriterSaw(t *testing.T) {
 			}
 
 			for len(d.sending) > 0 {
-				m, _ := d.Update(d.first("tab alpha")())
+				m, _ := d.Update(d.sendNext("tab alpha")())
 				d.model = m.(model)
 			}
 

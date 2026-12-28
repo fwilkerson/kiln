@@ -81,39 +81,21 @@ func (m model) View() tea.View {
 	return v
 }
 
-// below is the line below the head: what the list is cut down to, and what is wrong.
+// below is the line below the head: what the list is cut down to, and what is wrong, such as a look that failed, for as
+// long as that lasts.
 func (m model) below() string {
-	wrong := m.wrong()
+	wrong := m.unseen()
+	if wrong == "" && m.now.Wrong != nil {
+		wrong = m.now.Wrong.Error()
+	}
+
 	if wrong == "" {
 		return m.find.line(m.theme, m.w)
 	}
 
 	line := m.find.line(m.theme, m.w/2)
 
-	return line + ansi.Truncate(wrong, m.w-ansi.StringWidth(line), "…")
-}
-
-// beside puts the list before the details: to their left, or above them.
-func (m model) beside(details []string, rule string) []string {
-	w, h := m.listSize()
-	body := make([]string, h)
-	for i := range body {
-		body[i] = strings.Repeat(" ", w)
-	}
-
-	for i, l := range m.list(h) {
-		body[i] = m.listLine(l, w)
-	}
-
-	if m.w < wide {
-		return append(append(body, rule), details...)[:m.bodyRows()]
-	}
-
-	for i, l := range details {
-		body[i] += m.frame.Render("│") + l
-	}
-
-	return body
+	return line + ansi.Truncate(m.trouble(wrong), m.w-ansi.StringWidth(line), "…")
 }
 
 // bodyRows is the room between the head and the foot. The words that the person writes may take all of it.
@@ -128,7 +110,7 @@ func (m model) bodyRows() int {
 
 func (m model) columns(w int, mark, name, says, when string) string {
 	nameW := min(28, w/3)
-	return mark + " " + fit(ends(name, nameW), nameW) + " " + fit(says, w-nameW-3-6) + fmt.Sprintf("%6s", when)
+	return mark + " " + fit(cutMiddle(name, nameW), nameW) + " " + fit(says, w-nameW-3-6) + fmt.Sprintf("%6s", when)
 }
 
 func (m model) detailSize() (w, h int) {
@@ -178,7 +160,7 @@ func (m model) draw() string {
 	rule := m.frame.Render(strings.Repeat("─", m.w))
 	body := m.details()
 	if m.sheet == reportSheet {
-		body = m.beside(body, rule)
+		body = m.withList(body, rule)
 	}
 
 	if m.to != nil { // the foot holds the words
@@ -197,7 +179,7 @@ func (m model) foot() string {
 	case m.to != nil:
 		return ansi.Truncate(" to "+flat(m.to.name()), m.w-2, "…") + " ›\n" + m.input.View()
 	case m.sure != nil:
-		return m.theme.bad.Render(ends(" "+m.sure.text, m.w))
+		return m.theme.bad.Render(cutMiddle(" "+m.sure.text, m.w))
 	case m.line != "" && m.bad:
 		return m.trouble(m.line)
 	case m.line != "":
@@ -226,7 +208,7 @@ func (m model) head() string {
 
 	var right []string
 
-	if took := gates(m.now.Log, strip); len(took) > 0 {
+	if took := gateSeconds(m.now.Log, strip); len(took) > 0 {
 		last := time.Duration(took[len(took)-1] * float64(time.Second)).Round(100 * time.Millisecond)
 		right = append(right, m.dim.Render("gate "+last.String()+" ")+m.agent.Render(chart(took)))
 	}
@@ -338,7 +320,7 @@ func (m model) listLine(l line, w int) string {
 	case l.row != nil:
 		text := fit("  "+m.row(*l.row, w-3), w)
 		if l.row.key == m.key {
-			return m.pick(m.you.Render("▌") + text[1:])
+			return m.highlight(m.you.Render("▌") + text[1:])
 		}
 
 		return text
@@ -356,19 +338,11 @@ func (m model) listLine(l line, w int) string {
 func (m model) listSize() (w, h int) {
 	h = m.bodyRows()
 	if m.w >= wide {
-		return m.listWidth(), h
+		return m.w * 2 / 5, h
 	}
 
 	// Below a short list, the details take what is left.
 	return m.w, min(len(m.listAll())+1, h/2)
-}
-
-func (m model) listWidth() int {
-	if m.w >= wide {
-		return m.w * 2 / 5
-	}
-
-	return m.w
 }
 
 func (m model) mark(j *kiln.JobNow) string {
@@ -387,7 +361,7 @@ func (m model) mark(j *kiln.JobNow) string {
 func (m model) monitor(w int, r *kiln.MonitorNow) string {
 	var squares strings.Builder
 
-	ends := looks(m.now.Log, r.Name, strip)
+	ends := lookResults(m.now.Log, r.Name, strip)
 	squares.WriteString(m.frame.Render(strings.Repeat("·", strip-len(ends))))
 
 	for _, end := range ends {
@@ -457,7 +431,7 @@ func (m model) row(r row, w int) string {
 	case r.monitor != nil:
 		return m.monitor(w, r.monitor)
 	case r.file != "":
-		return m.columns(w, m.found.Render("○"), r.file, m.dim.Render(flat(uncounted(r.file))), "")
+		return m.columns(w, m.found.Render("○"), r.file, m.dim.Render(flat(howToCount(r.file))), "")
 	case r.spec != "":
 		return m.columns(w, m.you.Render("+"), r.spec, m.dim.Render("⏎ builds it"), "")
 	}
@@ -508,15 +482,27 @@ func (m model) trouble(what string) string {
 	return m.theme.bad.Render(ansi.Truncate(" "+flat(what), m.w, "…"))
 }
 
-// wrong is the line below the head. It says what is wrong, such as a look that failed, for as long as that lasts.
-func (m model) wrong() string {
-	if why := m.unseen(); why != "" {
-		return m.trouble(why)
-	} else if m.now.Wrong != nil {
-		return m.trouble(m.now.Wrong.Error())
+// withList puts the list before the details: to their left, or above them.
+func (m model) withList(details []string, rule string) []string {
+	w, h := m.listSize()
+	body := make([]string, h)
+	for i := range body {
+		body[i] = strings.Repeat(" ", w)
 	}
 
-	return ""
+	for i, l := range m.list(h) {
+		body[i] = m.listLine(l, w)
+	}
+
+	if m.w < wide {
+		return append(append(body, rule), details...)[:m.bodyRows()]
+	}
+
+	for i, l := range details {
+		body[i] += m.frame.Render("│") + l
+	}
+
+	return body
 }
 
 // chart draws numbers as bars, the largest at full height.
@@ -531,8 +517,9 @@ func chart(numbers []float64) string {
 	return text.String()
 }
 
-// ends cuts text to w columns in its middle. Names may differ only at their end, and a question ends with its keys.
-func ends(text string, w int) string {
+// cutMiddle cuts text to w columns in its middle. Names may differ only at their end, and a question ends with its
+// keys.
+func cutMiddle(text string, w int) string {
 	text = flat(text)
 	over := ansi.StringWidth(text) - w
 	if over <= 0 {

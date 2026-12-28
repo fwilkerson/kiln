@@ -53,7 +53,7 @@ func (m model) enter() (tea.Model, tea.Cmd) {
 	case r.event != nil:
 		m.line, m.bad = "the tab of "+r.event.Job+" is closed. space scrolls through what it did", true
 	case r.file != "":
-		m.line, m.bad = r.file+": "+uncounted(r.file), true
+		m.line, m.bad = r.file+": "+howToCount(r.file), true
 	case r.spec != "":
 		return m.act("started a session on "+r.spec, func() error {
 			_, err := m.repo.Build(m.ctx, r.spec)
@@ -159,7 +159,7 @@ func (m model) hints(r row) [][2]string {
 }
 
 // lastStep is whether the selected row's session shows the last step of a question.
-func (m model) lastStep(r row) bool { return m.submits && m.stands() && r.asks() == rex.Question }
+func (m model) lastStep(r row) bool { return m.submits && m.upToDate() && r.asks() == rex.Question }
 
 // leads returns the job whose tab a row leads to, or nil. For a monitor, that is its first job at work, or
 // else its first that waits.
@@ -184,36 +184,6 @@ func (m model) leads(r row) *kiln.JobNow {
 	return found
 }
 
-// leaf scrolls the text by as much as is on the screen.
-func (m model) leaf(key string) model {
-	_, _, room := m.scrolled()
-
-	by := max(1, room)
-	if key == "pgup" || key == "b" {
-		by = -by
-	}
-
-	return m.scroll(by)
-}
-
-// paging takes a key that moves a text which has all the room, or leaves it. ok is false for any other key.
-func (m model) paging(key string) (next model, ok bool) {
-	switch key {
-	case "esc":
-		return m.turn(reportSheet), true
-	case "down", "j":
-		return m.scroll(1), true
-	case "up", "k":
-		return m.scroll(-1), true
-	case "g", "home":
-		return m.scroll(-m.from), true
-	case "G", "end":
-		return m.scroll(len(m.lines(m.w))), true
-	}
-
-	return m, false
-}
-
 // press takes a key. One that was meant for a row which just left goes to no other row, and does nothing.
 func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
@@ -226,7 +196,7 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case key == "ctrl+c":
 		return m, tea.Quit
 	case m.to != nil:
-		return m.type_(msg)
+		return m.typeMessage(msg)
 	case m.find.typing:
 		return m.typeFind(msg)
 	case key == "/": // what follows is words, whatever the board shows
@@ -259,15 +229,15 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	switch key {
 	case "pgdown", "space", "pgup", "b":
-		return m.leaf(key), nil
+		return m.scrollPage(key), nil
 	}
 
 	if m.help {
-		return m.closed(), nil
+		return m.closeHelp(), nil
 	}
 
 	if m.sheet != reportSheet {
-		if next, ok := m.paging(key); ok {
+		if next, ok := m.pressSheet(key); ok {
 			return next.refresh()
 		}
 	}
@@ -275,7 +245,7 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch key {
 	case "esc":
 		if m.find.wants() != "" {
-			return m.all()
+			return m.clearFind()
 		}
 
 		return m, tea.Quit
@@ -370,7 +340,7 @@ func (m model) pressMonitor(key string, w *kiln.MonitorNow) (tea.Model, tea.Cmd)
 
 // pressSession takes a key that answers a session, be it a job's or not.
 func (m model) pressSession(key string, r row) (tea.Model, tea.Cmd) {
-	answer := r.answers(key)
+	answer := r.answerKey(key)
 	if answer == "" {
 		return m, nil
 	}
@@ -387,6 +357,24 @@ func (m model) pressSession(key string, r row) (tea.Model, tea.Cmd) {
 	return m.send(sending{to: r, do: func() did {
 		return did{err: m.repo.Press(m.ctx, id, answer, seen.of.live(), seen.text)}
 	}})
+}
+
+// pressSheet takes a key that scrolls the diff or the spec, or closes it. ok is false for any other key.
+func (m model) pressSheet(key string) (next model, ok bool) {
+	switch key {
+	case "esc":
+		return m.turn(reportSheet), true
+	case "down", "j":
+		return m.scroll(1), true
+	case "up", "k":
+		return m.scroll(-1), true
+	case "g", "home":
+		return m.scroll(-m.from), true
+	case "G", "end":
+		return m.scroll(len(m.lines(m.w))), true
+	}
+
+	return m, false
 }
 
 // refused says at the foot why nothing was done.
@@ -417,8 +405,21 @@ func (m model) refuses() string {
 	return why
 }
 
-// type_ edits the message that the person writes. Words stay on the line until they can be sent, or esc keeps them.
-func (m model) type_(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+// scrollPage scrolls the text by as much as is on the screen.
+func (m model) scrollPage(key string) model {
+	_, _, room := m.scrolled()
+
+	by := max(1, room)
+	if key == "pgup" || key == "b" {
+		by = -by
+	}
+
+	return m.scroll(by)
+}
+
+// typeMessage edits the message that the person writes. Words stay on the line until they can be sent, or esc keeps
+// them.
+func (m model) typeMessage(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	to, words := *m.to, m.input.Value()
 	enter := msg.String() == "enter"
 	switch {
@@ -457,7 +458,7 @@ func (m model) type_(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 // write has the person write words to the session of a row. It starts from those that were not sent there.
 func (m model) write(r row) (tea.Model, tea.Cmd) {
-	m = m.closed()
+	m = m.closeHelp()
 	m.to, m.sure, m.line = &r, nil, ""
 	m.input.SetValue(m.drafts[r.key].words)
 	m.drafts = maps.Clone(m.drafts)
@@ -465,7 +466,7 @@ func (m model) write(r row) (tea.Model, tea.Cmd) {
 	m = m.listed()
 
 	focus := m.input.Focus()
-	m = m.roomy()
+	m = m.sizeInput()
 	if m.key != r.key && slices.ContainsFunc(m.rows, func(is row) bool { return is.key == r.key }) {
 		m.selection = selection{key: r.key} // it is back, so no other row takes its place
 	}

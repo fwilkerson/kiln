@@ -73,7 +73,7 @@ func TestASessionFillsItsPart(t *testing.T) {
 	d := newDesk(t)
 	d.repo = ruled{}
 
-	next, _ := d.took(looked{now: kiln.Now{Tabs: []kiln.TabNow{asks("alpha", "approve Bash")}}})
+	next, _ := d.showLook(looked{now: kiln.Now{Tabs: []kiln.TabNow{asks("alpha", "approve Bash")}}})
 	d.model = next.(model)
 	for _, w := range []int{138, 200, 100} {
 		next, _ := d.Update(tea.WindowSizeMsg{Width: w, Height: 39})
@@ -125,7 +125,7 @@ func TestAllThatASessionShowsCanBeRead(t *testing.T) {
 				d := newDesk(t)
 				d.repo = heard{calls: d.calls, screen: screen}
 				d.w, d.h = size.Width, size.Height
-				next, _ := d.took(looked{now: c.now})
+				next, _ := d.showLook(looked{now: c.now})
 				d.model = next.(model)
 				d.read()
 

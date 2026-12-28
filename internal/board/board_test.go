@@ -47,7 +47,7 @@ func TestHelpReadsToItsEnd(t *testing.T) {
 	}
 
 	space, help := tea.Key{Code: tea.KeySpace, Text: " "}, tea.Key{Code: '?', Text: "?"}
-	next, _ := m.took(looked{now: kiln.Now{Specs: []string{"long"}}})
+	next, _ := m.showLook(looked{now: kiln.Now{Specs: []string{"long"}}})
 	m = next.(model)
 	m.shown = detailed{of: m.rows[0], text: strings.Repeat("- a line\n", 60)}
 	behind := press(space)
@@ -98,7 +98,7 @@ func TestLongNamesDiffer(t *testing.T) {
 		jobs = append(jobs, kiln.JobNow{ID: id, State: job.Ready})
 	}
 
-	next, _ := m.took(looked{now: kiln.Now{Jobs: jobs}})
+	next, _ := m.showLook(looked{now: kiln.Now{Jobs: jobs}})
 
 	text := ansi.Strip(next.(model).draw())
 	for _, want := range []string{"deps-go-githu…racelet-x-ansi ", "deps-go-githu…racelet-x-term "} {
@@ -112,7 +112,7 @@ func TestLongNamesDiffer(t *testing.T) {
 func TestLongTextScrolls(t *testing.T) {
 	m := newModel(t.Context(), nil)
 	m.w, m.h = 80, 24
-	next, _ := m.took(looked{now: kiln.Now{Specs: []string{"long"}}})
+	next, _ := m.showLook(looked{now: kiln.Now{Specs: []string{"long"}}})
 
 	m = next.(model)
 	m.shown = detailed{of: m.rows[0], text: strings.Repeat("- a line\n", 60) + "- the end\n"}
@@ -136,7 +136,7 @@ func TestQuestionFits(t *testing.T) {
 	m := newModel(t.Context(), nil)
 	m.w, m.h = 80, 24
 	one := job.Facts{ID: "deps-go-github-com-charmbracelet-x-ansi", State: job.Ready}
-	next, _ := m.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{{Facts: one}}}})
+	next, _ := m.showLook(looked{now: kiln.Now{Jobs: []kiln.JobNow{{Facts: one}}}})
 	m = next.(model)
 	m.shown = detailed{of: m.rows[0]}
 
@@ -151,7 +151,7 @@ func TestQuestionFits(t *testing.T) {
 func TestQuestionStaysUntilAnswered(t *testing.T) {
 	m := newModel(t.Context(), nil)
 	m.w, m.h = 100, 40
-	next, _ := m.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{{ID: "one", State: job.Ready},
+	next, _ := m.showLook(looked{now: kiln.Now{Jobs: []kiln.JobNow{{ID: "one", State: job.Ready},
 		{ID: "two", State: job.Ready}}}})
 	m = next.(model)
 	m.shown = detailed{of: m.rows[0]}
@@ -191,7 +191,7 @@ func TestSelectionStays(t *testing.T) {
 
 	m := newModel(t.Context(), nil)
 	look := func(now kiln.Now) {
-		next, _ := m.took(looked{now: now})
+		next, _ := m.showLook(looked{now: now})
 		m = next.(model)
 	}
 

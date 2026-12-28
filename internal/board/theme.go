@@ -144,6 +144,16 @@ func (s shallow) Open(parent ast.Node, block text.Reader, pc parser.Context) (as
 	return opened, state
 }
 
+// highlight puts the selected row's background behind text that has colors of its own. Each of them ends with a reset,
+// which ends the background too.
+func (t theme) highlight(text string) string {
+	const reset = "\x1b[m"
+
+	start, _, _ := strings.Cut(t.picked.Render(" "), " ")
+
+	return start + strings.ReplaceAll(text, reset, reset+start) + reset
+}
+
 // line draws the first line of a Markdown text, for a place that has room for one line. It ends with a sign where more
 // follows, and leaves out the marks of headings, code and bold words.
 func (t theme) line(markdown string, plain lipgloss.Style) string {
@@ -202,16 +212,6 @@ func (t theme) page(text string, screen bool, w int) []string {
 	}
 
 	return t.last.lines
-}
-
-// pick puts the selected row's background behind text that has colors of its own. Each of them ends with a reset, which
-// ends the background too.
-func (t theme) pick(text string) string {
-	const reset = "\x1b[m"
-
-	start, _, _ := strings.Cut(t.picked.Render(" "), " ")
-
-	return start + strings.ReplaceAll(text, reset, reset+start) + reset
 }
 
 func newTheme(dark bool) theme {

@@ -57,11 +57,11 @@ func TestKeysReachASession(t *testing.T) {
 			m := newModel(t.Context(), heard{calls: &calls})
 			m.w, m.h = 100, 40
 
-			next, _ := m.took(looked{now: c.now})
+			next, _ := m.showLook(looked{now: c.now})
 			m = next.(model)
 			for _, k := range c.keys {
 				m.reading = false // one that began before is not run here
-				_, read := m.detail()
+				_, read := m.readSelected()
 				next, _ = m.Update(read()) // a key answers what the text shows
 				m = next.(model)
 				m.asked = time.Time{} // as if it had been there for a while
@@ -90,7 +90,7 @@ func TestKeysReachASession(t *testing.T) {
 func TestSessionsStandWithTheJobs(t *testing.T) {
 	m := newModel(t.Context(), nil)
 	m.w, m.h = 100, 40
-	next, _ := m.took(looked{now: kiln.Now{
+	next, _ := m.showLook(looked{now: kiln.Now{
 		Jobs: []kiln.JobNow{{ID: "job-asks", State: job.Asks}, {ID: "job-works",
 			State: job.Working, Open: true}},
 		Tabs: []kiln.TabNow{{Block: "block:1", Name: "tab-asks", Live: rex.Status{State: rex.Blocked}},
@@ -121,7 +121,7 @@ func TestTheSubmitStepTakesNoWords(t *testing.T) {
 
 	m := newModel(t.Context(), heard{calls: &calls, screen: claudetest.SubmitStep})
 	m.w, m.h = 80, 40
-	next, _ := m.took(looked{now: kiln.Now{Tabs: []kiln.TabNow{{Block: "block:1",
+	next, _ := m.showLook(looked{now: kiln.Now{Tabs: []kiln.TabNow{{Block: "block:1",
 		Live: rex.Status{State: rex.Blocked, Kind: rex.Question}}}}})
 	next, _ = next.Update(detailed{of: next.(model).rows[0],
 		text: claudetest.SubmitStep + "\n\n" + claudetest.Name("bugs-gone")})
@@ -144,7 +144,7 @@ func TestTheSubmitStepTakesNoWords(t *testing.T) {
 	next, _ = next.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	m = next.(model)
 	m.reading = false
-	m, read := m.detail()
+	m, read := m.readSelected()
 	old := read()
 	next, do := m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
 	next, _ = next.Update(do())
@@ -168,7 +168,7 @@ func TestWordsBehindAFailedKey(t *testing.T) {
 	var calls []string
 
 	m := newModel(t.Context(), heard{calls: &calls, fails: errors.New("no longer asked")})
-	next, _ := m.took(looked{now: kiln.Now{Tabs: []kiln.TabNow{{Block: "block:1",
+	next, _ := m.showLook(looked{now: kiln.Now{Tabs: []kiln.TabNow{{Block: "block:1",
 		Live: rex.Status{State: rex.Blocked, Kind: rex.Question}}}}})
 	next, _ = next.Update(detailed{of: next.(model).rows[0]})
 	m = next.(model)
@@ -218,14 +218,14 @@ func TestWordsFollowTheKeyBeforeThem(t *testing.T) {
 			}
 		}
 
-		next, _ := d.Update(d.first(d.sending[0].to.key)())
+		next, _ := d.Update(d.sendNext(d.sending[0].to.key)())
 		d.model = next.(model)
 		if c.fails != nil && !strings.Contains(d.line, "your words were not sent") {
 			t.Errorf("the foot reads %q, want that the words were not sent", d.line)
 		}
 
 		for len(d.sending) > 0 {
-			next, _ := d.Update(d.first(d.sending[0].to.key)())
+			next, _ := d.Update(d.sendNext(d.sending[0].to.key)())
 			d.model = next.(model)
 		}
 

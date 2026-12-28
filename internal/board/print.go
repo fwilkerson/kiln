@@ -96,7 +96,7 @@ func Print(out io.Writer, now kiln.Now) {
 	}
 
 	for _, file := range now.Lacking {
-		line("file %s: %s", file, uncounted(file))
+		line("file %s: %s", file, howToCount(file))
 	}
 
 	if now.Wrong != nil {

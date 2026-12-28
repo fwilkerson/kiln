@@ -135,14 +135,14 @@ type model struct {
 	ends []book.Event
 	find find
 	selection
-	// shown is what is selected, in full, as the last read found it, and asked is when what it asks came up. See stands
-	// and asks.
+	// shown is what is selected, in full, as the last read found it, and asked is when what it asks came up. See
+	// upToDate.
 	shown detailed
 	asked time.Time
 	// reading is whether a read of a row is under way. The next one waits for it, so that a gesture over the list does
 	// not start one for each row that it passes.
 	reading bool
-	submits bool // whether that text is a question's last step, which takes no words
+	submits bool // whether the text in shown is a question's last step, which takes no words
 	w, h    int
 	theme
 
@@ -209,23 +209,28 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
-		m = m.roomy()
+		m = m.sizeInput()
 	case tea.BackgroundColorMsg:
 		m.theme = newTheme(msg.IsDark())
 	case again:
 		var read tea.Cmd
-		if !m.settled() {
-			m, read = m.detail()
+
+		// What is past does not change, and neither does the diff or the spec of work that is ready. git would
+		// otherwise start each second to read it again.
+		r, _ := m.selected()
+		fixed := r.event != nil || m.sheet != reportSheet
+		if !fixed || m.shown.failed || !m.upToDate() {
+			m, read = m.readSelected()
 		}
 
 		m, look := m.look()
-		m, clear := m.clear()
+		m, clear := m.clearEnded()
 
 		return m, tea.Batch(tea.Tick(every, func(time.Time) tea.Msg { return again{} }), look, clear, read)
 	case cleared:
 		m.clearing = false
 	case looked:
-		return m.took(msg)
+		return m.showLook(msg)
 	case detailed:
 		m.reading = false
 		if msg.of.key == m.key && msg.sheet == m.sheet {
@@ -239,7 +244,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.came = time.Now()
 			}
 
-			m = m.asks(msg)
+			// Something came up that the person has yet to see. The next part of a question that their own answer led
+			// to does not count. They wait for that one, and write words for it before it is there.
+			if msg.of.key != was.of.key || !msg.of.live().Same(was.of.live()) ||
+				msg.led == was.led && !claude.SameQuestion(msg.text, was.text) {
+				m.asked = time.Now()
+			}
+
 			m.shown, m.submits = msg, claude.Submits(ansi.Strip(msg.text))
 		}
 
@@ -272,7 +283,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 			return m, cmd
 		case m.find.typing:
-			return m.typed(msg)
+			return m.updateFind(msg)
 		}
 	}
 
@@ -329,7 +340,7 @@ func (m model) arrived(msg sent) (tea.Model, tea.Cmd) {
 
 	m, read := m.refresh()
 
-	return m, tea.Batch(look, read, m.first(msg.key))
+	return m, tea.Batch(look, read, m.sendNext(msg.key))
 }
 
 // busy is whether something is on its way to the session of a row.
@@ -340,11 +351,11 @@ func (m model) busy(key string) bool {
 // choose selects the row with a key. What the foot said was of the row before it.
 func (m model) choose(key string) (tea.Model, tea.Cmd) {
 	m.selection, m.line = selection{key: key}, ""
-	return m.detail()
+	return m.readSelected()
 }
 
-// clear has the jobs that are over leave the board, unless some are leaving.
-func (m model) clear() (model, tea.Cmd) {
+// clearEnded has the jobs that are over leave the board, unless some are leaving.
+func (m model) clearEnded() (model, tea.Cmd) {
 	if m.clearing {
 		return m, nil
 	}
@@ -357,9 +368,85 @@ func (m model) clear() (model, tea.Cmd) {
 	}
 }
 
-// detail reads all there is to show of the selected row, unless a read is under way. Once that one ends, it has the row
-// read that is selected by then.
-func (m model) detail() (model, tea.Cmd) {
+// currentRows is the rows of the last look but the past, and each that left the board while the person has words for
+// its session. A session that is no job leaves once its turn ends, and still takes words in its tab for as long as that
+// is open.
+func (m model) currentRows() []row {
+	all := rows(m.now)
+
+	var to []row
+	for _, key := range slices.Sorted(maps.Keys(m.drafts)) {
+		to = append(to, m.drafts[key].to)
+	}
+
+	if m.to != nil {
+		to = append(to, *m.to)
+	}
+
+	for _, r := range to {
+		id, name := r.session()
+		if slices.Contains(m.now.Open, id) && !slices.ContainsFunc(all, func(is row) bool { return is.key == r.key }) {
+			all = slices.Insert(all, 0, row{part: waiting, key: r.key, tab: &kiln.TabNow{Block: id, Name: name,
+				Live: rex.Status{State: rex.Idle, Says: "you have words for it: m"}}})
+		}
+	}
+
+	return all
+}
+
+// index is the selected row's place, or 0 where that row is gone.
+func (m model) index() int {
+	for i, r := range m.rows {
+		if r.key == m.key {
+			return i
+		}
+	}
+
+	return 0
+}
+
+// keep holds words that were not sent. They stand before what the person has written to the session since.
+func (m model) keep(d draft) model {
+	if m.to != nil && m.to.key == d.to.key {
+		m.input.SetValue(strings.TrimSpace(d.words + " " + m.input.Value()))
+		return m.sizeInput()
+	}
+
+	d.words = strings.TrimSpace(d.words + " " + m.drafts[d.to.key].words)
+	if d.words != "" {
+		m.drafts = maps.Clone(m.drafts)
+		m.drafts[d.to.key] = d
+	}
+
+	return m
+}
+
+// look looks at the repository, unless a look is under way.
+func (m model) look() (model, tea.Cmd) {
+	if m.looking {
+		return m, nil
+	}
+
+	m.looking = true
+
+	return m, func() tea.Msg {
+		now, err := m.repo.Now(m.ctx)
+		return looked{now: now, err: err}
+	}
+}
+
+// move selects another row.
+func (m model) move(by int) (tea.Model, tea.Cmd) {
+	if len(m.rows) == 0 {
+		return m, nil
+	}
+
+	return m.choose(m.rows[min(max(m.index()+by, 0), len(m.rows)-1)].key)
+}
+
+// readSelected reads all there is to show of the selected row, unless a read is under way. Once that one ends, it has
+// the row read that is selected by then.
+func (m model) readSelected() (model, tea.Cmd) {
 	r, ok := m.selected()
 	if !ok || m.reading {
 		return m, nil
@@ -391,118 +478,15 @@ func (m model) detail() (model, tea.Cmd) {
 	}
 }
 
-// first starts to send what is next to go to the session of a row.
-func (m model) first(key string) tea.Cmd {
-	at := slices.IndexFunc(m.sending, func(s sending) bool { return s.to.key == key })
-	if at < 0 {
-		return nil
-	}
-
-	return func() tea.Msg { return sent{did: m.sending[at].do(), key: key} }
-}
-
-// index is the selected row's place, or 0 where that row is gone.
-func (m model) index() int {
-	for i, r := range m.rows {
-		if r.key == m.key {
-			return i
-		}
-	}
-
-	return 0
-}
-
-// keep holds words that were not sent. They stand before what the person has written to the session since.
-func (m model) keep(d draft) model {
-	if m.to != nil && m.to.key == d.to.key {
-		m.input.SetValue(strings.TrimSpace(d.words + " " + m.input.Value()))
-		return m.roomy()
-	}
-
-	d.words = strings.TrimSpace(d.words + " " + m.drafts[d.to.key].words)
-	if d.words != "" {
-		m.drafts = maps.Clone(m.drafts)
-		m.drafts[d.to.key] = d
-	}
-
-	return m
-}
-
-// kept is the rows of the last look but the past, and each that left the board while the person has words for its
-// session. A session that is no job leaves once its turn ends, and still takes words in its tab for as long as that is
-// open.
-func (m model) kept() []row {
-	all := rows(m.now)
-
-	var to []row
-	for _, key := range slices.Sorted(maps.Keys(m.drafts)) {
-		to = append(to, m.drafts[key].to)
-	}
-
-	if m.to != nil {
-		to = append(to, *m.to)
-	}
-
-	for _, r := range to {
-		id, name := r.session()
-		if slices.Contains(m.now.Open, id) && !slices.ContainsFunc(all, func(is row) bool { return is.key == r.key }) {
-			all = slices.Insert(all, 0, row{part: waiting, key: r.key, tab: &kiln.TabNow{Block: id, Name: name,
-				Live: rex.Status{State: rex.Idle, Says: "you have words for it: m"}}})
-		}
-	}
-
-	return all
-}
-
-// look looks at the repository, unless a look is under way.
-func (m model) look() (model, tea.Cmd) {
-	if m.looking {
-		return m, nil
-	}
-
-	m.looking = true
-
-	return m, func() tea.Msg {
-		now, err := m.repo.Now(m.ctx)
-		return looked{now: now, err: err}
-	}
-}
-
-// move selects another row.
-func (m model) move(by int) (tea.Model, tea.Cmd) {
-	if len(m.rows) == 0 {
-		return m, nil
-	}
-
-	return m.choose(m.rows[min(max(m.index()+by, 0), len(m.rows)-1)].key)
-}
-
 // refresh reads the selected row where its text is of another moment. While something goes to its session, it waits for
 // the text that follows.
 func (m model) refresh() (model, tea.Cmd) {
 	r, _ := m.selected()
-	if m.stands() || m.busy(r.key) {
+	if m.upToDate() || m.busy(r.key) {
 		return m, nil
 	}
 
-	return m.detail()
-}
-
-// roomy gives the input as many lines as its words take, up to all between the head and the foot's other lines. Of more
-// words than that, it shows those around the cursor. A question that the words would answer keeps most of that room.
-func (m model) roomy() model {
-	room := m.h - headRows - footRows
-	if m.to != nil && slices.ContainsFunc(m.rows, func(r row) bool {
-		return r.key == m.to.key && r.asks() == rex.Question
-	}) {
-		room /= 3
-	}
-
-	m.input.MaxHeight = max(1, room)
-	m.input.SetWidth(m.w)
-	m.input, _ = m.input.Update(nil) // which scrolls to the cursor
-
-	return m
+	return m.readSelected()
 }
 
 // scroll moves what stands below or beside the list by some lines.
@@ -536,46 +520,21 @@ func (m model) send(s sending) (model, tea.Cmd) {
 		return m, nil
 	}
 
-	return m, m.first(s.to.key)
+	return m, m.sendNext(s.to.key)
 }
 
-// settled is whether what is shown stays as it is: what is past, and the diff or the spec of work that is ready. git
-// would otherwise start each second to read it again.
-func (m model) settled() bool {
-	r, _ := m.selected()
-	return (r.event != nil || m.sheet != reportSheet) && !m.shown.failed && m.stands()
+// sendNext starts to send what is next to go to the session of a row.
+func (m model) sendNext(key string) tea.Cmd {
+	at := slices.IndexFunc(m.sending, func(s sending) bool { return s.to.key == key })
+	if at < 0 {
+		return nil
+	}
+
+	return func() tea.Msg { return sent{did: m.sending[at].do(), key: key} }
 }
 
-// status is what the board tells Rex of itself, so its tab shows that something waits.
-func (m model) status() *tea.ProgramStatus {
-	if time.Since(m.seen) > late {
-		return &tea.ProgramStatus{State: tea.ProgramStateError, App: kiln.App, Message: m.unseen()}
-	}
-
-	var waits []string
-
-	for _, j := range m.now.Jobs {
-		if j.Waits() {
-			waits = append(waits, j.ID)
-		}
-	}
-
-	for _, t := range m.now.Tabs {
-		if t.Waits() {
-			waits = append(waits, t.Name)
-		}
-	}
-
-	if len(waits) == 0 {
-		return &tea.ProgramStatus{State: tea.ProgramStateIdle, App: kiln.App}
-	}
-
-	return &tea.ProgramStatus{State: tea.ProgramStateBlocked, App: kiln.App, Kind: "question",
-		Message: fmt.Sprintf("%d waiting: %s", len(waits), waits[0])}
-}
-
-// took shows what a look found. After one that failed, the board keeps what it knew.
-func (m model) took(msg looked) (tea.Model, tea.Cmd) {
+// showLook shows what a look found. After one that failed, the board keeps what it knew.
+func (m model) showLook(msg looked) (tea.Model, tea.Cmd) {
 	m.looking, m.lost = false, msg.err
 
 	var look tea.Cmd
@@ -609,7 +568,7 @@ func (m model) took(msg looked) (tea.Model, tea.Cmd) {
 	}
 
 	if m.to != nil {
-		m = m.roomy() // its session may ask something by now
+		m = m.sizeInput() // its session may ask something by now
 	}
 
 	if r, _ := m.selected(); m.sheet != reportSheet && !r.ready() {
@@ -619,6 +578,52 @@ func (m model) took(msg looked) (tea.Model, tea.Cmd) {
 	m, read := m.refresh()
 
 	return m, tea.Batch(look, read)
+}
+
+// sizeInput gives the input as many lines as its words take, up to all between the head and the foot's other lines. Of
+// more words than that, it shows those around the cursor. A question that the words would answer keeps most of that
+// room.
+func (m model) sizeInput() model {
+	room := m.h - headRows - footRows
+	if m.to != nil && slices.ContainsFunc(m.rows, func(r row) bool {
+		return r.key == m.to.key && r.asks() == rex.Question
+	}) {
+		room /= 3
+	}
+
+	m.input.MaxHeight = max(1, room)
+	m.input.SetWidth(m.w)
+	m.input, _ = m.input.Update(nil) // which scrolls to the cursor
+
+	return m
+}
+
+// status is what the board tells Rex of itself, so its tab shows that something waits.
+func (m model) status() *tea.ProgramStatus {
+	if time.Since(m.seen) > late {
+		return &tea.ProgramStatus{State: tea.ProgramStateError, App: kiln.App, Message: m.unseen()}
+	}
+
+	var waits []string
+
+	for _, j := range m.now.Jobs {
+		if j.Waits() {
+			waits = append(waits, j.ID)
+		}
+	}
+
+	for _, t := range m.now.Tabs {
+		if t.Waits() {
+			waits = append(waits, t.Name)
+		}
+	}
+
+	if len(waits) == 0 {
+		return &tea.ProgramStatus{State: tea.ProgramStateIdle, App: kiln.App}
+	}
+
+	return &tea.ProgramStatus{State: tea.ProgramStateBlocked, App: kiln.App, Kind: "question",
+		Message: fmt.Sprintf("%d waiting: %s", len(waits), waits[0])}
 }
 
 // turn has the person read another sheet of the selected row, from its top.

@@ -56,9 +56,9 @@ type row struct {
 	event   *book.Event
 }
 
-// answers returns the key that answers a session's question where a person presses key on the board, or "" for none. A
-// question may have several parts, and one that takes several choices has to be confirmed.
-func (r row) answers(key string) string {
+// answerKey returns the key that answers a session's question where a person presses key on the board, or "" for none.
+// A question may have several parts, and one that takes several choices has to be confirmed.
+func (r row) answerKey(key string) string {
 	kind := r.asks()
 	switch {
 	case kind != "" && len(key) == 1 && key >= "1" && key <= "9":
@@ -106,7 +106,7 @@ func (r row) detail(ctx context.Context, repo Repo, on sheet, columns, rows int)
 	case r.job != nil:
 		return r.job.Report(), nil
 	case r.file != "":
-		return "kiln goes by `main`, which does not hold this file as it is here: " + uncounted(r.file) + ".", nil
+		return "kiln goes by `main`, which does not hold this file as it is here: " + howToCount(r.file) + ".", nil
 	case r.spec != "":
 		spec, err := repo.Spec(ctx, r.spec)
 		return plain.Visible(spec), err
@@ -248,8 +248,8 @@ func about(m *kiln.MonitorNow) string {
 // cheap to make.
 func endKey(e book.Event) string { return "past " + strconv.FormatInt(e.At.UnixNano(), 36) }
 
-// gates returns how long the last gates that passed took, the newest last.
-func gates(log []book.Event, most int) []float64 {
+// gateSeconds returns how long the last gates that passed took, the newest last.
+func gateSeconds(log []book.Event, most int) []float64 {
 	var took []float64
 	for _, e := range slices.Backward(log) {
 		if e.What == book.Passed && len(took) < most {
@@ -262,8 +262,18 @@ func gates(log []book.Event, most int) []float64 {
 	return took
 }
 
-// looks returns how a monitor's last looks ended, the newest last.
-func looks(log []book.Event, monitor string, most int) []string {
+// howToCount says what to do so that kiln goes by a file which main lacks. A spec's session hears of a change only from
+// kiln build.
+func howToCount(file string) string {
+	if spec, ok := strings.CutPrefix(file, settings.Specs+"/"); ok {
+		return "kiln build " + strings.TrimSuffix(spec, ".md") + " commits it, and has it built"
+	}
+
+	return "commit it on main to have it count"
+}
+
+// lookResults returns how a monitor's last looks ended, the newest last.
+func lookResults(log []book.Event, monitor string, most int) []string {
 	var ends []string
 	for _, e := range slices.Backward(log) {
 		if e.Job == "" && e.From == monitor && len(ends) < most {
@@ -331,13 +341,4 @@ func shortDuration(d time.Duration) string {
 	}
 
 	return fmt.Sprintf("%dd", int(d.Hours()/24))
-}
-
-// uncounted says what has a file count that main lacks. A spec's session hears of a change only from kiln build.
-func uncounted(file string) string {
-	if spec, ok := strings.CutPrefix(file, settings.Specs+"/"); ok {
-		return "kiln build " + strings.TrimSuffix(spec, ".md") + " commits it, and has it built"
-	}
-
-	return "commit it on main to have it count"
 }

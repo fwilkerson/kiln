@@ -48,10 +48,10 @@ func TestDetailsKeepWhatWasPrinted(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			m := newModel(t.Context(), shelf{commit: "abc fix: it\n\n```\ncode\n```\n\n__init__.py | 2 +-"})
 			m.w, m.h = 100, 60
-			next, _ := m.took(looked{now: c.now})
+			next, _ := m.showLook(looked{now: c.now})
 			m = next.(model)
 			m.reading = false // the read that took began is not run here
-			_, read := m.detail()
+			_, read := m.readSelected()
 			next, _ = m.Update(read())
 			m = next.(model)
 
@@ -156,7 +156,7 @@ func TestReturnGoesToATab(t *testing.T) {
 
 			m := newModel(t.Context(), shelf{went: &went})
 			m.w, m.h = 100, 40
-			next, _ := m.took(looked{now: c.now})
+			next, _ := m.showLook(looked{now: c.now})
 			m = next.(model)
 			m.selection = selection{key: c.key}
 			offers := strings.Contains(ansi.Strip(m.foot()), "⏎")

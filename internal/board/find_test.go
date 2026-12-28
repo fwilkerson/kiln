@@ -53,7 +53,7 @@ func TestFindReachesAllThatIsPast(t *testing.T) {
 		over(fmt.Sprint("hunt-", i), "hunt", "")
 	}
 
-	next, _ := d.took(looked{now: now})
+	next, _ := d.showLook(looked{now: now})
 	d.model = next.(model)
 
 	const older = "2 older: / finds them"

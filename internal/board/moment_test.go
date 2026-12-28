@@ -23,7 +23,7 @@ func TestADiffIsReadOnce(t *testing.T) {
 
 	one := kiln.JobNow{ID: "checkout", State: job.Ready, Changed: time.Unix(1, 0)}
 	m := newModel(t.Context(), nil)
-	next, _ := m.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{one}}})
+	next, _ := m.showLook(looked{now: kiln.Now{Jobs: []kiln.JobNow{one}}})
 
 	m = next.(model).turn(diffSheet)
 	next, _ = m.Update(detailed{of: m.rows[0], sheet: diffSheet, text: "+tax"})
@@ -33,7 +33,7 @@ func TestADiffIsReadOnce(t *testing.T) {
 
 	one.Changed = time.Unix(2, 0)
 
-	next, _ = next.(model).took(looked{now: kiln.Now{Jobs: []kiln.JobNow{one}}})
+	next, _ = next.(model).showLook(looked{now: kiln.Now{Jobs: []kiln.JobNow{one}}})
 	if next, _ = next.Update(again{}); !next.(model).reading {
 		t.Error("the board goes on to show the diff of a job that changed")
 	}
@@ -46,7 +46,7 @@ func TestAJobThatIsBackIsNotDroppedUnseen(t *testing.T) {
 	d := newDesk(t)
 	one := kiln.JobNow{Open: true, ID: "alpha", Block: "alpha", State: job.Working}
 	look := func(jobs ...kiln.JobNow) {
-		next, _ := d.took(looked{now: kiln.Now{Jobs: jobs, Open: []string{"alpha"}}})
+		next, _ := d.showLook(looked{now: kiln.Now{Jobs: jobs, Open: []string{"alpha"}}})
 		d.model = next.(model)
 	}
 
@@ -238,7 +238,7 @@ func TestNoReadWhileAKeyIsOnItsWay(t *testing.T) {
 	d := newDesk(t, asks("alpha", "a"))
 	d.read()
 
-	m, read := d.detail()
+	m, read := d.readSelected()
 	next, _ := m.Update(tea.KeyPressMsg{Text: "1"})
 	if _, again := next.Update(read()); again != nil {
 		t.Error("the board reads the screen again while the key is on its way")
@@ -252,7 +252,7 @@ func TestThePastIsReadOnce(t *testing.T) {
 	m := newModel(t.Context(), nil)
 	landed := book.Event{What: string(job.Landed), Commits: []string{"abc"}}
 
-	next, read := m.took(looked{now: kiln.Now{Log: []book.Event{landed}}})
+	next, read := m.showLook(looked{now: kiln.Now{Log: []book.Event{landed}}})
 	if m = next.(model); read == nil || !m.reading {
 		t.Fatal("the board does not read what landed")
 	}
@@ -274,7 +274,7 @@ type desk struct {
 }
 
 func (d *desk) look(tabs ...kiln.TabNow) {
-	next, _ := d.took(looked{now: kiln.Now{Tabs: tabs, Open: []string{"alpha", "beta"}}})
+	next, _ := d.showLook(looked{now: kiln.Now{Tabs: tabs, Open: []string{"alpha", "beta"}}})
 	d.model = next.(model)
 }
 
@@ -286,14 +286,14 @@ func (d *desk) pause() { time.Sleep(glance) }
 func (d *desk) press(key string) {
 	next, _ := d.Update(tea.KeyPressMsg(keyOf(key)))
 	for d.model = next.(model); len(d.sending) > 0; d.model = next.(model) {
-		next, _ = d.Update(d.first(d.sending[0].to.key)())
+		next, _ = d.Update(d.sendNext(d.sending[0].to.key)())
 	}
 }
 
 // read has the text of the selected row arrive.
 func (d *desk) read() {
 	d.reading = false // one that began before is not run here
-	m, read := d.detail()
+	m, read := d.readSelected()
 	next, _ := m.Update(read())
 	d.model = next.(model)
 }

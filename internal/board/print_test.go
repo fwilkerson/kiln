@@ -210,7 +210,7 @@ git add .; git commit -q -m first
 
 			m := newModel(t.Context(), nil)
 			m.w, m.h = 100, 40
-			next, _ := m.took(looked{now: now})
+			next, _ := m.showLook(looked{now: now})
 
 			text := ansi.Strip(next.(model).draw())
 			for _, name := range got {

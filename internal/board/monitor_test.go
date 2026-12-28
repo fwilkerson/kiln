@@ -35,7 +35,7 @@ func TestMonitorSaysWhetherItLooks(t *testing.T) {
 
 			m := newModel(t.Context(), switches{last: &last})
 			m.w, m.h = 100, 40
-			next, _ := m.took(looked{now: now})
+			next, _ := m.showLook(looked{now: now})
 			m = next.(model)
 
 			text := ansi.Strip(m.draw())
