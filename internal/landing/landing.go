@@ -196,8 +196,8 @@ func (w *Way) HasWork(ctx context.Context, id string) (bool, error) {
 }
 
 // Land goes on with a landing, unless another kiln is at it. tell is what the session has to do, as from [Way.EndTurn],
-// also where another kiln found that and was killed before it told the session. The caller has a minute to say it, and
-// then another kiln may.
+// also where another kiln found that and was killed before it told the session. Until the job has [job.Job.Heard],
+// each call returns that anew. So the caller sees to it that no other does the same meanwhile.
 func (w *Way) Land(ctx context.Context, id string) (tell string, err error) {
 	unlock, err := w.book.TryLock(ctx, book.Landing(id))
 	if err != nil || unlock == nil {
@@ -210,22 +210,12 @@ func (w *Way) Land(ctx context.Context, id string) (tell string, err error) {
 		return tell, err
 	}
 
-	err = w.book.Update(ctx, func(b *book.Book) error {
-		j, err := b.Job(id)
-		if err != nil {
-			return err
-		}
+	j, err := w.book.Job(id)
+	if err != nil || !leftUnsaid(&j) {
+		return "", err
+	}
 
-		if is := j.Facts(); leftUnsaid(&is) {
-			tell = is.Unsaid.Tell
-
-			j.TellsAgain()
-		}
-
-		return nil
-	})
-
-	return tell, err
+	return j.Unsaid.Tell, nil
 }
 
 // NothingToLand ends a job whose session found nothing to land, and says why. A report that needs no fix goes from

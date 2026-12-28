@@ -12,6 +12,7 @@
 // or gone, since a lock ends with the process that holds it. So a lock says only that a kiln which is alive is at it.
 // What has to happen next stands in the book. Whoever holds a lock waits only for those below it:
 //
+//	Resuming              one job, until its session is told what came of its landing
 //	Landing, EndingTurn   one job's way to main, and the judging of its session's turn before that
 //	MovingMain            main, and the checkout where work passes the gate, which all jobs share
 //	Ticking, Looking      the looks of all monitors
@@ -23,7 +24,7 @@
 //
 //   - An accept waits until another process has landed the work. So it holds no lock meanwhile.
 //   - A job at its landing waits for main. So whoever has main never waits for the landing of a job.
-//   - A look opens tabs. So whoever moves tabs waits for no look.
+//   - Whoever resumes a job opens its tab, and so does a look. So whoever moves tabs waits for neither.
 //   - Scheduling waits until a kiln tick has begun and changed the book. So a tick never waits for Scheduling.
 //   - All of them change the book. So a change of it waits for no lock, and makes no other change.
 package book

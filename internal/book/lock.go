@@ -72,10 +72,12 @@ func (s *Store) Relabel(a Act) error {
 	return os.WriteFile(s.path(a.file), []byte(a.what+", which began at "+time.Now().Format("15:04")), 0o600)
 }
 
-// RemoveLock deletes the lock of a job that is about to go.
-func (s *Store) RemoveLock(job string) error {
-	if err := os.Remove(s.path(landLock(job))); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+// RemoveLocks deletes the locks of a job that is about to go.
+func (s *Store) RemoveLocks(job string) error {
+	for _, file := range []string{landLock(job), resumeLock(job)} {
+		if err := os.Remove(s.path(file)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
 	}
 
 	return nil
@@ -118,6 +120,9 @@ func MovingMain(job string) Act { return Act{"land.lock", "the landing of " + jo
 // MovingTabs is to open or close the tabs of jobs, with their worktrees.
 func MovingTabs() Act { return Act{file: "tabs.lock"} }
 
+// Resuming is to go on with a job that another kiln left on its way to main, and to tell its session what comes of it.
+func Resuming(job string) Act { return Act{file: resumeLock(job)} }
+
 // Scheduling is to change what launchd runs.
 func Scheduling() Act { return Act{file: "launchd.lock"} }
 
@@ -146,3 +151,5 @@ func lock(ctx context.Context, path string) (unlock func(), err error) {
 		}
 	}
 }
+
+func resumeLock(job string) string { return "resume-" + job + ".lock" }

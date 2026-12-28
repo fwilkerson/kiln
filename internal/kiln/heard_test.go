@@ -124,6 +124,44 @@ esac`)
 	}
 }
 
+// TestOneKilnTellsTheSession checks that a session hears once why its work was refused, however long Rex takes to open
+// its tab. Meanwhile the board looks each second for what a killed kiln left unsaid.
+func TestOneKilnTellsTheSession(t *testing.T) {
+	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
+	change(t, r, id, func(j *job.Facts) {
+		j.Session, j.Unsaid, j.Changed = "mine", &job.Unsaid{Tell: "Mend it."}, time.Now().Add(-2*settles)
+	})
+
+	slow, goOn := filepath.Join(t.TempDir(), "slow"), filepath.Join(t.TempDir(), "go")
+	log := rextest.Fake(t, `if mkdir '`+slow+`' 2>/dev/null; then until [ -e '`+goOn+`' ]; do sleep 0.01; done; fi
+case "$1" in
+all) echo '[]' ;;
+session) exit 3 ;;
+run|new) echo '{"block_ids":["block:2"]}' ;;
+esac`)
+	told := make(chan error, 1)
+
+	go func() { told <- r.Land(t.Context(), id) }()
+
+	until(t, "the first kiln calls Rex", func() bool { _, err := os.Stat(slow); return err == nil })
+
+	board := opened(t, r.Top)
+	if err := board.Settle(t.Context()); err != nil {
+		t.Error(err)
+	}
+
+	board.AwaitDetached()
+	put(t, filepath.Dir(goOn), "go", "")
+
+	if err := <-told; err != nil {
+		t.Error(err)
+	}
+
+	if ran, err := os.ReadFile(log); err != nil || strings.Count(string(ran), "Mend it.") != 1 {
+		t.Errorf("want the session told once (%v). Rex ran:\n%s", err, ran)
+	}
+}
+
 // change puts a job in another state.
 func change(t *testing.T, r *Repo, id string, to func(*job.Facts)) {
 	t.Helper()

@@ -242,6 +242,13 @@ func (r *Repo) Job(id string) (job.Facts, error) { return r.book.Job(id) }
 // Land goes on with a landing, unless another kiln is at it. It is for a process of its own, which outlives the board
 // and the terminal. What the session has to do goes to its tab, also where another kiln found that and was killed.
 func (r *Repo) Land(ctx context.Context, id string) error {
+	unlock, err := r.book.TryLock(ctx, book.Resuming(id))
+	if err != nil || unlock == nil {
+		return err
+	}
+
+	defer unlock() // once the session is told, or another kiln would tell it too
+
 	tell, err := r.landing.Land(ctx, id)
 	if err != nil {
 		return err
@@ -406,7 +413,7 @@ func (r *Repo) endLocked(ctx context.Context, id string) error {
 		return err
 	}
 
-	if err := r.book.RemoveLock(id); err != nil {
+	if err := r.book.RemoveLocks(id); err != nil {
 		return err
 	}
 
@@ -599,7 +606,12 @@ func (r *Repo) resume(ctx context.Context) error {
 	}
 
 	for _, j := range cutOff {
-		failed = append(failed, r.detach("land", j.ID))
+		busy, err := r.book.Held(book.Resuming(j.ID))
+		if err == nil && !busy {
+			err = r.detach("land", j.ID)
+		}
+
+		failed = append(failed, err)
 	}
 
 	return errors.Join(failed...)
