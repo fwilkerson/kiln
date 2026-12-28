@@ -43,6 +43,7 @@ has neither.
 | `coprocess` | one program that keeps running and answers many requests, for `git` and `rex`                    |
 | `githooks`  | what git's hooks run in this repository, and its tests. Nothing of it is in kiln                 |
 | `journeys`  | the program that takes kiln through its main journeys in the real Rex and Claude Code            |
+| `release`   | the program that builds the files of a release, and tries one that is out                        |
 
 ## What lasts
 

@@ -35,6 +35,14 @@ run = "lefthook install"
 description = "Check the Go and Markdown files as jig does in each Go project, and run the tests"
 run = "go tool jig check"
 
+[tasks.build-release]
+description = "Build the files of a release, from its tag. jig release runs it with the version and a folder"
+run = "go run ./internal/release build"
+
+[tasks.try-release]
+description = "Get a published kiln as the README says, and try it. jig release runs it with the version"
+run = "go run ./internal/release try"
+
 [tasks.journeys]
 description = "Take kiln through its main journeys in the real Rex and Claude Code, or the kiln of a commit you name"
 run = "go run ./internal/journeys"
