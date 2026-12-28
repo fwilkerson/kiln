@@ -80,8 +80,8 @@ func (j Job) Runs(ctx context.Context) bool {
 }
 
 // Start has launchd run the job, and returns once it began. began says whether it did since forget was last called.
-// Where launchd runs this very job already, Start leaves it alone. Where the job does not begin, nothing of it is left,
-// and the error is a [NotBegun].
+// Where launchd runs this very job already, Start leaves it alone. Where the job does not begin, nothing of it is left.
+// The error is a [NotBegun] if launchd took it.
 func (j Job) Start(ctx context.Context, forget func() error, began func() (bool, error)) error {
 	file, err := j.file()
 	if err != nil {
