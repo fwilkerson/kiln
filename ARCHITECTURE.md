@@ -37,7 +37,7 @@ job.
 | `book`     | what kiln keeps on disk, and its locks                           | `book.go`, `repo.go`               |
 | `settings` | what the project tells kiln: `kiln.json` and its monitors        | `repo.go`, `monitor.go`            |
 | `shell`    | running the project's commands, and ending all that they started | `internal/shell`                   |
-| `launchd`  | when macOS runs kiln                                             | `schedule.go`                      |
+| `launchd`  | when macOS runs kiln                                             | `internal/launchd`                 |
 | `kiln`     | what one can ask of kiln, with about a method per command        | there, beside all of the above     |
 
 ## What lasts
@@ -57,7 +57,7 @@ They change when the developer changes their mind about kiln, and not when a too
 | What Claude Code sends, draws and takes   | `internal/claude`           | each of its releases                |
 | How tabs open, close and tell their state | `internal/rex`              | each of its releases                |
 | What a session is told                    | `plugin/`                   | each model. A better one needs less |
-| When macOS runs kiln                      | `internal/kiln/schedule.go` | hardly ever                         |
+| When macOS runs kiln                      | `internal/launchd`          | hardly ever                         |
 
 Each of these turns the other's words into kiln's, so that a release changes one place. Only `plugin/hooks/hooks.json`
 has to name Claude Code's events and tools as well, since Claude Code reads it.

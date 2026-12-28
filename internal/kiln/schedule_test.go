@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fwilkerson/kiln/internal/launchd/launchdtest"
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
 )
 
@@ -23,40 +24,8 @@ func TestOnMakesItLook(t *testing.T) {
 	r, _ := shop(t, Config{Gate: []string{"true"}}, "")
 	commit(t, r.Top, map[string]string{monitors + "/lint.md": "---\ncheck: true\n---\nFix it.\n"})
 	rextest.Fake(t, "echo '[]'")
-	home := t.TempDir() // which lacks Library/LaunchAgents, as that of a new account may
+	home := launchdtest.Fake(t)
 	loaded := filepath.Join(home, "loaded")
-	put(t, home, "launchctl", `#!/bin/sh
-case "$1" in
-print) [ -e '`+loaded+`' ] ;;
-bootout) [ ! -e '`+home+`/refuse' ] && rm '`+loaded+`' ;;
-bootstrap)
-	[ ! -e '`+home+`/refuse' ] && [ ! -e '`+loaded+`' ] && cp "$3" '`+loaded+`' || exit
-	of() { plutil -extract "$1" raw '`+loaded+`'; }
-	export KILN="$(of EnvironmentVariables.KILN)"
-	cd "$(of WorkingDirectory)"
-	"$(of ProgramArguments.0)" "$(of ProgramArguments.1)" "$(of ProgramArguments.2)" > "$(of StandardOutPath)" 2>&1
-	exit 0 ;;
-esac
-`)
-	// Like fish, this shell gives the command no $0 of kiln's.
-	put(t, home, "shell", `#!/bin/sh
-[ ! -e '`+home+`/broken' ] || { echo no such option; exit 1; }
-exec /bin/sh -c "$2"
-`)
-
-	for _, name := range []string{"launchctl", "shell"} {
-		if err := os.Chmod(filepath.Join(home, name), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	was := launchTime
-	launchTime = 0 // since the script returns only once the tick ended
-
-	t.Cleanup(func() { launchTime = was })
-	t.Setenv("HOME", home)
-	t.Setenv("SHELL", filepath.Join(home, "shell"))
-	t.Setenv("PATH", home+string(os.PathListSeparator)+os.Getenv("PATH"))
 	put(t, home, "refuse", "")
 
 	if err := r.On(t.Context(), ""); err == nil {
