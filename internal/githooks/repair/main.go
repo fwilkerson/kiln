@@ -1,5 +1,5 @@
-// Command repair fixes what a commit holds of the plugin and jig leaves alone, with the task fix:plugin of mise.toml.
-// git runs it through lefthook before a commit, once jig has fixed the rest.
+// Command repair formats the plugin's workflows in a commit and updates the copy of the plugin, with the task
+// fix:plugin of mise.toml. git runs it through lefthook before a commit, once jig has fixed the rest.
 //
 // It works on a copy of what is staged, and takes over each file that the task changed. While a hook runs, lefthook
 // hides what is not staged of a file, and puts it back by line number. So a file with such changes stops the commit
@@ -24,8 +24,8 @@ func main() {
 	}
 }
 
-// apply makes a file of the working tree what it is in the copy, where it may be gone.
-func apply(fixed, name string) error {
+// copyBack copies a file from the fixed copy to the working tree, or deletes it there if the fix deleted it.
+func copyBack(fixed, name string) error {
 	text, err := os.ReadFile(filepath.Join(fixed, name))
 	if errors.Is(err, os.ErrNotExist) {
 		return os.RemoveAll(name)
@@ -59,7 +59,7 @@ func names(list string) []string {
 }
 
 func repair() error {
-	unstaged, err := unstaged()
+	unstaged, err := takeUnstaged()
 	if err != nil {
 		return err
 	}
@@ -101,7 +101,7 @@ func repair() error {
 	}
 
 	mixed := slices.DeleteFunc(slices.Clone(changed), func(name string) bool {
-		return !slices.Contains(unstaged, name) || same(filepath.Join(fixed, name), name)
+		return !slices.Contains(unstaged, name) || sameContent(filepath.Join(fixed, name), name)
 	})
 	if len(mixed) > 0 {
 		return fmt.Errorf("The commit needs a fix in files that also have changes which are not staged:\n%s\n"+
@@ -110,7 +110,7 @@ func repair() error {
 	}
 
 	for _, name := range changed {
-		if err := apply(fixed, name); err != nil {
+		if err := copyBack(fixed, name); err != nil {
 			return err
 		}
 	}
@@ -127,17 +127,17 @@ func repair() error {
 	return err
 }
 
-// same is whether both files hold the same, or neither is there.
-func same(one, other string) bool {
+// sameContent is whether both files hold the same, or neither is there.
+func sameContent(one, other string) bool {
 	a, errA := os.ReadFile(one)
 	b, errB := os.ReadFile(other)
 
 	return bytes.Equal(a, b) && errors.Is(errA, os.ErrNotExist) == errors.Is(errB, os.ErrNotExist)
 }
 
-// unstaged are the files with changes that are not staged. The setup in lefthook.yml lists them, before lefthook hides
-// those changes.
-func unstaged() ([]string, error) {
+// takeUnstaged returns the files with changes that are not staged, and deletes the list of them, so that no later
+// commit reads an old one. The setup in lefthook.yml writes that list, before lefthook hides those changes.
+func takeUnstaged() ([]string, error) {
 	dir, err := git(nil, "rev-parse", "--git-dir")
 	if err != nil {
 		return nil, err
