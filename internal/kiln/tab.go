@@ -156,7 +156,10 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 		Command: claude.InTab(c.Session),
 		Env: map[string]string{"KILN": self, "KILN_REPO": r.Top, "KILN_JOB": j.ID, "KILN_TITLE": j.ID,
 			"KILN_AGENT": j.Agent, "KILN_EFFORT": r.effort(ctx, j.Agent), "KILN_SESSION": j.Session,
-			"KILN_PROMPT": openingPrompt(j, words)}}
+			"KILN_PROMPT": openingPrompt(j, words),
+			// Hardly anyone types in the tab of a job. This stands here and not in the command, since Rex goes on with
+			// the session by itself after a restart, and then keeps only these variables.
+			claude.SuggestPrompt: "false"}}
 	// Once Rex has opened the tab, the book has to say so, even where the developer stops this kiln.
 	ctx = context.WithoutCancel(ctx)
 	made := b.Place

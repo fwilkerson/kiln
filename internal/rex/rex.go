@@ -90,7 +90,9 @@ type Tab struct {
 	Dir   string
 	// Command runs with sh -c.
 	Command string
-	Env     map[string]string
+	// Env holds for the tab alone. Rex sets it again where it goes on with the tab's session after a restart, which it
+	// does without Command.
+	Env map[string]string
 }
 
 // NewServer returns the server. The process starts with the first request.

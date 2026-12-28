@@ -8,7 +8,8 @@
 // By what one looks for:
 //
 //	how a session starts      Session is the command, InTab puts it in a tab, and ExportTab tells the session which
-//	                          one. LacksAgent is why one did not start. Effort reads the file of an agent
+//	                          one. LacksAgent is why one did not start. Effort reads the file of an agent.
+//	                          SuggestPrompt has it suggest the next prompt or not
 //	what it tells             Hear reads an Event, and an Answer goes back
 //	what one says to it       Say, Reply and Press, and TakesWords is whether it would hear
 //	what its tab shows        Part is the question there, and Topic, SameQuestion and Submits tell one from another.
@@ -52,6 +53,11 @@ const Session = `exec claude --permission-mode auto --name "$KILN_TITLE" ` +
 // EnvFile is the variable that names a file to the hooks of a session. Claude Code runs each command of the session
 // after what is in there.
 const EnvFile = "CLAUDE_ENV_FILE"
+
+// SuggestPrompt is the variable that says whether Claude Code suggests the next prompt. After each turn, that costs a
+// request over the whole conversation. "false" wins over the developer's settings:
+// https://code.claude.com/docs/en/env-vars
+const SuggestPrompt = "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"
 
 // Asked is the question in the line of a session's status, without the "answer: " before it.
 func Asked(says string) string { return strings.TrimPrefix(says, "answer: ") }

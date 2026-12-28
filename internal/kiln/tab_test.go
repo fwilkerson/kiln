@@ -3,6 +3,7 @@ package kiln
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/fwilkerson/kiln/internal/book"
@@ -11,6 +12,32 @@ import (
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
+
+// TestJobSuggestsNoPrompt checks that Rex keeps, with the tab of a job, that Claude Code suggests no prompt there. The
+// command of the tab could not say so: Rex goes on with the session without it after a restart.
+func TestJobSuggestsNoPrompt(t *testing.T) {
+	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
+
+	j, err := r.Job(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	log := rextest.Fake(t, `case "$1" in session) exit 3 ;; run|new) echo '{"block_ids":["block:2"]}' ;; esac`)
+
+	if err := r.open(t.Context(), &j, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	calls, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := "--env CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false"; !strings.Contains(string(calls), want) {
+		t.Errorf("Rex is asked for %s, want %s in it", calls, want)
+	}
+}
 
 // TestRevive checks that kiln goes on with a session only once Rex says that its tab is gone, and in a worktree. A
 // second session would work against the first, and one without a worktree would change the developer's checkout.
