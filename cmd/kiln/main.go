@@ -216,10 +216,16 @@ func first(args []string) string {
 	return args[0]
 }
 
-// helps is whether a command line asks for the usage, with kiln's version. No name and no word to a session is --help.
+// helps is whether a command line asks for the usage, with kiln's version. No name is --help, but a message to a
+// session or a reason may hold it.
 func helps(args []string) bool {
+	names := args
+	if commands[first(args)].most < 0 {
+		names = args[:min(2, len(args))]
+	}
+
 	return slices.Contains([]string{"help", "version", "--version"}, first(args)) ||
-		slices.Contains(args, "-h") || slices.Contains(args, "--help")
+		slices.Contains(names, "-h") || slices.Contains(names, "--help")
 }
 
 // onJob is a command that does something with the job it names, as that is now.

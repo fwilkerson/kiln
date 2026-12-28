@@ -11,13 +11,23 @@ import (
 	"github.com/fwilkerson/kiln/internal/kiln"
 )
 
-// TestHelpIsNeverAName checks that whoever asks a command for help gets it, and that the command does not run.
+// TestHelpIsNeverAName checks that whoever asks a command for help gets it, and that the command does not run. Words
+// for a session still reach it where they speak of --help.
 func TestHelpIsNeverAName(t *testing.T) {
 	nowhere := t.TempDir() // a command that runs fails here
-	for name := range commands {
+	for name, c := range commands {
 		for _, args := range [][]string{{name, "--help"}, {name, "-h"}, {name, "jig", "--help"}} {
 			if name == "" {
 				args = args[1:]
+			}
+
+			want := c.most >= 0 || args[1] != "jig"
+			if helps(args) != want {
+				t.Errorf("kiln %s asks for help: %t, want %t", strings.Join(args, " "), !want, want)
+			}
+
+			if !want {
+				continue
 			}
 
 			var out bytes.Buffer
