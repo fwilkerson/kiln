@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/plain"
@@ -68,7 +69,7 @@ func freeSessions(m settings.Monitor, jobs []JobNow) int {
 
 // isDue is whether a monitor may look at a time, after its last look. More work has it look early, once a session is
 // free for it.
-func isDue(m settings.Monitor, now time.Time, last Watch, jobs []JobNow) bool {
+func isDue(m settings.Monitor, now time.Time, last book.Watch, jobs []JobNow) bool {
 	since := last.At.Add(m.Every)
 	if last.At.IsZero() {
 		since = last.Met

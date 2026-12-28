@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
@@ -18,20 +19,20 @@ func TestDue(t *testing.T) {
 	at := func(day, hour int) time.Time { return time.Date(2026, 3, day, hour, 0, 0, 0, time.Local) }
 	for _, c := range []struct {
 		name string
-		last Watch
+		last book.Watch
 		jobs []JobNow
 		now  time.Time
 		want bool
 	}{
-		{"the next night", Watch{At: at(10, 3)}, nil, at(11, 1), true},
-		{"the day after", Watch{At: at(10, 3)}, nil, at(11, 10), false},
-		{"a night asleep", Watch{At: at(10, 3)}, nil, at(12, 10), true},
-		{"more work by day", Watch{At: at(10, 3), More: true}, nil, at(10, 10), false},
-		{"more work at night", Watch{At: at(10, 3), More: true}, nil, at(10, 4), true},
-		{"more work and no session free", Watch{At: at(10, 3), More: true}, busy, at(10, 4), false},
-		{"the first day", Watch{Met: at(10, 9)}, nil, at(10, 10), false},
-		{"the first night", Watch{Met: at(10, 9)}, nil, at(11, 1), true},
-		{"the first night asleep", Watch{Met: at(10, 9)}, nil, at(11, 10), true},
+		{"the next night", book.Watch{At: at(10, 3)}, nil, at(11, 1), true},
+		{"the day after", book.Watch{At: at(10, 3)}, nil, at(11, 10), false},
+		{"a night asleep", book.Watch{At: at(10, 3)}, nil, at(12, 10), true},
+		{"more work by day", book.Watch{At: at(10, 3), More: true}, nil, at(10, 10), false},
+		{"more work at night", book.Watch{At: at(10, 3), More: true}, nil, at(10, 4), true},
+		{"more work and no session free", book.Watch{At: at(10, 3), More: true}, busy, at(10, 4), false},
+		{"the first day", book.Watch{Met: at(10, 9)}, nil, at(10, 10), false},
+		{"the first night", book.Watch{Met: at(10, 9)}, nil, at(11, 1), true},
+		{"the first night asleep", book.Watch{Met: at(10, 9)}, nil, at(11, 10), true},
 	} {
 		if got := isDue(night, c.now, c.last, c.jobs); got != c.want {
 			t.Errorf("%s: due is %t, want %t", c.name, got, c.want)

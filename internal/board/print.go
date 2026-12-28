@@ -9,6 +9,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 )
@@ -21,7 +22,7 @@ var sentence = regexp.MustCompile(`^.*?[.!?](?: |$)`)
 
 // Line is what happened on one line, for an agent that watches jobs to read. What a session asks stands there in full,
 // since whoever answers has to know it.
-func Line(e kiln.Event) string {
+func Line(e book.Event) string {
 	id, note := e.Job, strings.Join(strings.Fields(flat(e.Note)), " ")
 	switch job.State(e.What) {
 	case job.Working:
@@ -43,7 +44,7 @@ func Line(e kiln.Event) string {
 		return id + " cannot go on without the developer: " + note
 	case job.Stopped:
 		return id + " stopped, and waits for the developer: " + note
-	case kiln.Broken:
+	case book.Broken:
 		return "the monitor " + e.From + " is broken: " + ansi.Truncate(note, most, "…")
 	}
 
@@ -65,7 +66,7 @@ func Print(out io.Writer, now kiln.Now) {
 		}
 
 		state, says := string(j.State), ""
-		if end, ok := kiln.End(now.Log, j.ID, j.Started); ok && j.Over() {
+		if end, ok := book.End(now.Log, j.ID, j.Started); ok && j.Over() {
 			state, says = end.What, end.Note
 		} else {
 			says, _ = j.Says()

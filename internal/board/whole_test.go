@@ -10,6 +10,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
@@ -58,7 +59,7 @@ func TestARowSaysThatMoreFollows(t *testing.T) {
 	m := newModel(t.Context(), nil)
 
 	j := kiln.JobNow{ID: "a", State: job.Asks, Said: "Which one?\n\nAnd which color?"}
-	w := kiln.MonitorNow{Name: "bugs", Last: kiln.Watch{What: kiln.Found, Note: "a.md\nb.md"}}
+	w := kiln.MonitorNow{Name: "bugs", Last: book.Watch{What: book.Found, Note: "a.md\nb.md"}}
 	for want, r := range map[string]row{"Which one? …": {job: &j}, "a.md b.md": {monitor: &w},
 		"kiln build a b": {file: ".kiln/specs/a\nb.md"}} {
 		if got := ansi.Strip(m.row(r, 100)); !strings.Contains(got, want) {
@@ -216,7 +217,7 @@ func TestStatusTakesOneLineForEach(t *testing.T) {
 	Print(&out, kiln.Now{Name: "shop",
 		Jobs: []kiln.JobNow{{ID: "a", State: job.Asks, Said: forged}},
 		Tabs: []kiln.TabNow{{Block: "block:1", Name: forged, Live: rex.Status{State: rex.Blocked, Says: forged}}},
-		Monitors: []kiln.MonitorNow{{On: true, Name: "bugs", Last: kiln.Watch{What: kiln.Found,
+		Monitors: []kiln.MonitorNow{{On: true, Name: "bugs", Last: book.Watch{What: book.Found,
 			Note: forged}}}})
 
 	if got := strings.Count(out.String(), "\n"); got != 4 || strings.ContainsAny(out.String(), "\r\x1b") ||
@@ -224,8 +225,8 @@ func TestStatusTakesOneLineForEach(t *testing.T) {
 		t.Errorf("kiln status prints %d lines, want 4 with no control character:\n%q", got, out.String())
 	}
 
-	for _, what := range []string{string(job.Landed), string(job.Asks), string(job.Ready), kiln.Broken, kiln.Found} {
-		l := Line(kiln.Event{What: what, Job: "a", Note: "a\r\x1b[2Kb " + forged})
+	for _, what := range []string{string(job.Landed), string(job.Asks), string(job.Ready), book.Broken, book.Found} {
+		l := Line(book.Event{What: what, Job: "a", Note: "a\r\x1b[2Kb " + forged})
 		if strings.ContainsAny(l, "\n\r\x1b") {
 			t.Errorf("kiln events tells that a job is %s in more than one line: %q", what, l)
 		}

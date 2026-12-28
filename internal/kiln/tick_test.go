@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
 	"github.com/fwilkerson/kiln/internal/rex"
@@ -28,13 +29,13 @@ func TestAlikeItemsEachGetAJob(t *testing.T) {
 		t.Fatalf("the look ends with %v, and the board shows %s: %s", err, now.What, now.Note)
 	}
 
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	for id, item := range map[string]string{"lint-a-go": "a.go", "lint-a-go-2": "a/go"} {
-		if j := b.Jobs[id]; j == nil || j.Facts().Item != item {
+		if j, _ := b.Facts(id); j == nil || j.Item != item {
 			t.Errorf("no job %s works on %s", id, item)
 		}
 	}
@@ -55,12 +56,12 @@ func TestDoneDuringLook(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if left := b.watch("bugs").Dropped; !slices.Contains(left, "bugs/gone.md") {
+	if left := b.Watch("bugs").Dropped; !slices.Contains(left, "bugs/gone.md") {
 		t.Errorf("the monitor leaves %q alone, want bugs/gone.md among them", left)
 	}
 }
@@ -88,8 +89,8 @@ func TestLandingDuringLook(t *testing.T) {
 	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	rextest.Fake(t, "[ \"$1\" != all ] || echo '"+tabThat(`"state":"idle",`+stamped(time.Hour))+"'")
 
-	err := r.update(t.Context(), func(b *book) error {
-		jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.Block = "block:1" })
+	err := r.book.Update(t.Context(), func(b *book.Book) error {
+		jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.Block = "block:1" })
 		return nil
 	})
 	if err != nil {
@@ -97,8 +98,8 @@ func TestLandingDuringLook(t *testing.T) {
 	}
 
 	wait, changed := during(t, func() error {
-		return r.update(t.Context(), func(b *book) error {
-			jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.Lands = "its commit" })
+		return r.book.Update(t.Context(), func(b *book.Book) error {
+			jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.Lands = "its commit" })
 			return nil
 		})
 	})
@@ -149,7 +150,7 @@ func TestLookAfterAKill(t *testing.T) {
 			kill(t, r)
 			put(t, r.Top, "bugs/gone.md", "mine\n")
 
-			if now, err := r.look(t.Context(), m); err != nil || now.What != Healthy {
+			if now, err := r.look(t.Context(), m); err != nil || now.What != book.Healthy {
 				t.Errorf("the next look is %s: %v", now.What, err)
 			}
 
@@ -171,12 +172,12 @@ func TestLookCutOff(t *testing.T) {
 		t.Error("the look that was cut off gives no error")
 	}
 
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if last := b.watch("lint"); !last.At.IsZero() {
+	if last := b.Watch("lint"); !last.At.IsZero() {
 		t.Errorf("the look that was cut off counts as %s: %s", last.What, last.Note)
 	}
 }
@@ -193,12 +194,12 @@ func TestLookCutOffAtAStart(t *testing.T) {
 		t.Error("the look that was cut off gives no error")
 	}
 
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if last := b.watch("lint"); last.At.IsZero() || !last.More {
+	if last := b.Watch("lint"); last.At.IsZero() || !last.More {
 		t.Errorf("the book holds %+v, want the look, with more to do", last)
 	}
 }
@@ -221,13 +222,13 @@ func TestLookWithoutACheckout(t *testing.T) {
 		t.Error("the look gives no error")
 	}
 
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	last := b.watch("lint")
-	if last.What != Broken || !strings.Contains(last.Note, "no room") {
+	last := b.Watch("lint")
+	if last.What != book.Broken || !strings.Contains(last.Note, "no room") {
 		t.Errorf("the board shows %q: %q, want why the look failed", last.What, last.Note)
 	}
 
@@ -242,9 +243,9 @@ func TestNext(t *testing.T) {
 
 	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	for _, c := range []struct{ more, on bool }{{false, true}, {true, false}, {true, true}} {
-		err := r.update(t.Context(), func(b *book) error {
-			jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.State = job.Ready })
-			b.Monitors["bugs"] = &Watch{More: c.more}
+		err := r.book.Update(t.Context(), func(b *book.Book) error {
+			jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.State = job.Ready })
+			*b.Watch("bugs") = book.Watch{More: c.more}
 			b.On["bugs"] = c.on
 
 			return nil
@@ -257,12 +258,12 @@ func TestNext(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		b, err := r.read()
+		b, err := r.book.Read()
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if looked := !b.Monitors["bugs"].At.IsZero(); looked != (c.more && c.on) {
+		if looked := !b.Watch("bugs").At.IsZero(); looked != (c.more && c.on) {
 			t.Errorf("with work left: %t, and on: %t, the monitor looked: %t", c.more, c.on, looked)
 		}
 	}
@@ -281,7 +282,7 @@ func TestNoCheckLooksAgain(t *testing.T) {
 		task := taskFor(m, items[0], func(string) bool { return false })
 		task.ID = id
 
-		if err := r.update(t.Context(), func(b *book) error { b.Jobs[id] = job.New(task, nil); return nil }); err != nil {
+		if err := r.book.Update(t.Context(), func(b *book.Book) error { b.Add(job.New(task, nil)); return nil }); err != nil {
 			t.Fatal(err)
 		}
 
@@ -289,13 +290,13 @@ func TestNoCheckLooksAgain(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		b, err := r.read()
+		b, err := r.book.Read()
 		if err != nil {
 			t.Fatal(err)
 		}
 
 		// The job is over, and gone from the book by the next look.
-		left := b.watch(m.Name).Dropped
+		left := b.Watch(m.Name).Dropped
 		if next, _ := pick(m, items, left, nil); len(next) != 1 {
 			t.Errorf("with lines %t, the next look starts %d sessions, want 1. The monitor leaves %q alone", m.Lines,
 				len(next), left)
@@ -309,8 +310,8 @@ func TestOffDuringTick(t *testing.T) {
 	r, id := repoWithJob(t)
 	config(t, r, settings.Config{Gate: []string{"true"}})
 
-	err := r.update(t.Context(), func(b *book) error {
-		delete(b.Jobs, id)
+	err := r.book.Update(t.Context(), func(b *book.Book) error {
+		b.Remove(id)
 		b.On["first"], b.On["second"] = true, true
 
 		return nil
@@ -342,16 +343,16 @@ func TestOffDuringTick(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if b.watch("first").At.IsZero() {
+	if b.Watch("first").At.IsZero() {
 		t.Error("the monitor that is on did not look")
 	}
 
-	if at := b.watch("second").At; !at.IsZero() {
+	if at := b.Watch("second").At; !at.IsZero() {
 		t.Errorf("the monitor looked at %s, after it was turned off", at)
 	}
 }
@@ -361,7 +362,7 @@ func TestRunSaysWhatItWaitsFor(t *testing.T) {
 	t.Parallel()
 	r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
 
-	unlock, err := r.claim(t.Context(), "tick.lock", lookOf("hunt"))
+	unlock, err := r.book.Lock(t.Context(), book.Looking("hunt"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -418,14 +419,14 @@ func TestSinceWaitsForASession(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			err = r.update(t.Context(), func(b *book) error {
-				jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.Item, j.Changed = c.item, time.Now() })
+			err = r.book.Update(t.Context(), func(b *book.Book) error {
+				jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.Item, j.Changed = c.item, time.Now() })
 
 				if !c.busy {
-					delete(b.Jobs, id)
+					b.Remove(id)
 				}
 
-				b.Monitors["bugs"] = &Watch{At: time.Now(), Tip: since, Told: c.told}
+				*b.Watch("bugs") = book.Watch{At: time.Now(), Tip: since, Told: c.told}
 
 				return nil
 			})
@@ -440,22 +441,47 @@ func TestSinceWaitsForASession(t *testing.T) {
 			}
 
 			now, err := r.look(t.Context(), c.m)
-			if (err == nil) != c.busy || (now.What == Broken) == c.busy {
+			if (err == nil) != c.busy || (now.What == book.Broken) == c.busy {
 				t.Fatalf("the look ends with %v, and the board shows %s: %s", err, now.What, now.Note)
 			}
 
 			run(t, r.Top, "commit", "--quiet", "--allow-empty", "-m", "three")
 
-			b, err := r.read()
+			b, err := r.book.Read()
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			items, err := runCheck(t.Context(), c.m, r.Top, b.watch("bugs").Tip)
+			items, err := runCheck(t.Context(), c.m, r.Top, b.Watch("bugs").Tip)
 			if err != nil || !slices.Equal(items, c.want) {
 				t.Errorf("the next look finds %q (%v), want %q", items, err, c.want)
 			}
 		})
+	}
+}
+
+// TestTheLogSaysWhatKindOfJob checks that a line on a job says what kind it is, by which the board finds it once it is
+// long over. A monitor of any name may have found a bug, and one with no check gives its own name to its job.
+func TestTheLogSaysWhatKindOfJob(t *testing.T) {
+	t.Parallel()
+
+	found := func(monitor, item string) job.Task {
+		return taskFor(settings.Monitor{Name: monitor}, item, func(string) bool { return false })
+	}
+
+	for want, task := range map[string]job.Task{
+		"spec": {ID: "cart", From: "cart", Spec: true, Source: specs + "/cart.md"},
+		"bug":  found("reports", "bugs/lost-page.md"),
+		"":     found("hunt", ""),
+	} {
+		s := book.New(t.TempDir(), nil)
+		if err := s.Update(t.Context(), func(b *book.Book) error { b.Add(job.New(task, nil)); return nil }); err != nil {
+			t.Fatal(err)
+		}
+
+		if log, err := s.Log(); err != nil || len(log) != 1 || log[0].Kind != want {
+			t.Errorf("the log says of %s: %+v (%v), want one line on a %q", task.ID, log, err, want)
+		}
 	}
 }
 
@@ -478,10 +504,10 @@ func TestWaitingHoldsUpNoOther(t *testing.T) {
 		{"Rex says nothing of", "exit 1", 0},
 	} {
 		rextest.Fake(t, c.rex)
-		r := &Repo{dir: t.TempDir(), rex: rex.NewServer()}
+		r := &Repo{book: book.New(t.TempDir(), nil), rex: rex.NewServer()}
 
-		err := r.update(t.Context(), func(b *book) error {
-			b.Jobs["bugs-a"] = jobtest.New(t, job.Facts{ID: "bugs-a", From: "bugs", Item: "a.md", State: job.Working, Block: "block:1"})
+		err := r.book.Update(t.Context(), func(b *book.Book) error {
+			b.Add(jobtest.New(t, job.Facts{ID: "bugs-a", From: "bugs", Item: "a.md", State: job.Working, Block: "block:1"}))
 			return nil
 		})
 		if err != nil {

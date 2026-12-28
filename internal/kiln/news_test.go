@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/job"
@@ -19,13 +20,13 @@ import (
 // thing once. A question that comes back after its answer is news again, and one where only the choice moved is none.
 func TestEventsTellWhatIsNew(t *testing.T) {
 	now := time.Now()
-	ago := func(d time.Duration, what job.State, id, note string) Event {
-		return Event{At: now.Add(-d), What: string(what), Job: id, From: "lint", Note: note}
+	ago := func(d time.Duration, what job.State, id, note string) book.Event {
+		return book.Event{At: now.Add(-d), What: string(what), Job: id, From: "lint", Note: note}
 	}
 
 	jobNow := func(id string, s job.State, note string) JobNow { return JobNow{ID: id, State: s, Note: note} }
-	log := []Event{ago(3*time.Hour, job.Started, "old", ""), ago(2*time.Hour, job.Landed, "old", ""),
-		ago(time.Hour, job.Working, "old", ""), ago(time.Hour, Broken, "", "no go"), ago(time.Hour, job.Started, "a", ""), ago(time.Hour, job.Started, "b", ""),
+	log := []book.Event{ago(3*time.Hour, job.Started, "old", ""), ago(2*time.Hour, job.Landed, "old", ""),
+		ago(time.Hour, job.Working, "old", ""), ago(time.Hour, book.Broken, "", "no go"), ago(time.Hour, job.Started, "a", ""), ago(time.Hour, job.Started, "b", ""),
 		ago(4*time.Minute, job.Started, "new", ""), ago(3*time.Minute, job.Landed, "new", ""),
 		ago(2*time.Minute, job.Dropped, "new", ""), ago(time.Minute, job.Dropped, "old", "")}
 	part := claudetest.Question("How many?", "One", "Two", "Type something else")
@@ -37,31 +38,31 @@ func TestEventsTellWhatIsNew(t *testing.T) {
 
 		log := slices.Clone(log)
 		for _, look := range []struct {
-			adds       []Event
+			adds       []book.Event
 			jobs       []JobNow
 			want, more string // more is what comes only with all
 		}{
 			{nil, []JobNow{jobNow("a", job.Working, ""), jobNow("b", job.Working, "")}, "landed new, dropped old, working a, working b",
 				""},
-			{[]Event{ago(0, job.Landed, "a", ""), ago(0, job.Refused, "b", "")}, []JobNow{jobNow("a", job.Landed, ""), jobNow("b", job.Asks, part)},
+			{[]book.Event{ago(0, job.Landed, "a", ""), ago(0, job.Refused, "b", "")}, []JobNow{jobNow("a", job.Landed, ""), jobNow("b", job.Asks, part)},
 				"landed a, asks b", "refused b"},
-			{[]Event{ago(0, job.Dropped, "a", "")}, []JobNow{jobNow("b", job.Asks, part)}, "", ""}, // which only closed its tab
+			{[]book.Event{ago(0, job.Dropped, "a", "")}, []JobNow{jobNow("b", job.Asks, part)}, "", ""}, // which only closed its tab
 			{nil, []JobNow{jobNow("b", job.Asks, typed)}, "", ""},
 			{nil, []JobNow{jobNow("b", job.Asks, part2)}, "asks b", ""},
 			{nil, []JobNow{jobNow("b", job.Working, "")}, "", ""},
 			{nil, []JobNow{jobNow("b", job.Asks, part2)}, "asks b", ""},
-			{[]Event{ago(0, Broken, "", "no go")}, nil, "", ""}, // as it was before the watch began
-			{[]Event{ago(0, Broken, "", "no tool, at 10:41")}, nil, "broken lint", ""},
-			{[]Event{ago(0, Broken, "", "no tool, at 10:42")}, nil, "", ""},
-			{[]Event{ago(0, Healthy, "", "")}, nil, "", "healthy lint"},
-			{[]Event{ago(0, Broken, "", "no tool, at 10:44")}, nil, "broken lint", ""},
+			{[]book.Event{ago(0, book.Broken, "", "no go")}, nil, "", ""}, // as it was before the watch began
+			{[]book.Event{ago(0, book.Broken, "", "no tool, at 10:41")}, nil, "broken lint", ""},
+			{[]book.Event{ago(0, book.Broken, "", "no tool, at 10:42")}, nil, "", ""},
+			{[]book.Event{ago(0, book.Healthy, "", "")}, nil, "", "healthy lint"},
+			{[]book.Event{ago(0, book.Broken, "", "no tool, at 10:44")}, nil, "broken lint", ""},
 		} {
 			log = append(log, look.adds...)
 
 			var got []string
 
-			for _, e := range n.take(look.jobs, log, func(j JobNow) (Event, bool) {
-				return Event{What: j.Needs(), Job: j.ID, Note: j.Note}, j.Waits()
+			for _, e := range n.take(look.jobs, log, func(j JobNow) (book.Event, bool) {
+				return book.Event{What: j.Needs(), Job: j.ID, Note: j.Note}, j.Waits()
 			}) {
 				about := e.Job
 				if about == "" {
@@ -115,8 +116,8 @@ func TestNeedsAreCertain(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			r, id := repoWithJob(t)
 
-			err := r.update(t.Context(), func(b *book) error {
-				jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.Block = "block:1" })
+			err := r.book.Update(t.Context(), func(b *book.Book) error {
+				jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.Block = "block:1" })
 				return nil
 			})
 			if err != nil {
@@ -162,8 +163,8 @@ func TestSayReturnsOnceTheJobGoesOn(t *testing.T) {
 		t.Run(string(was), func(t *testing.T) {
 			r, id := repoWithJob(t)
 
-			err := r.update(t.Context(), func(b *book) error {
-				jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.Block, j.State = "block:1", was })
+			err := r.book.Update(t.Context(), func(b *book.Book) error {
+				jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.Block, j.State = "block:1", was })
 				return nil
 			})
 			if err != nil {
@@ -187,8 +188,8 @@ esac`)
 
 				time.Sleep(100 * time.Millisecond)
 
-				heard <- r.update(t.Context(), func(b *book) error {
-					applySessionEvent(b.Jobs[id], claude.Event{Kind: claude.Told, Words: []string{"euros"}}, "", nil, "")
+				heard <- r.book.Update(t.Context(), func(b *book.Book) error {
+					applySessionEvent(jobIn(t, b, id), claude.Event{Kind: claude.Told, Words: []string{"euros"}}, "", nil, "")
 					return nil
 				})
 			}()
@@ -210,11 +211,12 @@ esac`)
 func TestWaitGoesByWhatItWaitedFor(t *testing.T) {
 	r, id := repoWithJob(t)
 	rextest.Fake(t, "exit 1")
+	put(t, r.Top, ".git/kiln/log.jsonl", `{"at":"`+time.Now().Add(-time.Hour).Format(time.RFC3339Nano)+
+		`","what":"landed","job":"`+id+"\"}\n")
 
-	err := r.update(t.Context(), func(b *book) error {
-		b.events = append(b.events, Event{At: time.Now().Add(-time.Hour), What: string(job.Landed), Job: id})
-		jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.Block, j.State = "block:1", job.Asks })
-		b.Jobs[id].Told(true, "") // which puts it back to work
+	err := r.book.Update(t.Context(), func(b *book.Book) error {
+		jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.Block, j.State = "block:1", job.Asks })
+		jobIn(t, b, id).Told(true, "") // which puts it back to work
 
 		return nil
 	})
@@ -229,15 +231,15 @@ func TestWaitGoesByWhatItWaitedFor(t *testing.T) {
 	go func() {
 		<-looks
 
-		dropped <- r.update(t.Context(), func(b *book) error {
-			delete(b.Jobs, id)
-			b.log(Event{What: job.Dropped, Job: id})
+		dropped <- r.book.Update(t.Context(), func(b *book.Book) error {
+			b.Remove(id)
+			b.Log(book.Event{What: job.Dropped, Job: id})
 
 			return nil
 		})
 	}()
 
-	if e, err := r.Wait(t.Context(), id, func(Event) error { return nil }); err != nil || e.What != job.Dropped {
+	if e, err := r.Wait(t.Context(), id, func(book.Event) error { return nil }); err != nil || e.What != job.Dropped {
 		t.Errorf("the wait ends with %q (%v), want %s", e.What, err, job.Dropped)
 	}
 

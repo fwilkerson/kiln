@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/job"
@@ -96,9 +97,9 @@ func TestFinishKeepsOtherReports(t *testing.T) {
 	commit(t, r.Top, map[string]string{"bugs/same.md": "# Same\n", "bugs/other.md": "# Other\n"})
 	run(t, r.Tree(id), "rebase", "--quiet", "main")
 
-	err := r.update(t.Context(), func(b *book) error {
+	err := r.book.Update(t.Context(), func(b *book.Book) error {
 		read, err := r.git.Versions(t.Context(), git.Main, reports)
-		jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.Read = read })
+		jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.Read = read })
 
 		return err
 	})
@@ -219,8 +220,8 @@ func TestFinishLands(t *testing.T) {
 
 	// The session takes another turn that nobody asked for, as when a command of its own ended. Its tab stays open for
 	// whoever reads that.
-	if err := r.update(t.Context(), func(b *book) error {
-		jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.Changed = time.Time{} })
+	if err := r.book.Update(t.Context(), func(b *book.Book) error {
+		jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.Changed = time.Time{} })
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -251,8 +252,8 @@ func TestFinishLandsAfterAKill(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = r.update(t.Context(), func(b *book) error {
-		jobtest.Set(t, b.Jobs[id], func(j *job.Facts) {
+	err = r.book.Update(t.Context(), func(b *book.Book) error {
+		jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) {
 			j.Base, j.Work, j.Moved, j.Passed, j.Lands = before, tip, tip, tip, tip
 		})
 
@@ -281,8 +282,8 @@ func TestFinishLandsMoreAfterAKill(t *testing.T) {
 		t.Fatalf("the job is %s: %s", before.State, before.Note)
 	}
 
-	err := r.update(t.Context(), func(b *book) error {
-		jobtest.Set(t, b.Jobs[id], func(j *job.Facts) {
+	err := r.book.Update(t.Context(), func(b *book.Book) error {
+		jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) {
 			j.State, j.Landed, j.Took, j.Root, j.Commits = job.Working, "", "", "", nil
 		})
 
@@ -417,8 +418,8 @@ func TestFinishTogether(t *testing.T) {
 	other := "bugs-other"
 	run(t, r.Top, "worktree", "add", "--quiet", "-b", "kiln/"+other, r.Tree(other), "main")
 
-	err := r.update(t.Context(), func(b *book) error {
-		b.Jobs[other] = jobtest.New(t, job.Facts{ID: other, From: "bugs", Item: "other", State: job.Working})
+	err := r.book.Update(t.Context(), func(b *book.Book) error {
+		b.Add(jobtest.New(t, job.Facts{ID: other, From: "bugs", Item: "other", State: job.Working}))
 		return nil
 	})
 	if err != nil {
@@ -545,8 +546,8 @@ func finish(t *testing.T, r *Repo, id string, accepted bool) (tell string, j job
 	t.Helper()
 
 	if accepted {
-		err := r.update(t.Context(), func(b *book) error {
-			jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.Accepted = j.Held })
+		err := r.book.Update(t.Context(), func(b *book.Book) error {
+			jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.Accepted = j.Held })
 			return nil
 		})
 		if err != nil {
@@ -559,12 +560,12 @@ func finish(t *testing.T, r *Repo, id string, accepted bool) (tell string, j job
 		t.Fatal(err)
 	}
 
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	return tell, b.Jobs[id].Facts()
+	return tell, jobIn(t, b, id).Facts()
 }
 
 func lines(t *testing.T, file string) int {
@@ -595,8 +596,8 @@ func put(t *testing.T, dir, name, text string) {
 func review(t *testing.T, r *Repo, id string) {
 	t.Helper()
 
-	if err := r.update(t.Context(), func(b *book) error {
-		jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.Reviewed = &job.Review{} })
+	if err := r.book.Update(t.Context(), func(b *book.Book) error {
+		jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.Reviewed = &job.Review{} })
 		return nil
 	}); err != nil {
 		t.Fatal(err)

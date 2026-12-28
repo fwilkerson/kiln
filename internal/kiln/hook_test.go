@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/git"
@@ -28,8 +29,8 @@ func TestALandingNeedsNoSession(t *testing.T) {
 	rextest.Fake(t, "")
 	t.Setenv("KILN_BLOCK", "block:7")
 
-	err := r.update(t.Context(), func(b *book) error {
-		jobtest.Set(t, b.Jobs[id], func(j *job.Facts) {
+	err := r.book.Update(t.Context(), func(b *book.Book) error {
+		jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) {
 			j.Starts, j.Lands, j.Accepted = true, "its commit", new(job.Change)
 		})
 
@@ -111,12 +112,12 @@ func TestHook(t *testing.T) {
 		}
 	}
 
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if j := b.Jobs[id].Facts(); j.Session != "mine" || j.State != job.Working {
+	if j := jobIn(t, b, id).Facts(); j.Session != "mine" || j.State != job.Working {
 		t.Errorf("the job is %s, and its session is %q", j.State, j.Session)
 	}
 }
@@ -270,9 +271,9 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 			commit(t, r.Top, map[string]string{spec: "# Checkout\n"})
 			run(t, r.Tree(id), "rebase", "--quiet", "main")
 
-			err := r.update(t.Context(), func(b *book) error {
+			err := r.book.Update(t.Context(), func(b *book.Book) error {
 				read, err := r.git.Versions(t.Context(), git.Main, specs, reports)
-				jobtest.Set(t, b.Jobs[id], func(j *job.Facts) {
+				jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) {
 					j.From, j.Item, j.Spec, j.Source, j.Read = "checkout", "", true, spec, read
 				})
 
@@ -336,8 +337,8 @@ func TestHookLeavesTheReportToTheSession(t *testing.T) {
 	t.Parallel()
 
 	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
-	if err := r.update(t.Context(), func(b *book) error {
-		jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.Spec = true })
+	if err := r.book.Update(t.Context(), func(b *book.Book) error {
+		jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.Spec = true })
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -591,8 +592,8 @@ func TestWordsCountWhereGitFails(t *testing.T) {
 	run(t, r.Tree(id), "checkout", "--quiet", "--orphan", "alone")
 	run(t, r.Tree(id), "commit", "--quiet", "-m", "chore: start over")
 
-	err := r.update(t.Context(), func(b *book) error {
-		jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.Lands = "its commit" })
+	err := r.book.Update(t.Context(), func(b *book.Book) error {
+		jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.Lands = "its commit" })
 		return nil
 	})
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/plain"
@@ -69,8 +70,8 @@ func (r *Repo) decide(ctx context.Context, id string, v job.Verdict, at string, 
 		v.Tell = "" // the developer has to see to that first, and a landing must not start over until they do
 	}
 
-	err = r.update(ctx, func(b *book) error {
-		j, err := b.job(id)
+	err = r.book.Update(ctx, func(b *book.Book) error {
+		j, err := b.Job(id)
 		if err != nil {
 			return err
 		}
@@ -99,7 +100,7 @@ func (r *Repo) finish(ctx context.Context, id, said string) (tell string, err er
 	}
 
 	// What the developer accepted lands first, and what the session did since is judged on top of it.
-	unlock, err := r.claim(ctx, landing(id), "the end of a turn of "+id)
+	unlock, err := r.book.Lock(ctx, book.EndingTurn(id))
 	if err != nil {
 		return "", err
 	}
@@ -110,12 +111,12 @@ func (r *Repo) finish(ctx context.Context, id, said string) (tell string, err er
 		return tell, err
 	}
 
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
 		return "", err
 	}
 
-	j, err := b.facts(id)
+	j, err := b.Facts(id)
 	if err != nil {
 		return "", err
 	}
@@ -128,8 +129,8 @@ func (r *Repo) finish(ctx context.Context, id, said string) (tell string, err er
 		}
 
 		if left+ahead == "" {
-			return "", r.update(ctx, func(b *book) error {
-				if j := b.Jobs[id]; j != nil {
+			return "", r.book.Update(ctx, func(b *book.Book) error {
+				if j, _ := b.Job(id); j != nil {
 					j.StaysOver()
 				}
 
@@ -163,8 +164,8 @@ func (r *Repo) finish(ctx context.Context, id, said string) (tell string, err er
 		return r.decide(ctx, id, v, head, j.Prompts, false)
 	}
 
-	err = r.update(ctx, func(b *book) error {
-		kept, err := b.job(id)
+	err = r.book.Update(ctx, func(b *book.Book) error {
+		kept, err := b.Job(id)
 		if err == nil {
 			kept.TurnEnded(work, said, j.Prompts)
 		}
@@ -299,8 +300,8 @@ func (r *Repo) noteFoundVersions(ctx context.Context, j *job.Facts) error {
 		return err
 	}
 
-	return r.update(ctx, func(b *book) error {
-		is, err := b.job(j.ID)
+	return r.book.Update(ctx, func(b *book.Book) error {
+		is, err := b.Job(j.ID)
 		if err == nil {
 			is.FoundVersions(found, before)
 			*j = is.Facts()

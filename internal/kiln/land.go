@@ -6,13 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 	"time"
 
-	"golang.org/x/sys/unix"
-
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/plain"
@@ -21,7 +19,7 @@ import (
 )
 
 // gateID names the checkout in which kiln has work pass, as an ID names the worktree of a job. Only the kiln that holds
-// land.lock works there. It stays from one gate to the next, with the files that git ignores.
+// the lock for [book.MovingMain] works there. It stays from one gate to the next, with the files that git ignores.
 const gateID = ".gate"
 
 // errEnded is why kiln stops on the way to main: the developer said more to the session, or dropped the job.
@@ -33,7 +31,7 @@ var errMoved = errors.New("main moved")
 // Land goes on with a landing, unless another kiln is at it. It is for a process of its own, which outlives the board
 // and the terminal. What the session has to do goes to its tab.
 func (r *Repo) Land(ctx context.Context, id string) error {
-	unlock, err := r.tryClaim(ctx, landing(id), "the landing of "+id)
+	unlock, err := r.book.TryLock(ctx, book.Landing(id))
 	if err != nil || unlock == nil {
 		return err
 	}
@@ -64,7 +62,7 @@ func (r *Repo) Land(ctx context.Context, id string) error {
 
 // bring takes the work in a job's Lands to main, if there is any, or finds what keeps it from there. It goes by the
 // book, so it goes on where a kiln was killed. It returns what the session has to do, or "". The caller holds the lock
-// that [landing] names.
+// for [book.Landing].
 func (r *Repo) bring(ctx context.Context, id string) (tell string, err error) {
 	j, err := r.Job(id)
 	if err != nil || !j.Landing() {
@@ -79,8 +77,8 @@ func (r *Repo) bring(ctx context.Context, id string) (tell string, err error) {
 	go func() {
 		// The gate may take an hour, and nobody waits for it once the developer said more.
 		for during.Err() == nil {
-			if now, err := r.read(); err == nil {
-				if j, _ := now.facts(id); j == nil || !j.LandsNow(work) {
+			if now, err := r.book.Read(); err == nil {
+				if j, _ := now.Facts(id); j == nil || !j.LandsNow(work) {
 					stop()
 				}
 			}
@@ -107,25 +105,8 @@ func (r *Repo) bring(ctx context.Context, id string) (tell string, err error) {
 	return r.decide(context.WithoutCancel(ctx), id, v, work, j.Prompts, true)
 }
 
-// busy is whether a kiln is at the landing of a job.
-func (r *Repo) busy(id string) (bool, error) {
-	f, err := os.OpenFile(r.path(landing(id)), os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return false, err
-	}
-
-	defer f.Close()
-
-	err = unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB)
-	if errors.Is(err, unix.EWOULDBLOCK) {
-		return true, nil
-	}
-
-	return false, err
-}
-
 // discardBuilt has a spec go from main whose build the developer merged themselves, unless the spec changed since. v is
-// the verdict on that merge. The caller holds land.lock.
+// the verdict on that merge. The caller holds the lock for [book.MovingMain].
 func (r *Repo) discardBuilt(ctx context.Context, j *job.Facts, v job.Verdict) (job.Verdict, error) {
 	var is []string
 
@@ -164,7 +145,7 @@ func (r *Repo) gate(ctx context.Context, c settings.Config, j *job.Facts) (failu
 	ctx, cancel := context.WithTimeout(ctx, gateTime)
 	defer cancel()
 
-	start, what := time.Now(), Passed
+	start, what := time.Now(), book.Passed
 
 	for _, command := range c.Gate {
 		var out bytes.Buffer
@@ -178,8 +159,9 @@ func (r *Repo) gate(ctx context.Context, c settings.Config, j *job.Facts) (failu
 			what = job.Refused
 
 			failure = fmt.Sprintf("The gate failed: %s, %v.", span(command), err)
-			log := r.path("gate-" + strings.ReplaceAll(j.ID, "/", "-") + ".log")
-			if err := os.WriteFile(log, out.Bytes(), 0o600); err != nil {
+
+			log, err := r.book.KeepOutput(j.ID, out.Bytes())
+			if err != nil {
 				return "", err
 			}
 
@@ -190,10 +172,10 @@ func (r *Repo) gate(ctx context.Context, c settings.Config, j *job.Facts) (failu
 		}
 	}
 
-	return failure, r.update(context.WithoutCancel(ctx), func(b *book) error {
-		e := event(j, what, "")
+	return failure, r.book.Update(context.WithoutCancel(ctx), func(b *book.Book) error {
+		e := book.EventOf(j, what, "")
 		e.Seconds = time.Since(start).Seconds()
-		b.log(e)
+		b.Log(e)
 
 		return nil
 	})
@@ -222,7 +204,7 @@ func (r *Repo) hasChangedSince(ctx context.Context, work, earlier string) (bool,
 
 // land takes the work in a job's Lands as far towards main as it gets, one job at a time.
 func (r *Repo) land(ctx context.Context, j *job.Facts) (job.Verdict, error) {
-	unlock, err := r.claim(ctx, "land.lock", "the landing of "+j.ID)
+	unlock, err := r.book.Lock(ctx, book.MovingMain(j.ID))
 	if err != nil {
 		return job.Verdict{}, err
 	}
@@ -306,8 +288,8 @@ func (r *Repo) noteUnrecordedLanding(ctx context.Context, j *job.Facts) error {
 		return err
 	}
 
-	return r.update(ctx, func(b *book) error {
-		is := b.Jobs[j.ID]
+	return r.book.Update(ctx, func(b *book.Book) error {
+		is, _ := b.Job(j.ID)
 		if is == nil || !is.WasOnMain(v.OnMain, j.Lands) {
 			return errEnded
 		}
@@ -359,20 +341,20 @@ func (r *Repo) rebase(ctx context.Context, j *job.Facts, work string) string {
 }
 
 // resume has each landing go on that no kiln is at, such as where one was killed. A process of its own does that.
-func (r *Repo) resume(b *book) error {
+func (r *Repo) resume(b *book.Book) error {
 	var failed []error
 
-	for id, j := range b.Jobs {
-		if !j.Facts().Landing() {
+	for _, j := range b.Jobs() {
+		if !j.Landing() {
 			continue
 		}
 
-		if busy, err := r.busy(id); err != nil || busy {
+		if busy, err := r.book.Held(book.Landing(j.ID)); err != nil || busy {
 			failed = append(failed, err)
 			continue
 		}
 
-		failed = append(failed, r.detach("land", id))
+		failed = append(failed, r.detach("land", j.ID))
 	}
 
 	return errors.Join(failed...)
@@ -594,8 +576,8 @@ func (r *Repo) try(ctx context.Context, j *job.Facts) (v job.Verdict, err error)
 		}
 	}
 
-	err = r.update(ctx, func(b *book) error {
-		if is := b.Jobs[j.ID]; is == nil || !is.Passed(j.Pass) {
+	err = r.book.Update(ctx, func(b *book.Book) error {
+		if is, _ := b.Job(j.ID); is == nil || !is.Passed(j.Pass) {
 			return errEnded
 		}
 
@@ -673,6 +655,3 @@ func (r *Repo) unrecorded(ctx context.Context, j *job.Facts) (job.Verdict, error
 
 // kept is the ref that keeps the commit of a job that last passed. git would take kiln/<id> for one in refs/kiln.
 func kept(id string) string { return "refs/kiln-passed/" + id }
-
-// landing is the lock that a kiln holds while it is at the landing of a job, or judges a turn of its session.
-func landing(id string) string { return "land-" + id + ".lock" }

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
@@ -31,8 +32,8 @@ func TestLandingGoesOnAfterAKill(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = r.update(t.Context(), func(b *book) error {
-		jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.Lands = work })
+	err = r.book.Update(t.Context(), func(b *book.Book) error {
+		jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.Lands = work })
 		return nil
 	})
 	if err != nil {
@@ -246,8 +247,8 @@ func TestTheGateKeepsWhatHolds(t *testing.T) {
 	const other = "bugs-other"
 	run(t, r.Top, "worktree", "add", "--quiet", "-b", "kiln/"+other, r.Tree(other), "main")
 
-	err := r.update(t.Context(), func(b *book) error {
-		b.Jobs[other] = jobtest.New(t, job.Facts{ID: other, From: "bugs", Item: "other", State: job.Working})
+	err := r.book.Update(t.Context(), func(b *book.Book) error {
+		b.Add(jobtest.New(t, job.Facts{ID: other, From: "bugs", Item: "other", State: job.Working}))
 		return nil
 	})
 	if err != nil {

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
@@ -23,8 +24,8 @@ func TestNothingIsLeftInRex(t *testing.T) {
 			r, id := repoWithJob(t)
 			log := rextest.Fake(t, `[ "$1" != clear ] || printf `+c.gone)
 
-			err := r.update(t.Context(), func(b *book) error {
-				jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.Block = "block:1" })
+			err := r.book.Update(t.Context(), func(b *book.Book) error {
+				jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.Block = "block:1" })
 				b.Place = c.made
 
 				return nil
@@ -52,7 +53,7 @@ func TestNothingIsLeftInRex(t *testing.T) {
 				t.Errorf("kiln ran this in Rex, want the tab closed, and then an end of %q:\n%s", c.made, ran)
 			}
 
-			if b, err := r.read(); err != nil || b.Place != c.left {
+			if b, err := r.book.Read(); err != nil || b.Place != c.left {
 				t.Errorf("kiln holds %q for the session it made (%v), want %q", b.Place, err, c.left)
 			}
 		})
@@ -93,10 +94,10 @@ new*) echo '{"session_id":"session:new","initial_windows":[{"block_ids":["block:
 run*) echo '{"block_ids":["block:new"]}' ;;
 esac`)
 
-			err := r.update(t.Context(), func(b *book) error {
-				jobtest.Set(t, b.Jobs[other], func(j *job.Facts) { j.Block = "block:job" })
+			err := r.book.Update(t.Context(), func(b *book.Book) error {
+				jobtest.Set(t, jobIn(t, b, other), func(j *job.Facts) { j.Block = "block:job" })
 				b.Place = c.made
-				b.Jobs["one"] = jobtest.New(t, job.Facts{ID: "one", State: job.Working})
+				b.Add(jobtest.New(t, job.Facts{ID: "one", State: job.Working}))
 
 				return nil
 			})
@@ -112,7 +113,7 @@ esac`)
 				t.Errorf("kiln ran this in Rex (%v), want %q in it:\n%s", err, c.want, ran)
 			}
 
-			b, err := r.read()
+			b, err := r.book.Read()
 			if err != nil {
 				t.Fatal(err)
 			}

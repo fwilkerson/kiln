@@ -22,6 +22,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
@@ -56,7 +57,7 @@ type Repo interface {
 	On(ctx context.Context, monitor string) error
 	Press(ctx context.Context, block, key string, asked rex.Status, saw string) error
 	Reply(ctx context.Context, session, words string, asked rex.Status, saw string) error
-	Run(ctx context.Context, monitor string) (kiln.Watch, error)
+	Run(ctx context.Context, monitor string) (book.Watch, error)
 	Settle(ctx context.Context) error
 }
 
@@ -118,7 +119,7 @@ type model struct {
 	clearing bool
 	// rows are those that the list holds, and ends how each job that is over ended, the newest first. See listed.
 	rows []row
-	ends []kiln.Event
+	ends []book.Event
 	find find
 	selection
 	// shown is what is selected, in full, as the last read found it, and asked is when what it asks came up. See stands
@@ -576,7 +577,7 @@ func (m model) took(msg looked) (tea.Model, tea.Cmd) {
 	}
 
 	m.now, m.seen, m.known, m.spin = msg.now, clock(), true, m.spin+1
-	m.ends = kiln.Ends(m.now.Log)
+	m.ends = book.Ends(m.now.Log)
 	at := m.index()
 
 	was, had := m.selected()

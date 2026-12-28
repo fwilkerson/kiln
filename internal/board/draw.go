@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
@@ -397,7 +398,7 @@ func (m model) monitor(w int, r *kiln.MonitorNow) string {
 	switch {
 	case r.Last.What == "":
 		mark, says = m.dim.Render("○"), m.dim.Render("has not looked yet")
-	case r.Last.What == kiln.Healthy:
+	case r.Last.What == book.Healthy:
 		says = m.dim.Render("found nothing")
 	}
 
@@ -419,9 +420,9 @@ func (m model) monitor(w int, r *kiln.MonitorNow) string {
 // monitorResultStyle is the color of how a monitor's look ended.
 func (m model) monitorResultStyle(what string) lipgloss.Style {
 	switch what {
-	case kiln.Found:
+	case book.Found:
 		return m.found
-	case kiln.Broken:
+	case book.Broken:
 		return m.theme.bad
 	}
 

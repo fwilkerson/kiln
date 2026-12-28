@@ -5,14 +5,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/job"
@@ -58,7 +59,7 @@ var errUnread = errors.New("its session has not read what main holds")
 // the work did not land.
 func (r *Repo) Accept(ctx context.Context, seen job.Facts) error {
 	// A second accept of the same job waits here until the first has ended the job.
-	unlock, err := r.claim(ctx, accepting(seen.ID), "the accept of "+seen.ID)
+	unlock, err := r.book.Lock(ctx, book.Accepting(seen.ID))
 	if err != nil {
 		return err
 	}
@@ -67,12 +68,12 @@ func (r *Repo) Accept(ctx context.Context, seen job.Facts) error {
 
 	var was job.Facts
 
-	err = r.update(ctx, func(b *book) error {
-		if b.Jobs[seen.ID] == nil {
+	err = r.book.Update(ctx, func(b *book.Book) error {
+		if _, err := b.Job(seen.ID); err != nil {
 			return fmt.Errorf("%s is over, so there is nothing to accept", seen.ID)
 		}
 
-		kept, err := b.unchanged(seen)
+		kept, err := unchanged(b, seen)
 		if err != nil {
 			return err
 		}
@@ -89,13 +90,13 @@ func (r *Repo) Accept(ctx context.Context, seen job.Facts) error {
 	var tried time.Time
 
 	for ; ; time.Sleep(50 * time.Millisecond) {
-		b, err := r.read()
+		b, err := r.book.Read()
 		if err != nil {
 			return err
 		}
 
 		// Until the kiln at it lets go, the session may still have to hear of it.
-		now, _ := b.facts(was.ID)
+		now, _ := b.Facts(was.ID)
 		if over, err := r.arrived(now, &was); over || err != nil {
 			if err == nil && now != nil {
 				err = r.settle(ctx, was.ID)
@@ -139,18 +140,18 @@ func (r *Repo) Build(ctx context.Context, spec string) (*job.Facts, error) {
 		return nil, fmt.Errorf("neither main nor its checkout holds %s", file)
 	}
 
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
 		return nil, err
 	}
 
-	if j, _ := b.facts(spec); j != nil && j.Spec && j.Read[file] != now {
+	if j, _ := b.Facts(spec); j != nil && j.Spec && j.Read[file] != now {
 		if err := r.Say(ctx, spec, reread(r.rebase(ctx, j, ref(spec)), file)); err != nil {
 			return j, fmt.Errorf("main holds the changed spec, and its session has not heard of it: %w", err)
 		}
 
-		return j, r.update(ctx, func(b *book) error {
-			j, err := b.job(spec)
+		return j, r.book.Update(ctx, func(b *book.Book) error {
+			j, err := b.Job(spec)
 			if err == nil {
 				j.HasRead(file, now)
 			}
@@ -169,12 +170,12 @@ func (r *Repo) Build(ctx context.Context, spec string) (*job.Facts, error) {
 // refuses once where the session has not read what main holds of it. The monitor leaves all else that its check found
 // alone, as after [Repo.Drop], or it would start a session on it at each look.
 func (r *Repo) Done(ctx context.Context, id, why string) error {
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
 		return err
 	}
 
-	j, err := b.facts(id)
+	j, err := b.Facts(id)
 	if err != nil {
 		return err
 	}
@@ -189,7 +190,7 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 	}
 
 	if j.Source != "" && !j.Spec {
-		unlock, err := r.claim(ctx, "land.lock", "the landing of "+j.ID)
+		unlock, err := r.book.Lock(ctx, book.MovingMain(j.ID))
 		if err != nil {
 			return err
 		}
@@ -205,14 +206,16 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 				return err
 			}
 
-			return errors.Join(errors.New(reread("git rebase main", j.Source)), r.update(ctx, func(b *book) error {
-				kept, err := b.job(id)
+			err = r.book.Update(ctx, func(b *book.Book) error {
+				kept, err := b.Job(id)
 				if err == nil {
 					kept.MustRead(map[string]string{j.Source: read}, head)
 				}
 
 				return err
-			}))
+			})
+
+			return errors.Join(errors.New(reread("git rebase main", j.Source)), err)
 		}
 
 		if err != nil {
@@ -220,8 +223,8 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 		}
 	}
 
-	return r.update(ctx, func(b *book) error {
-		j, err := b.job(id)
+	return r.book.Update(ctx, func(b *book.Book) error {
+		j, err := b.Job(id)
 		if err != nil {
 			return err
 		}
@@ -231,7 +234,7 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 		}
 
 		is := j.Facts()
-		b.leave(&is)
+		leave(b, &is)
 
 		return nil
 	})
@@ -240,12 +243,12 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 // Drop closes a job's tab, and deletes its work. seen is the job as the developer saw it. A monitor then leaves what
 // its check found alone, for as long as the check goes on finding it.
 func (r *Repo) Drop(ctx context.Context, seen job.Facts) error {
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
 		return err
 	}
 
-	if _, err := b.unchanged(seen); err != nil {
+	if _, err := unchanged(b, seen); err != nil {
 		return err
 	}
 
@@ -258,12 +261,12 @@ func (r *Repo) Focus(ctx context.Context, id string) error {
 		return rex.Focus(ctx, id)
 	}
 
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
 		return err
 	}
 
-	j, err := b.facts(id)
+	j, err := b.Facts(id)
 	if err != nil {
 		return err
 	}
@@ -289,12 +292,12 @@ func (r *Repo) Focus(ctx context.Context, id string) error {
 
 // Job returns a job as it is now.
 func (r *Repo) Job(id string) (job.Facts, error) {
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
 		return job.Facts{}, err
 	}
 
-	j, err := b.facts(id)
+	j, err := b.Facts(id)
 	if err != nil {
 		return job.Facts{}, err
 	}
@@ -327,23 +330,23 @@ func (r *Repo) Say(ctx context.Context, id, words string) error {
 // worktree holds work after all waits for the developer. A landing that was cut off goes on. Once the last tab is
 // closed, by whomever, the Rex session that kiln made for them goes too.
 func (r *Repo) Settle(ctx context.Context) error {
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
 		return err
 	}
 
 	var failed []error
 
-	for id, j := range b.Jobs {
-		if j := j.Facts(); j.Over() && time.Since(j.Changed) > settles {
-			failed = append(failed, r.settle(ctx, id))
+	for _, j := range b.Jobs() {
+		if j.Over() && time.Since(j.Changed) > settles {
+			failed = append(failed, r.settle(ctx, j.ID))
 		}
 	}
 
 	failed = append(failed, r.resume(b))
 	if b.Place != "" {
 		// The board settles before each look, and must not wait here while a job opens.
-		unlock, err := tryLock(ctx, r.path("tabs.lock"))
+		unlock, err := r.book.TryLock(ctx, book.MovingTabs())
 		if err == nil && unlock != nil {
 			err = r.vacate(ctx)
 
@@ -387,7 +390,7 @@ func (r *Repo) arrived(now, was *job.Facts) (bool, error) {
 		return false, errors.New(job.SaidMore)
 	}
 
-	if busy, err := r.busy(now.ID); err != nil || busy {
+	if busy, err := r.book.Held(book.Landing(now.ID)); err != nil || busy {
 		return false, err // its session is yet to hear what is missing
 	}
 
@@ -402,8 +405,8 @@ func (r *Repo) demand(ctx context.Context, was *job.Facts, words string) error {
 		return nil
 	}
 
-	return errors.Join(failed, r.update(context.WithoutCancel(ctx), func(b *book) error {
-		j, err := b.job(was.ID)
+	return errors.Join(failed, r.book.Update(context.WithoutCancel(ctx), func(b *book.Book) error {
+		j, err := b.Job(was.ID)
 		if err != nil {
 			return err
 		}
@@ -417,7 +420,7 @@ func (r *Repo) demand(ctx context.Context, was *job.Facts, words string) error {
 }
 
 // discard deletes a job's Source from main, in a commit of its own that says why. Where main holds another
-// version than read, it fails with errUnread, and returns that one. The caller holds land.lock.
+// version than read, it fails with errUnread, and returns that one. The caller holds the lock for [book.MovingMain].
 func (r *Repo) discard(ctx context.Context, j *job.Facts, read, why string) (now string, err error) {
 	for {
 		tree, err := r.clean(ctx, gateID, git.Main)
@@ -452,8 +455,8 @@ func (r *Repo) discard(ctx context.Context, j *job.Facts, read, why string) (now
 
 		// This comes before main moves, since kiln may be cut off right after that. Until main holds the commit, the
 		// mark stands for nothing.
-		err = r.update(ctx, func(b *book) error {
-			kept, err := b.job(j.ID)
+		err = r.book.Update(ctx, func(b *book.Book) error {
+			kept, err := b.Job(j.ID)
 			if err == nil {
 				kept.Settled(by)
 			}
@@ -479,7 +482,7 @@ func (r *Repo) discard(ctx context.Context, j *job.Facts, read, why string) (now
 // asked for that.
 func (r *Repo) end(ctx context.Context, id string, dropped bool) error {
 	return git.Patiently(ctx, func() error {
-		unlock, err := lock(ctx, r.path("tabs.lock"))
+		unlock, err := r.book.Lock(ctx, book.MovingTabs())
 		if err != nil {
 			return err
 		}
@@ -490,15 +493,15 @@ func (r *Repo) end(ctx context.Context, id string, dropped bool) error {
 	})
 }
 
-// endLocked is end for a caller that holds tabs.lock. It does not wait for another git, since the board settles before
-// each look. A later try goes on from where this one stopped.
+// endLocked is end for a caller that holds the lock for [book.MovingTabs]. It does not wait for another git, since the
+// board settles before each look. A later try goes on from where this one stopped.
 func (r *Repo) endLocked(ctx context.Context, id string, dropped bool) error {
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
 		return err
 	}
 
-	j, err := b.facts(id)
+	j, err := b.Facts(id)
 	if err != nil {
 		return err
 	}
@@ -519,19 +522,17 @@ func (r *Repo) endLocked(ctx context.Context, id string, dropped bool) error {
 		return err
 	}
 
-	for _, name := range []string{landing(id), accepting(id)} {
-		if err := os.Remove(r.path(name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
+	if err := r.book.RemoveLocks(id); err != nil {
+		return err
 	}
 
-	err = r.update(ctx, func(b *book) error {
-		if kept := b.Jobs[id]; kept != nil && dropped {
+	err = r.book.Update(ctx, func(b *book.Book) error {
+		if kept, _ := b.Job(id); kept != nil && dropped {
 			kept.Drop()
-			b.leave(j)
+			leave(b, j)
 		}
 
-		b.forget(id)
+		b.Remove(id)
 
 		return nil
 	})
@@ -555,19 +556,19 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 		return err
 	}
 
-	unlock, err := lock(ctx, r.path("tabs.lock"))
+	unlock, err := r.book.Lock(ctx, book.MovingTabs())
 	if err != nil {
 		return err
 	}
 
 	defer unlock()
 
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
 		return err
 	}
 
-	kept, err := b.facts(j.ID)
+	kept, err := b.Facts(j.ID)
 	if err != nil {
 		return err
 	}
@@ -600,8 +601,8 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 
 	// The session may start before Open returns, and its first event names its tab. A kiln that is killed in between
 	// leaves the job without a tab for a minute, and not with the old one.
-	err = r.update(ctx, func(b *book) error {
-		kept, err := b.job(j.ID)
+	err = r.book.Update(ctx, func(b *book.Book) error {
+		kept, err := b.Job(j.ID)
 		if err == nil {
 			kept.Opens()
 		}
@@ -629,10 +630,10 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 		return err
 	}
 
-	return r.update(ctx, func(b *book) error {
+	return r.book.Update(ctx, func(b *book.Book) error {
 		b.Place = made
 
-		kept, err := b.job(j.ID)
+		kept, err := b.Job(j.ID)
 		if err == nil {
 			kept.Opened(j.Block)
 		}
@@ -643,15 +644,15 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 
 // place is the ID of the Rex session where a job's tab opens, or "" where kiln has to make one. The board comes first,
 // then the developer's other work on this repository, then its other jobs, then the session that kiln made.
-func (r *Repo) place(ctx context.Context, b *book) (string, error) {
+func (r *Repo) place(ctx context.Context, b *book.Book) (string, error) {
 	programs, err := r.rex.All(ctx)
 	if err != nil {
 		return "", err
 	}
 
 	ours := map[string]bool{}
-	for _, j := range b.Jobs {
-		ours[j.Facts().Block] = true
+	for _, j := range b.Jobs() {
+		ours[j.Block] = true
 	}
 
 	const jobs, theirs, board = 1, 2, 4
@@ -691,15 +692,14 @@ func (r *Repo) place(ctx context.Context, b *book) (string, error) {
 
 // revive goes on with each session that was at work when its tab closed, as when the laptop restarts.
 func (r *Repo) revive(ctx context.Context) error {
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
 		return err
 	}
 
 	var failed []error
 
-	for id, kept := range b.Jobs {
-		j := kept.Facts()
+	for _, j := range b.Jobs() {
 		if !j.NeedsSession() || time.Since(j.Changed) < settles {
 			continue
 		}
@@ -712,13 +712,13 @@ func (r *Repo) revive(ctx context.Context) error {
 
 		if j.MayReopen() {
 			if err := r.open(ctx, &j, cutOff); err != nil {
-				failed = append(failed, fmt.Errorf("%s: %w", id, err))
+				failed = append(failed, fmt.Errorf("%s: %w", j.ID, err))
 				continue
 			}
 		}
 
-		failed = append(failed, r.update(ctx, func(b *book) error {
-			kept, err := b.job(id)
+		failed = append(failed, r.book.Update(ctx, func(b *book.Book) error {
+			kept, err := b.Job(j.ID)
 			if err == nil {
 				kept.Reopened()
 			}
@@ -736,12 +736,12 @@ func (r *Repo) say(ctx context.Context, id, words string,
 		return say(ctx, r.rex, id, words)
 	}
 
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
 		return err
 	}
 
-	j, err := b.facts(id)
+	j, err := b.Facts(id)
 	if err != nil {
 		return err
 	}
@@ -754,8 +754,8 @@ func (r *Repo) say(ctx context.Context, id, words string,
 	}
 
 	if err == nil {
-		_ = r.update(ctx, func(b *book) error {
-			if j := b.Jobs[id]; j != nil {
+		_ = r.book.Update(ctx, func(b *book.Book) error {
+			if j, _ := b.Job(id); j != nil {
 				j.WordsArrived()
 			}
 
@@ -778,7 +778,7 @@ func (r *Repo) say(ctx context.Context, id, words string,
 
 // settle ends a job that is over, unless its worktree holds work.
 func (r *Repo) settle(ctx context.Context, id string) error {
-	unlock, err := lock(ctx, r.path("tabs.lock"))
+	unlock, err := r.book.Lock(ctx, book.MovingTabs())
 	if err != nil {
 		return err
 	}
@@ -786,12 +786,12 @@ func (r *Repo) settle(ctx context.Context, id string) error {
 	defer unlock()
 
 	// Another kiln may have settled the job meanwhile, or the developer gave its session more to do.
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
 		return err
 	}
 
-	j, _ := b.facts(id)
+	j, _ := b.Facts(id)
 	if j == nil || !j.Over() {
 		return nil
 	}
@@ -803,8 +803,8 @@ func (r *Repo) settle(ctx context.Context, id string) error {
 		}
 
 		if left+ahead != "" {
-			return r.update(ctx, func(b *book) error {
-				if j := b.Jobs[id]; j != nil {
+			return r.book.Update(ctx, func(b *book.Book) error {
+				if j, _ := b.Job(id); j != nil {
 					j.LeftWork("it is over, and its worktree still holds work that main lacks. Tell its session " +
 						"to finish that, or drop the job")
 				}
@@ -841,14 +841,14 @@ func (r *Repo) start(ctx context.Context, task job.Task, review bool) (*job.Fact
 
 	var j *job.Facts
 
-	err = r.update(ctx, func(b *book) error {
-		if there, _ := b.facts(task.ID); there != nil {
+	err = r.book.Update(ctx, func(b *book.Book) error {
+		if there, _ := b.Facts(task.ID); there != nil {
 			return fmt.Errorf("%s has a job already, which is %s: drop it, or tell its session what you want",
 				task.ID, there.State)
 		}
 
-		b.Jobs[task.ID] = job.New(task, read)
-		j, err = b.facts(task.ID)
+		b.Add(job.New(task, read))
+		j, err = b.Facts(task.ID)
 
 		return err
 	})
@@ -863,10 +863,10 @@ func (r *Repo) start(ctx context.Context, task job.Task, review bool) (*job.Fact
 	return j, nil
 }
 
-// vacate ends the Rex session that kiln made, once no tab is left in it. The caller holds tabs.lock, so that no tab is
-// about to open there.
+// vacate ends the Rex session that kiln made, once no tab is left in it. The caller holds the lock for
+// [book.MovingTabs], so that no tab is about to open there.
 func (r *Repo) vacate(ctx context.Context) error {
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil || b.Place == "" {
 		return err
 	}
@@ -875,14 +875,11 @@ func (r *Repo) vacate(ctx context.Context) error {
 		return err
 	}
 
-	return r.update(ctx, func(b *book) error { b.Place = ""; return nil })
+	return r.book.Update(ctx, func(b *book.Book) error { b.Place = ""; return nil })
 }
 
 // worktree is what git does in a job's worktree, or in a checkout of kiln's own that has an ID like one.
 func (r *Repo) worktree(id string) git.Worktree { return r.git.Worktree(r.Tree(id)) }
-
-// accepting is the lock that a kiln holds while it waits for the accepted work of a job to land.
-func accepting(id string) string { return "accept-" + id + ".lock" }
 
 // askReview is the part of a session's first message that asks for the review. A session may decline a review that only
 // a hook asks for. So this names the developer's setting where the session takes its task from.
@@ -940,6 +937,16 @@ func howItLands(j job.Task) string {
 	return text
 }
 
+// leave has a job's monitor leave alone what its check found, for as long as the check finds it. Where no check found
+// the job, there is nothing to leave alone, and the monitor looks again when it is due.
+func leave(b *book.Book, j *job.Facts) {
+	if j.Item != "" {
+		w := b.Watch(j.From)
+		w.Dropped = append(w.Dropped, j.Item)
+		w.Told = slices.DeleteFunc(w.Told, func(item string) bool { return item == j.Item })
+	}
+}
+
 // ref is the full name of a job's branch, which no tag can stand in for.
 func ref(id string) string { return "refs/heads/kiln/" + id }
 
@@ -974,4 +981,18 @@ func slug(monitor, item string, taken func(id string) bool) string {
 			return next
 		}
 	}
+}
+
+// unchanged returns a job, or an error where it is no longer as the developer saw it. A later job may have the same ID.
+func unchanged(b *book.Book, seen job.Facts) (*job.Job, error) {
+	j, err := b.Job(seen.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	if is := j.Facts(); !is.Started.Equal(seen.Started) || !is.Changed.Equal(seen.Changed) {
+		return nil, fmt.Errorf("nothing was done, since %s changed, and is %s by now: look again", is.ID, is.State)
+	}
+
+	return j, nil
 }

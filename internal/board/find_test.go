@@ -10,6 +10,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 )
@@ -41,7 +42,7 @@ func TestFindReachesAllThatIsPast(t *testing.T) {
 		{ID: "refunds", From: "refunds", Spec: true, State: job.Asks},
 		{ID: "deps-go-x", From: "deps-go", State: job.Working, Open: true}}}
 	over := func(one, from, kind string) {
-		now.Log = append(now.Log, kiln.Event{At: time.Unix(int64(len(now.Log)), 0), What: string(job.Landed), Job: one,
+		now.Log = append(now.Log, book.Event{At: time.Unix(int64(len(now.Log)), 0), What: string(job.Landed), Job: one,
 			From: from, Kind: kind})
 	}
 

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/plain"
@@ -34,8 +35,8 @@ func (r *Repo) died(ctx context.Context, id, block string) error {
 		return err
 	}
 
-	err = r.update(ctx, func(b *book) error {
-		j, err := b.job(id)
+	err = r.book.Update(ctx, func(b *book.Book) error {
+		j, err := b.Job(id)
 		if err == nil {
 			j.Died(r.whySessionDidNotStart(said),
 				"Claude Code broke off. Its tab showed:\n\n"+Fence("text", plain.Tail(said, 20)))
@@ -97,12 +98,12 @@ func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answ
 		}
 	}
 
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
 		return claude.Answer{}, err
 	}
 
-	j, err := b.facts(id)
+	j, err := b.Facts(id)
 	if err != nil || !hears(j, e) {
 		return claude.Answer{}, err
 	}
@@ -140,8 +141,8 @@ func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answ
 		}
 	}
 
-	return claude.Answer{}, errors.Join(unknown, r.update(ctx, func(b *book) error {
-		j, err := b.job(id)
+	return claude.Answer{}, errors.Join(unknown, r.book.Update(ctx, func(b *book.Book) error {
+		j, err := b.Job(id)
 		if err == nil {
 			applySessionEvent(j, e, block, review, work)
 		}
@@ -189,8 +190,8 @@ func (r *Repo) still(ctx context.Context, id string, running []claude.Task) (tel
 		list += "\n- " + t.About
 	}
 
-	err = r.update(ctx, func(b *book) error {
-		j, err := b.job(id)
+	err = r.book.Update(ctx, func(b *book.Book) error {
+		j, err := b.Job(id)
 		if err == nil && j.Remind(told) {
 			tell = "Commands of yours still run in the background, and your work is judged only once none does. " +
 				"Stop those that you no longer need, such as a server. If you wait for one to end, end your turn " +
@@ -230,12 +231,12 @@ func (r *Repo) stop(ctx context.Context, j *job.Facts, e claude.Event) (claude.A
 		return claude.Answer{Next: voice + tell}, nil
 	}
 
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
 		return claude.Answer{}, err
 	}
 
-	if j, err = b.facts(id); err != nil {
+	if j, err = b.Facts(id); err != nil {
 		return claude.Answer{}, err
 	}
 

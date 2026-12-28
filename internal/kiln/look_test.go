@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/git"
@@ -24,9 +25,10 @@ import (
 // hook notes that just before the tab is gone.
 func TestAClosedSessionSaysWhy(t *testing.T) {
 	r, id := repoWithJob(t)
+	held := filepath.Join(r.Top, ".git/kiln/book.json")
 
-	err := r.update(t.Context(), func(b *book) error {
-		jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.Block = "block:1" })
+	err := r.book.Update(t.Context(), func(b *book.Book) error {
+		jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.Block = "block:1" })
 		return nil
 	})
 	if err != nil {
@@ -38,14 +40,14 @@ func TestAClosedSessionSaysWhy(t *testing.T) {
 		"a watch":   func() ([]JobNow, error) { jobs, _, err := r.eye().look(t.Context()); return jobs, err },
 	} {
 		t.Run(name, func(t *testing.T) {
-			was, err := os.ReadFile(r.path("book.json"))
+			was, err := os.ReadFile(held)
 			if err != nil {
 				t.Fatal(err)
 			}
 
 			rextest.Fake(t, `[ "$1" != all ] || {
-sed 's/"state": "working"/"state": "stuck"/' '`+r.path("book.json")+`' > '`+r.path("closed")+`'
-mv '`+r.path("closed")+`' '`+r.path("book.json")+`'
+sed 's/"state": "working"/"state": "stuck"/' '`+held+`' > '`+held+`.closed'
+mv '`+held+`.closed' '`+held+`'
 }`)
 
 			jobs, err := look()
@@ -57,7 +59,7 @@ mv '`+r.path("closed")+`' '`+r.path("book.json")+`'
 				t.Errorf("the job needs the developer for %q, want %q", got, job.Stuck)
 			}
 
-			if err := os.WriteFile(r.path("book.json"), was, 0o600); err != nil {
+			if err := os.WriteFile(held, was, 0o600); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -80,8 +82,8 @@ func TestLooksStartNoProcess(t *testing.T) {
 	r, id := shop(t, settings.Config{Gate: []string{"true"}, Ask: []string{"bugs/"}}, "")
 	commit(t, r.Top, map[string]string{settings.Monitors + "/lint.md": "---\ncheck: true\n---\nFix it.\n"})
 
-	err := r.update(t.Context(), func(b *book) error {
-		jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.Block = "block:1" })
+	err := r.book.Update(t.Context(), func(b *book.Book) error {
+		jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.Block = "block:1" })
 		b.Place = "session:made"
 
 		return nil
@@ -127,7 +129,7 @@ esac`)
 		t.Errorf("main lacks %q, want the new monitor", now.Lacking)
 	}
 
-	if err := r.update(t.Context(), func(b *book) error { b.log(Event{What: Passed}); return nil }); err != nil {
+	if err := r.book.Update(t.Context(), func(b *book.Book) error { b.Log(book.Event{What: book.Passed}); return nil }); err != nil {
 		t.Fatal(err)
 	}
 
@@ -181,8 +183,8 @@ func TestOnlyAJobThatStoppedWaits(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			r, id := repoWithJob(t)
 
-			err := r.update(t.Context(), func(b *book) error {
-				jobtest.Set(t, b.Jobs[id], func(j *job.Facts) {
+			err := r.book.Update(t.Context(), func(b *book.Book) error {
+				jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) {
 					j.Block, j.State, j.Changed = "block:1", job.Working, time.Now().Add(-c.changed)
 					if c.opens {
 						j.Block = ""

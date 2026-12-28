@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
@@ -36,14 +37,14 @@ func TestDetailsKeepWhatWasPrinted(t *testing.T) {
 		{
 			"a check that broke",
 			kiln.Now{Monitors: []kiln.MonitorNow{{Name: "bugs", Check: "ls", Prompt: "Fix it.",
-				Last: kiln.Watch{What: kiln.Broken, Note: "the check failed: exit status 1\n*a* and __b__\n```\nx\ty\n" + long,
+				Last: book.Watch{What: book.Broken, Note: "the check failed: exit status 1\n*a* and __b__\n```\nx\ty\n" + long,
 					Dropped: []string{"bugs/__c__.md"}}}}},
 			[]string{"the check failed: exit status 1", "*a* and __b__", "```", "x   y", "and the end", "bugs/__c__.md",
 				"What a session is told"},
 		},
 		{
 			"a commit with a block of code",
-			kiln.Now{Log: []kiln.Event{{What: string(job.Landed), Job: "a", Note: "It works.", Commits: []string{"abc"}}}},
+			kiln.Now{Log: []book.Event{{What: string(job.Landed), Job: "a", Note: "It works.", Commits: []string{"abc"}}}},
 			[]string{"abc fix: it", "```", "__init__.py | 2 +-"},
 		},
 		{
@@ -89,9 +90,9 @@ func TestDetailsKeepWhatWasPrinted(t *testing.T) {
 // TestLatelyListsAJobOnce checks that LATELY tells of a job's last landing, and of a drop only where nothing landed. A
 // later job with the same name has a line of its own.
 func TestLatelyListsAJobOnce(t *testing.T) {
-	var log []kiln.Event
+	var log []book.Event
 
-	for i, e := range []kiln.Event{{What: job.Started}, {What: string(job.Landed), Note: "first"},
+	for i, e := range []book.Event{{What: job.Started}, {What: string(job.Landed), Note: "first"},
 		{What: string(job.Landed), Note: "second"}, {What: job.Dropped, Note: "third"}, {What: job.Started},
 		{What: job.Dropped, Note: "fourth"}} {
 		e.Job, e.At = "a", time.Unix(int64(i), 0)
@@ -99,7 +100,7 @@ func TestLatelyListsAJobOnce(t *testing.T) {
 	}
 
 	var got []string
-	for _, e := range kiln.Ends(log) {
+	for _, e := range book.Ends(log) {
 		got = append(got, e.Note)
 	}
 
@@ -132,8 +133,8 @@ func TestReturnGoesToATab(t *testing.T) {
 	again := jobNow("bugs-a", "bugs", job.Working)
 	again.Started = at.Add(time.Hour)
 	bugs := kiln.MonitorNow{Name: "bugs"}
-	landed := func(id string) kiln.Event {
-		return kiln.Event{What: string(job.Landed), Job: id, At: at.Add(time.Minute)}
+	landed := func(id string) book.Event {
+		return book.Event{What: string(job.Landed), Job: id, At: at.Add(time.Minute)}
 	}
 
 	for _, c := range []struct {
@@ -153,9 +154,9 @@ func TestReturnGoesToATab(t *testing.T) {
 		{"a monitor with nothing at work", "monitor bugs", kiln.Now{Monitors: []kiln.MonitorNow{bugs},
 			Jobs: []kiln.JobNow{build, jobNow("bugs-done", "bugs", job.Done)}}, "", []string{"bugs has no session", "r "}},
 		{"a spec that has just landed", endKey(landed("bugs")),
-			kiln.Now{Jobs: []kiln.JobNow{build}, Log: []kiln.Event{landed("bugs")}}, "bugs", []string{"bugs"}},
+			kiln.Now{Jobs: []kiln.JobNow{build}, Log: []book.Event{landed("bugs")}}, "bugs", []string{"bugs"}},
 		{"a job that is over", endKey(landed("bugs-a")),
-			kiln.Now{Jobs: []kiln.JobNow{again}, Log: []kiln.Event{landed("bugs-a")}}, "",
+			kiln.Now{Jobs: []kiln.JobNow{again}, Log: []book.Event{landed("bugs-a")}}, "",
 			[]string{"the tab of bugs-a is closed", "space "}},
 	} {
 		t.Run(c.name, func(t *testing.T) {

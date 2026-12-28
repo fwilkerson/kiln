@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 )
@@ -157,7 +158,7 @@ func (stalled) Spec(ctx context.Context, _ string) (string, error) {
 func withText(t *testing.T, w, lines int) model {
 	now := kiln.Now{Specs: []string{"long"}}
 	for i := range recent {
-		now.Log = append(now.Log, kiln.Event{What: string(job.Landed), Job: fmt.Sprint("job", i),
+		now.Log = append(now.Log, book.Event{What: string(job.Landed), Job: fmt.Sprint("job", i),
 			At: time.Unix(int64(i), 0), Note: fmt.Sprint("note ", recent-i)})
 	}
 

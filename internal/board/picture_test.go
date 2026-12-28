@@ -13,6 +13,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/fwilkerson/kiln/docs"
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/rex"
@@ -73,23 +74,23 @@ func sample(t *testing.T) model {
 	} {
 		var last string
 		for _, l := range m.looks {
-			last = map[rune]string{'h': kiln.Healthy, 'f': kiln.Found}[l]
-			now.Log = append(now.Log, kiln.Event{What: last, From: m.name})
+			last = map[rune]string{'h': book.Healthy, 'f': book.Found}[l]
+			now.Log = append(now.Log, book.Event{What: last, From: m.name})
 		}
 
 		now.Monitors = append(now.Monitors, kiln.MonitorNow{Name: m.name, Every: m.every,
-			Last: kiln.Watch{What: last, Note: m.note}, On: true, Next: at.Add(m.every / 2)})
+			Last: book.Watch{What: last, Note: m.note}, On: true, Next: at.Add(m.every / 2)})
 	}
 
 	for i, seconds := range []float64{21, 22, 22, 24, 23, 26, 19, 20} {
-		now.Log = append(now.Log, kiln.Event{At: ago(time.Duration(90-i) * time.Hour), What: kiln.Passed,
+		now.Log = append(now.Log, book.Event{At: ago(time.Duration(90-i) * time.Hour), What: book.Passed,
 			Seconds: seconds})
 	}
 
 	now.Log = append(now.Log,
-		kiln.Event{At: ago(26 * time.Hour), What: string(job.Landed), Job: "deps-go",
+		book.Event{At: ago(26 * time.Hour), What: string(job.Landed), Job: "deps-go",
 			Note: "The three modules with new releases are up to date."},
-		kiln.Event{At: ago(5 * time.Hour), What: string(job.Landed), Job: "bugs-tax-is-rounded-twice",
+		book.Event{At: ago(5 * time.Hour), What: string(job.Landed), Job: "bugs-tax-is-rounded-twice",
 			Note: "Tax is rounded once, on the order's total."})
 
 	m := newModel(t.Context(), nil)

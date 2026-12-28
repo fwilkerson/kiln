@@ -10,6 +10,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/launchd"
 	"github.com/fwilkerson/kiln/internal/plain"
 	"github.com/fwilkerson/kiln/internal/settings"
@@ -18,18 +19,18 @@ import (
 // Off keeps a monitor from looking by itself until [Repo.On]. With no name, none looks, and launchd no longer runs kiln
 // tick, also where kiln cannot change its book. [Repo.Run] still has a monitor look.
 func (r *Repo) Off(ctx context.Context, monitor string) error {
-	if err := os.MkdirAll(r.dir, 0o755); err != nil { // which Find leaves to be made
+	if err := r.book.Make(); err != nil { // which Find leaves to be made
 		return err
 	}
 
-	unlock, err := lock(ctx, r.path("launchd.lock"))
+	unlock, err := r.book.Lock(ctx, book.Scheduling())
 	if err == nil {
 		defer unlock()
 	}
 
 	if monitor == "" {
-		none := func(b *book) error { clear(b.On); return nil }
-		return errors.Join(err, r.update(ctx, none), inWords(r.ticking().Stop(ctx)))
+		none := func(b *book.Book) error { clear(b.On); return nil }
+		return errors.Join(err, r.book.Update(ctx, none), inWords(r.ticking().Stop(ctx)))
 	}
 
 	if err != nil {
@@ -40,7 +41,7 @@ func (r *Repo) Off(ctx context.Context, monitor string) error {
 		return err
 	}
 
-	return r.update(ctx, func(b *book) error { delete(b.On, monitor); return nil })
+	return r.book.Update(ctx, func(b *book.Book) error { delete(b.On, monitor); return nil })
 }
 
 // On has a monitor look by itself whenever it is due, and launchd run this kiln for it. With no name, it does so for
@@ -56,7 +57,7 @@ func (r *Repo) On(ctx context.Context, monitor string) error {
 		all, bad = []settings.Monitor{m}, nil
 	}
 
-	unlock, err := lock(ctx, r.path("launchd.lock")) // or one On would undo what another has launchd do
+	unlock, err := r.book.Lock(ctx, book.Scheduling()) // or one On would undo what another has launchd do
 	if err != nil {
 		return err
 	}
@@ -66,7 +67,7 @@ func (r *Repo) On(ctx context.Context, monitor string) error {
 	// The book comes first. A board that quits in the meantime then leaves them on if launchd runs kiln, and else off.
 	var was map[string]bool
 
-	err = r.update(ctx, func(b *book) error {
+	err = r.book.Update(ctx, func(b *book.Book) error {
 		was = maps.Clone(b.On)
 		for _, m := range all {
 			b.On[m.Name] = true
@@ -79,8 +80,8 @@ func (r *Repo) On(ctx context.Context, monitor string) error {
 	}
 
 	if err := r.schedule(ctx); err != nil {
-		undo := func(b *book) error { b.On = was; return nil }
-		return errors.Join(err, r.update(context.WithoutCancel(ctx), undo))
+		undo := func(b *book.Book) error { b.On = was; return nil }
+		return errors.Join(err, r.book.Update(context.WithoutCancel(ctx), undo))
 	}
 
 	return bad
@@ -94,10 +95,10 @@ func (r *Repo) schedule(ctx context.Context) error {
 	}
 
 	forget := func() error {
-		return r.update(ctx, func(b *book) error { b.Ticks = false; return nil })
+		return r.book.Update(ctx, func(b *book.Book) error { b.Ticks = false; return nil })
 	}
 	began := func() (bool, error) {
-		b, err := r.read()
+		b, err := r.book.Read()
 		return err == nil && b.Ticks, err
 	}
 
@@ -108,7 +109,9 @@ func (r *Repo) schedule(ctx context.Context) error {
 }
 
 // scheduled is whether launchd runs kiln tick, and one began since it was told to.
-func (r *Repo) scheduled(ctx context.Context, b *book) bool { return b.Ticks && r.ticking().Runs(ctx) }
+func (r *Repo) scheduled(ctx context.Context, b *book.Book) bool {
+	return b.Ticks && r.ticking().Runs(ctx)
+}
 
 // ticking is kiln tick as launchd is to run it for this repository.
 func (r *Repo) ticking() launchd.Job {
@@ -120,7 +123,7 @@ func (r *Repo) ticking() launchd.Job {
 		Command: "tick",
 		Dir:     r.Top,
 		Every:   5 * time.Minute,
-		Log:     r.path("tick.log"),
+		Log:     r.book.TickLog(),
 	}
 }
 

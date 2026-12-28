@@ -14,6 +14,7 @@ import (
 	"time"
 
 	files "github.com/fwilkerson/kiln"
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/settings"
@@ -196,8 +197,8 @@ func TestReadmeMonitorStartsASession(t *testing.T) {
 	put(t, filepath.Join(top, ".kiln/monitors/todos.md"), monitor, 0o644)
 	sh(t, top, env, "git add --all; git commit --quiet -m 'chore: watch the comments'")
 
-	if got := sh(t, top, env, "kiln run todos"); !strings.Contains(got, kiln.Healthy) {
-		t.Fatalf("with no such comment, kiln run says %q, want it %s", got, kiln.Healthy)
+	if got := sh(t, top, env, "kiln run todos"); !strings.Contains(got, book.Healthy) {
+		t.Fatalf("with no such comment, kiln run says %q, want it %s", got, book.Healthy)
 	}
 
 	r, err := kiln.Open(t.Context(), top)

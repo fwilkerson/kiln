@@ -21,7 +21,8 @@
 //	err = repo.Tick(ctx)                    // each monitor that is due looks for work, and sessions start on it
 //
 // An agent or a script hears what becomes of the jobs from [Repo.Wait] and [Repo.Events]. They and the board go by
-// [JobNow.Needs] and [Ends], so all tell the same. A job that needs the developer takes none of its monitor's sessions.
+// [JobNow.Needs] and [book.Ends], so all tell the same. A job that needs the developer takes none of its monitor's
+// sessions.
 //
 // What becomes of a job's accept, its landing and its review as something happens to it, the package job decides. All
 // other code only says what happened.
@@ -30,27 +31,20 @@
 // from there other than by the job. [Repo.Accept] lands it, in a process that outlives the board. A finished spec and
 // the report of a fixed bug go from main with the work, in no other version than the session read.
 //
-// # What kiln keeps
-//
-// The directory .git/kiln holds book.json, where each job stands, and log.jsonl, a line for each thing that happened.
-// Every kiln process reads the book, changes it and writes it back under one lock, so no process holds state of its
-// own. A kiln that is killed leaves at worst a job whose tab is open or closed. Its Lands says what was on its way to
-// main. The next [Repo.Tick], or look of the board, goes on from there.
+// The package book holds what kiln keeps from one run to the next. A kiln that is killed leaves at worst a job whose
+// tab is open or closed. Its Lands says what was on its way to main. The next [Repo.Tick], or look of the board, goes
+// on from there.
 package kiln
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
-	"golang.org/x/sys/unix"
-
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/rex"
@@ -67,13 +61,12 @@ type Repo struct {
 	// Waits is told what a call waits for, where another kiln may be at that for an hour. It may be nil.
 	Waits func(what string)
 
-	dir  string
 	self string // the version of this kiln
+	book *book.Store
 	// The board looks each second for as long as it is open, so what a look reads comes from git's objects and Rex's
 	// server, and starts no process.
-	git    *git.Repo
-	rex    *rex.Server
-	events journal
+	git *git.Repo
+	rex *rex.Server
 	// detached counts the processes of [Repo.detach] that still run.
 	detached sync.WaitGroup
 }
@@ -101,35 +94,6 @@ func (r *Repo) Monitors(ctx context.Context) ([]settings.Monitor, error) {
 // Name is the repository's name.
 func (r *Repo) Name() string { return filepath.Base(r.Top) }
 
-// claim takes a lock that a kiln may hold for an hour, and waits for it until ctx ends. what is what this one does with
-// it. The lock file holds that, so [Repo.Waits] can tell what another call waits for.
-func (r *Repo) claim(ctx context.Context, name, what string) (unlock func(), err error) {
-	told := ""
-
-	for {
-		unlock, err := r.tryClaim(ctx, name, what)
-		if err != nil || unlock != nil {
-			return unlock, err
-		}
-
-		by, err := os.ReadFile(r.path(name))
-		if err != nil && !errors.Is(err, fs.ErrNotExist) { // the lock of a job goes with it
-			return nil, err
-		}
-
-		if told != string(by) && len(by) > 0 && r.Waits != nil {
-			r.Waits(what + " waits for " + string(by))
-		}
-
-		told = string(by)
-	}
-}
-
-// does writes into a lock file what the kiln that holds it does from now on.
-func (r *Repo) does(name, what string) error {
-	return os.WriteFile(r.path(name), []byte(what+", which began at "+time.Now().Format("15:04")), 0o600)
-}
-
 // effort is what an agent's file at main's tip sets, or "" for the developer's own.
 func (r *Repo) effort(ctx context.Context, agent string) string {
 	file := agents + "/" + agent + ".md"
@@ -142,21 +106,6 @@ func (r *Repo) effort(ctx context.Context, agent string) string {
 	return claude.Effort(text)
 }
 
-// tryClaim is claim for a caller that does not wait. It returns no unlock where another kiln holds the lock.
-func (r *Repo) tryClaim(ctx context.Context, name, what string) (unlock func(), err error) {
-	unlock, err = tryLock(ctx, r.path(name))
-	if err != nil || unlock == nil {
-		return nil, err
-	}
-
-	if err := r.does(name, what); err != nil {
-		unlock()
-		return nil, err
-	}
-
-	return unlock, nil
-}
-
 // Find finds the repository that holds dir, which may be in one of its worktrees. kiln may not be able to work there,
 // which only [Repo.Off] does without.
 func Find(ctx context.Context, dir string) (*Repo, error) {
@@ -165,7 +114,14 @@ func Find(ctx context.Context, dir string) (*Repo, error) {
 		return nil, fmt.Errorf("kiln works in a git repository, and found none: %w", err)
 	}
 
-	return &Repo{Top: g.Top, dir: filepath.Join(g.Dir, "kiln"), self: Version(), git: g, rex: rex.NewServer()}, nil
+	r := &Repo{Top: g.Top, self: Version(), git: g, rex: rex.NewServer()}
+	r.book = book.New(filepath.Join(g.Dir, "kiln"), func(what string) {
+		if r.Waits != nil { // which a caller sets later
+			r.Waits(what)
+		}
+	})
+
+	return r, nil
 }
 
 // Open is [Find] for a repository that kiln can work in, and says what is missing in any other. It needs a main
@@ -188,39 +144,5 @@ func Open(ctx context.Context, dir string) (*Repo, error) {
 		return nil, err
 	}
 
-	return r, os.MkdirAll(r.dir, 0o755)
-}
-
-// lock takes the lock file at path, and waits for it until ctx ends. The lock goes when the process does.
-func lock(ctx context.Context, path string) (unlock func(), err error) {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, err
-	}
-
-	for {
-		if unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) == nil {
-			return func() { f.Close() }, nil
-		}
-
-		select {
-		case <-ctx.Done():
-			f.Close()
-			return nil, fmt.Errorf("another kiln holds %s: %w", path, ctx.Err())
-		case <-time.After(50 * time.Millisecond):
-		}
-	}
-}
-
-// tryLock takes the lock file at path, or returns no unlock where another kiln holds it.
-func tryLock(ctx context.Context, path string) (unlock func(), err error) {
-	soon, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
-	defer cancel()
-
-	unlock, err = lock(soon, path)
-	if err != nil && soon.Err() != nil && ctx.Err() == nil {
-		return nil, nil
-	}
-
-	return unlock, err
+	return r, r.book.Make()
 }

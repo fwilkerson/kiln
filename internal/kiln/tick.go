@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/settings"
@@ -44,25 +45,25 @@ func (r *Repo) Follow(ctx context.Context, monitor string) error {
 
 // Run has a monitor look for work now, whether it is due or not, and also when it is off. It takes up what the
 // developer dropped too. It returns what it found.
-func (r *Repo) Run(ctx context.Context, monitor string) (Watch, error) {
+func (r *Repo) Run(ctx context.Context, monitor string) (book.Watch, error) {
 	m, err := settings.ReadMonitor(ctx, r.git, monitor)
 	if err != nil {
-		return Watch{}, err
+		return book.Watch{}, err
 	}
 
-	unlock, err := r.claim(ctx, "tick.lock", lookOf(monitor))
+	unlock, err := r.book.Lock(ctx, book.Looking(monitor))
 	if err != nil {
-		return Watch{}, err
+		return book.Watch{}, err
 	}
 
 	defer unlock()
 
-	err = r.update(ctx, func(b *book) error {
-		b.watch(m.Name).Dropped = nil
+	err = r.book.Update(ctx, func(b *book.Book) error {
+		b.Watch(m.Name).Dropped = nil
 		return nil
 	})
 	if err != nil {
-		return Watch{}, err
+		return book.Watch{}, err
 	}
 
 	return r.look(ctx, m)
@@ -71,16 +72,16 @@ func (r *Repo) Run(ctx context.Context, monitor string) (Watch, error) {
 // Tick does all that is due, once. It goes on with sessions that were cut off, and has each monitor that is due look
 // for work. Where another Tick is at it, this one leaves the work to it.
 func (r *Repo) Tick(ctx context.Context) error {
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err == nil && !b.Ticks {
-		err = r.update(ctx, func(b *book) error { b.Ticks = true; return nil })
+		err = r.book.Update(ctx, func(b *book.Book) error { b.Ticks = true; return nil })
 	}
 
 	if err != nil {
 		return err
 	}
 
-	unlock, err := r.tryClaim(ctx, "tick.lock", "kiln tick")
+	unlock, err := r.book.TryLock(ctx, book.Ticking())
 	if err != nil || unlock == nil {
 		return err
 	}
@@ -93,7 +94,7 @@ func (r *Repo) Tick(ctx context.Context) error {
 	failed = append(failed, err)
 	for _, m := range all {
 		// The check before this one may have taken minutes, in which the developer may have turned m off.
-		b, err := r.read()
+		b, err := r.book.Read()
 		if err != nil {
 			return errors.Join(append(failed, err)...)
 		}
@@ -102,11 +103,11 @@ func (r *Repo) Tick(ctx context.Context) error {
 			continue
 		}
 
-		last := b.watch(m.Name)
+		last := b.Watch(m.Name)
 		if last.At.IsZero() && last.Met.IsZero() {
 			last.Met = time.Now()
 
-			err := r.update(ctx, func(b *book) error { b.watch(m.Name).Met = last.Met; return nil })
+			err := r.book.Update(ctx, func(b *book.Book) error { b.Watch(m.Name).Met = last.Met; return nil })
 			if err != nil {
 				return errors.Join(append(failed, err)...)
 			}
@@ -121,7 +122,7 @@ func (r *Repo) Tick(ctx context.Context) error {
 			continue
 		}
 
-		if err := r.does("tick.lock", lookOf(m.Name)); err != nil {
+		if err := r.book.Relabel(book.Looking(m.Name)); err != nil {
 			return errors.Join(append(failed, err)...)
 		}
 
@@ -167,20 +168,20 @@ func (r *Repo) detach(args ...string) error {
 
 // look runs a monitor's check at main's tip, and starts sessions on what it finds. A look that was cut off before it
 // started any never took place, so the next [Repo.Tick] looks again.
-func (r *Repo) look(ctx context.Context, m settings.Monitor) (Watch, error) {
+func (r *Repo) look(ctx context.Context, m settings.Monitor) (book.Watch, error) {
 	// No session can start without the settings. A look would then be used up for nothing.
 	if _, err := r.Config(ctx); err != nil {
-		return Watch{}, err
+		return book.Watch{}, err
 	}
 
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
-		return Watch{}, err
+		return book.Watch{}, err
 	}
 
 	tip, err := r.git.MainTip(ctx)
 	if err != nil {
-		return Watch{}, err
+		return book.Watch{}, err
 	}
 
 	var items []string
@@ -190,33 +191,33 @@ func (r *Repo) look(ctx context.Context, m settings.Monitor) (Watch, error) {
 	if unchecked {
 		failed = fmt.Errorf("kiln could not check out main for the check: %w", failed)
 	} else {
-		items, failed = runCheck(ctx, m, tree.Dir, b.watch(m.Name).Tip)
+		items, failed = runCheck(ctx, m, tree.Dir, b.Watch(m.Name).Tip)
 	}
 
 	if ctx.Err() != nil {
-		return Watch{}, ctx.Err()
+		return book.Watch{}, ctx.Err()
 	}
 
-	now := Watch{At: time.Now(), What: Healthy}
+	now := book.Watch{At: time.Now(), What: book.Healthy}
 
 	switch {
 	case failed != nil:
-		now.What, now.Note = Broken, failed.Error()
+		now.What, now.Note = book.Broken, failed.Error()
 	case len(items) > 0:
-		now.What, now.Note = Found, cmp.Or(summary(items), m.Name)
+		now.What, now.Note = book.Found, cmp.Or(summary(items), m.Name)
 	}
 
 	// The check may have taken minutes, so it is the jobs of now that count.
 	jobs, _, err := r.jobs(ctx)
 	if err != nil {
-		return Watch{}, err
+		return book.Watch{}, err
 	}
 
 	// A job that was there before the check keeps its item, even if it is gone since. The check saw main without its
 	// work.
-	for id, j := range b.Jobs {
-		if !slices.ContainsFunc(jobs, func(now JobNow) bool { return now.ID == id }) {
-			jobs = append(jobs, JobNow{Facts: j.Facts()})
+	for _, j := range b.Jobs() {
+		if !slices.ContainsFunc(jobs, func(now JobNow) bool { return now.ID == j.ID }) {
+			jobs = append(jobs, JobNow{Facts: j})
 		}
 	}
 
@@ -225,9 +226,9 @@ func (r *Repo) look(ctx context.Context, m settings.Monitor) (Watch, error) {
 		left, more bool
 	)
 
-	err = r.update(ctx, func(b *book) error {
+	err = r.book.Update(ctx, func(b *book.Book) error {
 		// Sessions and the developer add to Dropped while the check runs, so it is the book's of now that counts.
-		last := b.watch(m.Name)
+		last := b.Watch(m.Name)
 		gone := func(item string) bool { return failed == nil && !slices.Contains(items, item) }
 		now.Tip = last.Tip
 		now.Dropped = slices.DeleteFunc(last.Dropped, gone)
@@ -235,7 +236,7 @@ func (r *Repo) look(ctx context.Context, m settings.Monitor) (Watch, error) {
 		next, left = pick(m, items, slices.Concat(now.Dropped, now.Told), jobs)
 		more = left && m.Lines                    // the one session of a monitor without Lines may work for days
 		now.More = more || m.Lines && next != nil // in case kiln is killed before it started them all
-		b.Monitors[m.Name] = &now
+		*b.Watch(m.Name) = now
 
 		return nil
 	})
@@ -245,7 +246,10 @@ func (r *Repo) look(ctx context.Context, m settings.Monitor) (Watch, error) {
 
 	var told, given []string // given are the jobs of this look, where two items may make the same name
 
-	taken := func(id string) bool { return b.Jobs[id] != nil || slices.Contains(given, id) }
+	taken := func(id string) bool {
+		_, err := b.Job(id)
+		return err == nil || slices.Contains(given, id)
+	}
 
 	for _, item := range next {
 		task := taskFor(m, item, taken)
@@ -254,7 +258,7 @@ func (r *Repo) look(ctx context.Context, m settings.Monitor) (Watch, error) {
 		if _, err := r.start(ctx, task, m.Review); err != nil {
 			on := cmp.Or(summary([]string{item}), m.Name)
 			failed = errors.Join(failed, fmt.Errorf("no session could start on %s: %w", on, err))
-			now.What, now.Note = Broken, failed.Error()
+			now.What, now.Note = book.Broken, failed.Error()
 
 			continue
 		}
@@ -265,8 +269,8 @@ func (r *Repo) look(ctx context.Context, m settings.Monitor) (Watch, error) {
 	// KILN_SINCE moves on only once sessions were told all that this look found. Until then, the next look finds it
 	// again, and Told keeps it from starting on the same item twice. Without KILN_SINCE, an item that the check still
 	// finds after its session is work again.
-	err = r.update(context.WithoutCancel(ctx), func(b *book) error {
-		w := b.watch(m.Name)
+	err = r.book.Update(context.WithoutCancel(ctx), func(b *book.Book) error {
+		w := b.Watch(m.Name)
 		w.What, w.Note = now.What, now.Note
 		w.More = more || unchecked || ctx.Err() != nil && len(told) < len(next)
 
@@ -277,7 +281,7 @@ func (r *Repo) look(ctx context.Context, m settings.Monitor) (Watch, error) {
 			w.Told = append(w.Told, told...)
 		}
 
-		b.log(Event{What: w.What, From: m.Name, Note: w.Note})
+		b.Log(book.Event{What: w.What, From: m.Name, Note: w.Note})
 		now = *w
 
 		return nil
@@ -288,20 +292,20 @@ func (r *Repo) look(ctx context.Context, m settings.Monitor) (Watch, error) {
 
 // next has a monitor that is on look again where its last look found more work than it could start.
 func (r *Repo) next(ctx context.Context, monitor string) error {
-	unlock, err := r.claim(ctx, "tick.lock", lookOf(monitor))
+	unlock, err := r.book.Lock(ctx, book.Looking(monitor))
 	if err != nil {
 		return err
 	}
 
 	defer unlock()
 
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
 		return err
 	}
 
-	last := b.Monitors[monitor]
-	if last == nil || !last.More || !b.On[monitor] {
+	last := b.Watch(monitor)
+	if !last.More || !b.On[monitor] {
 		return nil
 	}
 
@@ -329,9 +333,6 @@ func (r *Repo) soon(j *job.Facts) error {
 
 	return r.detach("tick", monitor)
 }
-
-// lookOf is what a kiln does that holds tick.lock for a monitor.
-func lookOf(monitor string) string { return "the look of " + monitor }
 
 // pick chooses the items to start on now, and passes over those in skip. more is true where it leaves some for later.
 func pick(m settings.Monitor, items, skip []string, jobs []JobNow) (next []string, more bool) {

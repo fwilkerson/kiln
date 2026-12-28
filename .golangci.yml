@@ -46,6 +46,15 @@ linters:
           deny:
             - pkg: github.com/fwilkerson/kiln
               desc: internal/job holds the rules of a job, which take facts and return decisions. Have the caller pass it in
+        book:
+          files: ["**/internal/book/**"]
+          list-mode: lax
+          allow:
+            - github.com/fwilkerson/kiln/internal/book
+            - github.com/fwilkerson/kiln/internal/job
+          deny:
+            - pkg: github.com/fwilkerson/kiln
+              desc: internal/book keeps what it is given, and decides nothing. Of kiln's packages, it knows only job. Have the caller pass it in
         settings:
           files: ["**/internal/settings/*.go"]
           list-mode: lax

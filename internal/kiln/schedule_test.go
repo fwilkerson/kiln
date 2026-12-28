@@ -146,7 +146,7 @@ func TestOnMakesItLook(t *testing.T) {
 
 	check("two kiln on at once", "bugs", "lint")
 
-	put(t, r.dir, "book.json", "{")
+	put(t, r.Top, ".git/kiln/book.json", "{")
 
 	if err := r.Off(t.Context(), ""); err == nil {
 		t.Error("kiln off does not say that it cannot read the book")

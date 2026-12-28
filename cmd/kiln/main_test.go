@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fwilkerson/kiln/internal/kiln"
+	"github.com/fwilkerson/kiln/internal/book"
 )
 
 // TestADropEndsTheWait checks that whoever waits for a job at work hears that the developer dropped it. The job leaves
@@ -128,7 +128,7 @@ s=0; wait $! || s=$?; cat "$OUT/wait"; echo $s`)
 	line, _, _ := strings.Cut(sh(t, top, env, `kiln events --json --since 999999h >"$OUT/events" &
 until [ -s "$OUT/events" ]; do sleep 0.05; done; kill $!; cat "$OUT/events"`), "\n")
 
-	var e kiln.Event
+	var e book.Event
 	if err := json.Unmarshal([]byte(line), &e); err != nil || !strings.HasSuffix(e.Note, "\n\nMore.") {
 		t.Errorf("the first line of kiln events --json is %q (%v), want the whole report on cart", line, err)
 	}

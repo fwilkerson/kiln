@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
@@ -146,16 +147,16 @@ func TestDoneIsLeftAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if j := b.Jobs[id].Facts(); j.State != job.Done || j.Said != "it works as meant" {
+	if j := jobIn(t, b, id).Facts(); j.State != job.Done || j.Said != "it works as meant" {
 		t.Errorf("the job is %s and says %q, want it done with its reason", j.State, j.Said)
 	}
 
-	if left := b.watch("bugs").Dropped; !slices.Contains(left, "bugs/gone.md") {
+	if left := b.Watch("bugs").Dropped; !slices.Contains(left, "bugs/gone.md") {
 		t.Errorf("the monitor leaves %q alone, want bugs/gone.md among them", left)
 	}
 
@@ -170,8 +171,8 @@ func TestDoneKeepsTheSpec(t *testing.T) {
 	r, id := repoWithJob(t)
 	commit(t, r.Top, map[string]string{specs + "/checkout.md": "# Checkout\n"})
 
-	err := r.update(t.Context(), func(b *book) error {
-		jobtest.Set(t, b.Jobs[id], func(j *job.Facts) {
+	err := r.book.Update(t.Context(), func(b *book.Book) error {
+		jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) {
 			j.From, j.Item, j.Spec, j.Source = "checkout", "", true, specs+"/checkout.md"
 		})
 
@@ -252,8 +253,8 @@ func TestRevive(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
 
-			err := r.update(t.Context(), func(b *book) error {
-				jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.Block = "block:1" })
+			err := r.book.Update(t.Context(), func(b *book.Book) error {
+				jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.Block = "block:1" })
 				return nil
 			})
 			if err != nil {
@@ -270,12 +271,12 @@ func TestRevive(t *testing.T) {
 				t.Errorf("revive returns %v", err)
 			}
 
-			b, err := r.read()
+			b, err := r.book.Read()
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			if opened := b.Jobs[id].Facts().Block == "block:2"; opened != c.opens {
+			if opened := jobIn(t, b, id).Facts().Block == "block:2"; opened != c.opens {
 				t.Errorf("a tab was opened: %t, want %t", opened, c.opens)
 			}
 
@@ -296,8 +297,8 @@ func TestSettle(t *testing.T) {
 			commit(t, r.Tree(id), fixed)
 		}
 
-		if err := r.update(t.Context(), func(b *book) error {
-			jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.State = job.Landed })
+		if err := r.book.Update(t.Context(), func(b *book.Book) error {
+			jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.State = job.Landed })
 			return nil
 		}); err != nil {
 			t.Fatal(err)
@@ -307,12 +308,12 @@ func TestSettle(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		b, err := r.read()
+		b, err := r.book.Read()
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if j, _ := b.facts(id); (j != nil) != work || work && j.State != job.Stuck || r.worktree(id).Exists() != work {
+		if j, _ := b.Facts(id); (j != nil) != work || work && j.State != job.Stuck || r.worktree(id).Exists() != work {
 			t.Errorf("with work left: %t, the job is %v, and its worktree is there: %t", work, j, r.worktree(id).Exists())
 		}
 	}
@@ -324,8 +325,8 @@ func TestSettleDoesNotWait(t *testing.T) {
 	t.Parallel()
 
 	r, id := repoWithJob(t)
-	if err := r.update(t.Context(), func(b *book) error {
-		jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.State = job.Landed })
+	if err := r.book.Update(t.Context(), func(b *book.Book) error {
+		jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.State = job.Landed })
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -349,9 +350,21 @@ func TestSettleDoesNotWait(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if b, err := r.read(); err != nil || b.Jobs[id] != nil {
-		t.Errorf("with the lock gone, the job is still there: %v (%v)", b.Jobs[id], err)
+	if b, err := r.book.Read(); err != nil || len(b.Jobs()) != 0 {
+		t.Errorf("with the lock gone, the job is still there: %v (%v)", b.Jobs(), err)
 	}
+}
+
+// jobIn returns a job of the book, for a test to change.
+func jobIn(t *testing.T, b *book.Book, id string) *job.Job {
+	t.Helper()
+
+	j, err := b.Job(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return j
 }
 
 // repoWithJob makes a repository with one bug report, and a job of the monitor bugs at work on it.
@@ -389,8 +402,8 @@ func repoWithJob(t *testing.T) (r *Repo, id string) {
 		t.Fatal(err)
 	}
 
-	err = r.update(t.Context(), func(b *book) error {
-		b.Jobs[id] = jobtest.New(t, job.Facts{ID: id, From: "bugs", Item: "bugs/gone.md", Source: "bugs/gone.md", State: job.Working, Read: read})
+	err = r.book.Update(t.Context(), func(b *book.Book) error {
+		b.Add(jobtest.New(t, job.Facts{ID: id, From: "bugs", Item: "bugs/gone.md", Source: "bugs/gone.md", State: job.Working, Read: read}))
 		return nil
 	})
 	if err != nil {

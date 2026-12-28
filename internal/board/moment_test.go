@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/rex"
@@ -256,9 +257,9 @@ func TestNoReadWhileAKeyIsOnItsWay(t *testing.T) {
 func TestThePastIsReadOnce(t *testing.T) {
 	t.Parallel()
 	m := newModel(t.Context(), nil)
-	landed := kiln.Event{What: string(job.Landed), Commits: []string{"abc"}}
+	landed := book.Event{What: string(job.Landed), Commits: []string{"abc"}}
 
-	next, read := m.took(looked{now: kiln.Now{Log: []kiln.Event{landed}}})
+	next, read := m.took(looked{now: kiln.Now{Log: []book.Event{landed}}})
 	if m = next.(model); read == nil || !m.reading {
 		t.Fatal("the board does not read what landed")
 	}

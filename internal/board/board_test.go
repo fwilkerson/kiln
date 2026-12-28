@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 )
@@ -184,8 +185,8 @@ func TestSelectionStays(t *testing.T) {
 		return kiln.JobNow{ID: id, State: s, Spec: true}
 	}
 
-	event := func(what string, after time.Duration) kiln.Event {
-		return kiln.Event{What: what, Job: "old", At: start.Add(after)}
+	event := func(what string, after time.Duration) book.Event {
+		return book.Event{What: what, Job: "old", At: start.Add(after)}
 	}
 
 	m := newModel(t.Context(), nil)
@@ -194,7 +195,7 @@ func TestSelectionStays(t *testing.T) {
 		m = next.(model)
 	}
 
-	past := []kiln.Event{event(string(job.Landed), 0)}
+	past := []book.Event{event(string(job.Landed), 0)}
 	look(kiln.Now{Jobs: []kiln.JobNow{one("first", job.Stuck), one("second", job.Working)}, Log: past})
 
 	if r, _ := m.selected(); r.name() != "first" {

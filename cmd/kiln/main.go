@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/fwilkerson/kiln/internal/board"
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 )
@@ -102,7 +103,7 @@ var commands = map[string]command{
 			fmt.Printf("%s: %s %s\n", args[0], w.What, w.Note)
 		}
 
-		if err == nil && w.What == kiln.Found {
+		if err == nil && w.What == book.Found {
 			fmt.Printf("kiln status lists the job of each session. "+follows, "<job>")
 		}
 
@@ -205,7 +206,7 @@ func events(ctx context.Context, r *kiln.Repo, args []string) error {
 	lines := json.NewEncoder(os.Stdout)
 	lines.SetEscapeHTML(false)
 
-	return r.Events(ctx, time.Now().Add(-*since), *all, func(e kiln.Event) error {
+	return r.Events(ctx, time.Now().Add(-*since), *all, func(e book.Event) error {
 		if *asJSON {
 			return lines.Encode(e)
 		}
@@ -336,7 +337,7 @@ func turn(
 
 // wait prints each thing that a job needs the developer for, and then what it came to.
 func wait(ctx context.Context, r *kiln.Repo, args []string) error {
-	tell := func(e kiln.Event) error {
+	tell := func(e book.Event) error {
 		_, err := fmt.Println(board.Line(e))
 		return err
 	}

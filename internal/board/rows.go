@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/rex"
@@ -40,7 +41,7 @@ type row struct {
 	monitor *kiln.MonitorNow
 	file    string // one that main lacks
 	spec    string
-	event   *kiln.Event
+	event   *book.Event
 }
 
 // sheet is a text that belongs to a row.
@@ -241,13 +242,13 @@ func about(m *kiln.MonitorNow) string {
 
 // endKey is the key of a row on how a job ended. Each letter that the person types may list thousands of them, so it is
 // cheap to make.
-func endKey(e kiln.Event) string { return "past " + strconv.FormatInt(e.At.UnixNano(), 36) }
+func endKey(e book.Event) string { return "past " + strconv.FormatInt(e.At.UnixNano(), 36) }
 
 // gates returns how long the last gates that passed took, the newest last.
-func gates(log []kiln.Event, most int) []float64 {
+func gates(log []book.Event, most int) []float64 {
 	var took []float64
 	for _, e := range slices.Backward(log) {
-		if e.What == kiln.Passed && len(took) < most {
+		if e.What == book.Passed && len(took) < most {
 			took = append(took, e.Seconds)
 		}
 	}
@@ -258,7 +259,7 @@ func gates(log []kiln.Event, most int) []float64 {
 }
 
 // looks returns how a monitor's last looks ended, the newest last.
-func looks(log []kiln.Event, monitor string, most int) []string {
+func looks(log []book.Event, monitor string, most int) []string {
 	var ends []string
 	for _, e := range slices.Backward(log) {
 		if e.Job == "" && e.From == monitor && len(ends) < most {

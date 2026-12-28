@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/rex"
@@ -43,7 +44,7 @@ type JobNow struct {
 type MonitorNow struct {
 	settings.Monitor
 
-	Last Watch
+	Last book.Watch
 	// On is whether it looks by itself, and Next when, if it has looked before.
 	On   bool
 	Next time.Time
@@ -64,7 +65,7 @@ type Now struct {
 	Specs []string
 	// Lacking are the files of kiln's that main does not hold as the main checkout does, so they do not count yet.
 	Lacking []string
-	Log     []Event
+	Log     []book.Event
 	// Wrong is what the developer has to put right in kiln's settings, such as a monitor it cannot read.
 	Wrong error
 }
@@ -166,7 +167,7 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 	}
 
 	// The book comes after Rex, so that it holds why a tab closed.
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
 		return Now{}, err
 	}
@@ -180,7 +181,7 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 		}
 	}
 
-	now.Jobs, programs = b.now(programs, func() bool { return !scheduled })
+	now.Jobs, programs = jobsNow(b, programs, func() bool { return !scheduled })
 	now.Tabs = r.tabs(ctx, programs)
 
 	c, wrong := r.Config(ctx)
@@ -195,7 +196,7 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 	now.Lacking, now.Wrong = lacking, errors.Join(wrong, err, unseen, old, r.idle(ctx, c))
 
 	for _, m := range all {
-		last := *b.watch(m.Name)
+		last := *b.Watch(m.Name)
 		now.Monitors = append(now.Monitors, MonitorNow{Monitor: m, Last: last, On: scheduled && b.On[m.Name],
 			Next: last.At.Add(m.Every)})
 	}
@@ -216,7 +217,7 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 
 	now.Tip = fmt.Sprintf("%.8s %s", tip, subject)
 
-	now.Log, err = r.Log()
+	now.Log, err = r.book.Log()
 
 	return now, err
 }
@@ -256,26 +257,26 @@ func (r *Repo) filesMainLacks(ctx context.Context) ([]string, error) {
 // jobs is each job as it is now, with what its tab says. It asks Rex only where a job is at work in a tab. Where Rex
 // does not answer, blind says why, and the jobs at work say nothing of what they need.
 func (r *Repo) jobs(ctx context.Context) (jobs []JobNow, blind, err error) {
-	b, err := r.read()
+	b, err := r.book.Read()
 	if err != nil {
 		return nil, nil, err
 	}
 
 	var programs []rex.Program
 
-	for _, j := range b.Jobs {
-		if is := j.Facts(); is.State == job.Working && is.Block != "" {
+	for _, j := range b.Jobs() {
+		if j.State == job.Working && j.Block != "" {
 			programs, blind = r.rex.All(ctx)
 			break
 		}
 	}
 
 	// As in [Repo.Now], the book is no older than what Rex says.
-	if b, err = r.read(); err != nil {
+	if b, err = r.book.Read(); err != nil {
 		return nil, blind, err
 	}
 
-	jobs, _ = b.now(programs, sync.OnceValue(func() bool { return blind == nil && !r.scheduled(ctx, b) }))
+	jobs, _ = jobsNow(b, programs, sync.OnceValue(func() bool { return blind == nil && !r.scheduled(ctx, b) }))
 
 	return jobs, blind, nil
 }
@@ -308,13 +309,14 @@ func (r *Repo) tabs(ctx context.Context, programs []rex.Program) []TabNow {
 }
 
 // waiting lists the specs in main that no job is for.
-func (r *Repo) waiting(ctx context.Context, b *book) ([]string, error) {
+func (r *Repo) waiting(ctx context.Context, b *book.Book) ([]string, error) {
 	files, err := r.git.MainFiles(ctx, specs)
 
 	var names []string
 
 	for _, file := range files {
-		if name, ok := strings.CutSuffix(path.Base(file), ".md"); ok && b.Jobs[name] == nil {
+		name, ok := strings.CutSuffix(path.Base(file), ".md")
+		if _, err := b.Job(name); ok && err != nil {
 			names = append(names, name)
 		}
 	}
@@ -328,11 +330,26 @@ func (t TabNow) Says() string { return doing(t.Live) }
 // Waits is whether the session waits for the developer.
 func (t TabNow) Waits() bool { return t.Live.State == rex.Blocked }
 
-// now is each job with what its tab says, and the programs that are no job's. Those that wait for the developer come
-// first, then the newest. alone is whether no kiln looks by itself, which costs a process to find out.
-func (b *book) now(programs []rex.Program, alone func() bool) (jobs []JobNow, others []rex.Program) {
-	for _, j := range b.Jobs {
-		live := JobNow{Facts: j.Facts()}
+// doing is one line on what a session does, or on what it asks.
+func doing(s rex.Status) string {
+	if s.State == rex.Blocked {
+		return claude.Asked(s.Says)
+	}
+
+	for _, step := range slices.Backward(s.Steps) {
+		if step != "" { // a step need not have a title
+			return step
+		}
+	}
+
+	return cmp.Or(s.Says, "at work")
+}
+
+// jobsNow is each job with what its tab says, and the programs that are no job's. Those that wait for the developer
+// come first, then the newest. alone is whether no kiln looks by itself, which costs a process to find out.
+func jobsNow(b *book.Book, programs []rex.Program, alone func() bool) (jobs []JobNow, others []rex.Program) {
+	for _, j := range b.Jobs() {
+		live := JobNow{Facts: j}
 		at := slices.IndexFunc(programs, func(p rex.Program) bool { return p.Block == live.Block })
 		if at >= 0 {
 			live.Live, live.Open = programs[at].Status, true
@@ -356,21 +373,6 @@ func (b *book) now(programs []rex.Program, alone func() bool) (jobs []JobNow, ot
 	})
 
 	return jobs, programs
-}
-
-// doing is one line on what a session does, or on what it asks.
-func doing(s rex.Status) string {
-	if s.State == rex.Blocked {
-		return claude.Asked(s.Says)
-	}
-
-	for _, step := range slices.Backward(s.Steps) {
-		if step != "" { // a step need not have a title
-			return step
-		}
-	}
-
-	return cmp.Or(s.Says, "at work")
 }
 
 // reads is whether kiln reads a file from main, or a session does as a part of the plugin.
