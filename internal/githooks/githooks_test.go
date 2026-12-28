@@ -378,7 +378,7 @@ func newClone(t *testing.T) clone {
 	t.Helper()
 
 	c := clone{dir: t.TempDir()}
-	for _, name := range []string{".config", "plugin", ".claude/skills/kiln"} {
+	for _, name := range []string{".config", "plugin", ".claude/skills"} {
 		dir, err := fs.Sub(files.All, name)
 		if err != nil {
 			t.Fatal(err)

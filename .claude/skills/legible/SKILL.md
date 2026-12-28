@@ -1,11 +1,13 @@
 ---
+# jig init writes this file, and writes it again after an upgrade of jig, so a change here is lost. Without this
+# comment, jig leaves the file alone.
 name: legible
 description: Looks at changed Go code for names, comments and small functions that make its reader stop. Run it only where the developer or the project's instructions ask for it.
 argument-hint: <range of commits, or directory of a package>
 arguments: [target]
 context: fork
 background: false
-effort: medium
+effort: xhigh
 allowed-tools: Bash(go tool jig once *), Bash(git diff *), Read, Grep, Glob
 disallowed-tools: Edit, Write, NotebookEdit
 ---
@@ -30,7 +32,9 @@ the first time where it is called. Raise what would make them stop there and won
   one. Raise the function if the second reads better, as it often does for a condition, an assignment, or a few
   lines that do what their name says. That it pairs with another function is no reason to keep it. A function is
   worth the hop where its name tells what happens, and the code would distract from what the caller is about, such as
-  the parsing of a string or a long computation. Length is no fault, neither in the function nor in the caller.
+  the parsing of a string or a long computation. Length is no fault, neither in the function nor in the caller. Code
+  written in place still does all that the function did. Where yours would do less, such as one read fewer, say so in
+  the find.
 - **A method that changes the state of its own type** is normal. Raise it where it reads as a mere question, and
   neither its name nor its comment says that it changes something. Where its file states a rule that such changes go
   through methods, keep the method.
@@ -64,6 +68,9 @@ types, fields and constants.
 
 Change nothing yourself. Give each find with its file and line, what makes the reader stop, and the name, the comment or
 the code to have instead. If there is none, say so in one line, and leave out the rest.
+
+Before you give a proposal, try it. Hold a name against each place that uses it and each case that it covers, and a
+comment against the code, step by step. A session does what you write, so a wrong proposal does more harm than none.
 
 After any finds, end with one of these, as it is:
 
