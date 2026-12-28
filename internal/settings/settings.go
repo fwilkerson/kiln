@@ -64,12 +64,16 @@ func (c Config) Reviews(skill string) bool {
 
 // ReadConfig reads the [Config] at main's last commit.
 func ReadConfig(ctx context.Context, main *git.Repo) (Config, error) {
-	c := Config{Rounds: 5, Session: claude.Session}
-
 	text, err := main.MainFile(ctx, File)
 	if err != nil {
-		return c, err
+		return Config{}, err
 	}
+
+	return parseConfig(text)
+}
+
+func parseConfig(text string) (Config, error) {
+	c := Config{Rounds: 5, Session: claude.Session}
 
 	read := json.NewDecoder(strings.NewReader(text))
 	read.DisallowUnknownFields()

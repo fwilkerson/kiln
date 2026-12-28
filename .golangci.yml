@@ -46,7 +46,7 @@ linters:
             - github.com/fwilkerson/kiln/internal/git
           deny:
             - pkg: github.com/fwilkerson/kiln
-              desc: internal/settings holds what the project wrote, and knows nothing of what kiln does by it. Have the caller read it from there
+              desc: internal/settings holds what the project wrote, and knows nothing of what kiln does with it. Have the caller do that
         apart:
           files: ["**/internal/board/**", "**/internal/claude/**", "**/internal/rex/**"]
           list-mode: lax
