@@ -20,6 +20,10 @@ run = [
   { tasks = ["style:check", "format:check", "plugin:check", "vet", "types", "lint", "test"] },
 ]
 
+[tasks.fix]
+description = "Fix all that a tool can fix: the style of the Go files, the format of the workflows, the copy of the plugin"
+run = [{ task = "style" }, { task = "format" }, { task = "plugin" }] # in this order, so the copy is of formatted files
+
 [tasks.hooks]
 description = "Have git run the checks of the staged files on each commit in this clone"
 run = "lefthook install"
@@ -42,7 +46,7 @@ mise lock --check --platform linux-x64,macos-arm64,macos-x64 >/dev/null || {
 """
 
 [tasks.style]
-description = "Fix the style of the Go files you name, or of all, and list what is left to fix by hand"
+description = "Fix the style of the Go files, and list what is left to fix by hand"
 run = "go tool style"
 
 [tasks."style:check"]
@@ -50,30 +54,27 @@ description = "List what is wrong with the style of the Go files"
 run = "go tool style -l"
 
 [tasks.format]
-description = "Format the workflows you name, or all"
-run = '''sh -c 'oxfmt "${@:-plugin/workflows}"' oxfmt'''
+description = "Format the workflows"
+run = "oxfmt plugin/workflows"
 
 [tasks."format:check"]
 description = "List the workflows that are not formatted"
 run = "oxfmt --check plugin/workflows"
 
 [tasks.plugin]
-description = "Copy plugin/, as it is staged, to .claude/skills/kiln/, where Claude Code loads it"
-# From git's index, so a commit gets no change of plugin/ that is not staged. The old copy goes once the new one is whole.
+description = "Copy plugin/ to .claude/skills/kiln/, where Claude Code loads it, as kiln init does in a project"
 run = """
-new=$(mktemp -d)
-git ls-files -z plugin ':!plugin/plugin.go' | git checkout-index -z --stdin --prefix="$new/"
 rm -rf .claude/skills/kiln
 mkdir -p .claude/skills
-mv "$new/plugin" .claude/skills/kiln
-rmdir "$new"
+cp -R plugin .claude/skills/kiln
+rm .claude/skills/kiln/plugin.go
 """
 
 [tasks."plugin:check"]
 description = "Check that .claude/skills/kiln/ holds what plugin/ does"
 run = """
 diff -r --exclude=plugin.go plugin .claude/skills/kiln || {
-  echo "The copy of the plugin in .claude/skills/kiln/ is stale. Stage your change to plugin/, and run: mise run plugin" >&2
+  echo "The copy of the plugin in .claude/skills/kiln/ is stale. Run this: mise run plugin" >&2
   exit 1
 }
 """

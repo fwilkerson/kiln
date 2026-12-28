@@ -76,6 +76,46 @@ func TestNothingComesFromNpm(t *testing.T) {
 	}
 }
 
+// TestPartOfAFileIsCommittedAsItIs checks that a commit leaves what is not staged of a file where it is. If the
+// staged part needs a fix, the commit changes nothing and names the file.
+func TestPartOfAFileIsCommittedAsItIs(t *testing.T) {
+	t.Parallel()
+	long := workflow("log([" + strings.Repeat("\"word\", ", 24) + "]);\n\nlog(args);\n\nlog(args);")
+	tidy := "package kiln\n\nfunc Alpha() int {\n\treturn 1\n}\n\nfunc Gamma() int {\n\treturn 3\n}\n"
+	zeta := "func Zeta() int {\n\treturn 26\n}\n\n"
+	for _, test := range []struct{ name, file, staged, old, unstaged, says string }{
+		{"tidy", "parts.go", tidy, "\treturn 3", "\t// Not staged.\n\treturn 3", ""},
+		{"style", "parts.go", strings.Replace(tidy, "func Alpha", zeta+"func Alpha", 1), "\treturn 3",
+			"\t// Not staged.\n\treturn 3", "parts.go"},
+		{"format", "plugin/workflows/parts.js", long, "log(args);\n\nlog", "log(args);\n\n// Not staged.\nlog",
+			"plugin/workflows/parts.js"},
+		{"plugin", ".claude/skills/kiln/agents/fixer.md", "one\ntwo\n", "two", "not staged\ntwo",
+			".claude/skills/kiln/agents/fixer.md"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			c := newClone(t)
+			c.put(t, test.file, test.staged)
+			c.run(t, "git", "add", "--all")
+			text := strings.Replace(test.staged, test.old, test.unstaged, 1)
+			c.put(t, test.file, text)
+			staged := c.run(t, "git", "write-tree")
+			said, err := c.try(t, "git", "commit", "-m", "feat: change a part")
+			if refused := err != nil; refused != (test.says != "") || !strings.Contains(said, test.says) {
+				t.Errorf("the commit gives %v, want it to say %q:\n%s", err, test.says, said)
+			}
+
+			if got := c.read(t, test.file); got != text {
+				t.Errorf("the file holds this after the commit:\n%s\nwant:\n%s", got, text)
+			}
+
+			if diff := c.run(t, "git", "diff", "--cached", strings.TrimSpace(staged)); diff != "" {
+				t.Errorf("the hook changed what was staged:\n%s", diff)
+			}
+		})
+	}
+}
+
 // TestPassedTestsAreNotRunAgain checks that what passed in a session counts for its commit, and for the gate in its own
 // checkout. Each has an environment of its own, and the test that they run depends on every variable that it sees.
 func TestPassedTestsAreNotRunAgain(t *testing.T) {
