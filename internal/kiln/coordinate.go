@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -86,40 +85,6 @@ const (
 		"kiln status tells how they stand by now."
 )
 
-// awaitClaudeInTab is whether the coordinator's tab is there, and whether Claude Code runs in it. It gives Claude Code
-// a few seconds to start, since Rex opens the tab first after a restart.
-func (r *Repo) awaitClaudeInTab(ctx context.Context, c *coordinator.Coordinator) (there, runs bool, err error) {
-	if c.Block() == "" {
-		return false, false, nil
-	}
-
-	for start := time.Now(); ; {
-		programs, err := r.rex.All(ctx)
-		if err != nil {
-			return false, false, err
-		}
-
-		at := slices.IndexFunc(programs, func(p rex.Program) bool { return p.Block == c.Block() })
-		if at < 0 {
-			return false, false, nil
-		}
-
-		if programs[at].App == claude.App {
-			return true, true, nil
-		}
-
-		if time.Since(start) >= steady {
-			return true, false, nil
-		}
-
-		select {
-		case <-ctx.Done():
-			return false, false, ctx.Err()
-		case <-time.After(200 * time.Millisecond):
-		}
-	}
-}
-
 // awaitCoordinator returns once the coordinator's session started. The error says why it did not, or not yet.
 func (r *Repo) awaitCoordinator(ctx context.Context) error {
 	for start := time.Now(); time.Since(start) < startupTime; {
@@ -152,9 +117,9 @@ func (r *Repo) awaitCoordinator(ctx context.Context) error {
 
 // closedByHand is whether a person closed the coordinator's tab, as its session ends. Then the tab is gone, and Rex
 // goes on. A Mac that shuts down may end the tab a moment before Rex, so this looks again after one.
-func (r *Repo) closedByHand(ctx context.Context) bool {
+func (r *Repo) closedByHand(ctx context.Context, block string) bool {
 	b, err := r.book.Read()
-	if err != nil {
+	if err != nil || block != b.Coordinator.Block() {
 		return false
 	}
 
@@ -165,7 +130,7 @@ func (r *Repo) closedByHand(ctx context.Context) bool {
 			return false
 		}
 
-		if there, err := rex.Exists(ctx, b.Coordinator.Block()); there || err != nil {
+		if runs, err := r.rex.Runs(ctx, block); runs || err != nil {
 			return false
 		}
 	}
@@ -211,7 +176,7 @@ func (r *Repo) hearCoordinator(ctx context.Context, e claude.Event, block string
 	case claude.Started:
 		server, _ = rex.Instance(ctx) // without it, the session goes on once more than it has to
 	case claude.Ended:
-		if !r.closedByHand(ctx) {
+		if !r.closedByHand(ctx, block) {
 			return claude.Answer{}, nil // the next kiln coordinate goes on with it
 		}
 	case claude.Told, claude.Stopped, claude.Closed, claude.Left:
@@ -301,23 +266,11 @@ func (r *Repo) openCoordinator(ctx context.Context, c settings.Config) (block, d
 		return "", "", err
 	}
 
-	if b.Coordinator.StartsIn(server) {
-		if here, err := rex.Exists(ctx, b.Coordinator.Block()); err != nil {
-			return "", "", err
-		} else if here {
-			return b.Coordinator.Block(), " is about to start, in its tab", nil
-		}
-	}
-
-	session := b.Coordinator.SessionToResume(server)
-
-	switch there, runs, err := r.awaitClaudeInTab(ctx, b.Coordinator); {
-	case err != nil:
+	was := b.Coordinator.Block()
+	if runs, err := r.rex.Runs(ctx, was); err != nil {
 		return "", "", err
-	case runs:
-		return b.Coordinator.Block(), " is open already, in its tab", nil
-	case there:
-		session = b.Coordinator.Session() // Rex may have put a shell in place of it
+	} else if runs { // or it is about to, once the developer trusts the folder
+		return was, " is open already, in its tab", nil
 	}
 
 	self, err := os.Executable()
@@ -326,10 +279,18 @@ func (r *Repo) openCoordinator(ctx context.Context, c settings.Config) (block, d
 	}
 
 	on := c.Coordinator.WithEnv()
+	session := b.Coordinator.SessionToResume(server)
 	name, prompt, did := r.coordinatorName(), beginCoordinating, " coordinates this project now, in a tab of its own"
 
 	if session != "" {
 		prompt, did = goOnCoordinating, " goes on where it was cut off, in a new tab"
+	}
+
+	// Rex brings the tab back after a restart, with only a shell in it. It closes first, as that of a job does.
+	if was != "" && !rex.Here(was) {
+		if err := rex.Close(ctx, was); err != nil {
+			return "", "", err
+		}
 	}
 
 	err = r.book.Update(ctx, func(b *book.Book) error { b.Coordinator.Opens(session); return nil })
@@ -337,7 +298,6 @@ func (r *Repo) openCoordinator(ctx context.Context, c settings.Config) (block, d
 		return "", "", err
 	}
 
-	// Rex may go on with the session by itself after a restart. It then keeps these variables, and most flags.
 	tab := rex.Tab{Place: place, Label: name, Dir: r.Top, Command: claude.InTab(c.Session),
 		Env: map[string]string{"KILN": self, "KILN_REPO": r.Top, CoordinatorEnv: "1", "KILN_TITLE": name,
 			"KILN_AGENT": "kiln:coordinator", "KILN_MODEL": on.Model, "KILN_EFFORT": on.Effort,

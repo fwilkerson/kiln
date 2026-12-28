@@ -111,10 +111,11 @@ func ExportTab(env, block string) error {
 // kiln alone goes on with a session: https://www.superlogical.com/rex/docs/build/program-resume
 //
 // Hardly anyone types in the tab of a job. So Claude Code suggests no prompt there, which would cost a request over the
-// whole conversation after each turn: https://code.claude.com/docs/en/env-vars
+// whole conversation after each turn: https://code.claude.com/docs/en/env-vars. In that of a coordinator, the
+// developer's own settings count.
 func InTab(session string) string {
-	return `PATH="${KILN%/*}:$PATH"; KILN_BLOCK="$REX_BLOCK"; CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false; ` +
-		`export PATH KILN_BLOCK CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION; unset REX_BLOCK OSC7577_TOKEN; (` +
+	return `PATH="${KILN%/*}:$PATH"; KILN_BLOCK="$REX_BLOCK"; export PATH KILN_BLOCK; ` +
+		`[ -z "$KILN_JOB" ] || export CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false; unset REX_BLOCK OSC7577_TOKEN; (` +
 		session + "\n) || echo '" + died + `' | "$KILN" hook`
 }
 

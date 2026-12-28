@@ -43,7 +43,8 @@ esac`)
 func TestCoordinateKeepsOneConversation(t *testing.T) {
 	const (
 		tab    = `[{"block":"block:1","records":[{"app":"` + claude.App + `","state":"idle"}]}]`
-		closed = `echo '{"instance_id":"first"}'; [ "$1" != session ] || exit 3`
+		back   = `[{"block":"block:1","restored":true}]`
+		closed = `[ "$1" != all ] && echo '{"instance_id":"first"}' || echo '[]'`
 		stops  = "exit 1"
 	)
 
@@ -63,7 +64,7 @@ func TestCoordinateKeepsOneConversation(t *testing.T) {
 		{"it is open", tab, "first", nil, "", false, ""},
 		{"its tab was closed", "[]", "first", nil, "", true, ""},
 		{"its tab was closed before Rex restarted", "[]", "second", ends, closed, true, ""},
-		{"Rex restarted", "[]", "second", ends, stops, true, "mine"},
+		{"Rex restarted", back, "second", ends, stops, true, "mine"},
 		{"it ended before Rex restarted", "[]", "second", exits, "", true, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -79,13 +80,17 @@ func TestCoordinateKeepsOneConversation(t *testing.T) {
 				coordinatorHears(t, r, c.ends)
 			}
 
-			calls := coordinates(t, r, c.tabs, c.server, "exit 3")
+			calls := coordinates(t, r, c.tabs, c.server)
 			if opens := strings.Contains(calls, CoordinatorEnv+"=1"); opens != c.opens {
 				t.Errorf("a tab was opened: %t, want %t", opens, c.opens)
 			}
 
 			if want := "KILN_SESSION=" + c.session + " "; c.opens && !strings.Contains(calls, want) {
 				t.Errorf("Rex is asked for %s, want %s in it", calls, want)
+			}
+
+			if c.tabs == back && !strings.Contains(calls, "block close -s block:1") {
+				t.Error("the tab that Rex brought back stays beside the new one")
 			}
 		})
 	}
@@ -119,16 +124,16 @@ func TestCoordinateTriesAgain(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			inspect := "echo '{}'"
+			tabs := `[{"block":"block:1"}]`
 
 			for range c.times {
 				rextest.Fake(t, "echo '"+c.said+"'")
 				coordinatorHears(t, r, claudetest.Dies())
 
-				inspect = "exit 3"
+				tabs = "[]"
 			}
 
-			calls := coordinates(t, r, "[]", "first", inspect)
+			calls := coordinates(t, r, tabs, "first")
 			if opens := strings.Contains(calls, CoordinatorEnv+"=1"); opens != c.opens {
 				t.Errorf("a tab was opened: %t, want %t", opens, c.opens)
 			}
@@ -224,15 +229,14 @@ func TestLongNotesAreToldOf(t *testing.T) {
 	}
 }
 
-// coordinates runs kiln coordinate where Rex has these tabs, and returns what it asked of Rex. inspect is how Rex
-// answers whether a tab is there.
-func coordinates(t *testing.T, r *Repo, tabs, server, inspect string) (calls string) {
+// coordinates runs kiln coordinate where Rex has these tabs, and returns what it asked of Rex.
+func coordinates(t *testing.T, r *Repo, tabs, server string) (calls string) {
 	t.Helper()
 
 	log := rextest.Fake(t, `case "$1" in
 all) echo '`+tabs+`' ;;
 server) echo '{"instance_id":"`+server+`"}' ;;
-session) `+inspect+` ;;
+session) exit 3 ;;
 run|new) echo '{"block_ids":["block:2"]}' ;;
 esac`)
 

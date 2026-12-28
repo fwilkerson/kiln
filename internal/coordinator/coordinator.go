@@ -104,7 +104,7 @@ func (c *Coordinator) Replied(reply, notes string) {
 func (c *Coordinator) Session() string { return c.kept.Session }
 
 // SessionToResume is the session to go on with now that its tab is gone, or "" where a new one begins. A developer
-// closes the tab of a coordinator that is done. A restart of Rex closes it too, and then server is another than before.
+// closes the tab of a coordinator that is done. A restart of Rex ends it too, and then server is another than before.
 func (c *Coordinator) SessionToResume(server string) string {
 	if c.kept.Server == server {
 		return ""
@@ -120,11 +120,8 @@ func (c *Coordinator) Started(session, block, server string) bool {
 		return false
 	}
 
-	c.kept.Session, c.kept.Server, c.kept.Opening, c.kept.Failures = session, server, false, 0
-	if block != "" { // which Rex does not say where it goes on with the session by itself, in the same tab
-		c.kept.Block = block
-	}
-
+	c.kept.Session, c.kept.Block, c.kept.Server = session, block, server
+	c.kept.Opening, c.kept.Failures = false, 0
 	c.kept.Long = 0 // each start tells anew of notes that are too long
 
 	return true
@@ -134,10 +131,6 @@ func (c *Coordinator) Started(session, block, server string) bool {
 func (c *Coordinator) Starting() (yes bool, failed string) {
 	return c.kept.Opening && c.kept.Failed == "", c.kept.Failed
 }
-
-// StartsIn is whether its tab opened in this server of Rex, and no session started there yet, such as one that asks
-// whether to trust the folder.
-func (c *Coordinator) StartsIn(server string) bool { return c.kept.Opening && c.kept.Server == server }
 
 // Told is for words that the developer typed. question is what they answer, or "" for the end of the last reply.
 func (c *Coordinator) Told(at time.Time, text, question string) {

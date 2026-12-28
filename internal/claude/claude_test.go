@@ -13,7 +13,7 @@ func TestInTab(t *testing.T) {
 	t.Parallel()
 
 	tab := exec.CommandContext(t.Context(), "sh", "-c", InTab("env"))
-	tab.Env = []string{"PATH=/usr/bin:/bin", "KILN=/opt/kiln", "REX_BLOCK=block:7", "OSC7577_TOKEN=secret"}
+	tab.Env = []string{"PATH=/usr/bin:/bin", "KILN=/opt/kiln", "KILN_JOB=a", "REX_BLOCK=block:7", "OSC7577_TOKEN=secret"}
 
 	out, err := tab.Output()
 	if err != nil {
