@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"slices"
 	"strings"
@@ -85,6 +86,8 @@ A session and launchd run these:
 
   kiln done <why>         end a job that has nothing to land
   kiln hook               take an event of a session from Claude Code, on standard input
+  kiln statusline         note what a session cost so far, as Claude Code tells it on standard input, and print the
+                          status line that you set up yourself
   kiln news               tell the coordinator of each job that ends or needs someone, until it is stopped
   kiln land <job>         go on with the landing of a job, unless another kiln is at it
   kiln tick [<monitor>]   do what is due, once; or what follows as a job of a monitor ends
@@ -180,7 +183,9 @@ var commands = map[string]command{
 
 		return r.Tick(ctx)
 	}},
-	"zsh": {0, -1, nil, nil}, // which run does by itself, since it works outside of a repository too
+	// run does these two by itself. zsh works outside of a repository too, and your own status line needs no kiln.
+	"statusline": {0, 0, nil, nil},
+	"zsh":        {0, -1, nil, nil},
 }
 
 // exitStatus is an error that has kiln exit with this status and print nothing more, since the command has said all
@@ -343,11 +348,14 @@ func run(ctx context.Context, dir string, args []string, out io.Writer) error {
 	}
 
 	// A session may be in another repository as it ends its turn.
-	if name := first(args); slices.Contains([]string{"hook", "done", "news"}, name) {
+	if name := first(args); slices.Contains([]string{"hook", "done", "news", "statusline"}, name) {
 		dir = cmp.Or(os.Getenv("KILN_REPO"), dir)
 	}
 
-	if first(args) == "zsh" {
+	switch first(args) {
+	case "statusline":
+		return statusLine(ctx, dir, out)
+	case "zsh":
 		return complete(ctx, dir, rest, out)
 	}
 
@@ -359,6 +367,20 @@ func run(ctx context.Context, dir string, args []string, out io.Writer) error {
 	r.Waits = func(what string) { fmt.Fprintln(os.Stderr, "kiln:", what) }
 
 	return c.run(ctx, r, rest)
+}
+
+// statusLine is [kiln.StatusLine] for the session that this runs in. It ends as the developer's own command does.
+func statusLine(ctx context.Context, dir string, out io.Writer) error {
+	uncounted, err := kiln.StatusLine(ctx, dir, os.Getenv("KILN_JOB"), os.Stdin, out)
+	if uncounted != nil {
+		fmt.Fprintln(os.Stderr, "kiln: it cannot count what this session costs:", uncounted)
+	}
+
+	if ended, ok := errors.AsType[*exec.ExitError](err); ok {
+		return exitStatus(ended.ExitCode())
+	}
+
+	return err
 }
 
 // turn is a command that turns a monitor on or off, or each of them, and says what that one does then.

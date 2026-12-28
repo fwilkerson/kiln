@@ -118,6 +118,23 @@ func TestOffWhereKilnCannotWork(t *testing.T) {
 	}
 }
 
+// TestTheirStatusLineNeedsNoKiln checks that the developer sees their own status line in a session of kiln's, and what
+// it ended with, also where kiln cannot count the cost.
+func TestTheirStatusLineNeedsNoKiln(t *testing.T) {
+	t.Parallel()
+	top, env := project(t, "")
+	put(t, filepath.Join(top, "own/settings.json"),
+		`{"statusLine": {"type": "command", "command": "sed s/^/mine:/; exit 3"}}`, 0o644)
+	sh(t, top, env, "rm -rf .git")
+
+	const says = `{"session_id":"s1"}`
+
+	got := sh(t, top, env, `s=0; echo '`+says+`' | CLAUDE_CONFIG_DIR=own kiln statusline 2>/dev/null || s=$?; echo $s`)
+	if want := "mine:" + says + "\n3\n"; got != want {
+		t.Errorf("their status line shows %q, want %q", got, want)
+	}
+}
+
 // TestWaitSaysHowAJobEnded checks what an agent hears of a job until it is over, also after an accept. A script has to
 // tell a landing from all else. Nothing it reads of ready work may lead an agent to accept that. No stand-in plays Rex,
 // since none of this may need it.

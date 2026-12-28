@@ -157,6 +157,12 @@ func Rule(width int) string { return strings.Repeat("─", width) }
 // Starts is the event of a session that starts.
 func Starts(from string) Event { return Event{"hook_event_name": "SessionStart", "source": from} }
 
+// Status is what the command of a session's status line gets, once the session cost that much.
+func Status(session string, usd float64) string {
+	return fmt.Sprintf(`{"session_id": %q, "model": {"id": "claude-opus-5-6"}, "effort": {"level": "high"}, `+
+		`"cost": {"total_cost_usd": %v}}`, session, usd)
+}
+
 // Stops is the event of a session that ends its turn with some words.
 func Stops(said string) Event {
 	return Event{"hook_event_name": "Stop", "last_assistant_message": said}

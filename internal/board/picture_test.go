@@ -52,12 +52,12 @@ func sample(t *testing.T) model {
 	ago := func(d time.Duration) time.Time { return at.Add(-d) }
 	asks := kiln.JobNow{Open: true, Live: rex.Status{State: rex.Blocked, Kind: "question",
 		Says: "How much of an order may a refund return?"},
-		ID: "refunds", State: job.Working, Spec: true, Started: ago(12 * time.Minute)}
+		ID: "refunds", State: job.Working, Spec: true, Started: ago(12 * time.Minute), USD: 3.4}
 	ready := kiln.JobNow{Open: true,
-		ID: "guest-checkout", State: job.Ready, Spec: true, Started: ago(3 * time.Hour),
+		ID: "guest-checkout", State: job.Ready, Spec: true, Started: ago(3 * time.Hour), USD: 14.85,
 		Note: "Changes `billing/tax.go`, which you want to see first."}
 	works := kiln.JobNow{Open: true, Live: rex.Status{State: rex.Working, Steps: []string{"go test ./..."}},
-		ID: "bugs-last-page-is-lost", State: job.Working, Started: ago(4 * time.Minute)}
+		ID: "bugs-last-page-is-lost", State: job.Working, Started: ago(4 * time.Minute), USD: 0.92}
 
 	now := kiln.Now{At: at, Name: "shop", Tip: "4be19c0 fix: round tax once",
 		Jobs: []kiln.JobNow{asks, ready, works}, Specs: []string{"gift-cards"}}
@@ -88,9 +88,9 @@ func sample(t *testing.T) model {
 	}
 
 	now.Log = append(now.Log,
-		book.Event{At: ago(26 * time.Hour), What: string(job.Landed), Job: "deps-go",
+		book.Event{At: ago(26 * time.Hour), What: string(job.Landed), Job: "deps-go", JobTotalUSD: 1.27,
 			Note: "The three modules with new releases are up to date."},
-		book.Event{At: ago(5 * time.Hour), What: string(job.Landed), Job: "bugs-tax-is-rounded-twice",
+		book.Event{At: ago(5 * time.Hour), What: string(job.Landed), Job: "bugs-tax-is-rounded-twice", JobTotalUSD: 2.61,
 			Note: "Tax is rounded once, on the order's total."})
 
 	m := newModel(t.Context(), nil)

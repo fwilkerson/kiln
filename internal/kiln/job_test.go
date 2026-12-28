@@ -126,6 +126,10 @@ func TestBuild(t *testing.T) {
 		}
 	}
 
+	if ran, err := os.ReadFile(log); err != nil || !strings.Contains(string(ran), `KILN_SETTINGS={"statusLine":`) {
+		t.Errorf("Rex has run this (%v), want a status line in KILN_SETTINGS, or kiln knows no cost:\n%s", err, ran)
+	}
+
 	if _, err := r.git.MainFile(t.Context(), "mine.go"); err == nil {
 		t.Error("main holds what the developer had only staged")
 	}

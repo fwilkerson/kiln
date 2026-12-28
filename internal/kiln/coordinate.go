@@ -260,6 +260,8 @@ func (r *Repo) hearCoordinator(ctx context.Context, e claude.Event, block string
 				return nil
 			}
 
+			b.CoordinatorCost.Began(e.Session, e.Forgets)
+
 			answer.Knows = missedNews
 			if e.Forgets {
 				answer.Knows = askForNotes(notes, c.HandOver(time.Now(), notes))
@@ -288,6 +290,7 @@ func (r *Repo) hearCoordinator(ctx context.Context, e claude.Event, block string
 			}
 		case claude.Closed, claude.Ended:
 			c.Closed()
+			b.CoordinatorCost.Close()
 		case claude.Left:
 			c.Left()
 		}
@@ -378,7 +381,7 @@ func (r *Repo) openCoordinator(ctx context.Context, c settings.Config, shell str
 			"KILN_JOB":   "", // which a shell has where Rex brought back the tab of a job
 			"KILN_AGENT": "kiln:coordinator", "KILN_MODEL": on.Model, "KILN_EFFORT": on.Effort,
 			"KILN_PLUGIN": filepath.Join(r.Top, pluginDir), "KILN_SESSION": session, "KILN_PROMPT": prompt,
-			claude.AgentEffort: on.AgentEffort}}
+			"KILN_SETTINGS": r.statusLineSettings(r.Top), claude.AgentEffort: on.AgentEffort}}
 	if shell != "" {
 		ended, err := r.book.Lock(ctx, book.Coordinating())
 		if err != nil {

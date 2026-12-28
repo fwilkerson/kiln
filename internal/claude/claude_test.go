@@ -1,11 +1,33 @@
 package claude
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 )
+
+// TestASessionTellsItsCost checks that Claude Code gets the settings by which it tells kiln what a session costs.
+func TestASessionTellsItsCost(t *testing.T) {
+	t.Parallel()
+
+	const settings = `{"statusLine": {"command": "a b"}}`
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	tab := exec.CommandContext(t.Context(), "sh", "-c", InTab(Session))
+	tab.Env = []string{"PATH=" + dir + ":/usr/bin:/bin", "KILN=" + dir + "/kiln", "KILN_SETTINGS=" + settings}
+
+	out, err := tab.Output()
+	if err != nil || !strings.Contains(string(out), "\n--settings\n"+settings+"\n") {
+		t.Errorf("Claude Code gets %q (%v), want --settings with %s", out, err, settings)
+	}
+}
 
 // TestInTab checks what a session gets of its tab. By REX_BLOCK, it would rename the developer's Rex session. By the
 // token, Rex would go on with it after a restart by itself, without all that kiln sets up here.

@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/fwilkerson/kiln/internal/book"
+	"github.com/fwilkerson/kiln/internal/cost"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 )
@@ -18,15 +19,20 @@ import (
 // since whoever answers has to know it.
 func Line(e book.Event) string {
 	id, note := e.Job, strings.Join(strings.Fields(flat(e.Note)), " ")
+	total := ""
+	if says := costOf(e.JobTotalUSD, e.Run); says != "" {
+		total = " (" + says + ")"
+	}
+
 	switch job.State(e.What) {
 	case job.Working:
 		return id + " is at work"
 	case job.Landed:
-		return id + " landed: " + first(e.Note)
+		return id + " landed" + total + ": " + first(e.Note)
 	case job.Done:
-		return id + " ended with nothing to land: " + first(e.Note)
+		return id + " ended with nothing to land" + total + ": " + first(e.Note)
 	case job.Dropped:
-		return id + " was dropped"
+		return id + " was dropped" + total
 	case job.Ready:
 		why, _, _ := strings.Cut(e.Note, "\n") // the session's own report follows
 		return id + " waits for the developer to look at its work: " + flat(why)
@@ -38,6 +44,13 @@ func Line(e book.Event) string {
 		return id + " cannot go on without the developer: " + note
 	case job.Stopped:
 		return id + " stopped, and waits for the developer: " + note
+	case book.Spent:
+		on := ""
+		if e.Review != "" {
+			on = " on " + e.Review
+		}
+
+		return cmp.Or(id, "the coordinator") + " spent" + on + ": " + costOf(e.SpentUSD, e.Run)
 	case book.Broken:
 		return "the monitor " + e.From + " is broken: " + ansi.Truncate(note, most, "…")
 	}
@@ -93,6 +106,10 @@ func Print(out io.Writer, now kiln.Now) {
 			says, _ = j.Says()
 		}
 
+		if cost := costOf(j.USD, j.Run); cost != "" {
+			who += ", " + cost
+		}
+
 		line("job %s: %s, %s: %s", j.ID, state, who, says)
 	}
 
@@ -140,6 +157,37 @@ const most = 200
 
 // sentence matches the first sentence of a text on one line.
 var sentence = regexp.MustCompile(`^.*?[.!?](?: |$)`)
+
+// costOf says what a session cost, and what it ran with, such as "$3.40 with claude-opus-5-6 at medium". It is "" where
+// the cost is not known.
+func costOf(usd float64, run cost.Run) string {
+	says := dollars(usd)
+	if says == "" {
+		return ""
+	}
+
+	if run.Model != "" {
+		says += " with " + run.Model
+	}
+
+	if run.Effort != "" {
+		says += " at " + run.Effort
+	}
+
+	return says
+}
+
+// dollars writes an amount in at most 6 letters, or "" where it is less than a cent, as before a session told any.
+func dollars(usd float64) string {
+	switch {
+	case usd < 0.005:
+		return ""
+	case usd < 99.995:
+		return fmt.Sprintf("$%.2f", usd)
+	}
+
+	return fmt.Sprintf("$%.0f", usd)
+}
 
 // first is the first sentence of a report.
 func first(report string) string {

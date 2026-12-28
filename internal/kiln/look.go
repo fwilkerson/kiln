@@ -13,6 +13,7 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude"
+	"github.com/fwilkerson/kiln/internal/cost"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/rex"
 	"github.com/fwilkerson/kiln/internal/settings"
@@ -32,6 +33,9 @@ type JobNow struct {
 
 	Open bool
 	Live rex.Status
+	// USD is what the job cost so far, in dollars, or 0 where that is not known. Run is what its session runs with.
+	USD float64
+	Run cost.Run
 	// Halted is whether a job at work goes on only once the developer sees to it. Its session has stopped, or its tab
 	// is closed and no kiln looks by itself.
 	Halted bool
@@ -382,7 +386,7 @@ func isKilnFile(file string) bool {
 // come first, then the newest. alone is whether no kiln looks by itself, which costs a process to find out.
 func jobsNow(b *book.Book, programs []rex.Program, alone func() bool) (jobs []JobNow, others []rex.Program) {
 	for _, j := range b.Jobs() {
-		live := JobNow{Facts: j}
+		live := JobNow{Facts: j, USD: b.JobCost(j.ID).USD(), Run: b.JobCost(j.ID).LastRun()}
 		at := slices.IndexFunc(programs, func(p rex.Program) bool { return p.Block == live.Block && !p.Restored })
 		if at >= 0 {
 			live.Live, live.Open = programs[at].Status, true

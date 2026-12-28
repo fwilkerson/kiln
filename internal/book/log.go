@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/cost"
 	"github.com/fwilkerson/kiln/internal/job"
 )
 
@@ -21,7 +22,11 @@ const (
 	Found   = "found"   // a check that found work
 	Broken  = "broken"  // a check that could not run, or found work that no session could start on
 	Passed  = "passed"  // a gate
+	Spent   = "spent"   // what a session cost since the line before, whether of a job or a coordinator
 )
+
+// KindCoordinator is the Kind of an [Event] that is of a coordinator, and of no job.
+const KindCoordinator = "coordinator"
 
 // Event is one thing that happened, and a line of the log.
 type Event struct {
@@ -31,13 +36,23 @@ type Event struct {
 	// Job is the job's ID, or "" for a monitor's check. From is the spec or the monitor.
 	Job  string `json:"job,omitempty"`
 	From string `json:"from,omitempty"`
-	// Kind is [job.Facts.Kind].
+	// Kind is [job.Facts.Kind], or [KindCoordinator].
 	Kind string `json:"kind,omitempty"`
 	Note string `json:"note,omitempty"`
 	// Commits are all that the job landed so far, the oldest first.
 	Commits []string `json:"commits,omitempty"`
 	// Seconds is how long a gate took.
 	Seconds float64 `json:"seconds,omitempty"`
+
+	// SpentUSD is what a [Spent] line adds to all that was spent, in dollars at list prices. The log holds each dollar
+	// in one such line. JobTotalUSD is the sum for the job so far, on each line of a [job.Line]. Either is 0 where no
+	// session told a cost.
+	SpentUSD    float64 `json:"spentUSD,omitempty"`
+	JobTotalUSD float64 `json:"jobTotalUSD,omitempty"`
+	// Run is the session that spent it, or the last one of the job. Review is [cost.Part.Review].
+	cost.Run
+
+	Review string `json:"review,omitempty"`
 }
 
 // Log returns what happened, the oldest first. The file grows for as long as the project does, and each line in it
@@ -90,17 +105,24 @@ func End(log []Event, id string, since time.Time) (Event, bool) {
 }
 
 // Ends returns how each job ended, the newest first: its last landing, or else that it was dropped or done. A later job
-// may have the same ID, and has an end of its own.
+// may have the same ID, and has an end of its own. The JobTotalUSD of each is all that the job cost, also after that
+// line.
 func Ends(log []Event) []Event {
 	var ends []Event
-	// known holds where the end of each job stands whose start is still to come.
-	known := map[string]int{}
+	// known holds where the end of each job stands whose start is still to come, and later what it spent after the line
+	// that the loop is at.
+	known, later := map[string]int{}, map[string]float64{}
 
 	for _, e := range slices.Backward(log) {
 		switch e.What {
 		case job.Started:
 			delete(known, e.Job)
+			delete(later, e.Job)
+		case Spent:
+			later[e.Job] += e.SpentUSD
 		case string(job.Landed), string(job.Done), string(job.Dropped):
+			e.JobTotalUSD += later[e.Job]
+
 			at, ok := known[e.Job]
 			switch {
 			case !ok:

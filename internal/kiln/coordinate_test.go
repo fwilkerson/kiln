@@ -86,6 +86,10 @@ func TestCoordinateKeepsOneConversation(t *testing.T) {
 				t.Errorf("a tab was opened: %t, want %t", opens, c.opens)
 			}
 
+			if want := `KILN_SETTINGS={"statusLine":`; c.opens && !strings.Contains(calls, want) {
+				t.Errorf("the tab opens with %s, want %s in it, or kiln knows no cost", calls, want)
+			}
+
 			if want := "KILN_SESSION=" + c.session + " "; c.opens && !strings.Contains(calls, want) {
 				t.Errorf("Rex is asked for %s, want %s in it", calls, want)
 			}

@@ -10,7 +10,7 @@ kiln takes work that a developer approved to main, and calls them only when it n
 
 A package has one subject, and earns its place in one of three ways:
 
-- **It guards rules.** Only its own code changes what they protect: `job`, `coordinator`.
+- **It guards rules.** Only its own code changes what they protect: `job`, `coordinator`, `cost`.
 - **It changes with someone else's releases**: `claude`, `rex`.
 - **A reader looks for it there**: all others, such as `landing`, `git` and `settings`.
 
@@ -29,6 +29,7 @@ has neither.
 |---------------|------------------------------------------------------------------------------------------------------|
 | `job`         | the rules: what a job is, whom it waits for, what may land                                           |
 | `coordinator` | the rules of a coordinator: which session is it, and which words of the developer its notes may lack |
+| `cost`        | the rules of what sessions cost: what is new in the total that one tells, and what it went to        |
 | `landing`     | the way from the end of a turn to main. It speaks to no session, and returns what to tell it         |
 | `git`         | commits, merges and worktrees. It knows no job                                                       |
 | `book`        | what kiln keeps on disk, and its locks                                                               |

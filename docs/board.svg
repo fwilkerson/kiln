@@ -36,7 +36,8 @@
 <text x="503.2" y="87" textLength="8.4" lengthAdjust="spacingAndGlyphs">a</text>
 <text x="520.0" y="87" textLength="50.4" lengthAdjust="spacingAndGlyphs">refund</text>
 <text x="578.8" y="87" textLength="58.8" lengthAdjust="spacingAndGlyphs">return?</text>
-<text x="822.4" y="87" textLength="25.2" lengthAdjust="spacingAndGlyphs">12m</text>
+<text x="763.6" y="87" textLength="25.2" lengthAdjust="spacingAndGlyphs">12m</text>
+<text x="797.2" y="87" textLength="42.0" lengthAdjust="spacingAndGlyphs">$3.40</text>
 <text x="32.8" y="106" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#58a6ff">◆</text>
 <text x="49.6" y="106" textLength="117.6" lengthAdjust="spacingAndGlyphs">guest-checkout</text>
 <text x="293.2" y="106" textLength="58.8" lengthAdjust="spacingAndGlyphs">Changes</text>
@@ -48,7 +49,8 @@
 <text x="620.8" y="106" textLength="16.8" lengthAdjust="spacingAndGlyphs">to</text>
 <text x="646.0" y="106" textLength="25.2" lengthAdjust="spacingAndGlyphs">see</text>
 <text x="679.6" y="106" textLength="50.4" lengthAdjust="spacingAndGlyphs">first.</text>
-<text x="830.8" y="106" textLength="16.8" lengthAdjust="spacingAndGlyphs">3h</text>
+<text x="772.0" y="106" textLength="16.8" lengthAdjust="spacingAndGlyphs">3h</text>
+<text x="797.2" y="106" textLength="50.4" lengthAdjust="spacingAndGlyphs">$14.85</text>
 <text x="24.4" y="144" textLength="16.8" lengthAdjust="spacingAndGlyphs" fill="#8b949e">AT</text>
 <text x="49.6" y="144" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#8b949e">WORK</text>
 <text x="32.8" y="163" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#bc8cff">⠙</text>
@@ -56,7 +58,8 @@
 <text x="293.2" y="163" textLength="16.8" lengthAdjust="spacingAndGlyphs">go</text>
 <text x="318.4" y="163" textLength="33.6" lengthAdjust="spacingAndGlyphs">test</text>
 <text x="360.4" y="163" textLength="42.0" lengthAdjust="spacingAndGlyphs">./...</text>
-<text x="830.8" y="163" textLength="16.8" lengthAdjust="spacingAndGlyphs">4m</text>
+<text x="772.0" y="163" textLength="16.8" lengthAdjust="spacingAndGlyphs">4m</text>
+<text x="797.2" y="163" textLength="42.0" lengthAdjust="spacingAndGlyphs">$0.92</text>
 <text x="24.4" y="201" textLength="67.2" lengthAdjust="spacingAndGlyphs" fill="#8b949e">MONITORS</text>
 <text x="32.8" y="220" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#e3b341">●</text>
 <text x="49.6" y="220" textLength="33.6" lengthAdjust="spacingAndGlyphs">bugs</text>
@@ -108,7 +111,8 @@
 <text x="494.8" y="372" textLength="25.2" lengthAdjust="spacingAndGlyphs" fill="#8b949e">the</text>
 <text x="528.4" y="372" textLength="58.8" lengthAdjust="spacingAndGlyphs" fill="#8b949e">order&#39;s</text>
 <text x="595.6" y="372" textLength="50.4" lengthAdjust="spacingAndGlyphs" fill="#8b949e">total.</text>
-<text x="830.8" y="372" textLength="16.8" lengthAdjust="spacingAndGlyphs">5h</text>
+<text x="772.0" y="372" textLength="16.8" lengthAdjust="spacingAndGlyphs">5h</text>
+<text x="797.2" y="372" textLength="42.0" lengthAdjust="spacingAndGlyphs">$2.61</text>
 <text x="32.8" y="391" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#3fb950">✓</text>
 <text x="49.6" y="391" textLength="58.8" lengthAdjust="spacingAndGlyphs">deps-go</text>
 <text x="293.2" y="391" textLength="25.2" lengthAdjust="spacingAndGlyphs" fill="#8b949e">The</text>
@@ -121,7 +125,8 @@
 <text x="629.2" y="391" textLength="16.8" lengthAdjust="spacingAndGlyphs" fill="#8b949e">up</text>
 <text x="654.4" y="391" textLength="16.8" lengthAdjust="spacingAndGlyphs" fill="#8b949e">to</text>
 <text x="679.6" y="391" textLength="42.0" lengthAdjust="spacingAndGlyphs" fill="#8b949e">date.</text>
-<text x="822.4" y="391" textLength="25.2" lengthAdjust="spacingAndGlyphs">26h</text>
+<text x="763.6" y="391" textLength="25.2" lengthAdjust="spacingAndGlyphs">26h</text>
+<text x="797.2" y="391" textLength="42.0" lengthAdjust="spacingAndGlyphs">$1.27</text>
 <text x="16.0" y="410" textLength="840.0" lengthAdjust="spacingAndGlyphs" fill="#6e7681">────────────────────────────────────────────────────────────────────────────────────────────────────</text>
 <text x="32.8" y="429" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#58a6ff">☐</text>
 <text x="49.6" y="429" textLength="58.8" lengthAdjust="spacingAndGlyphs" fill="#58a6ff">Refunds</text>

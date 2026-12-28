@@ -1,5 +1,5 @@
 // Package book holds what kiln keeps in .git/kiln from one run to the next: the book of jobs, monitors and the
-// coordinator, the log of what happened, and the locks. It keeps things and decides nothing.
+// coordinator, with what each cost, the log of what happened, and the locks. It keeps things and decides nothing.
 //
 // Each kiln process reads the [Book] anew, and changes it only in [Store.Update], on what the disk holds by then. A
 // kiln that is killed in the middle of a change leaves the book as it was before, or with all of the change. The log
@@ -46,6 +46,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/fwilkerson/kiln/internal/coordinator"
+	"github.com/fwilkerson/kiln/internal/cost"
 	"github.com/fwilkerson/kiln/internal/job"
 )
 
@@ -59,8 +60,11 @@ type Book struct {
 	Place string
 	// Coordinator is the session with which the developer decides what to build.
 	Coordinator *coordinator.Coordinator
+	// CoordinatorCost is what all coordinators of the project cost so far.
+	CoordinatorCost *cost.Account
 
 	jobs     map[string]*job.Job
+	costs    map[string]*cost.Account // of each job
 	monitors map[string]*Watch
 	events   []Event
 }
@@ -137,6 +141,19 @@ func (b *Book) Job(id string) (*job.Job, error) {
 	return nil, fmt.Errorf("no job is named %s. The jobs are %s", id, strings.Join(names, ", "))
 }
 
+// JobCost is what a job cost so far, or nil where there is no such job.
+func (b *Book) JobCost(id string) *cost.Account {
+	if b.jobs[id] == nil {
+		return nil
+	}
+
+	if b.costs[id] == nil {
+		b.costs[id] = new(cost.Account)
+	}
+
+	return b.costs[id]
+}
+
 // Jobs is where each job stands, in the order of their IDs.
 func (b *Book) Jobs() []job.Facts {
 	all := make([]job.Facts, 0, len(b.jobs))
@@ -156,8 +173,10 @@ func (b *Book) Log(e Event) {
 // Remove deletes a job, if it is there. Its last lines go to the log first, since they go with the job.
 func (b *Book) Remove(id string) {
 	if j := b.jobs[id]; j != nil {
+		b.JobCost(id).Close()
 		b.logLines(j)
 		delete(b.jobs, id)
+		delete(b.costs, id)
 	}
 }
 
@@ -202,7 +221,7 @@ func (s *Store) MakeDir() error { return os.MkdirAll(s.dir, 0o755) }
 // Read returns the book as it is now.
 func (s *Store) Read() (*Book, error) {
 	p := page{Jobs: map[string]*job.Job{}, Monitors: map[string]*Watch{}, On: map[string]bool{},
-		Coordinator: new(coordinator.Coordinator)}
+		Costs: map[string]*cost.Account{}, Coordinator: new(coordinator.Coordinator), CoordinatorCost: new(cost.Account)}
 
 	text, err := os.ReadFile(s.path("book.json"))
 	if err == nil {
@@ -213,8 +232,8 @@ func (s *Store) Read() (*Book, error) {
 		return nil, err
 	}
 
-	return &Book{On: p.On, Ticked: p.Ticks, Place: p.Place, Coordinator: p.Coordinator, jobs: p.Jobs,
-		monitors: p.Monitors}, nil
+	return &Book{On: p.On, Ticked: p.Ticks, Place: p.Place, Coordinator: p.Coordinator,
+		CoordinatorCost: p.CoordinatorCost, jobs: p.Jobs, costs: p.Costs, monitors: p.Monitors}, nil
 }
 
 // TickLog is the file for what the kiln tick prints that launchd runs.
@@ -243,9 +262,12 @@ func (s *Store) Update(ctx context.Context, change func(*Book) error) error {
 		b.logLines(j)
 	}
 
+	b.logCost(Event{What: Spent, Kind: KindCoordinator}, b.CoordinatorCost)
+
 	slices.SortStableFunc(b.events, func(a, b Event) int { return a.At.Compare(b.At) })
 
-	text, err := json.MarshalIndent(page{b.jobs, b.monitors, b.On, b.Ticked, b.Place, b.Coordinator}, "", "  ")
+	text, err := json.MarshalIndent(page{b.jobs, b.costs, b.monitors, b.On, b.Ticked, b.Place, b.Coordinator,
+		b.CoordinatorCost}, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -264,22 +286,39 @@ func (s *Store) Update(ctx context.Context, change func(*Book) error) error {
 
 // page is a [Book] as the disk holds it.
 type page struct {
-	Jobs     map[string]*job.Job `json:"jobs"`
-	Monitors map[string]*Watch   `json:"monitors"`
-	On       map[string]bool     `json:"on"`
-	Ticks    bool                `json:"ticks"`
-	Place    string              `json:"place"`
+	Jobs     map[string]*job.Job      `json:"jobs"`
+	Costs    map[string]*cost.Account `json:"costs"`
+	Monitors map[string]*Watch        `json:"monitors"`
+	On       map[string]bool          `json:"on"`
+	Ticks    bool                     `json:"ticks"`
+	Place    string                   `json:"place"`
 
-	Coordinator *coordinator.Coordinator `json:"coordinator"`
+	Coordinator     *coordinator.Coordinator `json:"coordinator"`
+	CoordinatorCost *cost.Account            `json:"coordinatorCost"`
 }
 
-// logLines moves the lines that a job gathered as it changed to the events that [Store.Update] writes to the log.
-func (b *Book) logLines(j *job.Job) {
-	f := j.Facts()
+// logCost moves what an account has for the log to the events that [Store.Update] writes there. e is each such line
+// without what the account says.
+func (b *Book) logCost(e Event, a *cost.Account) {
+	for _, part := range a.TakeClosed() {
+		e.At, e.SpentUSD, e.Run, e.Review = part.At, part.USD, part.Run, part.Review
+		b.events = append(b.events, e)
+	}
+}
 
-	for _, l := range j.TakeLines() {
+// logLines moves the lines that a job gathered as it changed to the events that [Store.Update] writes to the log. What
+// the job spent comes first, so that each line tells the sum of what the log holds by then.
+func (b *Book) logLines(j *job.Job) {
+	f, account, lines := j.Facts(), b.JobCost(j.Facts().ID), j.TakeLines()
+	if len(lines) > 0 {
+		account.Close()
+	}
+
+	b.logCost(EventOf(&f, Spent, ""), account)
+
+	for _, l := range lines {
 		e := EventOf(&f, l.What, l.Note)
-		e.At, e.Commits = l.At, l.Commits
+		e.At, e.Commits, e.JobTotalUSD, e.Run = l.At, l.Commits, account.USD(), account.LastRun()
 		b.events = append(b.events, e)
 	}
 }

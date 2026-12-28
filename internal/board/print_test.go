@@ -14,10 +14,41 @@ import (
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
+	"github.com/fwilkerson/kiln/internal/cost"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/plugin"
 )
+
+// TestCostIsShown checks that each place which tells of a job says what it cost, and what it ran with where there is
+// room. A cost that is not known is no $0.
+func TestCostIsShown(t *testing.T) {
+	t.Parallel()
+
+	const ran = "$3.40 with claude-opus-5-6 at high"
+
+	run := cost.Run{Model: "claude-opus-5-6", Effort: "high"}
+	m := newModel(t.Context(), nil)
+
+	for _, usd := range []float64{3.4, 0} {
+		j := kiln.JobNow{ID: "a", State: job.Working, USD: usd, Run: run}
+		e := book.Event{What: string(job.Landed), Job: "a", Note: "It is there.", JobTotalUSD: usd, Run: run}
+
+		var status strings.Builder
+		Print(&status, kiln.Now{Jobs: []kiln.JobNow{j}})
+
+		for place, c := range map[string]struct{ text, want string }{
+			"the row of a job at work":    {ansi.Strip(m.row(row{job: &j}, 80)), " $3.40"},
+			"the row of one that is over": {ansi.Strip(m.row(row{event: &e}, 80)), " $3.40"},
+			"kiln status":                 {status.String(), "at work, " + ran},
+			"kiln wait":                   {Line(e), "a landed (" + ran + "): It is there."},
+		} {
+			if usd > 0 && !strings.Contains(c.text, c.want) || usd == 0 && strings.Contains(c.text, "$") {
+				t.Errorf("at $%v, %s says %q, want %q in it only where the cost is known", usd, place, c.text, c.want)
+			}
+		}
+	}
+}
 
 // TestStatusListsSessionsThatAreNoJob checks that a session which the developer started is listed while it asks or
 // works, and the coordinator at any time. It may do so in the main checkout or in any worktree. Nothing else in Rex is

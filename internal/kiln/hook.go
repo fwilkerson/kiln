@@ -80,12 +80,17 @@ func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answ
 		return claude.Answer{}, err
 	}
 
+	if e.Kind != claude.Tries {
+		r.noteReview(ctx, id, e)
+	}
+
 	switch e.Kind {
 	case claude.Stopped:
 		return r.turnEnded(ctx, j, e)
 	case claude.Tries:
 		why, err := r.landing.TooEarly(ctx, id, e.Skill)
 		if err != nil || why == "" {
+			r.noteReview(ctx, id, e)
 			return claude.Answer{}, err
 		}
 
@@ -149,11 +154,20 @@ func (r *Repo) sessionStarted(ctx context.Context, id string, e claude.Event, bl
 
 	err := r.book.Update(ctx, func(b *book.Book) error {
 		j, err := b.Job(id)
-		if err == nil {
-			own = j.SessionStarted(e.Session, block, e.Keeps)
+		if err != nil {
+			return err
 		}
 
-		return err
+		if own = j.SessionStarted(e.Session, block, e.Keeps); own {
+			account := b.JobCost(id)
+			account.Began(e.Session, e.Forgets)
+
+			if !e.Keeps {
+				account.ReviewsLost()
+			}
+		}
+
+		return nil
 	})
 	if err != nil || !own {
 		return err

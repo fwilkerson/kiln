@@ -111,7 +111,9 @@ func (m model) bodyRows() int {
 
 func (m model) columns(w int, mark, name, says, when string) string {
 	nameW := min(28, w/3)
-	return mark + " " + fit(cutMiddle(name, nameW), nameW) + " " + fit(says, w-nameW-3-6) + fmt.Sprintf("%6s", when)
+	when = fmt.Sprintf("%6s", when)
+
+	return mark + " " + fit(cutMiddle(name, nameW), nameW) + " " + fit(says, w-nameW-3-len(when)) + when
 }
 
 func (m model) detailSize() (w, h int) {
@@ -421,7 +423,7 @@ func (m model) row(r row, w int) string {
 			says = m.theme.line(says, lipgloss.NewStyle())
 		}
 
-		return m.columns(w, m.mark(r.job), r.job.ID, says, shortDuration(m.now.At.Sub(r.job.Started)))
+		return m.columns(w, m.mark(r.job), r.job.ID, says, whenAndCost(m.now.At.Sub(r.job.Started), r.job.USD))
 	case r.tab != nil:
 		mark := m.spinning()
 
@@ -446,7 +448,8 @@ func (m model) row(r row, w int) string {
 		mark = m.dim.Render("✗")
 	}
 
-	return m.columns(w, mark, r.event.Job, m.theme.line(note, m.dim), shortDuration(m.now.At.Sub(r.event.At)))
+	return m.columns(w, mark, r.event.Job, m.theme.line(note, m.dim),
+		whenAndCost(m.now.At.Sub(r.event.At), r.event.JobTotalUSD))
 }
 
 // scrolled is all that the details hold, the first line of it on the screen, and how many lines are there. Where not
@@ -594,4 +597,9 @@ func padded(lines []string, h int) []string {
 	}
 
 	return all
+}
+
+// whenAndCost is the end of a job's row, such as "12m $3.40". It has the same width in each, so that they line up.
+func whenAndCost(d time.Duration, usd float64) string {
+	return fmt.Sprintf("%6s %-6s", shortDuration(d), dollars(usd))
 }

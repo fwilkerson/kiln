@@ -12,6 +12,8 @@
 //	                          agent
 //	what it tells             Hear reads an Event, and an Answer goes back
 //	what one says to it       Say, Reply and Press, and TakesWords is whether it would hear
+//	what it costs             HearStatus reads a Status, which StatusLineSettings has Claude Code tell. OwnStatusLine
+//	                          is what the developer set up in that place
 //	what its tab shows        Part is the question there, and Topic, SameQuestion and Submits tell one from another.
 //	                          Asked reads its status. Mark and Rule are signs that Claude Code draws
 //
@@ -51,6 +53,7 @@ const (
 const Session = `exec claude --permission-mode auto --name "$KILN_TITLE" ` +
 	`${KILN_AGENT:+--agent "$KILN_AGENT"} ${KILN_MODEL:+--model "$KILN_MODEL"} ` +
 	`${KILN_EFFORT:+--effort "$KILN_EFFORT"} ${KILN_PLUGIN:+--plugin-dir "$KILN_PLUGIN"} ` +
+	`${KILN_SETTINGS:+--settings "$KILN_SETTINGS"} ` +
 	`${KILN_SESSION:+--resume "$KILN_SESSION"} ` +
 	`${KILN_PROMPT:+"$KILN_PROMPT"}`
 

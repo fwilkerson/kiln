@@ -1,0 +1,122 @@
+package claude
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+)
+
+// Status is what Claude Code tells the command of a status line, each time that what a session shows changes.
+type Status struct {
+	Session string
+	// Model and Effort are what the session runs with. Effort is "" for a model that has none.
+	Model, Effort string
+	// USD is what the session cost so far, with its agents, in dollars at list prices.
+	USD float64
+	// Project is the folder where Claude Code started.
+	Project string
+}
+
+// HearStatus reads a [Status], in the JSON that Claude Code gives the command. A status without a cost is an error.
+func HearStatus(in io.Reader) (Status, error) {
+	var s struct {
+		Session string `json:"session_id"`
+		Model   struct {
+			ID string `json:"id"`
+		} `json:"model"`
+		Effort struct {
+			Level string `json:"level"`
+		} `json:"effort"`
+		Cost struct {
+			Total *float64 `json:"total_cost_usd"`
+		} `json:"cost"`
+		Workspace struct {
+			Project string `json:"project_dir"`
+		} `json:"workspace"`
+	}
+	if err := json.NewDecoder(in).Decode(&s); err != nil {
+		return Status{}, err
+	}
+
+	heard := Status{Session: s.Session, Model: s.Model.ID, Effort: s.Effort.Level, Project: s.Workspace.Project}
+	if s.Cost.Total == nil {
+		return heard, errors.New("Claude Code tells no cost")
+	}
+
+	heard.USD = *s.Cost.Total
+
+	return heard, nil
+}
+
+// OwnStatusLine is the command of the status line that the developer set up for a project, or "". top is the main
+// checkout, and project the folder where Claude Code started, such as a worktree.
+func OwnStatusLine(top, project string) string {
+	command := ""
+
+	for _, line := range ownStatusLines(top, project) {
+		if line.Command != "" {
+			command = line.Command
+		}
+	}
+
+	return command
+}
+
+// StatusLineSettings is the JSON that has Claude Code give each [Status] to a shell command, for its flag --settings.
+// The command takes the place of the developer's own, and has to print what that does. All else that they set for their
+// line holds, since Claude Code merges the two. A command that prints nothing takes no room.
+//
+// Claude Code runs the command as the session itself says something, and so not while that waits for its agents. So a
+// timer runs it too: https://code.claude.com/docs/en/statusline
+func StatusLineSettings(top, project, command string) string {
+	line := statusLine{Type: "command", Command: command, Refresh: refresh}
+	for _, own := range ownStatusLines(top, project) {
+		if own.Refresh > 0 {
+			line.Refresh = min(own.Refresh, refresh)
+		}
+	}
+
+	text, _ := json.Marshal(map[string]statusLine{"statusLine": line}) // strings and a number always do
+
+	return string(text)
+}
+
+// refresh is after how many seconds Claude Code runs the command again.
+const refresh = 5
+
+// statusLine is what kiln reads and writes of the setting:
+// https://code.claude.com/docs/en/settings-reference#statusline
+type statusLine struct {
+	Type    string  `json:"type"`
+	Command string  `json:"command"`
+	Refresh float64 `json:"refreshInterval,omitempty"`
+}
+
+// ownStatusLines returns what each file of settings says of the status line, where a later one wins over those before
+// it. One that cannot be read says nothing. The settings of an organization are missing, since they win over kiln's
+// too. In a worktree, Claude Code takes the local settings of the main checkout.
+func ownStatusLines(top, project string) []statusLine {
+	user := os.Getenv("CLAUDE_CONFIG_DIR")
+	if user == "" {
+		home, _ := os.UserHomeDir()
+		user = filepath.Join(home, Folder)
+	}
+
+	var lines []statusLine
+
+	for _, file := range []string{filepath.Join(user, "settings.json"), filepath.Join(project, Folder, "settings.json"),
+		filepath.Join(top, Folder, "settings.local.json")} {
+		var says struct {
+			Line statusLine `json:"statusLine"`
+		}
+
+		text, err := os.ReadFile(file)
+		if err == nil && json.Unmarshal(text, &says) == nil {
+			lines = append(lines, says.Line)
+		}
+	}
+
+	return lines
+}

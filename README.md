@@ -18,7 +18,8 @@ Turn on Remote Control in Rex's Settings, under General. Without it, the board c
 This is the board, which `kiln` shows. The top lists what waits on you, what is at work, how your monitors do and what
 landed. The rest shows what you select, such as a session's tab as it is now. The foot names the keys that act on it. A
 Claude Code session that you started in the repository yourself is listed too, while it works or asks you something, and
-the [coordinator](#decide-what-to-build-with-a-coordinator) for as long as it is open.
+the [coordinator](#decide-what-to-build-with-a-coordinator) for as long as it is open. Beside how long a job has run
+stands what it has [cost](#what-the-work-costs) so far.
 
 LATELY holds the last 25 jobs that are over. To find any other, press `/` and type a part of its name, or its kind:
 `spec`, `bug` or the name of a monitor. The whole list then shows only what has that, and what waits on you. Return has
@@ -207,6 +208,26 @@ A line on a question holds the question and its answers, so an agent can answer 
 line says so. In Claude Code, have the Monitor tool run either, and the session hears each line as it comes. The tool
 stops at a time limit, so have it started again then. A coordinator needs none of this.
 
+## What the work costs
+
+The board, `kiln status`, `kiln events` and `kiln wait <job>` tell what each job cost, with the agents that its session
+ran. It is what Claude Code says, at list prices, so on a Claude plan you pay something else. A job that has told no
+cost yet shows none.
+
+The log in `.git/kiln/log.jsonl` keeps it, one line of JSON for each thing that happened. Ask your coordinator, or any
+agent, what the past week cost, and it finds the answer there:
+
+- A line whose `what` is `spent` has in `spentUSD` what a session spent since the line before. So the sum of these is
+  the cost of any time. The log gets one at least every ten minutes while a session spends. Each names the `session`,
+  its `model` and `effort`, and the `review` that it went to, such as `code-review #2`. A coordinator's has the `kind`
+  `coordinator`, and any other names its `job`, and in `from` its monitor or spec.
+- A line on how a job stands, such as `landed`, has in `jobTotalUSD` what the job cost up to there.
+
+Claude Code tells the cost only to the command of a status line. So kiln sets one in the sessions that it starts, which
+runs yours and prints what that prints. Yours then runs every five seconds, or more often if you set that. If you have
+none, you see none, but Claude Code leaves out a hint or two below the input. Where your organization sets the status
+line, kiln knows no cost.
+
 ## What to know before you leave it running
 
 - Sessions run in Claude Code's [auto mode](https://code.claude.com/docs/en/permission-modes). Each has its own branch
@@ -308,14 +329,14 @@ the same way. `kiln on` and `kiln off` do so for every monitor there is. One tha
 
 kiln reads `.kiln/kiln.json` as `main` holds it, so commit a change to have it count. Only the gate is required:
 
-| Setting                                     | What it does                                                                                                                                                                                                                                                                                                                                                                                     |
-|---------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `"gate": ["go vet ./...", "go test ./..."]` | the commands that must pass before work lands. They run in a checkout of kiln's own, which holds what git does and what earlier gates left in ignored files. So have them install what they need                                                                                                                                                                                                 |
-| `"review": ["/code-review medium"]`         | the skills that must each have reviewed the work, with their arguments. The session runs them in this order, and fixes what one finds before the next looks. `kiln init` sets this one. Without any, nothing is reviewed                                                                                                                                                                         |
-| `"ask": ["billing/"]`                       | the folders and files, from the top of the repository, that you want to see before they change. Work that touches one waits for you. The board says so if a name matches nothing on `main`                                                                                                                                                                                                       |
-| `"rounds": 5`                               | how often kiln sends work back before the job waits for you                                                                                                                                                                                                                                                                                                                                      |
-| `"session": "exec ./my-claude.sh"`          | the shell command that starts a session, in place of Claude Code in auto mode. It gets `KILN_PROMPT`, `KILN_TITLE`, `KILN_AGENT`, `KILN_EFFORT`, its tab in Rex as `KILN_BLOCK` and, to go on with a session, its ID in `KILN_SESSION`. A coordinator also has `KILN_MODEL`, and the folder of kiln's plugin as `KILN_PLUGIN`, which `--plugin-dir` has to name, or it hears nothing of the jobs |
-| `"coordinator": {"effort": "high"}`         | what a coordinator runs on: `"model"`, `"effort"`, and `"agentEffort"` for its own agents                                                                                                                                                                                                                                                                                                        |
+| Setting                                     | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+|---------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `"gate": ["go vet ./...", "go test ./..."]` | the commands that must pass before work lands. They run in a checkout of kiln's own, which holds what git does and what earlier gates left in ignored files. So have them install what they need                                                                                                                                                                                                                                                                      |
+| `"review": ["/code-review medium"]`         | the skills that must each have reviewed the work, with their arguments. The session runs them in this order, and fixes what one finds before the next looks. `kiln init` sets this one. Without any, nothing is reviewed                                                                                                                                                                                                                                              |
+| `"ask": ["billing/"]`                       | the folders and files, from the top of the repository, that you want to see before they change. Work that touches one waits for you. The board says so if a name matches nothing on `main`                                                                                                                                                                                                                                                                            |
+| `"rounds": 5`                               | how often kiln sends work back before the job waits for you                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `"session": "exec ./my-claude.sh"`          | the shell command that starts a session, in place of Claude Code in auto mode. It gets `KILN_PROMPT`, `KILN_TITLE`, `KILN_AGENT`, `KILN_EFFORT`, its tab in Rex as `KILN_BLOCK` and, to go on with a session, its ID in `KILN_SESSION`. `KILN_SETTINGS` is for the flag `--settings`, or kiln knows no cost. A coordinator also has `KILN_MODEL`, and the folder of kiln's plugin as `KILN_PLUGIN`, which `--plugin-dir` has to name, or it hears nothing of the jobs |
+| `"coordinator": {"effort": "high"}`         | what a coordinator runs on: `"model"`, `"effort"`, and `"agentEffort"` for its own agents                                                                                                                                                                                                                                                                                                                                                                             |
 
 `kiln help` lists every command.
 

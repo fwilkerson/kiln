@@ -28,7 +28,7 @@
 //	                   Coordinate takes them to the session with which they decide what to build
 //	who follows a job  Wait and Events tell what becomes of it, and Job and Tree where it is
 //	a session          Hook hears what it does, and Done ends a job that has nothing to land. HookCoordinator and
-//	                   News are for the coordinator
+//	                   News are for the coordinator. StatusLine hears what either costs
 //	kiln by itself     Tick does what is due. Follow, Land and Settle go on with a job, also after a kill
 //
 // This package also writes the first message of each session. What a session hears later of its work, landing writes.
