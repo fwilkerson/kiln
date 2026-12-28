@@ -97,9 +97,10 @@ func (r row) detail(ctx context.Context, repo Repo, on sheet, columns, rows int)
 	switch {
 	case r.ready() && on == diffSheet:
 		diff, err := repo.Diff(ctx, r.job.Facts)
-		return plain.Fence("diff", diff), err
+		return plain.Fence("diff", plain.Visible(diff)), err
 	case r.ready() && on == sourceSheet:
-		return repo.Source(ctx, r.job.Facts)
+		source, err := repo.Source(ctx, r.job.Facts)
+		return plain.Visible(source), err
 	case block != "":
 		return repo.Screen(ctx, block, columns, rows)
 	case r.job != nil:
@@ -107,7 +108,8 @@ func (r row) detail(ctx context.Context, repo Repo, on sheet, columns, rows int)
 	case r.file != "":
 		return "kiln goes by `main`, which does not hold this file as it is here: " + uncounted(r.file) + ".", nil
 	case r.spec != "":
-		return repo.Spec(ctx, r.spec)
+		spec, err := repo.Spec(ctx, r.spec)
+		return plain.Visible(spec), err
 	case r.event != nil && len(r.event.Commits) > 0:
 		shown, err := repo.Commits(ctx, r.event.Commits)
 		return r.event.Note + "\n\n---\n\n" + plain.Fence("text", shown), err

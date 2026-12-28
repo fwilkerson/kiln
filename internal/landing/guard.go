@@ -23,9 +23,7 @@ func (w *Way) Diff(ctx context.Context, j job.Facts) (string, error) {
 		return "", err
 	}
 
-	text, err := w.git.Diff(ctx, j.Base, j.Moved, g.Files...)
-
-	return plain.Visible(text), err
+	return w.git.Diff(ctx, j.Base, j.Moved, g.Files...)
 }
 
 // guard finds what waits for the developer in the work of a job that last passed. A build may change its own spec. What

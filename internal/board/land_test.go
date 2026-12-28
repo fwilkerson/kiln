@@ -1050,6 +1050,7 @@ func TestReadyWorkIsReadOnTheBoard(t *testing.T) {
 
 			s.press("s")
 			s.shows("What the developer asked for.")
+			s.shows("Not ◌turned.")
 
 			if text := s.text(); strings.Contains(text, waiting) {
 				t.Errorf("the list still takes room from %s:\n%s", source, text)
@@ -1873,8 +1874,8 @@ func newShop(t *testing.T) *shop {
 	s.change("feat: sell things", map[string]string{
 		".kiln/kiln.json":          kilnJSON("billing/", "internal/auth/token.go"),
 		".kiln/monitors/bugs.md":   "---\ncheck: git ls-files 'bugs/*.md'\neach: line\n---\nFix {{found}}.\n",
-		theSpec:                    "# Checkout\n\nWhat the developer asked for.\n",
-		theBug:                     "# A page is lost\n\nWhat the developer asked for.\n",
+		theSpec:                    "# Checkout\n\nWhat the developer asked for.\n\nNot \u202eturned.\n",
+		theBug:                     "# A page is lost\n\nWhat the developer asked for.\n\nNot \u202eturned.\n",
 		"billing/tax.go":           tax("5"),
 		"internal/auth/token.go":   "package auth\n",
 		"internal/auth/session.go": "package auth // old\n",

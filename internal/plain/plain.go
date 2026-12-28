@@ -61,5 +61,6 @@ func Visible(text string) string {
 }
 
 // blank holds the characters that Unicode counts as symbols, letters or marks, though their shape is empty by design:
-// one of braille, two of Egyptian hieroglyphs, one of the Khitan small script, and one of musical notes.
-const blank = "\u2800\U00013441\U00013442\U00016fe4\U0001d159"
+// one of braille, the sign for an object that text cannot hold, two of Egyptian hieroglyphs, one of the Khitan small
+// script, and one of musical notes.
+const blank = "\u2800\ufffc\U00013441\U00013442\U00016fe4\U0001d159"
