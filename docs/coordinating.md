@@ -56,13 +56,13 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
   first, and jig's coordinator tells what these raised, refused and cost. If it earns its place there, ask the developer
   whether kiln takes a list of reviews in `kiln.json`: each gets the range as the first word of its args, and work waits
   until each has run. The same text as a `REVIEW.md` for `/code-review` found too little. (2026-12-28)
-- `internal/kiln` is taken apart into the packages that `ARCHITECTURE.md` names. All have moved but `landing`. A fresh
-  agent drafts its interface and tries it on the code, I check the draft, and the developer sees it before the build.
-  Start nothing else in `internal/kiln` meanwhile. (2026-12-28)
-- What `book` found on the locks: their order stands in `go doc ./internal/book`, and no two places take the same locks
-  in different orders. One lock of a job hides a state: "sent back, and its session not told yet". A kiln that is killed
-  there leaves a job at work whose session has heard nothing. The book should hold what is still to be told, so that the
-  next kiln tells it, as with a landing. Settle that in the draft of `landing`, as a commit of its own. (2026-12-28)
+- `internal/kiln` is taken apart into the packages that `ARCHITECTURE.md` names. All have moved but `landing`. Its draft
+  is `/private/tmp/claude-501/s/770079500511/scratchpad/landing-design/landing.md`, tried in the clone beside
+  it. The developer looks at the interface first, and says whether there may be a package `monitor`. Build it after
+  `cut-off`, which it needs. Start nothing else in `internal/kiln` meanwhile. (2026-12-28)
+- The locks: their order stands in `go doc ./internal/book`. They hid two states of a job after a kill: refused, and its
+  session not told; dropped, and not gone yet. The job `cut-off` puts both in the book, and takes out the lock of an
+  accept. (2026-12-28)
 - The code of `launchd` ran only against a stand-in so far. After the next install, see `kiln off` and `kiln on` work
   with the real one. (2026-12-28)
 - Once all have moved, one job reviews the architecture as a whole, and may refactor as needed. The developer asked for
