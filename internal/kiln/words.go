@@ -20,6 +20,20 @@ const (
 	cutOff = voice + "You were cut off. Go on from where you stopped."
 )
 
+// askReport asks for the lines that the package report reads.
+const askReport = `End with a report for the developer, who did not watch you work. Its first sentence stands
+alone on their board. Close it with a line for each of these that there is, in this form, which kiln shows by itself:
+
+- left (<review>): what you left open, or could not show to work. Why: <reason>
+- changed: what you built other than you were asked to. Why: <reason>
+- filed (<review>): <report of the bug>
+- fixed (<review>, <number of finds>): what was wrong
+- clean (<review>): it found nothing
+- tried: how you saw it work
+
+The parentheses name the skill of the review that found it, and go where none did. Once work came back to you, report
+only what is new.`
+
 // noteHeard notes that the session of a job was told what to do. A kiln that is killed before this has the next one say
 // it again.
 func (r *Repo) noteHeard(ctx context.Context, id, tell string) error {
@@ -87,8 +101,7 @@ func fromKiln(words []string) bool {
 func howItLands(j job.Task) string {
 	text := "When you end your turn, kiln takes over: in a checkout of its own, it puts your commits on main, runs " +
 		"the project's gate, and lands them. What fails comes back to you as your next message. So commit your work, " +
-		"and never push or merge it yourself. End with a report for the developer, who did not watch you work. Its " +
-		"first sentence stands alone on their board."
+		"and never push or merge it yourself."
 	if name := j.Source; name != "" && !j.Spec {
 		text += " In your commit, delete `" + name + "`, and any other report in `" + settings.Reports +
 			"/` that your work settles."
@@ -100,7 +113,7 @@ func howItLands(j job.Task) string {
 			"developer."
 	}
 
-	return text
+	return text + "\n\n" + askReport
 }
 
 // openingPrompt is what a job's session is told as its tab opens: the job, where the session never started, and

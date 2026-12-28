@@ -214,13 +214,19 @@ export KILN_COORDINATOR_AGENT_EFFORT=low
 
 The board tells you what goes on. These tell an agent or a script, also while no board is open:
 
-- `kiln wait <job>` follows one job until it is over. It prints a line each time the job needs you, and one for how it
-  ended. Its status is 0 only where the work landed, and 4 where it was dropped or had nothing to land. For a job that
-  was over before, it ends at once.
-- `kiln events` follows all jobs until it is stopped, and prints a line for each job that ends or needs you, and for
-  each monitor that broke. It begins with the jobs there are, and with those that ended in the last 10 minutes. With
+- `kiln wait <job>` follows one job until it is over. It tells each time the job needs you, and how it ended. Its status
+  is 0 only where the work landed, and 4 where it was dropped or had nothing to land. For a job that was over before, it
+  ends at once.
+- `kiln events` follows all jobs until it is stopped, and tells of each job that ends or needs you, and of each
+  monitor that broke. It begins with the jobs there are, and with those that ended in the last 10 minutes. With
   `--since 2h`, it goes back further. `--all` adds each other step, such as work that the gate sent back. `--json`
-  writes each line as JSON, with the whole report.
+  writes each event as a line of JSON, with the whole report.
+
+Where work lands, waits for your accept or had nothing to land, both print its parts. What stands under KILN SAW is what
+kiln and git know by themselves: the gate, the reviews that ran, how many commits came after them, and the size of the
+change. The rest is the session's word: what it left open and why, what it built other than asked, and what became of
+each find of a review. The board shows the same above the whole report. At a terminal you get a layout with color, or
+without where `NO_COLOR` is set. An agent, for which Claude Code sets `AI_AGENT`, and a pipe get it in fewer words.
 
 A line on a question holds the question and its answers, so an agent can answer what you settled already, with
 `kiln say <job> <words>`. It goes on from several choices with the word `Next`, and sends all answers off with

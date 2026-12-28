@@ -84,6 +84,21 @@ type TabNow struct {
 	Coordinates bool
 }
 
+// Event is what the job needs the developer for, as of now. Its What is "" where it needs nothing.
+func (j JobNow) Event() book.Event {
+	says, _ := j.Says()
+
+	e := book.EventOf(&j.Facts, j.Needs(), says)
+	if e.What == string(job.Ready) {
+		e.Outcome, e.JobTotalUSD, e.Run = j.Outcome(), j.USD, j.Run
+		e.JobSeconds = j.Changed.Sub(j.Started).Seconds()
+	}
+
+	e.At = time.Now()
+
+	return e
+}
+
 // Needs is [job.Facts.Needs] by what the job's tab says now. The board, what it tells Rex, each command and each
 // monitor go by this.
 func (j JobNow) Needs() string {

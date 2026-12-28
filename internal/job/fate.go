@@ -90,7 +90,7 @@ func (j *Job) applyFate(f fate, with first) {
 
 	switch f.reviews {
 	case ends:
-		j.is.Reviews = nil
+		j.is.Reviews, j.is.Begun = nil, nil
 		// Kiln cannot tell whether one that still runs is of the work that ended here, so the session runs another.
 		for task := range j.is.Unheard {
 			j.is.Unheard[task] = nil

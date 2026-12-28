@@ -122,9 +122,9 @@ type news struct {
 	// broken is the last look of each monitor that is broken.
 	broken map[string]book.Event
 	told   told
-	// landed holds each job whose work landed, until its session gets more to do. It is over already, so its end tells
-	// nothing new.
-	landed map[string]bool
+	// over holds each job whose work landed, or that had none, until its session gets more to do. What ends such a job
+	// tells nothing new.
+	over map[string]bool
 }
 
 // shown is a part of a question, as a tab showed it at a time. status is what the session said then.
@@ -193,17 +193,14 @@ func (l *eye) needs(ctx context.Context, j JobNow) (book.Event, bool) {
 		return book.Event{}, false
 	}
 
-	says, _ := j.Says()
-
-	e := book.EventOf(&j.Facts, j.Needs(), says)
-	e.At = time.Now()
+	e := j.Event()
 	if e.What != string(job.Asks) || j.State != job.Working {
 		delete(l.shown, j.ID)
 		return e, e.What != ""
 	}
 
 	last := l.read(ctx, j)
-	e.Note = cmp.Or(last.part, says)
+	e.Note = cmp.Or(last.part, e.Note)
 
 	return e, last.part != "" || e.At.Sub(last.since) >= steady
 }
@@ -267,9 +264,10 @@ func (n *news) whatIsNew(jobs []JobNow, log []book.Event, needs func(JobNow) (bo
 		case job.Asks, job.Stuck, job.Ready: // which the jobs below tell, for as long as it is so
 			continue
 		case job.Landed, job.Done, job.Dropped:
-			over := n.landed[e.Job]
-			n.landed[e.Job] = e.What == string(job.Landed)
-			if over && !n.landed[e.Job] {
+			over := n.over[e.Job]
+			n.over[e.Job] = e.What != string(job.Dropped)
+
+			if over && e.What != string(job.Landed) {
 				continue
 			}
 		case book.Broken:
@@ -278,7 +276,7 @@ func (n *news) whatIsNew(jobs []JobNow, log []book.Event, needs func(JobNow) (bo
 			}
 		default:
 			if e.What == job.Started || e.What == string(job.Working) {
-				delete(n.landed, e.Job)
+				delete(n.over, e.Job)
 			}
 
 			if !n.all {
@@ -342,7 +340,7 @@ func (t told) note(e book.Event, certain bool) bool {
 
 func newNews(since time.Time, all bool) *news {
 	return &news{all: all, since: since, broken: map[string]book.Event{}, told: told{},
-		landed: map[string]bool{}}
+		over: map[string]bool{}}
 }
 
 // topic is what tells one need of a job from the next.

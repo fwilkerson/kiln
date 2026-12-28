@@ -41,7 +41,7 @@ func TestCostIsShown(t *testing.T) {
 			"the row of a job at work":    {ansi.Strip(m.row(row{job: &j}, 80)), " $3.40"},
 			"the row of one that is over": {ansi.Strip(m.row(row{event: &e}, 80)), " $3.40"},
 			"kiln status":                 {status.String(), "at work, " + ran},
-			"kiln wait":                   {Line(e), "a landed (" + ran + "): It is there."},
+			"kiln wait":                   {Line(e), "kiln saw: $3.40"},
 		} {
 			if usd > 0 && !strings.Contains(c.text, c.want) || usd == 0 && strings.Contains(c.text, "$") {
 				t.Errorf("at $%v, %s says %q, want %q in it only where the cost is known", usd, place, c.text, c.want)
@@ -147,20 +147,21 @@ func TestStatusListsSessionsThatAreNoJob(t *testing.T) {
 }
 
 // TestTheCoordinatorGetsTheReport checks that what a session reports below its first line reaches the coordinator, which
-// goes by nothing else. Claude Code cuts a line after 500 characters, and the whole after 3000.
+// goes by nothing else, in full. Claude Code cuts a line after 500 characters, and the whole after 3000.
 func TestTheCoordinatorGetsTheReport(t *testing.T) {
 	t.Parallel()
 
 	event := func(rest string) book.Event {
-		return book.Event{What: string(job.Landed), Job: "a", Note: "It prints.\n\n" + strings.Repeat("word ", 200) + rest}
+		return book.Event{What: string(job.Landed), Job: "a", Note: "It prints.\n\n- left: " +
+			strings.Repeat("word ", 200) + rest}
 	}
 
-	news := News(event("\n\nThe tax was wrong before."))
-	if !strings.HasPrefix(news, "a landed: It prints.\n") || !strings.Contains(news, "The tax was wrong before.") {
+	news := News(event("Why: the tax was wrong before."))
+	if !strings.HasPrefix(news, "a landed: It prints.\n") || !strings.Contains(news, "the tax was wrong before") {
 		t.Errorf("the coordinator hears %q, want how the job ended, and the surprise", news)
 	}
 
-	for _, text := range []string{news, News(event(strings.Repeat("\nword", 2000)))} {
+	for _, text := range []string{news, News(event(strings.Repeat("\n- left: word", 2000)))} {
 		for line := range strings.Lines(text) {
 			if len(line) > 500 {
 				t.Errorf("a line has %d characters: %s", len(line), line)

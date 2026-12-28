@@ -27,6 +27,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/term"
+
 	"github.com/fwilkerson/kiln/internal/board"
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/deps"
@@ -63,8 +66,8 @@ const usage = `kiln builds specs and maintains a codebase, with Claude Code sess
   kiln run <monitor>      have a monitor look for work now, and start sessions on what it finds
   kiln accept <job>       land work that waits for you, and close its tab
   kiln drop <job>         close a job's tab, and delete its work
-  kiln wait <job>         follow one job to its end, with a line each time it needs the developer, and one for the end
-  kiln events             follow all jobs, with a line for each that ends or needs the developer, until it is stopped
+  kiln wait <job>         follow one job to its end, and tell each time it needs the developer, and how it ended
+  kiln events             follow all jobs, and tell of each that ends or needs the developer, until it is stopped
   kiln say <job> <words>  tell a job's session something, or the session of a tab that kiln status lists
   kiln on [<monitor>]     have each monitor look by itself whenever it is due, or only the one you name
   kiln off [<monitor>]    stop that, for each monitor or for one
@@ -262,9 +265,7 @@ func events(ctx context.Context, r *kiln.Repo, args []string) error {
 			return lines.Encode(e)
 		}
 
-		_, err := fmt.Println(board.Line(e))
-
-		return err
+		return show(e)
 	})
 }
 
@@ -380,6 +381,15 @@ func run(ctx context.Context, dir string, args []string, out io.Writer) error {
 	return c.run(ctx, r, rest)
 }
 
+// show prints an event: as a layout with color for a person at a terminal, and in fewer words for all else that reads
+// it. Claude Code sets AI_AGENT for the commands of an agent, which may run in a terminal too.
+func show(e book.Event) error {
+	columns, _, err := term.GetSize(os.Stdout.Fd())
+	_, err = fmt.Println(written(e, err == nil, columns, os.Getenv))
+
+	return err
+}
+
 // statusLine is [kiln.StatusLine] for the session that this runs in. It ends as the developer's own command does.
 func statusLine(ctx context.Context, dir string, out io.Writer) error {
 	uncounted, err := kiln.StatusLine(ctx, dir, os.Getenv("KILN_JOB"), os.Stdin, out)
@@ -410,14 +420,9 @@ func turn(
 
 // wait prints each thing that a job needs the developer for, and then what it came to.
 func wait(ctx context.Context, r *kiln.Repo, args []string) error {
-	tell := func(e book.Event) error {
-		_, err := fmt.Println(board.Line(e))
-		return err
-	}
-
-	e, err := r.Wait(ctx, args[0], tell)
+	e, err := r.Wait(ctx, args[0], show)
 	if err == nil {
-		err = tell(e)
+		err = show(e)
 	}
 
 	if err == nil && e.What != string(job.Landed) {
@@ -425,4 +430,16 @@ func wait(ctx context.Context, r *kiln.Repo, args []string) error {
 	}
 
 	return err
+}
+
+// written is the text that show prints. columns is the width of the terminal, if there is one.
+func written(e book.Event, terminal bool, columns int, env func(string) string) string {
+	switch {
+	case !terminal || env("AI_AGENT") != "":
+		return board.Line(e)
+	case env("NO_COLOR") != "" || env("TERM") == "dumb":
+		return ansi.Strip(board.Layout(e, columns))
+	}
+
+	return board.Layout(e, columns)
 }

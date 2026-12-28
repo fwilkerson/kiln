@@ -92,7 +92,7 @@ func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answ
 		why, err := r.landing.TooEarly(ctx, id, e.Skill)
 		if err != nil || why == "" {
 			r.noteReview(ctx, id, e)
-			return claude.Answer{}, err
+			return claude.Answer{}, errors.Join(err, r.landing.ReviewBegins(ctx, id, e.Skill, e.Args))
 		}
 
 		return claude.Answer{Refuses: "kiln: the review did not start, since it looks only at what is committed. " +

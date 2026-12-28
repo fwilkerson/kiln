@@ -2,6 +2,7 @@ package job
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -84,6 +85,28 @@ func TestNeeds(t *testing.T) {
 	}
 }
 
+// TestReportsOfWorkSentBack checks that what the session reported of work which was sent back is told of as that work
+// lands, and not again with what lands later.
+func TestReportsOfWorkSentBack(t *testing.T) {
+	t.Parallel()
+
+	j := New(Task{ID: "tax"}, nil)
+	j.Decide(Verdict{Note: "the gate failed", Tell: "repair it", Said: "built"}, "c1", 0, false, 3)
+
+	for _, c := range []struct {
+		said    string
+		earlier []string
+	}{{"repaired", []string{"built"}}, {"more", nil}} {
+		j.Decide(Verdict{Landed: "main1", Took: "c2", Said: c.said}, "c2", j.is.Prompts, false, 3)
+
+		if l := j.lines[len(j.lines)-1]; l.Note != c.said || !slices.Equal(l.Earlier, c.earlier) {
+			t.Errorf("work lands with the report %q and %q before it, want %q and %q", l.Note, l.Earlier, c.said, c.earlier)
+		}
+
+		j.Told(true, "c2")
+	}
+}
+
 // TestRules checks what becomes of a job's accept, its landing and its review with each thing that happens to it. Each
 // case names all that changes. The rest has to stay as it was.
 func TestRules(t *testing.T) {
@@ -117,6 +140,7 @@ func TestRules(t *testing.T) {
 	reviews := func(until string) map[string]*Review {
 		return map[string]*Review{"look": {Skill: "look", Until: until}, "read": {Skill: "read", Until: until}}
 	}
+	again := Start{Review: "look", Head: "c2", At: time.Unix(1, 0)}
 	lacksLook := func(j *Facts) { delete(j.Reviews, "look") }
 	asked := func(j *Facts) { anew(j); j.Reviews = reviews("c3") }
 
@@ -296,6 +320,11 @@ func TestRules(t *testing.T) {
 			func(j *Facts) { ended(j); j.Held, j.Reviews = nil, nil }, "",
 		},
 
+		"what a session says after it had nothing to land stands with why": {
+			func(j *Facts) { j.State = Done }, func(_ *testing.T, j *Job) { j.StaysOver("I looked twice") },
+			func(j *Facts) { j.Said = "said\n\nI looked twice" }, "done",
+		},
+
 		"a session that cannot be told leaves its job stuck, with no accept": {
 			unsaid, func(_ *testing.T, j *Job) { j.NotTold("rebase", "rex fails") },
 			func(j *Facts) { moved(j, Stuck, "rex fails", ""); j.Unsaid = nil }, "stuck",
@@ -464,6 +493,11 @@ func TestRules(t *testing.T) {
 			func(_ *testing.T, j *Job) { j.HeardBack("a1", true) },
 			func(j *Facts) { j.Reviews, j.Unheard = reviews(""), map[string]*Review{"a2": {}} }, "",
 		},
+		"a review that ran again saw what is committed since": {
+			func(j *Facts) { j.Unheard = map[string]*Review{"a1": {Skill: "look", Start: again}} },
+			func(_ *testing.T, j *Job) { j.HeardBack("a1", true) },
+			func(j *Facts) { j.Reviews["look"].Start, j.Unheard = again, map[string]*Review{} }, "",
+		},
 		"an agent that completed is no review": {
 			func(j *Facts) { lacksLook(j); j.Unheard = map[string]*Review{"a2": nil} },
 			func(_ *testing.T, j *Job) { j.HeardBack("a2", true) },
@@ -504,7 +538,17 @@ func TestRules(t *testing.T) {
 
 			c.does(t, got)
 
-			got.is.Changed = time.Time{}
+			// What the session reported is in the log, or still to come there.
+			told := append([]string{got.is.Said}, got.is.Earlier...)
+			for _, l := range got.lines {
+				told = append(append(told, l.Note), l.Earlier...)
+			}
+
+			if is := made(); !is.Over() && is.State != Asks && !strings.Contains(strings.Join(told, "\n"), is.Said) {
+				t.Errorf("the report is gone, and only this is left: %q", told)
+			}
+
+			got.is.Changed, got.is.Earlier, got.is.Saw = time.Time{}, nil, nil
 			if !reflect.DeepEqual(got.is, *want) {
 				t.Errorf("the job is\n%+v, want\n%+v", got.is, *want)
 			}

@@ -5,9 +5,13 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
+
+// Lines counts the lines of a file that changed.
+type Lines struct{ Added, Deleted int }
 
 // Changed names the files that differ between two commits, at or below some paths, or all. One that has another name by
 // now counts as two.
@@ -79,6 +83,22 @@ func (r *Repo) SameFiles(ctx context.Context, a, b string) (bool, error) {
 	one, other, _ := strings.Cut(trees, "\n")
 
 	return err == nil && one == other, err
+}
+
+// Stat counts the lines that changed from one commit to another, in each file. A binary file counts none.
+func (r *Repo) Stat(ctx context.Context, from, to string) (map[string]Lines, error) {
+	files, err := list(ctx, r.Top, []string{"diff-tree", "-r", wholeModules, "--numstat", "--no-renames", from, to})
+	stat := map[string]Lines{}
+
+	for _, entry := range files {
+		if parts := strings.SplitN(entry, "\t", 3); len(parts) == 3 {
+			added, _ := strconv.Atoi(parts[0]) // which is "-" for a binary file
+			deleted, _ := strconv.Atoi(parts[1])
+			stat[parts[2]] = Lines{Added: added, Deleted: deleted}
+		}
+	}
+
+	return stat, err
 }
 
 // Symlinks tells where each symlink in a commit leads, as it is written there.

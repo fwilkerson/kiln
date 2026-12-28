@@ -320,6 +320,7 @@ func (b *Book) logLines(j *job.Job) {
 	for _, l := range lines {
 		e := EventOf(&f, l.What, l.Note)
 		e.At, e.Commits, e.JobTotalUSD, e.Run = l.At, l.Commits, account.USD(), account.LastRun()
+		e.JobSeconds, e.Outcome = l.At.Sub(f.Started).Seconds(), l.Outcome
 		b.events = append(b.events, e)
 	}
 }

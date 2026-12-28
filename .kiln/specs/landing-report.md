@@ -73,6 +73,17 @@ agent gets it in full too:
             Why: the README names both ways.
 ```
 
+The build added these, in the same looks:
+
+- `clean` stands after `fixed`, for a review that found nothing. An agent reads that each review found nothing, where no
+  line tells of a find.
+- `not said` comes first and in yellow, where a review ran and no line of the report tells what it found.
+- `says` stands for each paragraph of a report that has none of these lines, up to 1500 letters in all.
+- Work that waits begins with `? waits` and why, and a job with nothing to land with `✓ done` and why. An agent reads
+  "waits for the developer to look at its work" and "ended with nothing to land" there.
+- What a session says after `kiln done` goes to the log beside the reason that it gave there. It was lost before.
+- A first sentence that holds the head of one of the two parts stands under `says`, and not above both parts.
+
 ## Acceptance tests
 
 ### 1. The developer waits for a job
@@ -134,7 +145,8 @@ agent gets it in full too:
 - **Given**: a session that reported what it fixed, filed and left, and whose work kiln then sent back, as after a gate
   that failed.
 - **When**: the work lands after a last message that tells only of the repair.
-- **Then**: what the session fixed, filed and left still stands there. The board and `--json` hold both reports.
+- **Then**: what the session fixed, filed and left still stands there, under the first sentence of the first report,
+  since that one tells what the work does. The board and `--json` hold both reports.
 
 ### 10. A spec that was not built as written
 

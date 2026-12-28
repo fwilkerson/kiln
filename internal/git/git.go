@@ -7,11 +7,12 @@
 //	            checkout holds, and Uncommitted names what that would be. MoveMain has it take commits that
 //	            stand on it.
 //	merges      Merge merges two commits, and Rebase puts commits on a newer main. Neither takes a checkout.
-//	commits     Commits, Fork, Within, BranchTip, Authorship, Removal, Subject and Describe tell of them. Keep has git
-//	            keep one, and Forget lets go of it, or of a branch. [ValidateName] is for the name of a new branch.
+//	commits     Commits, CameAfter, Fork, Within, BranchTip, Authorship, Removal, Subject and Describe tell of
+//	            them. Keep has git keep one, and Forget lets go of it, or of a branch. [ValidateName] is for the
+//	            name of a new branch.
 //	files       Version and Versions name what a commit holds of files, and Text returns that. Changed, Deleted,
-//	            SameFiles, Diff and Fingerprint compare two commits, and Symlinks tells where links lead. Untracked
-//	            names what the main checkout holds beside them.
+//	            Stat, SameFiles, Diff and Fingerprint compare two commits, and Symlinks tells where links lead.
+//	            Untracked names what the main checkout holds beside them.
 //	worktrees   HasFolder is whether a folder is in one, and [Repo.Worktree] has the methods to make, read, change and
 //	            remove one.
 //
@@ -33,6 +34,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -71,6 +73,26 @@ func (r *Repo) Authorship(ctx context.Context, lacks, to string) ([]string, erro
 // BranchTip is the ID of a branch's last commit.
 func (r *Repo) BranchTip(ctx context.Context, branch string) (string, error) {
 	return git(ctx, r.Top, "rev-parse", branch)
+}
+
+// CameAfter counts the commits up to one that came after another, and that base lacks. One that was only put on another
+// commit since is the same as before. A merge counts only where nothing else came after.
+func (r *Repo) CameAfter(ctx context.Context, commit, to, base string) (int, error) {
+	count := func(args ...string) (int, error) {
+		out, err := git(ctx, r.Top, append([]string{"rev-list", "--count"}, args...)...)
+		if err != nil {
+			return 0, err
+		}
+
+		return strconv.Atoi(out)
+	}
+
+	n, err := count("--no-merges", "--cherry-pick", "--right-only", commit+"..."+to, "^"+base)
+	if err != nil || n > 0 {
+		return n, err
+	}
+
+	return count("--merges", commit+".."+to, "^"+base)
 }
 
 // Commits names the commits up to one that another lacks, the oldest first.

@@ -17,8 +17,8 @@
 //
 // The other methods of [Way], by when one has a use for them:
 //
-//	the session works      Told and RanSkill note what counts for its reviews, and TooEarly keeps those from missing
-//	                       work. Reread is what it is told where a spec changed
+//	the session works      Told, ReviewBegins and RanSkill note what counts for its reviews, and TooEarly keeps those
+//	                       from missing work. Reread is what it is told where a spec changed
 //	after a kill           CutOff names the jobs that a killed kiln left on the way, and Land goes on with one
 //	after an accept        Land lands the work
 //	someone looks at it    Diff is what the work changes
@@ -126,7 +126,7 @@ func (w *Way) EndTurn(ctx context.Context, id, said string) (tell string, err er
 		if left+ahead == "" {
 			return "", w.book.Update(ctx, func(b *book.Book) error {
 				if j, _ := b.Job(id); j != nil {
-					j.StaysOver()
+					j.StaysOver(said)
 				}
 
 				return nil
@@ -152,9 +152,7 @@ func (w *Way) EndTurn(ctx context.Context, id, said string) (tell string, err er
 			return "", err
 		}
 
-		if v.Note == "" {
-			v.Said = said
-		}
+		v.Said = said
 
 		return w.decide(ctx, id, v, head, j.Prompts, false)
 	}

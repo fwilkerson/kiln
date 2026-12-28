@@ -103,6 +103,10 @@ func (r row) detail(ctx context.Context, repo Repo, on sheet, columns, rows int)
 		return plain.Visible(source), err
 	case block != "":
 		return repo.Screen(ctx, block, columns, rows)
+	case r.ready():
+		return outcomeOf(r.job.Event()).markdown(""), nil
+	case r.job != nil && len(r.job.Earlier) > 0:
+		return r.job.Report() + "\n\n### WHAT ITS SESSION REPORTED BEFORE\n\n" + quoted(r.job.Earlier), nil
 	case r.job != nil:
 		return r.job.Report(), nil
 	case r.file != "":
@@ -112,9 +116,9 @@ func (r row) detail(ctx context.Context, repo Repo, on sheet, columns, rows int)
 		return plain.Visible(spec), err
 	case r.event != nil && len(r.event.Commits) > 0:
 		shown, err := repo.Commits(ctx, r.event.Commits)
-		return r.event.Note + "\n\n---\n\n" + plain.Fence("text", shown), err
+		return outcomeOf(*r.event).markdown("---\n\n" + plain.Fence("text", shown)), err
 	case r.event != nil:
-		return r.event.Note, nil
+		return outcomeOf(*r.event).markdown(""), nil
 	}
 
 	return about(r.monitor), nil

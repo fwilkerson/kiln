@@ -60,8 +60,9 @@ type Event struct {
 	Questions []string
 	// Relayed is whether the Words are a message of another session.
 	Relayed bool
-	// Skill is the skill that a session Tries or Used, or "" for another tool.
+	// Skill is the skill that a session Tries or Used, or "" for another tool. Args is what it gives the skill.
 	Skill string
+	Args  string
 	// Task is the work in the background that a session Heard of, or began with the tool it Used. It is "" for none.
 	Task string
 	// Forked is whether an agent runs the Skill that the session Used. Otherwise the session has only read it by then.
@@ -127,7 +128,7 @@ func Hear(in io.Reader) (Event, error) {
 			e.Task, e.Completed = end[1], end[2] == "completed"
 		}
 	case "PreToolUse":
-		e.Kind, e.Skill = Tries, h.skill()
+		e.Kind, e.Skill, e.Args = Tries, h.skill(), h.Input.Args
 	case "PostToolUse":
 		if h.Tool == "AskUserQuestion" { // no UserPromptSubmit tells of an answer
 			e.Kind, e.Questions = Told, slices.Sorted(maps.Keys(h.Result.Answers))
@@ -193,6 +194,7 @@ type hookEvent struct {
 	Tool    string `json:"tool_name"`
 	Input   struct {
 		Skill string `json:"skill"`
+		Args  string `json:"args"`
 	} `json:"tool_input"`
 	Result struct {
 		Status     string `json:"status"`

@@ -4,7 +4,7 @@
 // of that name says what becomes of it then:
 //
 //	a person      Accept, Told, Drop
-//	the session   SessionStarted, Left, RanSkill, HeardBack, BrokeOff, Closed, Died, NothingToLand
+//	the session   SessionStarted, Left, ReviewBegins, RanSkill, HeardBack, BrokeOff, Closed, Died, NothingToLand
 //	its turn      TurnEnded, Decide, Heard, NotTold, Remind, StaysOver
 //	its landing   Passed, WasOnMain, Settled
 //	its spec      MustRead, HasRead, FoundVersions
@@ -24,6 +24,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -75,6 +77,8 @@ type Line struct {
 	Note string
 	// Commits are all that the job landed so far, where the line is on a state.
 	Commits []string
+
+	Outcome
 }
 
 // New is a job whose tab is about to open. read holds what main has of each spec and report.
@@ -82,7 +86,7 @@ func New(t Task, read map[string]string) *Job {
 	now := time.Now()
 	j := &Job{is: Facts{Task: t, State: Working, Started: now, Changed: now, Read: read}}
 	j.is = j.Facts() // which shares nothing with read
-	j.log(Started, t.Item, nil)
+	j.log(Started, t.Item, nil, Outcome{})
 
 	return j
 }
@@ -131,7 +135,12 @@ func (j *Job) Decide(v Verdict, at string, prompts int, lands bool, rounds int) 
 		// The job goes on, and is judged as that turn ends.
 		j.applyFate(onLateLanding, first{})
 		j.is.Note = ""
-		j.log(string(Landed), v.Said, j.is.Commits)
+		j.log(string(Landed), v.Said, j.is.Commits, Outcome{Saw: clone(v.Saw), Earlier: j.is.Earlier})
+
+		j.is.Earlier = nil // the log has them
+		if j.is.Said == v.Said {
+			j.is.Said = ""
+		}
 
 		return ""
 	}
@@ -140,10 +149,12 @@ func (j *Job) Decide(v Verdict, at string, prompts int, lands bool, rounds int) 
 	unsaid := clone(&Unsaid{Note: v.Note, Tell: v.Tell, Read: v.Read, Work: at})
 	if v.Tell != "" && j.is.Rounds < rounds && j.is.Told != unsaid.key() {
 		j.applyFate(onRefusal, first{unsaid: unsaid})
+		j.keepReport(j.is.Said)
+		j.keepReport(v.Said)
 		j.wake()
 
 		j.is.Note, j.is.Said, j.is.Changed = v.Note, "", time.Now()
-		j.log(Refused, v.Note, nil)
+		j.log(Refused, v.Note, nil, Outcome{})
 
 		return v.Tell
 	}
@@ -152,6 +163,7 @@ func (j *Job) Decide(v Verdict, at string, prompts int, lands bool, rounds int) 
 	j.applyFate(onVerdict[v.state()], first{held: clone(v.Held)})
 
 	if j.is.Prompts == prompts { // else the session was told more, and the job goes on
+		j.is.Saw = clone(v.Saw)
 		j.to(v.state(), v.Note, v.Said)
 	}
 
@@ -178,7 +190,7 @@ func (j *Job) Drop() bool {
 
 	j.applyFate(onDrop, first{})
 	j.is.State, j.is.Changed = Dropped, time.Now()
-	j.log(string(Dropped), j.is.Report(), nil)
+	j.log(string(Dropped), j.is.Report(), nil, j.is.Outcome())
 
 	return true
 }
@@ -229,8 +241,12 @@ func (j *Job) Heard(tell string) {
 // work, and completed, the job now has that review. Work does not land without each review that it needs.
 func (j *Job) HeardBack(task string, completed bool) {
 	// One that covers all that the session does stays, since another may have closed.
-	if v := j.is.Unheard[task]; v != nil && completed && j.is.OwesReview(v.Skill) {
-		j.addReview(v)
+	if v := j.is.Unheard[task]; v != nil && completed {
+		if is := j.is.Reviews[v.Skill]; j.is.OwesReview(v.Skill) {
+			j.addReview(v)
+		} else if v.At.After(is.At) {
+			is.Start = v.Start // it saw more
+		}
 	}
 
 	delete(j.is.Unheard, task)
@@ -283,6 +299,7 @@ func (j *Job) NothingToLand(why string) bool {
 	}
 
 	j.applyFate(onVerdict[Done], first{})
+	j.is.Saw = new(Saw)
 	j.to(Done, "", why)
 
 	return true
@@ -308,9 +325,15 @@ func (j *Job) Passed(p Pass) bool {
 
 // RanSkill notes that the session ran a skill, in the background where it names a task. review is what that covers of
 // the job's work, or nil where it was no review. One in the background counts only once the session hears that it
-// completed.
+// completed. How it began, [Job.ReviewBegins] said, or else review does.
 func (j *Job) RanSkill(task string, review *Review) {
 	review = clone(review)
+	if review != nil {
+		if begun, ok := j.is.Begun[review.Skill]; ok {
+			review.Start = begun
+			delete(j.is.Begun, review.Skill)
+		}
+	}
 
 	if task == "" {
 		if review != nil {
@@ -355,6 +378,15 @@ func (j *Job) Reopened() {
 	j.getStuck(note)
 }
 
+// ReviewBegins notes how a review by a skill begins, which the session is about to run.
+func (j *Job) ReviewBegins(skill string, s Start) {
+	if j.is.Begun == nil {
+		j.is.Begun = map[string]Start{}
+	}
+
+	j.is.Begun[skill] = s
+}
+
 // SessionStarted notes that the job's session started, or goes on. It returns false, and changes nothing, for a session
 // that is not the job's, such as one that this runs. tab is where it is, or "" where that is not known. Unless the
 // session keeps what ran in the background, nobody will hear of that, nor of a review there. The tab may open just
@@ -379,11 +411,18 @@ func (j *Job) SessionStarted(session, tab string, keeps bool) bool {
 // Settled notes the commit by which main is about to lose what the job is for. See [OnMain].
 func (j *Job) Settled(by string) { j.is.Settled = by }
 
-// StaysOver notes that a turn ended with nothing to land after the job was over. Its tab stays open for whoever reads
-// that turn, so Changed is now. The tab of a dropped job closes all the same.
-func (j *Job) StaysOver() {
-	if j.is.Over() && j.is.State != Dropped {
-		j.is.Changed = time.Now()
+// StaysOver notes that a turn ended with the words said, and with nothing to land after the job was over. Its tab stays
+// open for whoever reads that turn, so Changed is now. The tab of a dropped job closes all the same. A session that
+// found nothing to land said why in the middle of its turn, so its last words go to the log beside that.
+func (j *Job) StaysOver(said string) {
+	if !j.is.Over() || j.is.State == Dropped {
+		return
+	}
+
+	j.is.Changed = time.Now()
+	if j.is.State == Done && said != "" && !strings.Contains(j.is.Said, said) {
+		j.is.Said += "\n\n" + said
+		j.log(string(Done), j.is.Report(), j.is.Commits, j.is.Outcome())
 	}
 }
 
@@ -409,13 +448,17 @@ func (j *Job) Told(person bool, work string) {
 
 	if tookBack {
 		j.is.Note = SaidMore
-		j.log(Refused, j.is.Note, nil)
+		j.log(Refused, j.is.Note, nil, Outcome{})
 	}
 }
 
 // TurnEnded notes that a turn ended with the words said, and with work to land up to a commit. prompts is the job's
 // Prompts as kiln began to judge that turn, which found that the work needs no more reviews.
 func (j *Job) TurnEnded(work, said string, prompts int) {
+	if said != j.is.Said {
+		j.keepReport(j.is.Said) // the developer said more before that work landed
+	}
+
 	j.is.Said = said
 	if j.is.Prompts == prompts {
 		j.applyFate(onTurn, first{work: work})
@@ -502,8 +545,15 @@ func (j *Job) getStuck(note string) {
 	j.to(Stuck, note, "")
 }
 
-func (j *Job) log(what, note string, commits []string) {
-	j.lines = append(j.lines, Line{At: time.Now(), What: what, Note: note, Commits: commits})
+// keepReport keeps what the session said of work that does not land now, for the line that tells how the work ends.
+func (j *Job) keepReport(said string) {
+	if said != "" && !slices.Contains(j.is.Earlier, said) {
+		j.is.Earlier = append(j.is.Earlier, said)
+	}
+}
+
+func (j *Job) log(what, note string, commits []string, o Outcome) {
+	j.lines = append(j.lines, Line{At: time.Now(), What: what, Note: note, Commits: commits, Outcome: o})
 }
 
 // to moves a job to a state, and logs it. note is kiln's word on why, and said the session's. Each caller has applied
@@ -513,8 +563,24 @@ func (j *Job) to(s State, note, said string) {
 		return
 	}
 
+	// What it said as it asked something was no report of work, and what it said as it was over is in the log.
+	if was := j.is.State; said != j.is.Said && (was == Working || was == Ready || was == Stuck) {
+		j.keepReport(j.is.Said)
+	}
+
 	j.is.State, j.is.Note, j.is.Said, j.is.Changed = s, note, said, time.Now()
-	j.log(string(s), j.is.Report(), j.is.Commits)
+
+	is := j.Facts()
+	if s == Landed || s == Done {
+		j.is.Earlier = nil
+	}
+
+	o := Outcome{}
+	if s == Ready || is.Over() {
+		o = is.Outcome()
+	}
+
+	j.log(string(s), is.Report(), is.Commits, o)
 }
 
 // wake puts a job back to work, unless it is at work.

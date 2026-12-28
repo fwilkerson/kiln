@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"io"
-	"regexp"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -15,9 +14,14 @@ import (
 	"github.com/fwilkerson/kiln/internal/kiln"
 )
 
-// Line is what happened on one line, for an agent that watches jobs to read. What a session asks stands there in full,
-// since whoever answers has to know it.
+// Line is what happened, for an agent that watches jobs to read. It is one line, and some more that are indented where
+// work landed, waits for an accept or had nothing to land. What a session asks stands there in full, since whoever
+// answers has to know it. [Layout] is the same for a person.
 func Line(e book.Event) string {
+	if hasOutcome(e) {
+		return outcomeOf(e).brief()
+	}
+
 	id, note := e.Job, strings.Join(strings.Fields(flat(e.Note)), " ")
 	total := ""
 	if says := costOf(e.JobTotalUSD, e.Run); says != "" {
@@ -27,15 +31,8 @@ func Line(e book.Event) string {
 	switch job.State(e.What) {
 	case job.Working:
 		return id + " is at work"
-	case job.Landed:
-		return id + " landed" + total + ": " + first(e.Note)
-	case job.Done:
-		return id + " ended with nothing to land" + total + ": " + first(e.Note)
 	case job.Dropped:
 		return id + " was dropped" + total
-	case job.Ready:
-		why, _, _ := strings.Cut(e.Note, "\n") // the session's own report follows
-		return id + " waits for the developer to look at its work: " + flat(why)
 	case job.Asks:
 		return id + " asks: " + note
 	case job.Permission:
@@ -58,31 +55,24 @@ func Line(e book.Event) string {
 	return strings.TrimSuffix(cmp.Or(id, "the monitor "+e.From)+": "+e.What+" "+ansi.Truncate(note, most, "…"), " ")
 }
 
-// News is [Line] for the coordinator, with the whole report of a session, since nothing else tells it what surprised
-// that one. Claude Code passes on 500 characters of a line, and 3000 of what comes at once.
+// News is [Line] for the coordinator. Claude Code passes on 500 characters of a line, and 3000 of what comes at once.
 func News(e book.Event) string {
-	parts, report := []string{Line(e)}, strings.TrimSpace(e.Note)
+	var lines []string
 
-	switch job.State(e.What) {
-	case job.Landed, job.Done, job.Ready:
-		if !strings.HasSuffix(parts[0], report) {
-			parts = append(parts, strings.Split(report, "\n")...)
-		}
+	for l := range strings.SplitSeq(Line(e), "\n") {
+		// A line that goes on is indented further, so that no words of a report stand where a line of kiln's begins.
+		lines = append(lines, strings.Split(strings.ReplaceAll(ansi.Wrap(l, 400, ""), "\n", "\n      "), "\n")...)
 	}
 
-	for i, part := range parts {
-		parts[i] = ansi.Wrap(flat(part), 400, "")
-	}
-
-	lines, left := strings.Split(strings.Join(parts, "\n"), "\n"), 2500
+	left := 2500
 	for i, line := range lines {
-		if left -= len("\n  ") + len(line); left < 0 {
-			lines = append(lines[:i], "The rest of the report is in .git/kiln/log.jsonl.")
+		if left -= len("\n") + len(line); left < 0 {
+			lines = append(lines[:i], "  the rest, and the whole report, are in "+logFile)
 			break
 		}
 	}
 
-	return strings.Join(lines, "\n  ") // so that no report passes for a line of kiln's
+	return strings.Join(lines, "\n")
 }
 
 // Print writes the board as plain text, for an agent or a pipe to read. Each thing on it takes one line, whatever a
@@ -101,7 +91,7 @@ func Print(out io.Writer, now kiln.Now) {
 
 		state, says := string(j.State), ""
 		if end, ok := book.End(now.Log, j.ID, j.Started); ok && j.Over() {
-			state, says = end.What, end.Note
+			state, says = end.What, strings.Join(append(outcomeOf(end).said, end.Why), " ")
 		} else {
 			says, _ = j.Says()
 		}
@@ -155,9 +145,6 @@ func Print(out io.Writer, now kiln.Now) {
 // most is how many letters a line gives to what is only good to know. All of it is in the event.
 const most = 200
 
-// sentence matches the first sentence of a text on one line.
-var sentence = regexp.MustCompile(`^.*?[.!?](?: |$)`)
-
 // costOf says what a session cost, and what it ran with, such as "$3.40 with claude-opus-5-6 at medium". It is "" where
 // the cost is not known.
 func costOf(usd float64, run cost.Run) string {
@@ -187,12 +174,4 @@ func dollars(usd float64) string {
 	}
 
 	return fmt.Sprintf("$%.0f", usd)
-}
-
-// first is the first sentence of a report.
-func first(report string) string {
-	line, _, _ := strings.Cut(strings.TrimSpace(report), "\n")
-	line = flat(line)
-
-	return ansi.Truncate(strings.TrimSpace(cmp.Or(sentence.FindString(line), line)), most, "…")
 }

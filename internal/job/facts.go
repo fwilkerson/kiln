@@ -38,6 +38,11 @@ type Facts struct {
 	Started time.Time `json:"started"`
 	Changed time.Time `json:"changed"`
 
+	// Saw is what kiln saw of the work that last landed or waited, or nil. Earlier holds what the session reported with
+	// work that did not land then, the oldest first. The next landing tells of that too.
+	Saw     *Saw     `json:"saw,omitempty"`
+	Earlier []string `json:"earlier,omitempty"`
+
 	// Prompts counts what the session was told, so that kiln can tell that it was told more while its work was judged.
 	Prompts int `json:"prompts,omitempty"`
 
@@ -53,6 +58,8 @@ type Facts struct {
 	// the session heard why its work was refused since a person spoke.
 	Reviews map[string]*Review `json:"reviews,omitempty"`
 	Rounds  int                `json:"rounds,omitempty"`
+	// Begun holds, by its skill, how each review began that the session is about to run.
+	Begun map[string]Start `json:"begun,omitempty"`
 	// Unheard holds the ID of each agent and workflow that the session has in the background, until it hears that this
 	// one ended. The value is nil for all but a review that will count. Until it is empty, the work is not judged.
 	Unheard map[string]*Review `json:"unheard,omitempty"`
@@ -97,6 +104,15 @@ type OnMain struct {
 	Settled string `json:"settled,omitempty"`
 }
 
+// Outcome is what a [Line] tells of work that landed, waits or never landed, beside its note.
+type Outcome struct {
+	// Why is kiln's word on why the work waits, with which the note begins. The rest of that is the session's.
+	Why string `json:"why,omitempty"`
+	Saw *Saw   `json:"saw,omitempty"`
+	// Earlier is [Facts.Earlier].
+	Earlier []string `json:"earlier,omitempty"`
+}
+
 // Pass is the work of a job that last passed the gate.
 type Pass struct {
 	// Work is the session's last commit in that work. Moved is that work on Base, which main held then. Passed is what
@@ -105,6 +121,16 @@ type Pass struct {
 	Base   string `json:"base,omitempty"`
 	Moved  string `json:"moved,omitempty"`
 	Passed string `json:"passed,omitempty"`
+	// GateSeconds is how long the gate took.
+	GateSeconds float64 `json:"gateSeconds,omitempty"`
+}
+
+// Ran is a review that ran on work.
+type Ran struct {
+	Review string `json:"review"` // [Start.Review]
+	// Later is how many commits of the work came after the review began, so that it did not see them. It is -1 where
+	// git cannot tell.
+	Later int `json:"later"`
 }
 
 // Review is what a review of a job's work covers, whether it ended or still runs. That is also all that the session
@@ -115,6 +141,38 @@ type Review struct {
 	// Until is the session's last commit before it was asked for more, by a person or by a spec that changed. The
 	// review covers nothing after that. It is "" while nobody asked.
 	Until string `json:"until,omitempty"`
+
+	Start
+}
+
+// Saw is what kiln and git know of work that landed, or that waits to. No word of a session is in it. For a job that
+// had nothing to land, it is the zero value.
+type Saw struct {
+	// Base is the commit of main on which the work passed the gate, and GateSeconds how long that took.
+	Base        string  `json:"base,omitempty"`
+	GateSeconds float64 `json:"gateSeconds,omitempty"`
+	// Merged is whether the developer merged the work themselves after that.
+	Merged bool `json:"merged,omitempty"`
+	// Reviews are those that ran on the work, in the order in which they began.
+	Reviews []Ran `json:"reviews,omitempty"`
+	// Range names the commits for git, or is "" where git could not tell what follows. What kiln itself adds, as it
+	// deletes a spec, is no part of them.
+	Range   string `json:"range,omitempty"`
+	Commits int    `json:"commits,omitempty"`
+	Files   int    `json:"files,omitempty"`
+	Added   int    `json:"added,omitempty"` // lines
+	Deleted int    `json:"deleted,omitempty"`
+	// Folders are those of the files. The one with the most changed lines comes first, and specs and reports last.
+	Folders []string `json:"folders,omitempty"`
+}
+
+// Start is how a review began.
+type Start struct {
+	// Review is its command as the project asks for it, or only the skill where the session gave it other arguments.
+	Review string `json:"review,omitempty"`
+	// Head is the session's last commit then. The review saw nothing after that.
+	Head string    `json:"head,omitempty"`
+	At   time.Time `json:"at,omitzero"`
 }
 
 // Task is what a job is for, and how its session begins. It stays as it is.
@@ -151,8 +209,9 @@ type Verdict struct {
 
 	// Held is what the developer has to see before the work lands. One with nothing to see in it is no nil.
 	Held *Change
+	Saw  *Saw   // where the work landed or waits
 	Note string // kiln's word on why
-	Said string // the session's, where that tells why
+	Said string // what the session said as its turn ended
 	// Tell is what the session has to do before its work can land. "" lets its turn end.
 	Tell string
 	// Read holds the specs and reports that Tell has the session read, as in the job's Read.
@@ -242,6 +301,16 @@ func (f Facts) Needs(tab string) string {
 // while kiln has yet to tell the session why that was refused.
 func (f Facts) NeedsSession() bool { return f.State == Working && !f.Landing() && f.Unsaid == nil }
 
+// Outcome is what a line on the job tells beside its note.
+func (f Facts) Outcome() Outcome {
+	o := Outcome{Earlier: f.Earlier}
+	if f.State == Ready || f.State == Landed || f.State == Done {
+		o.Why, o.Saw = f.Note, f.Saw
+	}
+
+	return o
+}
+
 // Over is whether nothing more happens to the job.
 func (f Facts) Over() bool { return f.State == Done || f.State == Landed || f.State == Dropped }
 
@@ -263,6 +332,8 @@ func (c Change) same(other Change) bool {
 func (f Facts) clone() Facts {
 	f.Commits, f.Had, f.Read = slices.Clone(f.Commits), slices.Clone(f.Had), maps.Clone(f.Read)
 	f.Held, f.Accepted, f.Unsaid = clone(f.Held), clone(f.Accepted), clone(f.Unsaid)
+
+	f.Saw, f.Earlier, f.Begun = clone(f.Saw), slices.Clone(f.Earlier), maps.Clone(f.Begun)
 
 	f.Reviews, f.Unheard = maps.Clone(f.Reviews), maps.Clone(f.Unheard)
 	for _, reviews := range []map[string]*Review{f.Reviews, f.Unheard} {
@@ -303,7 +374,7 @@ func (v Verdict) state() State {
 }
 
 // clone copies what p points to, with the lists in it.
-func clone[T Change | Review | Unsaid](p *T) *T {
+func clone[T Change | Review | Saw | Unsaid](p *T) *T {
 	if p == nil {
 		return nil
 	}
@@ -312,6 +383,8 @@ func clone[T Change | Review | Unsaid](p *T) *T {
 	switch c := any(&is).(type) {
 	case *Change:
 		c.Files, c.Gone = slices.Clone(c.Files), slices.Clone(c.Gone)
+	case *Saw:
+		c.Reviews, c.Folders = slices.Clone(c.Reviews), slices.Clone(c.Folders)
 	case *Unsaid:
 		c.Read = maps.Clone(c.Read)
 	}

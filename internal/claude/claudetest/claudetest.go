@@ -173,9 +173,10 @@ func Stops(said string) Event {
 	return Event{"hook_event_name": "Stop", "last_assistant_message": said}
 }
 
-// Tries is the event of a session that is about to use a skill.
-func Tries(skill string) Event {
-	return Uses(skill).with("hook_event_name", "PreToolUse")
+// Tries is the event of a session that is about to use a skill, with arguments or none.
+func Tries(skill string, args ...string) Event {
+	return Uses(skill).with("hook_event_name", "PreToolUse").
+		with("tool_input", map[string]string{"skill": skill, "args": strings.Join(args, " ")})
 }
 
 // Uses is the event of a session that has read a skill, and does itself what that says.

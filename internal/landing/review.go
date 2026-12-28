@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/job"
@@ -22,6 +24,10 @@ func (w *Way) RanSkill(ctx context.Context, id, skill, task string) error {
 	}
 
 	review, err := w.reviewCoverage(ctx, &j, skill)
+	if err == nil && review != nil {
+		review.Start, err = w.startOfReview(ctx, id, skill) // where nothing told that it began
+	}
+
 	if err != nil {
 		return err
 	}
@@ -30,6 +36,35 @@ func (w *Way) RanSkill(ctx context.Context, id, skill, task string) error {
 		j, err := b.Job(id)
 		if err == nil {
 			j.RanSkill(task, review)
+		}
+
+		return err
+	})
+}
+
+// ReviewBegins notes that a job's session is about to run a skill, with some arguments. A review sees only what is
+// committed by then.
+func (w *Way) ReviewBegins(ctx context.Context, id, skill, args string) error {
+	c, err := settings.ReadConfig(ctx, w.git)
+
+	at := slices.IndexFunc(c.Review, func(r settings.Review) bool { return r.Skill() == skill })
+	if err != nil || at < 0 {
+		return err
+	}
+
+	start, err := w.startOfReview(ctx, id, skill)
+	if err != nil {
+		return err
+	}
+
+	if asked := c.Review[at]; strings.HasPrefix(args+" ", asked.Args()+" ") {
+		start.Review = strings.TrimPrefix(string(asked), "/")
+	}
+
+	return w.book.Update(ctx, func(b *book.Book) error {
+		j, err := b.Job(id)
+		if err == nil {
+			j.ReviewBegins(skill, start)
 		}
 
 		return err
@@ -163,6 +198,12 @@ func (w *Way) reviewCoverage(ctx context.Context, j *job.Facts, skill string) (*
 	}
 
 	return &job.Review{Skill: skill}, nil
+}
+
+// startOfReview is how a review begins that runs a skill on what the session has committed.
+func (w *Way) startOfReview(ctx context.Context, id, skill string) (job.Start, error) {
+	head, err := w.worktree(id).Head(ctx)
+	return job.Start{Review: skill, Head: head, At: time.Now()}, err
 }
 
 // reviewsAsked are the reviews that the project asks for of a job's work.

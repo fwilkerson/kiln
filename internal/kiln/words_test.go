@@ -1,10 +1,12 @@
 package kiln
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/fwilkerson/kiln/internal/job"
+	parts "github.com/fwilkerson/kiln/internal/report"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
@@ -21,6 +23,20 @@ func TestFirst(t *testing.T) {
 		if got := openingPrompt(&j, c.words); got != c.want {
 			t.Errorf("the session %q, opened with %q, is told %q, want %q", c.session, c.words, got, c.want)
 		}
+	}
+}
+
+// TestReportIsReadAsAsked checks that kiln finds each part of a report in the form in which it asks for them.
+func TestReportIsReadAsAsked(t *testing.T) {
+	var got []string
+	for _, i := range parts.Read(askReport).Items {
+		got = append(got, string(i.Kind)+" "+i.By+" "+i.Why)
+	}
+
+	want := []string{"left <review> <reason>", "changed  <reason>", "filed <review> ", "fixed <review> ", "clean <review> ",
+		"tried  "}
+	if !slices.Equal(got, want) {
+		t.Errorf("kiln asks for\n%s\nand finds %q, want %q", askReport, got, want)
 	}
 }
 

@@ -200,7 +200,7 @@ func TestFoldedLinesFit(t *testing.T) {
 }
 
 // TestStatusTakesOneLineForEach checks that nothing which a check or a session wrote can pass for a line of kiln's own,
-// or hide one.
+// or hide one. What tells of a landing has more lines, and each but the first is indented.
 func TestStatusTakesOneLineForEach(t *testing.T) {
 	t.Parallel()
 
@@ -220,8 +220,9 @@ func TestStatusTakesOneLineForEach(t *testing.T) {
 
 	for _, what := range []string{string(job.Landed), string(job.Asks), string(job.Ready), book.Broken, book.Found} {
 		l := Line(book.Event{What: what, Job: "a", Note: "a\r\x1b[2Kb " + forged})
-		if strings.ContainsAny(l, "\n\r\x1b") {
-			t.Errorf("kiln events tells that a job is %s in more than one line: %q", what, l)
+		own := strings.Count(l, "\n") - strings.Count(l, "\n  ")
+		if strings.ContainsAny(l, "\r\x1b") || own > 0 {
+			t.Errorf("kiln events tells that a job is %s in more than one line of its own: %q", what, l)
 		}
 	}
 

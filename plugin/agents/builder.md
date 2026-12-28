@@ -21,5 +21,5 @@ Work that passes the project's checks lands by itself, and then the spec is done
 says, or make one of its acceptance tests hold, ask the developer with the AskUserQuestion tool before you end your
 turn. Say what is missing, and what they can choose.
 
-Start your report with what someone can do now, and how to try it. Then say what you decided, what you changed in the
-spec, and what you could not show working.
+Start your report with what someone can do now, and how to try it. Then say what you decided. An acceptance test that
+you could not show to hold is `left` there, and one that you changed in the spec is `changed`.

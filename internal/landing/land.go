@@ -223,15 +223,16 @@ func (w *Way) finishLanding(ctx context.Context, id string) (tell string, err er
 		return "", nil
 	case err != nil:
 		v = job.Verdict{Note: plain.ErrorNote("kiln could not go on with its work", err)}
-	default:
-		v.Said = said
 	}
+
+	v.Said = said
 
 	return w.decide(context.WithoutCancel(ctx), id, v, work, j.Prompts, true)
 }
 
-// gate runs the project's commands in kiln's checkout. It returns what the first one to fail printed, or "".
-func (w *Way) gate(ctx context.Context, c settings.Config, j *job.Facts) (failure string, err error) {
+// gate runs the project's commands in kiln's checkout. It returns how long they took, and what the first one to fail
+// printed, or "".
+func (w *Way) gate(ctx context.Context, c settings.Config, j *job.Facts) (seconds float64, failure string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, gateTime)
 	defer cancel()
 
@@ -242,7 +243,7 @@ func (w *Way) gate(ctx context.Context, c settings.Config, j *job.Facts) (failur
 
 		err := shell.Run(ctx, w.worktree(gateID).Dir, command, &out, &out)
 		if errors.Is(err, context.Canceled) {
-			return "", err
+			return 0, "", err
 		}
 
 		if err != nil {
@@ -252,7 +253,7 @@ func (w *Way) gate(ctx context.Context, c settings.Config, j *job.Facts) (failur
 
 			log, err := w.book.KeepOutput(j.ID, out.Bytes())
 			if err != nil {
-				return "", err
+				return 0, "", err
 			}
 
 			failure += fmt.Sprintf(" All it printed is in %s. The end of it:\n\n%s", plain.CodeSpan(log),
@@ -262,9 +263,11 @@ func (w *Way) gate(ctx context.Context, c settings.Config, j *job.Facts) (failur
 		}
 	}
 
-	return failure, w.book.Update(context.WithoutCancel(ctx), func(b *book.Book) error {
+	seconds = time.Since(start).Seconds()
+
+	return seconds, failure, w.book.Update(context.WithoutCancel(ctx), func(b *book.Book) error {
 		e := book.EventOf(j, what, "")
-		e.Seconds = time.Since(start).Seconds()
+		e.Seconds = seconds
 		b.Log(e)
 
 		return nil
@@ -291,6 +294,8 @@ func (w *Way) landInTurn(ctx context.Context, j *job.Facts) (job.Verdict, error)
 // landedVerdict is the verdict on a job's work that came to main as it passed.
 func (w *Way) landedVerdict(ctx context.Context, j *job.Facts) (v job.Verdict, err error) {
 	v = job.Verdict{Landed: j.Passed, Took: j.Work, Root: w.root(ctx, j, j.Work, j.Base)}
+	v.Saw = w.saw(ctx, j, false)
+
 	if v.Commits, err = w.git.Commits(ctx, j.Base, j.Passed); err == nil {
 		v.Settled, err = w.settledBy(ctx, j, j.Passed)
 	}
@@ -301,6 +306,8 @@ func (w *Way) landedVerdict(ctx context.Context, j *job.Facts) (v job.Verdict, e
 // mergedVerdict is the verdict on a job's work that passed, and that the developer merged themselves.
 func (w *Way) mergedVerdict(ctx context.Context, j *job.Facts) (v job.Verdict, err error) {
 	v = job.Verdict{Took: j.Work, Root: w.root(ctx, j, j.Work, j.Base)}
+	v.Saw = w.saw(ctx, j, true)
+
 	if v.Landed, err = w.git.MainTip(ctx); err != nil {
 		return job.Verdict{}, err
 	}
@@ -347,18 +354,18 @@ func (w *Way) noteUnrecordedLanding(ctx context.Context, j *job.Facts) error {
 	})
 }
 
-// runChecks runs the gate and the monitor's check in kiln's checkout, which holds the work. It returns what the session
-// has to do, or "".
+// runChecks runs the gate and the monitor's check in kiln's checkout, which holds the work. It returns how long the
+// gate took, and what the session has to do, or "".
 func (w *Way) runChecks(
 	ctx context.Context, c settings.Config, m settings.Monitor, j *job.Facts,
-) (tell string, err error) {
-	failure, err := w.gate(ctx, c, j)
+) (seconds float64, tell string, err error) {
+	seconds, failure, err := w.gate(ctx, c, j)
 	if err != nil {
-		return "", err
+		return 0, "", err
 	}
 
 	if left, err := w.worktree(gateID).Uncommitted(ctx); err != nil {
-		return "", err
+		return 0, "", err
 	} else if failure == "" && left != "" {
 		failure = "The gate passed, and left changes that are not committed. Main would lack them. Commit those that " +
 			"belong to your work, and have git ignore the rest.\n\n" + left
@@ -369,7 +376,7 @@ func (w *Way) runChecks(
 	}
 
 	if err := ctx.Err(); err != nil {
-		return "", err // which may be all that failed
+		return 0, "", err // which may be all that failed
 	}
 
 	if failure != "" {
@@ -377,7 +384,7 @@ func (w *Way) runChecks(
 			"files that git ignores in your worktree. See to it in your worktree, commit, and finish again."
 	}
 
-	return failure, nil
+	return seconds, failure, nil
 }
 
 // try has a job's work pass on main as it is now, and lands it. It fails with errMoved where main moved
@@ -455,12 +462,13 @@ func (w *Way) try(ctx context.Context, j *job.Facts) (v job.Verdict, err error) 
 			return v, err
 		}
 
-		if tell, err := w.runChecks(ctx, c, m, j); err != nil || tell != "" {
+		seconds, tell, err := w.runChecks(ctx, c, m, j)
+		if err != nil || tell != "" {
 			note, _, _ := strings.Cut(tell, "\n")
 			return job.Verdict{Note: note, Tell: tell}, err
 		}
 
-		j.Pass = job.Pass{Work: work, Base: base, Moved: moved, Passed: head}
+		j.Pass = job.Pass{Work: work, Base: base, Moved: moved, Passed: head, GateSeconds: seconds}
 		// Nothing else leads to that commit, and the work may wait for weeks.
 		if err := w.git.Keep(ctx, passedRef(j.ID), head); err != nil {
 			return v, err
@@ -484,14 +492,14 @@ func (w *Way) try(ctx context.Context, j *job.Facts) (v job.Verdict, err error) 
 	}
 
 	if !j.MayLand(g, workAccepted) {
-		return job.Verdict{Note: whyWaits(g, j.Accepted != nil), Held: &g}, nil
+		return job.Verdict{Note: whyWaits(g, j.Accepted != nil), Held: &g, Saw: w.saw(ctx, j, false)}, nil
 	}
 
 	j.Accepted = j.AcceptCovers(g)
 
 	moved, refused, err := w.move(ctx, j.Passed)
 	if err != nil || refused != "" {
-		return job.Verdict{Note: refused, Held: &g}, err
+		return job.Verdict{Note: refused, Held: &g, Saw: w.saw(ctx, j, false)}, err
 	}
 
 	if !moved {

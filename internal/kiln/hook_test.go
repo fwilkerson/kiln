@@ -630,6 +630,29 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// TestReviewMissesLaterCommits checks that kiln tells of a commit which the session made while a review already ran.
+func TestReviewMissesLaterCommits(t *testing.T) {
+	t.Parallel()
+
+	r, id := shop(t, settings.Config{Gate: []string{"true"}, Review: []settings.Review{"/code-review low"}}, "")
+	hears := func(e claudetest.Event) {
+		if err := r.Hook(t.Context(), id, strings.NewReader(e.String()), new(bytes.Buffer)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	commit(t, r.Tree(id), fixed)
+	hears(claudetest.Tries("code-review", "low", "main...HEAD"))
+	commit(t, r.Tree(id), map[string]string{"menu.go": "package shop\n"})
+	hears(claudetest.RunsSkill("code-review"))
+	hears(claudetest.Stops("It is back."))
+
+	j, err := r.Job(id)
+	if want := []job.Ran{{Review: "code-review low", Later: 1}}; err != nil || j.Saw == nil || !slices.Equal(j.Saw.Reviews, want) {
+		t.Errorf("the job is %s, and kiln saw %+v (%v), want the reviews %+v", j.State, j.Saw, err, want)
+	}
+}
+
 // TestReviewOfAChangedReportCounts checks that a session which built what is new in its report, and had that reviewed,
 // owes no other review once it deletes the report.
 func TestReviewOfAChangedReportCounts(t *testing.T) {

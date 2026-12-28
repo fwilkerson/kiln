@@ -37,6 +37,7 @@ has neither.
 | `monitor`     | when a monitor looks, what work its check finds, and what of that gets a session                     |
 | `deps`        | what a project depends on that is out of date, for the monitor of that name                          |
 | `shell`       | running the project's commands, and ending all that they started                                     |
+| `report`      | the parts of what a session reports: what it left, changed, filed and fixed                          |
 | `launchd`     | when macOS runs kiln                                                                                 |
 | `claude`      | what Claude Code sends, draws and takes                                                              |
 | `rex`         | how tabs open, close and tell their state                                                            |

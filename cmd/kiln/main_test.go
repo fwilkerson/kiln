@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/fwilkerson/kiln/internal/book"
+	"github.com/fwilkerson/kiln/internal/job"
 )
 
 // TestADropEndsTheWait checks that whoever waits for a job at work hears that the developer dropped it. The job leaves
@@ -154,7 +155,8 @@ func TestWaitSaysHowAJobEnded(t *testing.T) {
 "note": "Changes tax.go, which you want to see first.", "said": "Land it with kiln accept vat."}}}`, 0o600)
 
 	for job, want := range map[string]string{
-		"cart": "cart landed: The cart is there.\n0\n",
+		"cart": "cart landed: The cart is there.\n  says: It holds <b>two</b>.\n  says: More.\n" +
+			"  the whole report is in .git/kiln/log.jsonl\n0\n",
 		"tax":  "tax was dropped\n4\n",
 		"fee":  "fee ended with nothing to land: There is one.\n4\n",
 		"none": "kiln: no job is named none. The jobs are vat\n1\n",
@@ -172,7 +174,7 @@ echo '{`+at+`,"what":"landed","job":"vat","note":"The tax is there."}' >>.git/ki
 mv .git/kiln/next.json .git/kiln/book.json
 s=0; wait $! || s=$?; cat "$OUT/wait"; echo $s`)
 	if want := "vat waits for the developer to look at its work: Changes tax.go, which you want to see first.\n" +
-		"vat landed: The tax is there.\n0\n"; got != want {
+		"  session says: Land it with kiln accept vat.\nvat landed: The tax is there.\n0\n"; got != want {
 		t.Errorf("kiln wait says %q of work that the developer accepts meanwhile, want %q", got, want)
 	}
 
@@ -182,5 +184,36 @@ until [ -s "$OUT/events" ]; do sleep 0.05; done; kill $!; cat "$OUT/events"`), "
 	var e book.Event
 	if err := json.Unmarshal([]byte(line), &e); err != nil || !strings.HasSuffix(e.Note, "\n\nMore.") {
 		t.Errorf("the first line of kiln events --json is %q (%v), want the whole report on cart", line, err)
+	}
+}
+
+// TestWhoReadsGetsTheirForm checks that a person at a terminal gets the layout, with color unless they want none, and
+// that an agent gets fewer words, also in a terminal.
+func TestWhoReadsGetsTheirForm(t *testing.T) {
+	t.Parallel()
+
+	e := book.Event{What: string(job.Landed), Job: "cart", Note: "The cart is there."}
+	for _, c := range []struct {
+		name            string
+		terminal        bool
+		env             string
+		layout, colored bool
+	}{
+		{"a person", true, "", true, true},
+		{"one who wants no color", true, "NO_COLOR", true, false},
+		{"an agent", true, "AI_AGENT", false, false},
+		{"a pipe", false, "", false, false},
+	} {
+		text := written(e, c.terminal, 80, func(name string) string {
+			if name == c.env {
+				return "1"
+			}
+
+			return ""
+		})
+
+		if strings.Contains(text, "✓") != c.layout || strings.Contains(text, "\x1b") != c.colored {
+			t.Errorf("%s gets %q, want the layout: %t, in color: %t", c.name, text, c.layout, c.colored)
+		}
 	}
 }

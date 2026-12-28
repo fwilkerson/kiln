@@ -53,6 +53,10 @@ type Event struct {
 	cost.Run
 
 	Review string `json:"review,omitempty"`
+
+	// JobSeconds is how long the job has gone on, on each line of a [job.Line].
+	JobSeconds float64 `json:"jobSeconds,omitempty"`
+	job.Outcome
 }
 
 // Log returns what happened, the oldest first. The file grows for as long as the project does, and each line in it

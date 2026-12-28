@@ -47,6 +47,7 @@ func TestEventsTellWhatIsNew(t *testing.T) {
 			{[]book.Event{ago(0, job.Landed, "a", ""), ago(0, job.Refused, "b", "")}, []JobNow{jobNow("a", job.Landed, ""), jobNow("b", job.Asks, part)},
 				"landed a, asks b", "refused b"},
 			{[]book.Event{ago(0, job.Dropped, "a", "")}, []JobNow{jobNow("b", job.Asks, part)}, "", ""}, // which only closed its tab
+			{[]book.Event{ago(0, job.Done, "c", "why"), ago(0, job.Done, "c", "why, and more")}, nil, "done c", ""},
 			{nil, []JobNow{jobNow("b", job.Asks, typed)}, "", ""},
 			{nil, []JobNow{jobNow("b", job.Asks, part2)}, "asks b", ""},
 			{nil, []JobNow{jobNow("b", job.Working, "")}, "", ""},
