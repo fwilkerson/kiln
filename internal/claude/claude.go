@@ -8,7 +8,8 @@
 // By what one looks for:
 //
 //	how a session starts      Session is the command, InTab puts it in a tab, and ExportTab tells the session which
-//	                          one. LacksAgent is why one did not start. Effort reads the file of an agent
+//	                          one. LacksAgent and LacksSession are why one did not start. Effort reads the file of an
+//	                          agent
 //	what it tells             Hear reads an Event, and an Answer goes back
 //	what one says to it       Say, Reply and Press, and TakesWords is whether it would hear
 //	what its tab shows        Part is the question there, and Topic, SameQuestion and Submits tell one from another.
@@ -121,4 +122,10 @@ func InTab(session string) string {
 // shows. That is so too in a folder that it does not trust yet.
 func LacksAgent(said string) bool {
 	return strings.Contains(said, "--agent") && strings.Contains(said, "not found")
+}
+
+// LacksSession is whether Claude Code did not go on with a session because it no longer has it, from what its tab
+// shows.
+func LacksSession(said string) bool {
+	return strings.Contains(said, "No conversation found with session ID")
 }

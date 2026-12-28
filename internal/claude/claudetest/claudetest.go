@@ -95,6 +95,9 @@ func Choose(question string, n int) string {
 // Closes is the event of a session that a person ends.
 func Closes() Event { return Event{"hook_event_name": "SessionEnd", "reason": "prompt_input_exit"} }
 
+// ClosesTab is the event of a session that ends since its tab closed, or since Rex stopped.
+func ClosesTab() Event { return Event{"hook_event_name": "SessionEnd", "reason": "other"} }
+
 // Dies is the event of a tab in which Claude Code failed, or never started.
 func Dies() Event { return Event{"hook_event_name": "Died"} }
 

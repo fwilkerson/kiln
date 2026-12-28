@@ -1,8 +1,7 @@
 ---
 name: spec
-description: Writes a spec with the developer, from a first draft to one they approve in .kiln/specs/, and starts its build. The developer starts it with the spec's name or idea.
+description: Writes a spec with the developer, from a first draft to one they approve in .kiln/specs/, and starts its build. Use it when they want something built that still needs decisions of theirs, and are there to make them.
 argument-hint: <spec name or idea>
-disable-model-invocation: true
 ---
 
 # Write a spec

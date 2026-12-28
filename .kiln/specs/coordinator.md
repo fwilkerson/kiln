@@ -105,8 +105,9 @@ the same in other words, and the next project would copy it again.
 - **Decision**: kiln then hands over what the developer typed, each with the last paragraph of the reply before it. It
   saves both outside git as Claude Code's hooks bring them, and leaves out what kiln itself or another session typed. It
   judges none of it. A day holds 37 to 69 such messages, or some 3,000 to 8,000 tokens with those paragraphs.
-- **Decision**: it hands over all since the last time that was followed by a change of the notes. So a refused edit, a
-  crash or a closed tab loses nothing.
+- **Decision**: it hands over all since the last time that the coordinator wrote something down in the turn that
+  followed. So a refused edit, a crash or a closed tab loses nothing, and neither does a later change of the notes for
+  another reason, such as a trim.
 - **Decision**: the coordinator reads its notes anew and makes one edit. It adds what the developer decided and a new
   session could not find out, also what they turned down and why. It changes what they decided differently since. It
   deletes what is done, answered, or said by the code or a spec by now, and checks each entry against what landed.

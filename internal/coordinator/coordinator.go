@@ -2,8 +2,8 @@
 // says whether a session goes on or a new one begins, and what of the developer's words its notes may still lack.
 //
 //	c.Told(now, "yes", "")              // the developer typed this
-//	words := c.HandOver(now, notes)     // all that they typed since the notes last followed their words
-//	c.HandOver(later, notes)            // the same again, since the notes did not change
+//	words := c.HandOver(now, notes)     // all that they typed and the notes may lack
+//	c.Replied("I could not edit", notes) // the notes are as they were, so the next HandOver returns the same again
 //
 // kiln judges none of these words. Whether one is a decision that belongs in the notes, the session says.
 package coordinator
@@ -36,22 +36,27 @@ func (c *Coordinator) Block() string { return c.kept.Block }
 // Closed is for a session that the developer ended. The next one begins anew.
 func (c *Coordinator) Closed() { c.kept.Session, c.kept.Block = "", "" }
 
-// Died is for a session that broke off by itself. One that never started has nothing to go on with, and why says what
-// kept it from starting. Any other goes on.
-func (c *Coordinator) Died(why string) {
+// Died is for a tab in which Claude Code broke off by itself, or never started. why says what kept it from starting.
+// The conversation goes on in the next tab, unless it is lost, or could not go on twice in a row.
+func (c *Coordinator) Died(block, why string, lost bool) {
+	if c.kept.Block != "" && c.kept.Block != block {
+		return // another tab took its place
+	}
+
 	c.kept.Block, c.kept.Server = "", ""
 	if c.kept.Opening {
-		c.kept.Session, c.kept.Failed = "", why
+		c.kept.Failed = why
+		c.kept.Failures++
+	}
+
+	if lost || c.kept.Failures > 1 {
+		c.kept.Session = ""
 	}
 }
 
-// HandOver returns what the developer typed since the last HandOver that a change of the notes followed. So nothing is
-// lost where the edit was refused, or where the session broke off before it. notes is what they hold now.
+// HandOver returns what the developer typed since the last HandOver whose turn changed the notes, as
+// [Coordinator.Replied] has it. notes is what they hold now.
 func (c *Coordinator) HandOver(now time.Time, notes string) []Word {
-	if last := c.kept.Handed; !last.IsZero() && notes != c.kept.Notes {
-		c.kept.Words = slices.DeleteFunc(c.kept.Words, func(w Word) bool { return !w.At.After(last) })
-	}
-
 	c.kept.Handed, c.kept.Notes = now, notes
 
 	return slices.Clone(c.kept.Words)
@@ -66,8 +71,12 @@ func (c *Coordinator) Left() { c.kept.Opening = true }
 // MarshalJSON implements [json.Marshaler].
 func (c *Coordinator) MarshalJSON() ([]byte, error) { return json.Marshal(c.kept) }
 
-// Opened is for a tab that opened in a server of Rex.
-func (c *Coordinator) Opened(block, server string) { c.kept.Block, c.kept.Server = block, server }
+// Opened is for a tab that opened in a server of Rex. Claude Code may have failed there already.
+func (c *Coordinator) Opened(block, server string) {
+	if c.kept.Failed == "" {
+		c.kept.Block, c.kept.Server = block, server
+	}
+}
 
 // Opens is for a tab that is about to open, with a session to go on with or "".
 func (c *Coordinator) Opens(session string) {
@@ -75,8 +84,18 @@ func (c *Coordinator) Opens(session string) {
 	c.kept.Opening = true
 }
 
-// Said is for a reply of the session. What the developer types next may answer the end of it.
-func (c *Coordinator) Said(reply string) {
+// Replied is for a turn that ended with a reply. What the developer types next may answer the end of it. Where it is
+// the first turn after a HandOver, and the notes are others now, it wrote down what it was handed. Any other change
+// of the notes tells nothing of that, and neither does a turn whose edit was refused or that broke off.
+func (c *Coordinator) Replied(reply, notes string) {
+	if last := c.kept.Handed; !last.IsZero() {
+		if notes != c.kept.Notes {
+			c.kept.Words = slices.DeleteFunc(c.kept.Words, func(w Word) bool { return !w.At.After(last) })
+		}
+
+		c.kept.Handed, c.kept.Notes = time.Time{}, ""
+	}
+
 	parts := strings.Split(strings.TrimSpace(reply), "\n\n")
 	c.kept.Said = strings.TrimSpace(parts[len(parts)-1])
 }
@@ -101,7 +120,7 @@ func (c *Coordinator) Started(session, block, server string) bool {
 		return false
 	}
 
-	c.kept.Session, c.kept.Server, c.kept.Opening = session, server, false
+	c.kept.Session, c.kept.Server, c.kept.Opening, c.kept.Failures = session, server, false, 0
 	if block != "" { // which Rex does not say where it goes on with the session by itself, in the same tab
 		c.kept.Block = block
 	}
@@ -115,6 +134,10 @@ func (c *Coordinator) Started(session, block, server string) bool {
 func (c *Coordinator) Starting() (yes bool, failed string) {
 	return c.kept.Opening && c.kept.Failed == "", c.kept.Failed
 }
+
+// StartsIn is whether its tab opened in this server of Rex, and no session started there yet, such as one that asks
+// whether to trust the folder.
+func (c *Coordinator) StartsIn(server string) bool { return c.kept.Opening && c.kept.Server == server }
 
 // Told is for words that the developer typed. question is what they answer, or "" for the end of the last reply.
 func (c *Coordinator) Told(at time.Time, text, question string) {
@@ -152,11 +175,14 @@ type kept struct {
 	// way to another. Failed is why none started in the tab.
 	Opening bool   `json:"opening,omitempty"`
 	Failed  string `json:"failed,omitempty"`
+	// Failures is how often in a row none did.
+	Failures int `json:"failures,omitempty"`
 
 	// Said is the last paragraph of the last reply.
 	Said  string `json:"said,omitempty"`
 	Words []Word `json:"words,omitempty"`
-	// Handed is when the Words were last handed over, and Notes what the notes held then.
+	// Handed is when the Words were handed over, and Notes what the notes held then. Both are empty once that turn
+	// ended.
 	Handed time.Time `json:"handed,omitzero"`
 	Notes  string    `json:"notes,omitempty"`
 	// Long is how long the notes were as kiln last said that they are too long, or 0.

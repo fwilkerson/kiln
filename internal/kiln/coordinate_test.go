@@ -38,61 +38,102 @@ esac`)
 }
 
 // TestCoordinateKeepsOneConversation checks that the developer comes back to their coordinator for as long as they have
-// not ended it, and to one conversation. A tab that they closed has ended it, and one that went with a restart of Rex
-// has not.
+// not ended it, and to one conversation. A tab that they closed has ended it, also where Rex restarted since, and one
+// that went with a restart of Rex has not.
 func TestCoordinateKeepsOneConversation(t *testing.T) {
-	const tab = `[{"block":"block:1","records":[{"app":"` + claude.App + `","state":"idle"}]}]`
+	const (
+		tab    = `[{"block":"block:1","records":[{"app":"` + claude.App + `","state":"idle"}]}]`
+		closed = `echo '{"instance_id":"first"}'; [ "$1" != session ] || exit 3`
+		stops  = "exit 1"
+	)
+
+	was := endTime
+	endTime = 0
+
+	t.Cleanup(func() { endTime = was })
+
+	exits, ends := claudetest.Closes().In("mine"), claudetest.ClosesTab().In("mine")
 	for _, c := range []struct {
 		name, tabs, server string
-		ends               bool // whether the developer typed /exit
+		ends               claudetest.Event // how its session ended, or nil
+		then               string           // what Rex does meanwhile
 		opens              bool
 		session            string // with which the new tab goes on
 	}{
-		{"it is open", tab, "first", false, false, ""},
-		{"its tab was closed", "[]", "first", false, true, ""},
-		{"Rex restarted", "[]", "second", false, true, "mine"},
-		{"it ended before Rex restarted", "[]", "second", true, true, ""},
+		{"it is open", tab, "first", nil, "", false, ""},
+		{"its tab was closed", "[]", "first", nil, "", true, ""},
+		{"its tab was closed before Rex restarted", "[]", "second", ends, closed, true, ""},
+		{"Rex restarted", "[]", "second", ends, stops, true, "mine"},
+		{"it ended before Rex restarted", "[]", "second", exits, "", true, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
 			t.Setenv("KILN_BLOCK", "block:1")
 			rextest.Fake(t, `echo '{"instance_id":"first"}'`)
+			opens(t, r, "")
+			coordinatorHears(t, r, claudetest.Starts(claudetest.New).In("mine"))
+			coordinatorHears(t, r, claudetest.Starts(claudetest.New).In("another that it runs"))
+
+			if c.ends != nil {
+				rextest.Fake(t, c.then)
+				coordinatorHears(t, r, c.ends)
+			}
+
+			calls := coordinates(t, r, c.tabs, c.server, "exit 3")
+			if opens := strings.Contains(calls, CoordinatorEnv+"=1"); opens != c.opens {
+				t.Errorf("a tab was opened: %t, want %t", opens, c.opens)
+			}
+
+			if want := "KILN_SESSION=" + c.session + " "; c.opens && !strings.Contains(calls, want) {
+				t.Errorf("Rex is asked for %s, want %s in it", calls, want)
+			}
+		})
+	}
+}
+
+// TestCoordinateTriesAgain checks what follows a coordinator that did not start. One whose tab still asks something, such
+// as whether to trust the folder, gets no second beside it. One that could not go on with its conversation gets it back
+// the next time, unless Claude Code no longer has that or it failed twice.
+func TestCoordinateTriesAgain(t *testing.T) {
+	const lost = "No conversation found with session ID: mine"
+	for _, c := range []struct {
+		name, said string // what the tab showed as Claude Code ended
+		times      int    // how often it did
+		opens      bool
+		session    string
+	}{
+		{"it asks something", "", 0, false, ""},
+		{"it failed", "claude: command not found", 1, true, "mine"},
+		{"it failed again", "claude: command not found", 2, true, ""},
+		{"its conversation is gone", lost, 1, true, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
+			t.Setenv("KILN_BLOCK", "block:1")
+			opens(t, r, "mine")
 
 			if err := r.book.Update(t.Context(), func(b *book.Book) error {
-				b.Coordinator.Opens("")
+				b.Coordinator.Opened("block:1", "first")
 				return nil
 			}); err != nil {
 				t.Fatal(err)
 			}
 
-			coordinatorHears(t, r, claudetest.Starts(claudetest.New).In("mine"))
-			coordinatorHears(t, r, claudetest.Starts(claudetest.New).In("another that it runs"))
+			inspect := "echo '{}'"
 
-			if c.ends {
-				coordinatorHears(t, r, claudetest.Closes().In("mine"))
+			for range c.times {
+				rextest.Fake(t, "echo '"+c.said+"'")
+				coordinatorHears(t, r, claudetest.Dies())
+
+				inspect = "exit 3"
 			}
 
-			log := rextest.Fake(t, `case "$1" in
-all) echo '`+c.tabs+`' ;;
-server) echo '{"instance_id":"`+c.server+`"}' ;;
-session) exit 3 ;;
-run|new) echo '{"block_ids":["block:2"]}' ;;
-esac`)
-
-			if _, _, err := r.openCoordinator(t.Context(), settings.Config{}); err != nil {
-				t.Fatal(err)
-			}
-
-			calls, err := os.ReadFile(log)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			if opens := strings.Contains(string(calls), CoordinatorEnv+"=1"); opens != c.opens {
+			calls := coordinates(t, r, "[]", "first", inspect)
+			if opens := strings.Contains(calls, CoordinatorEnv+"=1"); opens != c.opens {
 				t.Errorf("a tab was opened: %t, want %t", opens, c.opens)
 			}
 
-			if want := "KILN_SESSION=" + c.session + " "; c.opens && !strings.Contains(string(calls), want) {
+			if want := "KILN_SESSION=" + c.session + " "; c.opens && !strings.Contains(calls, want) {
 				t.Errorf("Rex is asked for %s, want %s in it", calls, want)
 			}
 		})
@@ -100,16 +141,14 @@ esac`)
 }
 
 // TestCoordinatorGetsTheDevelopersWords checks what a coordinator is handed for its notes: all that the developer typed
-// since the last time that the notes changed after, and nothing that kiln or another session said. Where it goes on
+// since the last time that it wrote them down, and nothing that kiln or another session said. Where it goes on
 // with a conversation, it is not asked for its notes.
 func TestCoordinatorGetsTheDevelopersWords(t *testing.T) {
 	r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	rextest.Fake(t, "echo '{}'")
 	t.Setenv("KILN_BLOCK", "block:1")
 
-	if err := r.book.Update(t.Context(), func(b *book.Book) error { b.Coordinator.Opens(""); return nil }); err != nil {
-		t.Fatal(err)
-	}
+	opens(t, r, "")
 
 	hears := func(e claudetest.Event) string { return coordinatorHears(t, r, e.In("mine")) }
 	hears(claudetest.Starts(claudetest.New))
@@ -140,8 +179,17 @@ func TestCoordinatorGetsTheDevelopersWords(t *testing.T) {
 		}
 	}
 
+	hears(claudetest.Stops("The edit was refused."))
+	put(t, r.Top, settings.Notes, "Trimmed.\n") // which has nothing to do with what it was handed
+	hears(claudetest.Stops("They are shorter."))
+
+	if got := hears(claudetest.Starts(claudetest.Compacted)); !strings.Contains(got, first) {
+		t.Errorf("after another change of the notes, it hears %q, want %q in it", got, first)
+	}
+
 	hears(claudetest.Prompted("no nested menus"))
 	put(t, r.Top, settings.Notes, "Releases go out on Tuesdays.\n")
+	hears(claudetest.Stops("It is written down."))
 
 	if got := hears(claudetest.Starts(claudetest.Compacted)); strings.Contains(got, first) ||
 		!strings.Contains(got, "no nested menus") {
@@ -155,9 +203,7 @@ func TestLongNotesAreToldOf(t *testing.T) {
 	r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	rextest.Fake(t, "echo '{}'")
 
-	if err := r.book.Update(t.Context(), func(b *book.Book) error { b.Coordinator.Opens(""); return nil }); err != nil {
-		t.Fatal(err)
-	}
+	opens(t, r, "")
 
 	stops := claudetest.Stops("Done.").In("mine")
 	coordinatorHears(t, r, claudetest.Starts(claudetest.New).In("mine"))
@@ -178,6 +224,30 @@ func TestLongNotesAreToldOf(t *testing.T) {
 	}
 }
 
+// coordinates runs kiln coordinate where Rex has these tabs, and returns what it asked of Rex. inspect is how Rex
+// answers whether a tab is there.
+func coordinates(t *testing.T, r *Repo, tabs, server, inspect string) (calls string) {
+	t.Helper()
+
+	log := rextest.Fake(t, `case "$1" in
+all) echo '`+tabs+`' ;;
+server) echo '{"instance_id":"`+server+`"}' ;;
+session) `+inspect+` ;;
+run|new) echo '{"block_ids":["block:2"]}' ;;
+esac`)
+
+	if _, _, err := r.openCoordinator(t.Context(), settings.Config{}); err != nil {
+		t.Fatal(err)
+	}
+
+	text, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(text)
+}
+
 // coordinatorHears gives kiln an event of the coordinator's tab, and returns its answer.
 func coordinatorHears(t *testing.T, r *Repo, e claudetest.Event) string {
 	t.Helper()
@@ -188,4 +258,14 @@ func coordinatorHears(t *testing.T, r *Repo, e claudetest.Event) string {
 	}
 
 	return strings.ReplaceAll(out.String(), `\n`, "\n")
+}
+
+// opens has kiln's book say that the tab of the coordinator is about to open, with a session to go on with or "".
+func opens(t *testing.T, r *Repo, session string) {
+	t.Helper()
+
+	err := r.book.Update(t.Context(), func(b *book.Book) error { b.Coordinator.Opens(session); return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
 }

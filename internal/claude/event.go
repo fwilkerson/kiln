@@ -24,6 +24,7 @@ const (
 	Stopped      // it ended its turn
 	Failed       // its turn broke off
 	Closed       // a person ended it
+	Ended        // its process ends, since its tab closed, Rex stopped or something else ended it
 	Left         // another takes its place in the same process, as with /clear, and Started tells of that next
 	Died         // Claude Code failed in its tab, or never started there
 )
@@ -149,12 +150,13 @@ func Hear(in io.Reader) (Event, error) {
 	case "StopFailure":
 		e.Kind, e.Error = Failed, h.Error
 	case "SessionEnd":
-		// Any other reason may be a closed tab or a restart, after which kiln goes on with the session.
 		switch h.Reason {
 		case "prompt_input_exit":
 			e.Kind = Closed
 		case "clear", "resume":
 			e.Kind = Left
+		default:
+			e.Kind = Ended
 		}
 	case "Died":
 		e.Kind = Died

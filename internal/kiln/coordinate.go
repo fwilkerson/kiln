@@ -75,6 +75,9 @@ func (r *Repo) HookCoordinator(ctx context.Context, in io.Reader, out io.Writer)
 	return errors.Join(err, answer.Write(out))
 }
 
+// endTime is how long a program and the server of Rex may end one after the other.
+var endTime = 500 * time.Millisecond
+
 // What kiln tells a coordinator. What holds for each of them stands in the plugin, in agents/coordinator.md.
 const (
 	beginCoordinating = voice + "You coordinate this project from now on. Begin."
@@ -126,7 +129,12 @@ func (r *Repo) awaitCoordinator(ctx context.Context) error {
 		}
 
 		if starting, failed := b.Coordinator.Starting(); failed != "" {
-			return errors.New(failed)
+			next := "begins a new one"
+			if b.Coordinator.Session() != "" {
+				next = "tries once more to go on with the same conversation, and then a new one begins"
+			}
+
+			return fmt.Errorf("%s\n\nThe next kiln coordinate %s", failed, next)
 		} else if !starting {
 			return nil
 		}
@@ -142,6 +150,29 @@ func (r *Repo) awaitCoordinator(ctx context.Context) error {
 		"you trust this folder")
 }
 
+// closedByHand is whether a person closed the coordinator's tab, as its session ends. Then the tab is gone, and Rex
+// goes on. A Mac that shuts down may end the tab a moment before Rex, so this looks again after one.
+func (r *Repo) closedByHand(ctx context.Context) bool {
+	b, err := r.book.Read()
+	if err != nil {
+		return false
+	}
+
+	for range 2 {
+		time.Sleep(endTime)
+
+		if _, err := rex.Instance(ctx); err != nil {
+			return false
+		}
+
+		if there, err := rex.Exists(ctx, b.Coordinator.Block()); there || err != nil {
+			return false
+		}
+	}
+
+	return true
+}
+
 // coordinatorDied closes the tab of a coordinator where Claude Code broke off, or never started.
 func (r *Repo) coordinatorDied(ctx context.Context, block string) error {
 	said, err := rex.Text(ctx, block)
@@ -151,7 +182,11 @@ func (r *Repo) coordinatorDied(ctx context.Context, block string) error {
 
 	why := "the coordinator did not start. Its tab showed:\n\n" + plain.Tail(said, 20)
 
-	if err := r.book.Update(ctx, func(b *book.Book) error { b.Coordinator.Died(why); return nil }); err != nil {
+	err = r.book.Update(ctx, func(b *book.Book) error {
+		b.Coordinator.Died(block, why, claude.LacksSession(said))
+		return nil
+	})
+	if err != nil {
 		return err
 	}
 
@@ -175,6 +210,10 @@ func (r *Repo) hearCoordinator(ctx context.Context, e claude.Event, block string
 	switch e.Kind {
 	case claude.Started:
 		server, _ = rex.Instance(ctx) // without it, the session goes on once more than it has to
+	case claude.Ended:
+		if !r.closedByHand(ctx) {
+			return claude.Answer{}, nil // the next kiln coordinate goes on with it
+		}
 	case claude.Told, claude.Stopped, claude.Closed, claude.Left:
 	default:
 		return claude.Answer{}, nil
@@ -221,12 +260,12 @@ func (r *Repo) hearCoordinator(ctx context.Context, e claude.Event, block string
 		case claude.Told:
 			noteTyped(c, e)
 		case claude.Stopped:
-			c.Said(e.Said)
+			c.Replied(e.Said, notes)
 
 			if c.WarnOfLength(long) {
 				answer.Next, answer.Shows = voice+tooLong+" Trim it now.", "kiln: "+tooLong
 			}
-		case claude.Closed:
+		case claude.Closed, claude.Ended:
 			c.Closed()
 		case claude.Left:
 			c.Left()
@@ -252,9 +291,22 @@ func (r *Repo) openCoordinator(ctx context.Context, c settings.Config) (block, d
 		return "", "", err
 	}
 
+	place, err := r.place(ctx, b) // which starts Rex where it does not run
+	if err != nil {
+		return "", "", err
+	}
+
 	server, err := rex.Instance(ctx)
 	if err != nil {
 		return "", "", err
+	}
+
+	if b.Coordinator.StartsIn(server) {
+		if here, err := rex.Exists(ctx, b.Coordinator.Block()); err != nil {
+			return "", "", err
+		} else if here {
+			return b.Coordinator.Block(), " is about to start, in its tab", nil
+		}
 	}
 
 	session := b.Coordinator.SessionToResume(server)
@@ -266,11 +318,6 @@ func (r *Repo) openCoordinator(ctx context.Context, c settings.Config) (block, d
 		return b.Coordinator.Block(), " is open already, in its tab", nil
 	case there:
 		session = b.Coordinator.Session() // Rex may have put a shell in place of it
-	}
-
-	place, err := r.place(ctx, b)
-	if err != nil {
-		return "", "", err
 	}
 
 	self, err := os.Executable()
