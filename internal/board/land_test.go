@@ -524,6 +524,8 @@ func TestAnAcceptOutlivesTheBoard(t *testing.T) {
 	s.turn()
 	s.change("chore: change the gate", map[string]string{".kiln/kiln.json": string(text)})
 
+	defer write(t, ends, "") // or the gates would run on where the test fails
+
 	ctx, quit := context.WithTimeout(t.Context(), 300*time.Millisecond)
 	defer quit()
 
@@ -825,6 +827,7 @@ func TestNoAcceptOutlivesItsLanding(t *testing.T) {
 			}
 
 			s.change("chore: change the gate", map[string]string{".kiln/kiln.json": string(text)})
+			defer write(s.T, ends, "") // or the gate would run on where the test fails
 
 			failed := make(chan error, 1)
 			go func() { failed <- s.accept() }()
@@ -1875,6 +1878,8 @@ func newShop(t *testing.T) *shop {
 	if s.repo, err = kiln.Open(t.Context(), top); err != nil {
 		t.Fatal(err)
 	}
+
+	t.Cleanup(s.repo.AwaitDetached)
 
 	s.model = newModel(t.Context(), s.repo)
 	s.w, s.h = 80, 24

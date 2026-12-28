@@ -18,6 +18,11 @@ import (
 	"github.com/fwilkerson/kiln/internal/shell"
 )
 
+// AwaitDetached returns once each process has ended that r started to outlive this one, such as one that lands work.
+// Main may have the work before that, while the process still writes the book and the log. A test has to await them
+// before it deletes the repository. What those processes start in turn is theirs.
+func (r *Repo) AwaitDetached() { r.detached.Wait() }
+
 // Follow does what is left once a job of a monitor is no longer at work. If the monitor is on, it goes on with what
 // its last look could not start. A minute later, the tab of a job that is over closes. monitor is "" for the job of a
 // spec, where only the tab is left.
@@ -154,7 +159,7 @@ func (r *Repo) detach(args ...string) error {
 		return err
 	}
 
-	go func() { _ = cmd.Wait() }() // the board may stay open for weeks
+	r.detached.Go(func() { _ = cmd.Wait() }) // now, since the board may stay open for weeks
 
 	return nil
 }

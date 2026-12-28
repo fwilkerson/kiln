@@ -364,6 +364,8 @@ func repoWithJob(t *testing.T) (r *Repo, job string) {
 		t.Fatal(err)
 	}
 
+	t.Cleanup(r.AwaitDetached)
+
 	job = "bugs-gone"
 	run(t, top, "worktree", "add", "--quiet", "-b", "kiln/"+job, r.Tree(job), "main")
 

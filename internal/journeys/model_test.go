@@ -168,6 +168,8 @@ func newPlayer(t *testing.T, source string) player {
 		t.Fatal(err)
 	}
 
+	t.Cleanup(p.repo.AwaitDetached)
+
 	if _, err := p.repo.Init(); err != nil {
 		t.Fatal(err)
 	}

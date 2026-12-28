@@ -46,6 +46,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -73,6 +74,8 @@ type Repo struct {
 	git    *git.Repo
 	rex    *rex.Server
 	events journal
+	// detached counts the processes of [Repo.detach] that still run.
+	detached sync.WaitGroup
 }
 
 // Config is what .kiln/kiln.json holds at main's tip. It fails too where main lacks kiln's plugin, since a session's
