@@ -72,12 +72,10 @@ func (s *Store) Relabel(a Act) error {
 	return os.WriteFile(s.path(a.file), []byte(a.what+", which began at "+time.Now().Format("15:04")), 0o600)
 }
 
-// RemoveLocks deletes the locks of a job that is about to go.
-func (s *Store) RemoveLocks(job string) error {
-	for _, name := range []string{landLock(job), acceptLock(job)} {
-		if err := os.Remove(s.path(name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
+// RemoveLock deletes the lock of a job that is about to go.
+func (s *Store) RemoveLock(job string) error {
+	if err := os.Remove(s.path(landLock(job))); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
 	}
 
 	return nil
@@ -105,9 +103,6 @@ func (s *Store) TryLock(ctx context.Context, a Act) (unlock func(), err error) {
 	return unlock, nil
 }
 
-// Accepting is to have the work of a job land that the developer accepted, and to end the job.
-func Accepting(job string) Act { return Act{acceptLock(job), "the accept of " + job} }
-
 // EndingTurn is to judge what a job's session left as it ended its turn, and to land it. It locks what [Landing] does.
 func EndingTurn(job string) Act { return Act{landLock(job), "the end of a turn of " + job} }
 
@@ -128,8 +123,6 @@ func Scheduling() Act { return Act{file: "launchd.lock"} }
 
 // Ticking is to do all that is due.
 func Ticking() Act { return Act{tickLock, "kiln tick"} }
-
-func acceptLock(job string) string { return "accept-" + job + ".lock" }
 
 func landLock(job string) string { return "land-" + job + ".lock" }
 

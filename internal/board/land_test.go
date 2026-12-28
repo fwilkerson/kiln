@@ -999,9 +999,13 @@ func TestOneAcceptEndsAJob(t *testing.T) {
 				go func() { failed <- s.repo.Accept(s.Context(), j) }()
 			}
 
-			err = errors.Join(<-failed, <-failed)
-			if want := s.job + " is over, so there is nothing to accept"; err == nil || err.Error() != want {
-				s.Errorf("the two accepts give %v, want that the second is told the job is over", err)
+			second, first := <-failed, <-failed // since the first waits until the work landed
+			if want := s.job + " was accepted already, and its work is landing"; second == nil || second.Error() != want {
+				s.Errorf("the second accept gives %v, want %s", second, want)
+			}
+
+			if first != nil {
+				s.Errorf("the first accept gives %v, want it to land the work", first)
 			}
 		},
 		"in a shell": func(s *shop) {

@@ -9,9 +9,9 @@
 // # Locks
 //
 // A kiln locks what it is about to do, which is an [Act]. Another that is to do the same waits until the first is done
-// or gone, since a lock ends with the process that holds it. Whoever holds one waits only for those below it:
+// or gone, since a lock ends with the process that holds it. So a lock says only that a kiln which is alive is at it.
+// What has to happen next stands in the book. Whoever holds a lock waits only for those below it:
 //
-//	Accepting             one job's accept, until its work landed or was sent back. A second kiln accept waits here
 //	Landing, EndingTurn   one job's way to main, and the judging of its session's turn before that
 //	MovingMain            main, and the checkout where work passes the gate, which all jobs share
 //	Ticking, Looking      the looks of all monitors
@@ -21,7 +21,7 @@
 //
 // In another order, two kilns could wait for each other for good:
 //
-//   - An accept waits until another process has landed the work. So a landing never waits for an accept.
+//   - An accept waits until another process has landed the work. So it holds no lock meanwhile.
 //   - A job at its landing waits for main. So whoever has main never waits for the landing of a job.
 //   - A landing and a look open tabs. So whoever moves tabs waits for neither.
 //   - Scheduling waits until a kiln tick has begun and changed the book. So a tick never waits for Scheduling.

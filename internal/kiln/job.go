@@ -58,19 +58,16 @@ var errUnread = errors.New("its session has not read what main holds")
 // A process of its own lands the work, so it lands also where Accept is cut off. Accept only waits for it, and says why
 // the work did not land.
 func (r *Repo) Accept(ctx context.Context, seen job.Facts) error {
-	// A second accept of the same job waits here until the first has ended the job.
-	unlock, err := r.book.Lock(ctx, book.Accepting(seen.ID))
-	if err != nil {
-		return err
-	}
-
-	defer unlock()
-
 	var was job.Facts
 
-	err = r.book.Update(ctx, func(b *book.Book) error {
-		if _, err := b.Job(seen.ID); err != nil {
+	err := r.book.Update(ctx, func(b *book.Book) error {
+		now, err := b.Facts(seen.ID)
+		if err != nil {
 			return fmt.Errorf("%s is over, so there is nothing to accept", seen.ID)
+		}
+
+		if now.Started.Equal(seen.Started) && now.Accepted != nil && now.Landing() {
+			return fmt.Errorf("%s was accepted already, and its work is landing", seen.ID)
 		}
 
 		kept, err := unchanged(b, seen)
@@ -511,7 +508,7 @@ func (r *Repo) endLocked(ctx context.Context, id string) error {
 		return err
 	}
 
-	if err := r.book.RemoveLocks(id); err != nil {
+	if err := r.book.RemoveLock(id); err != nil {
 		return err
 	}
 
