@@ -56,10 +56,9 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
   first, and jig's coordinator tells what these raised, refused and cost. If it earns its place there, ask the developer
   whether kiln takes a list of reviews in `kiln.json`: each gets the range as the first word of its args, and work waits
   until each has run. The same text as a `REVIEW.md` for `/code-review` found too little. (2026-12-28)
-- `internal/kiln` is taken apart into the packages that `ARCHITECTURE.md` names. `git`, `shell`, `launchd` and
-  `settings` have moved, and `job` is at work. Then come `book` and `landing`. A fresh agent vets the draft of `landing`
-  before it is built, as one did for `job`. Start nothing else in `internal/kiln` meanwhile. Before each move, look for
-  calls that would go the wrong way. (2026-12-28)
+- `internal/kiln` is taken apart into the packages that `ARCHITECTURE.md` names. All have moved but `book`, which is at
+  work, and `landing`. A fresh agent vets the draft of `landing` before it is built, as one did for `job`. Start nothing
+  else in `internal/kiln` meanwhile. Before each move, look for calls that would go the wrong way. (2026-12-28)
 - The code of `launchd` ran only against a stand-in so far. After the next install, see `kiln off` and `kiln on` work
   with the real one. (2026-12-28)
 - Once all have moved, one job reviews the architecture as a whole, and may refactor as needed. The developer asked for
