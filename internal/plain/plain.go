@@ -2,7 +2,7 @@
 //
 //	what a program printed    Text leaves out its colors, and Tail keeps only its end
 //	what a file holds         Visible shows a sign for each character that a terminal would act on or not show
-//	text for a note           Span, Fence and Quoted quote it in Markdown, so that it shows as it is
+//	text for a note           CodeSpan, Fence and ErrorNote quote it in Markdown, so that it shows as it is
 package plain
 
 import (

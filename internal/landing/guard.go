@@ -121,7 +121,7 @@ func (w *Way) workAccepted(ctx context.Context, c settings.Config, m settings.Mo
 func spans(files []string) string {
 	var list []string
 	for _, file := range files {
-		list = append(list, plain.Span(file))
+		list = append(list, plain.CodeSpan(file))
 	}
 
 	return strings.Join(list, ", ")
@@ -131,7 +131,7 @@ func spans(files []string) string {
 func whyWaits(g job.Change, accepted bool) string {
 	list, gone := spans(g.Files), spans(g.Gone)
 	if g.Withdrawn != "" {
-		note := "Main no longer holds " + plain.Span(g.Withdrawn) + ", which this work is for. Drop the job, or " +
+		note := "Main no longer holds " + plain.CodeSpan(g.Withdrawn) + ", which this work is for. Drop the job, or " +
 			"accept the work as it is."
 		if list+gone != "" {
 			// Also where they accepted the work, it waits for the lost file. The change may be the very one they

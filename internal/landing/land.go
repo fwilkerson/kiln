@@ -81,7 +81,7 @@ func (w *Way) bring(ctx context.Context, id string) (tell string, err error) {
 	case errors.Is(err, errEnded), during.Err() != nil && v.Landed == "":
 		return "", nil
 	case err != nil:
-		v = job.Verdict{Note: plain.Quoted("kiln could not go on with its work", err)}
+		v = job.Verdict{Note: plain.ErrorNote("kiln could not go on with its work", err)}
 	default:
 		v.Said = said
 	}
@@ -231,14 +231,14 @@ func (w *Way) gate(ctx context.Context, c settings.Config, j *job.Facts) (failur
 		if err != nil {
 			what = job.Refused
 
-			failure = fmt.Sprintf("The gate failed: %s, %v.", plain.Span(command), err)
+			failure = fmt.Sprintf("The gate failed: %s, %v.", plain.CodeSpan(command), err)
 
 			log, err := w.book.KeepOutput(j.ID, out.Bytes())
 			if err != nil {
 				return "", err
 			}
 
-			failure += fmt.Sprintf(" All it printed is in %s. The end of it:\n\n%s", plain.Span(log),
+			failure += fmt.Sprintf(" All it printed is in %s. The end of it:\n\n%s", plain.CodeSpan(log),
 				plain.Tail(out.String(), 80))
 
 			break
@@ -300,7 +300,7 @@ func (w *Way) merged(ctx context.Context, j *job.Facts) (v job.Verdict, err erro
 func (w *Way) move(ctx context.Context, head string) (moved bool, refused string, err error) {
 	moved, why, err := w.git.MoveMain(ctx, head)
 	if why != nil {
-		refused = plain.Quoted("Its work passed, and cannot land in "+plain.Span(why.Dir), why.Why)
+		refused = plain.ErrorNote("Its work passed, and cannot land in "+plain.CodeSpan(why.Dir), why.Why)
 	}
 
 	return moved, refused, err

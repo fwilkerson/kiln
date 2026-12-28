@@ -143,7 +143,7 @@ func (w *Way) EndTurn(ctx context.Context, id, said string) (tell string, err er
 	}
 
 	if err != nil {
-		v = job.Verdict{Note: plain.Quoted("kiln could not go on with its work", err)}
+		v = job.Verdict{Note: plain.ErrorNote("kiln could not go on with its work", err)}
 	}
 
 	if err != nil || work == "" {

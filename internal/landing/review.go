@@ -86,7 +86,7 @@ func (w *Way) TooEarly(ctx context.Context, id, skill string) (why string, err e
 
 	switch {
 	case err != nil:
-		return plain.Quoted("kiln could not look at your work", err), nil // an error would let the review run
+		return plain.ErrorNote("kiln could not look at your work", err), nil // an error would let the review run
 	case v.Tell == "" && ahead == "" && j.Landed == "":
 		return "Your branch holds no commit that main lacks.", nil
 	}

@@ -182,8 +182,8 @@ func (r *Repo) stop(ctx context.Context, j *job.Facts, e claude.Event) (claude.A
 func (r *Repo) whySessionDidNotStart(said string) string {
 	if claude.LacksAgent(said) {
 		return "its session did not start, since Claude Code does not trust this folder yet, or main lacks the " +
-			"agent. Run `claude` in " + plain.Span(r.Top) + " once and trust it, or commit your own agent on main. " +
-			"Then press ⏎ here.\n\nClaude Code said:\n\n" +
+			"agent. Run `claude` in " + plain.CodeSpan(r.Top) + " once and trust it, or commit your own agent " +
+			"on main. Then press ⏎ here.\n\nClaude Code said:\n\n" +
 			plain.Fence("text", plain.Tail(said, 10))
 	}
 
@@ -200,7 +200,7 @@ func applySessionEvent(j *job.Job, e claude.Event, tab string) {
 	case claude.Heard:
 		j.HeardBack(e.Task, e.Completed)
 	case claude.Failed:
-		j.BrokeOff("Claude Code: " + plain.Span(e.Error))
+		j.BrokeOff("Claude Code: " + plain.CodeSpan(e.Error))
 	case claude.Closed:
 		j.Closed()
 	}
