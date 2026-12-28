@@ -76,7 +76,7 @@ starts from only what git holds. For a Node project, it may be:
 ```json
 {
   "gate": ["npm ci", "npm run lint", "npm test"],
-  "review": "/code-review medium"
+  "review": ["/code-review medium"]
 }
 ```
 
@@ -113,15 +113,15 @@ the board closed, so filing a bug is all it takes. `kiln off bugs` stops it.
 ## What lands, and what waits for you
 
 Builds of specs land by themselves, and so does the work of every monitor, such as the fix of a bug. Before that, kiln
-checks that the work is committed and that its session has heard what the review found. In a checkout of its own, it
+checks that the work is committed and that its session has heard what each review found. In a checkout of its own, it
 then puts the commits on `main`, runs the gate, and, for a fix, runs the monitor's check again. What fails goes back to
 the session, whose own worktree kiln never changes. No session's word stands in for any of these.
 
-What a session adds once you told it more, or once its spec or report changed, needs a review too, and one is enough for
-all of it. An answer to a question of the session is such a word too. Fixes of what a review found need no other, and
-neither do repairs of what kiln sent back. kiln cannot tell these from what you asked for. So what a session commits
-after your words, or after its branch got the changed spec, counts as new, until a turn ends with nothing added or a
-review has seen something new. What follows that review counts as its fixes.
+What a session adds once you told it more, or once its spec or report changed, needs your reviews too, and one run of
+each is enough for all of it. An answer to a question of the session is such a word too. Fixes of what a review found
+need no other, and neither do repairs of what kiln sent back. kiln cannot tell these from what you asked for. So what a
+session commits after your words, or after its branch got the changed spec, counts as new, until a turn ends with
+nothing added or a review has seen something new. What follows that review counts as its fixes.
 
 Landing moves your local `main`, and updates its files if you have it checked out. kiln never pushes. The spec or the
 bug's report goes from `main` with the work, and the job is over. Its tab closes a minute later, unless you give the
@@ -212,7 +212,7 @@ stops at a time limit, so have it started again then. A coordinator needs none o
   and worktree, and is told never to push.
 - Your gate and your monitors' checks are shell commands that kiln runs directly, with no permission check.
 - A session cannot change which commands its work has to pass, since kiln reads them from `main`. It can change what
-  they run, such as a test. The review is there to catch a weakened one.
+  they run, such as a test. Your reviews are there to catch a weakened one.
 
 ## Build a spec
 
@@ -310,7 +310,7 @@ kiln reads `.kiln/kiln.json` as `main` holds it, so commit a change to have it c
 | Setting                                     | What it does                                                                                                                                                                                                                                                                                                                                                                                     |
 |---------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `"gate": ["go vet ./...", "go test ./..."]` | the commands that must pass before work lands. They run in a checkout of kiln's own, which holds what git does and what earlier gates left in ignored files. So have them install what they need                                                                                                                                                                                                 |
-| `"review": "/code-review medium"`           | the skill that must have reviewed the work, with its arguments. `kiln init` sets this one. Without it, nothing is reviewed                                                                                                                                                                                                                                                                       |
+| `"review": ["/code-review medium"]`         | the skills that must each have reviewed the work, with their arguments. The session runs them in this order, and fixes what one finds before the next looks. `kiln init` sets this one. Without any, nothing is reviewed                                                                                                                                                                         |
 | `"ask": ["billing/"]`                       | the folders and files, from the top of the repository, that you want to see before they change. Work that touches one waits for you. The board says so if a name matches nothing on `main`                                                                                                                                                                                                       |
 | `"rounds": 5`                               | how often kiln sends work back before the job waits for you                                                                                                                                                                                                                                                                                                                                      |
 | `"session": "exec ./my-claude.sh"`          | the shell command that starts a session, in place of Claude Code in auto mode. It gets `KILN_PROMPT`, `KILN_TITLE`, `KILN_AGENT`, `KILN_EFFORT`, its tab in Rex as `KILN_BLOCK` and, to go on with a session, its ID in `KILN_SESSION`. A coordinator also has `KILN_MODEL`, and the folder of kiln's plugin as `KILN_PLUGIN`, which `--plugin-dir` has to name, or it hears nothing of the jobs |

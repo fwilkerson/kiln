@@ -1,13 +1,13 @@
 package job
 
-// This file holds what becomes of a job's accept, its landing, its review and what its session has yet to hear as
+// This file holds what becomes of a job's accept, its landing, its reviews and what its session has yet to hear as
 // something happens to the job.
 //
 // Kiln's own words change nothing of a job at work. While its work is landing, neither does a session that is closed or
 // does not start, since a landing takes none. Nor does one that is closed before it heard why its work was refused,
 // since kiln opens its tab again to say so. A job whose first tab cannot open is gone from the book.
 
-// What becomes of accept, landing, held, review, tries and unsaid, in this order, where:
+// What becomes of accept, landing, held, reviews, tries and unsaid, in this order, where:
 var (
 	// the developer accepts work that waits for them
 	onAccept = fate{begins, begins, stays, stays, ends, ends}
@@ -55,8 +55,8 @@ const (
 	stays part = iota
 	ends
 	begins
-	closes  // only for a review: it covers what the session did so far, and nothing after that
-	resumes // only for a review: one that closed covers again all that the session does
+	closes  // only for reviews: each covers what the session did so far, and nothing after that
+	resumes // only for reviews: each that closed covers again all that the session does
 )
 
 // fate says what becomes of each part of a job as something happens to it. Each is written without the names of the
@@ -65,14 +65,14 @@ type fate struct {
 	accept  part // Accepted. It begins with the change in Held.
 	landing part // Lands
 	held    part // Held, the change that the job waits with
-	review  part // Reviewed, and each review that still runs, as [Review] has it. Once it ends, neither counts.
+	reviews part // Reviews, and each review that still runs, as [Review] has it. Once it ends, neither counts.
 	tries   part // Rounds, Told and Reopened. Once they end, kiln counts from 0 again.
 	unsaid  part // Unsaid
 }
 
 // first is what the parts begin with that an event begins. It names only those.
 type first struct {
-	work   string  // the commit with which a landing begins, or the last that a review covers as it closes
+	work   string  // the commit with which a landing begins, or the last that the reviews cover as they close
 	held   *Change // the change with which the job begins to wait
 	unsaid *Unsaid
 }
@@ -88,19 +88,21 @@ func (j *Job) applyFate(f fate, with first) {
 	applyPart(f.held, &j.is.Held, with.held)
 	applyPart(f.unsaid, &j.is.Unsaid, with.unsaid)
 
-	switch f.review {
+	switch f.reviews {
 	case ends:
-		j.is.Reviewed = nil
+		j.is.Reviews = nil
 		// Kiln cannot tell whether one that still runs is of the work that ended here, so the session runs another.
 		for task := range j.is.Unheard {
 			j.is.Unheard[task] = nil
 		}
 	case resumes:
-		if j.is.Reviewed != nil {
-			j.is.Reviewed.Until = ""
+		for _, v := range j.is.Reviews {
+			v.Until = ""
 		}
 	case closes:
-		j.is.Reviewed.close(with.work)
+		for _, v := range j.is.Reviews {
+			v.close(with.work)
+		}
 
 		for _, v := range j.is.Unheard {
 			v.close(with.work)

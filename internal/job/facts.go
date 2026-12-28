@@ -49,10 +49,10 @@ type Facts struct {
 	// ID.
 	Starts bool `json:"starts,omitempty"`
 
-	// Reviewed is the last review whose findings the session has, or nil. Rounds counts how often the session heard why
-	// its work was refused since a person spoke.
-	Reviewed *Review `json:"reviewed,omitempty"`
-	Rounds   int     `json:"rounds,omitempty"`
+	// Reviews holds, by its skill, the last run of each review whose findings the session has. Rounds counts how often
+	// the session heard why its work was refused since a person spoke.
+	Reviews map[string]*Review `json:"reviews,omitempty"`
+	Rounds  int                `json:"rounds,omitempty"`
 	// Unheard holds the ID of each agent and workflow that the session has in the background, until it hears that this
 	// one ended. The value is nil for all but a review that will count. Until it is empty, the work is not judged.
 	Unheard map[string]*Review `json:"unheard,omitempty"`
@@ -110,6 +110,8 @@ type Pass struct {
 // Review is what a review of a job's work covers, whether it ended or still runs. That is also all that the session
 // does later, such as to fix what the review found, until it is asked for more.
 type Review struct {
+	// Skill is the skill that reviews. A project may ask for several, and each has to cover the work.
+	Skill string `json:"skill"`
 	// Until is the session's last commit before it was asked for more, by a person or by a spec that changed. The
 	// review covers nothing after that. It is "" while nobody asked.
 	Until string `json:"until,omitempty"`
@@ -243,9 +245,9 @@ func (f Facts) NeedsSession() bool { return f.State == Working && !f.Landing() &
 // Over is whether nothing more happens to the job.
 func (f Facts) Over() bool { return f.State == Done || f.State == Landed || f.State == Dropped }
 
-// OwesReview is whether what the session commits next needs a review before it can land. asked is whether the project
-// asks for one of such work.
-func (f Facts) OwesReview(asked bool) bool { return asked && !f.Reviewed.open() }
+// OwesReview is whether what the session commits next needs a review by a skill before it can land, where the project
+// asks for that of such work.
+func (f Facts) OwesReview(skill string) bool { return !f.Reviews[skill].open() }
 
 // Report is why the job stands where it does, for the board and the log. What kiln writes in the session's own tab is
 // only Note, since the tab shows what the session said.
@@ -260,11 +262,13 @@ func (c Change) same(other Change) bool {
 // clone copies all that the facts point to.
 func (f Facts) clone() Facts {
 	f.Commits, f.Had, f.Read = slices.Clone(f.Commits), slices.Clone(f.Had), maps.Clone(f.Read)
-	f.Reviewed, f.Held, f.Accepted, f.Unsaid = clone(f.Reviewed), clone(f.Held), clone(f.Accepted), clone(f.Unsaid)
+	f.Held, f.Accepted, f.Unsaid = clone(f.Held), clone(f.Accepted), clone(f.Unsaid)
 
-	f.Unheard = maps.Clone(f.Unheard)
-	for task, review := range f.Unheard {
-		f.Unheard[task] = clone(review)
+	f.Reviews, f.Unheard = maps.Clone(f.Reviews), maps.Clone(f.Unheard)
+	for _, reviews := range []map[string]*Review{f.Reviews, f.Unheard} {
+		for key, review := range reviews {
+			reviews[key] = clone(review)
+		}
 	}
 
 	return f

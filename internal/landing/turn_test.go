@@ -18,6 +18,79 @@ import (
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
+// TestAskedWhileAReviewRuns checks that what the developer asks for while one review runs in the background needs the
+// other too, though that one starts after they asked, and before the session did any of it.
+func TestAskedWhileAReviewRuns(t *testing.T) {
+	t.Parallel()
+	w, id := shop(t, settings.Config{Gate: []string{"true"}, Review: []settings.Review{"/legible", "/code-review"}}, "")
+	tree := w.worktree(id).Dir
+
+	commit(t, tree, fixed)
+
+	err := errors.Join(w.RanSkill(t.Context(), id, "legible", "a1"), w.Told(t.Context(), id, true),
+		w.RanSkill(t.Context(), id, "code-review", ""),
+		w.book.Update(t.Context(), func(b *book.Book) error { jobIn(t, b, id).HeardBack("a1", true); return nil }))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	commit(t, tree, map[string]string{"menu.go": "package shop\n"})
+
+	if tell, j := finish(t, w, id, false); !strings.Contains(tell, "/code-review") {
+		t.Errorf("the job is %s and its session is told %q, want it to lack /code-review", j.State, tell)
+	}
+}
+
+// TestEachReviewSeesAllWork checks that work lands once each review that the project names has seen it, whatever its
+// session mends between two of them, and that what the developer asks for later needs each of them again.
+func TestEachReviewSeesAllWork(t *testing.T) {
+	t.Parallel()
+	w, id := shop(t, settings.Config{Gate: []string{"true"}, Review: []settings.Review{"/legible", "/code-review medium"},
+		Rounds: 5}, "")
+	tree := w.worktree(id).Dir
+
+	runs := func(skill string) {
+		t.Helper()
+
+		if err := w.RanSkill(t.Context(), id, skill, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lacks := func(when string, want ...string) {
+		t.Helper()
+
+		tell, j := finish(t, w, id, false)
+		for _, review := range []string{"`/legible` on ", "`/code-review medium` on "} {
+			if got := strings.Contains(tell, review); got != slices.Contains(want, review) {
+				t.Errorf("%s, the job is %s and its session is told %q, want it to lack %q", when, j.State, tell, want)
+			}
+		}
+	}
+
+	commit(t, tree, fixed)
+	runs("legible")
+	commit(t, tree, map[string]string{"page.go": "package shop // mended\n"})
+	lacks("after one review", "`/code-review medium` on ")
+
+	// The second starts before the session did anything of what the developer asks for.
+	if err := w.Told(t.Context(), id, true); err != nil {
+		t.Fatal(err)
+	}
+
+	runs("code-review")
+	commit(t, tree, map[string]string{"menu.go": "package shop\n"})
+	lacks("after more work", "`/legible` on ", "`/code-review medium` on ")
+
+	for _, skill := range []string{"legible", "code-review"} {
+		runs(skill)
+		commit(t, tree, map[string]string{"menu.go": "package shop // mended after " + skill + "\n"})
+	}
+
+	if tell, j := finish(t, w, id, false); j.State != job.Landed {
+		t.Errorf("after both reviews, the job is %s and its session is told %q, want it landed", j.State, tell)
+	}
+}
+
 // TestFinishAsMainMoves checks that work passes the gate together with what the developer committed to main while the
 // gate ran.
 func TestFinishAsMainMoves(t *testing.T) {
@@ -162,12 +235,12 @@ func TestFinishKeepsWhatWasCalledOff(t *testing.T) {
 // lands, in the developer's checkout too.
 func TestFinishLands(t *testing.T) {
 	t.Parallel()
-	w, id := shop(t, settings.Config{Gate: []string{"test -e page.go"}, Review: "/code-review"}, "")
+	w, id := shop(t, settings.Config{Gate: []string{"test -e page.go"}, Review: []settings.Review{"/code-review"}}, "")
 	review(t, w, id)
 
-	if tell, j := finish(t, w, id, false); tell != "" || j.State != job.Asks || j.Report() != said || j.Reviewed != nil {
+	if tell, j := finish(t, w, id, false); tell != "" || j.State != job.Asks || j.Report() != said || len(j.Reviews) > 0 {
 		t.Errorf("with no work, the job is %s and reports %q, its session is told %q, and a review of it counts: %t",
-			j.State, j.Report(), tell, j.Reviewed != nil)
+			j.State, j.Report(), tell, len(j.Reviews) > 0)
 	}
 
 	commit(t, w.worktree(id).Dir, fixed)
@@ -194,7 +267,7 @@ func TestFinishLands(t *testing.T) {
 		t.Error("the checkout of main still holds the report that the work deleted")
 	}
 
-	if j.Reviewed != nil {
+	if len(j.Reviews) > 0 {
 		t.Error("what the session does next would land without a review")
 	}
 
@@ -207,7 +280,7 @@ func TestFinishLands(t *testing.T) {
 		t.Error(err)
 	}
 
-	if j, err := w.book.Job(id); err != nil || j.Reviewed != nil {
+	if j, err := w.book.Job(id); err != nil || len(j.Reviews) > 0 {
 		t.Errorf("a review of what landed counts for what comes next (%v)", err)
 	}
 
@@ -331,7 +404,7 @@ func TestFinishSendsBack(t *testing.T) {
 			commit(t, tree, fixed)
 			put(t, tree, "notes.txt", "to do\n")
 		}, "notes.txt"},
-		{"no review", settings.Config{Gate: pass.Gate, Review: "/code-review high"}, func(t *testing.T, _ *Way, tree string) {
+		{"no review", settings.Config{Gate: pass.Gate, Review: []settings.Review{"/code-review high"}}, func(t *testing.T, _ *Way, tree string) {
 			commit(t, tree, fixed)
 		}, "/code-review high"},
 		{"a conflict with main", pass, func(t *testing.T, w *Way, tree string) {
@@ -559,12 +632,15 @@ func lines(t *testing.T, file string) int {
 	return strings.Count(string(text), "\n")
 }
 
-// review notes that a job's session has what the project's review found.
+// review notes that a job's session has what the project's only review found.
 func review(t *testing.T, w *Way, id string) {
 	t.Helper()
 
 	if err := w.book.Update(t.Context(), func(b *book.Book) error {
-		jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.Reviewed = &job.Review{} })
+		jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) {
+			j.Reviews = map[string]*job.Review{"code-review": {Skill: "code-review"}}
+		})
+
 		return nil
 	}); err != nil {
 		t.Fatal(err)

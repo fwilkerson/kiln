@@ -41,7 +41,7 @@ var journeys = []journey{
 		scripts: []script{{{hears: "specs/tax.md", turns: work("The tax is there.", "billing/tax.go", "feat: add a tax")}}},
 		steps: func(s *stage) {
 			s.write(filepath.Join(s.repo, ".kiln/kiln.json"),
-				`{"gate": ["make test"], "review": "/code-review medium", "ask": ["billing/"]}`)
+				`{"gate": ["make test"], "review": ["/code-review medium"], "ask": ["billing/"]}`)
 			s.commit("chore: ask for billing")
 			s.openBoard()
 			s.writeSpec("tax")

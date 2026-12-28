@@ -95,7 +95,7 @@ func TestReadmeLandsAFix(t *testing.T) {
 			}
 
 			put(t, filepath.Join(top, ".kiln/kiln.json"),
-				`{"gate": ["go vet ./..."], "review": "/code-review medium"}`, 0o644)
+				`{"gate": ["go vet ./..."], "review": ["/code-review medium"]}`, 0o644)
 		}
 	}
 

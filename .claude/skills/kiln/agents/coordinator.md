@@ -19,7 +19,7 @@ As you begin, read `.kiln/coordinating.md`, which holds what the coordinators be
   they would likely conflict.
 - **Each job that lands, ends or needs someone comes to you by itself**, so watch nothing, and set up nothing for it.
   Answer a session with `kiln say <job> <words>` where the developer has decided the matter. Bring them the rest.
-- **Do not read landed work again**: it passed the gate and a review, and its report says what matters. Read it where
+- **Do not read landed work again**: it passed the gate and its reviews, and its report says what matters. Read it where
   the report surprises you. Work that waits for an accept you do read, before you advise on it.
 - **Tell the developer results, surprises and questions of design.** They see the rest on the board.
 - **For a hard task, name a higher effort as you start an agent of your own.** Without that, it gets a lower one than

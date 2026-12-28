@@ -29,6 +29,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/fwilkerson/kiln/internal/claude"
@@ -52,10 +53,10 @@ type Config struct {
 	// Ask names folders and files, from the top of the repository. Work that changes any of them, or what a symlink
 	// there leads to, waits for the developer. Without it, work waits only for what kiln itself has them see.
 	Ask []string `json:"ask"`
-	// Review is the command that must have run on the work, such as "/code-review medium". It is a skill, and gets the
-	// commits to review after its own arguments. Without it, work needs no review. It has no default, since kiln tells
-	// each session that the developer asks for the review.
-	Review string `json:"review"`
+	// Review holds the reviews that must each have run on the work, in the order in which a session is to run them.
+	// Without any, work needs no review. It has no default, since kiln tells each session that the developer asks for
+	// them.
+	Review []Review `json:"review"`
 	// Rounds is how often kiln sends work back before it waits for the developer. It is 5 by default. Claude Code ends
 	// a turn by itself after 8 in a row.
 	Rounds int `json:"rounds"`
@@ -81,16 +82,13 @@ type Coordinator struct {
 	AgentEffort string `json:"agentEffort"`
 }
 
-// IsReview is whether a skill is the project's review.
-func (c Config) IsReview(skill string) bool {
-	review, _ := c.Reviewer()
-	return skill != "" && skill == review
-}
+// Review is the command of a skill that reviews work, such as "/code-review medium". The skill gets the commits to
+// review after its own arguments.
+type Review string
 
-// Reviewer splits Review into the skill's name and its arguments.
-func (c Config) Reviewer() (skill, args string) {
-	skill, args, _ = strings.Cut(strings.TrimPrefix(c.Review, "/"), " ")
-	return skill, args
+// IsReview is whether a skill is one of the project's reviews.
+func (c Config) IsReview(skill string) bool {
+	return slices.ContainsFunc(c.Review, func(r Review) bool { return r.Skill() == skill })
 }
 
 // WithEnv is c, with the value of each KILN_COORDINATOR_ variable that is set in place of the project's.
@@ -100,6 +98,18 @@ func (c Coordinator) WithEnv() Coordinator {
 		Effort:      cmp.Or(os.Getenv("KILN_COORDINATOR_EFFORT"), c.Effort),
 		AgentEffort: cmp.Or(os.Getenv("KILN_COORDINATOR_AGENT_EFFORT"), c.AgentEffort),
 	}
+}
+
+// Args are the skill's own arguments, or "".
+func (r Review) Args() string {
+	_, args, _ := strings.Cut(string(r), " ")
+	return strings.TrimSpace(args)
+}
+
+// Skill is the skill's name.
+func (r Review) Skill() string {
+	skill, _, _ := strings.Cut(string(r), " ")
+	return strings.TrimPrefix(skill, "/")
 }
 
 // ReadConfig reads the [Config] at main's last commit.
@@ -128,6 +138,15 @@ func parseConfig(text string) (Config, error) {
 
 	if len(c.Gate) == 0 {
 		return c, errors.New(File + ` at main names no "gate", the commands that must pass before work lands`)
+	}
+
+	for i, r := range c.Review {
+		switch skill := r.Skill(); {
+		case skill == "":
+			return c, fmt.Errorf(File+` at main has %q in "review", which names no skill`, r)
+		case Config{Review: c.Review[:i]}.IsReview(skill):
+			return c, fmt.Errorf(File+` at main names /%s twice in "review", and kiln cannot tell which one ran`, skill)
+		}
 	}
 
 	return c, nil

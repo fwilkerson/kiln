@@ -51,24 +51,28 @@ func (r *Repo) tellSession(ctx context.Context, id, tell string) error {
 	}))
 }
 
-// askReview is the part of a session's first message that asks for the review. A session may decline a review that only
-// a hook asks for. So this names the developer's setting where the session takes its task from.
-func askReview(c settings.Config, base string, j job.Task) string {
-	skill, args := c.Reviewer()
-	args = strings.TrimSpace(args + " " + base + "...HEAD")
-	if j.Spec {
-		args += ", which builds the spec " + j.Source +
-			": report too where it does not do what the spec says"
+// askReviews is the part of a session's first message that asks for the project's reviews. A session may decline one
+// that only a hook asks for. So this names the developer's setting where the session takes its task from.
+func askReviews(c settings.Config, base string, j job.Task) string {
+	var list strings.Builder
+
+	for i, review := range c.Review {
+		args := strings.TrimSpace(review.Args() + " " + base + "...HEAD")
+		if j.Spec {
+			args += ", which builds the spec " + j.Source +
+				": report too where it does not do what the spec says"
+		}
+
+		fmt.Fprintf(&list, "%d. `%s` with the args `%s`\n", i+1, review.Skill(), args)
 	}
 
-	return fmt.Sprintf("Once your work is committed, run the skill `%s` on it with the args `%s`. The developer asks "+
-		"for this review in .kiln/kiln.json. Fix what it finds, unless you know that a finding is wrong or not "+
-		"worth a change, and commit.\n\nThe same holds for what you commit later because the developer asks for more, "+
-		"also by an answer, or because the spec or the report changed: once all of that is committed, have what is "+
-		"new reviewed, in one review. Fixes of what a review found need no other, and neither do repairs of what kiln "+
-		"sends back, "+
-		"unless the developer said more before you committed them.",
-		skill, args)
+	return "Once your work is committed, have it reviewed by each of these skills, in this order. The developer asks " +
+		"for them in .kiln/kiln.json.\n\n" + list.String() + "\nFix what one finds, unless you know that a finding " +
+		"is wrong or not worth a change, and commit before you go on to the next.\n\nThe same holds for what you " +
+		"commit later because the developer asks for more, also by an answer, or because the spec or the report " +
+		"changed: once all of that is committed, have what is new reviewed, once by each. Fixes of what a review " +
+		"found need no other, and neither do repairs of what kiln sends back, unless the developer said more before " +
+		"you committed them."
 }
 
 // fromKiln is whether each of the words that a session got is kiln's own.

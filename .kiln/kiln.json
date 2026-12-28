@@ -1,4 +1,4 @@
 {
   "gate": ["MISE_CEILING_PATHS=\"$(dirname \"$PWD\")\" mise run --locked check"],
-  "review": "/code-review medium"
+  "review": ["/legible", "/code-review medium"]
 }

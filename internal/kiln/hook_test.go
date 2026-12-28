@@ -106,7 +106,7 @@ func TestATrialSessionLeavesTheJobAlone(t *testing.T) {
 func TestDoneHasNewWorkReviewed(t *testing.T) {
 	t.Parallel()
 
-	r, id := shop(t, settings.Config{Gate: []string{"true"}, Review: "/code-review", Rounds: 5}, "")
+	r, id := shop(t, settings.Config{Gate: []string{"true"}, Review: []settings.Review{"/code-review"}, Rounds: 5}, "")
 	tree := r.Tree(id)
 
 	hears := func(e claudetest.Event) string {
@@ -318,7 +318,7 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r, id := shop(t, settings.Config{}, "")
-			config(t, r, settings.Config{Gate: []string{"! test -e '" + r.Top + "/fails'"}, Review: "/code-review", Rounds: 5})
+			config(t, r, settings.Config{Gate: []string{"! test -e '" + r.Top + "/fails'"}, Review: []settings.Review{"/code-review"}, Rounds: 5})
 			commit(t, r.Top, map[string]string{spec: "# Checkout\n"})
 			mustGit(t, r.Tree(id), "rebase", "--quiet", "main")
 
@@ -456,7 +456,7 @@ func TestHookNamesTheTab(t *testing.T) {
 func TestHookRefusesAnEarlyReview(t *testing.T) {
 	t.Parallel()
 
-	project := settings.Config{Gate: []string{"true"}, Review: "/code-review medium"}
+	project := settings.Config{Gate: []string{"true"}, Review: []settings.Review{"/code-review medium"}}
 
 	fix := func(t *testing.T, tree string) { commit(t, tree, fixed) }
 	for _, c := range []struct {
@@ -537,7 +537,7 @@ func TestHookWaitsUntilTheSessionHears(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			r, id := shop(t, settings.Config{Gate: []string{"true"}, Review: "/code-review"}, "")
+			r, id := shop(t, settings.Config{Gate: []string{"true"}, Review: []settings.Review{"/code-review"}}, "")
 			commit(t, r.Tree(id), fixed)
 
 			var out bytes.Buffer
@@ -619,7 +619,7 @@ func TestMain(m *testing.M) {
 func TestReviewOfAChangedReportCounts(t *testing.T) {
 	t.Parallel()
 
-	r, id := shop(t, settings.Config{Gate: []string{"true"}, Review: "/code-review", Rounds: 5}, "")
+	r, id := shop(t, settings.Config{Gate: []string{"true"}, Review: []settings.Review{"/code-review"}, Rounds: 5}, "")
 	tree := r.Tree(id)
 	stop := claudetest.Stops("")
 

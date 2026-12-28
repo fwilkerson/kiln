@@ -37,7 +37,7 @@
 // [Repo.Wait], [Repo.Events] and the board go by [JobNow.Needs] and [book.Ends], so all tell the same. A job that needs
 // the developer takes none of its monitor's sessions.
 //
-// What becomes of a job's accept, its landing and its review as something happens to it, the package job decides. All
+// What becomes of a job's accept, its landing and its reviews as something happens to it, the package job decides. All
 // other code only says what happened.
 //
 // Work that waits for the developer lands by [Repo.Accept], in a process that outlives the board.

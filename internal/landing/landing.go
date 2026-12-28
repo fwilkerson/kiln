@@ -2,7 +2,7 @@
 // Main moves only once each of these holds, in this order:
 //
 //	committed   all of the work is committed, on the job's branch
-//	reviewed    the session has the findings of the project's review, on all that it was asked for
+//	reviewed    the session has the findings of each review that the project names, on all that it was asked for
 //	read        it has read the spec and the reports that go from main with the work, as main holds them now
 //	merged      the work stands on main as it is now, with no conflict
 //	passed      the project's gate passes there, in a checkout of kiln's own, and leaves no change behind. The check
@@ -17,7 +17,7 @@
 //
 // The other methods of [Way], by when one has a use for them:
 //
-//	the session works      Told and RanSkill note what counts for its review, and TooEarly keeps that from missing
+//	the session works      Told and RanSkill note what counts for its reviews, and TooEarly keeps those from missing
 //	                       work. Reread is what it is told where a spec changed
 //	after a kill           CutOff names the jobs that a killed kiln left on the way, and Land goes on with one
 //	after an accept        Land lands the work

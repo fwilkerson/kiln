@@ -136,7 +136,7 @@ var shipped embed.FS
 // for the project to say.
 const firstConfig = `{
   "gate": ["false # name the commands that must pass before work lands"],
-  "review": "/code-review medium"
+  "review": ["/code-review medium"]
 }
 `
 

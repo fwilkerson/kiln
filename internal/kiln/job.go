@@ -424,8 +424,8 @@ func (r *Repo) start(ctx context.Context, task job.Task, review bool) (*job.Fact
 	}
 
 	task.Prompt += "\n\n" + howItLands(task)
-	if review && c.Review != "" {
-		task.Prompt += "\n\n" + askReview(c, tip, task)
+	if review && len(c.Review) > 0 {
+		task.Prompt += "\n\n" + askReviews(c, tip, task)
 	}
 
 	var j *job.Facts

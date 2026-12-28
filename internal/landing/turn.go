@@ -6,6 +6,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/git"
@@ -152,15 +153,15 @@ func (w *Way) judge(ctx context.Context, j *job.Facts) (work string, v job.Verdi
 		return "", v, err
 	}
 
-	unreviewed, err := w.unreviewedPart(ctx, c, m, j, work)
+	lacking, err := w.lackingReviews(ctx, c, m, j, work)
 	if err != nil {
 		return "", v, err
 	}
 
-	if unreviewed != "" {
-		return "", job.Verdict{Note: "it has no review of " + unreviewed, Tell: "This work has not landed, " +
-			"since you have no findings of `" + c.Review + "` on " + unreviewed + ". The developer asks for that " +
-			"review in .kiln/kiln.json."}, nil
+	if len(lacking) > 0 {
+		return "", job.Verdict{Note: "it lacks a review: " + strings.Join(lacking, ", "), Tell: "This work has not " +
+			"landed, since you have no findings of " + strings.Join(lacking, ", nor of ") + ". The developer asks " +
+			"for this in .kiln/kiln.json."}, nil
 	}
 
 	return work, v, nil

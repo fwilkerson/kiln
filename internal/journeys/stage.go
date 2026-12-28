@@ -25,7 +25,7 @@ const (
 	// home is the label of the Rex session where the board is.
 	home = "home"
 	// shopConfig is the kiln.json of the shop.
-	shopConfig = `{"gate": ["make test"], "review": "/code-review medium"}`
+	shopConfig = `{"gate": ["make test"], "review": ["/code-review medium"]}`
 )
 
 // stage is a repository with kiln in it. Its Rex server and its Claude Code have settings of their own, and a script is

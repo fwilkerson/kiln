@@ -24,18 +24,19 @@ func TestFirst(t *testing.T) {
 	}
 }
 
-// TestReview checks that a session is asked for the review that kiln.json names.
-func TestReview(t *testing.T) {
-	c := settings.Config{Review: "/code-review medium"}
+// TestReviews checks that a session is asked for each review that kiln.json names, in the same order.
+func TestReviews(t *testing.T) {
+	c := settings.Config{Review: []settings.Review{"/legible", "/code-review medium"}}
 	build := job.Task{From: "checkout", Spec: true, Source: settings.Specs + "/checkout.md"}
 	fix := job.Task{From: "bugs"}
 
-	got, want := askReview(c, "abc", fix), "`code-review` on it with the args `medium abc...HEAD`."
+	got, want := askReviews(c, "abc", fix),
+		"1. `legible` with the args `abc...HEAD`\n2. `code-review` with the args `medium abc...HEAD`\n"
 	if !strings.Contains(got, want) {
 		t.Errorf("a fix is told %q, want %q in it", got, want)
 	}
 
-	if got, want := askReview(c, "abc", build), settings.Specs+"/checkout.md"; !strings.Contains(got, want) {
+	if got, want := askReviews(c, "abc", build), settings.Specs+"/checkout.md"; !strings.Contains(got, want) {
 		t.Errorf("a build is told %q, want its spec %s in it", got, want)
 	}
 }

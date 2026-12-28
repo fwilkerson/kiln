@@ -58,7 +58,7 @@ type Monitor struct {
 	// Recheck runs the check on the work before it lands, and refuses work that the check still finds. It is true
 	// unless the file says recheck: false.
 	Recheck bool
-	// Review has the work need the review that [Config] names. It is true unless the file says review: false.
+	// Review has the work need each review that [Config] names. It is true unless the file says review: false.
 	Review bool
 	// Prompt is the text below the keys, and starts the session's first message. The file must hold one. {{found}}
 	// stands for what the check found.

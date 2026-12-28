@@ -226,11 +226,11 @@ func (j *Job) Heard(tell string) {
 
 // HeardBack notes that the session heard how an agent or a workflow that it ran in the background ended. Kiln does not
 // look at whether the job's work can land until the session has heard from each. Where this one was a review of the
-// work, and completed, the job now has that review. Work that needs a review does not land without it.
+// work, and completed, the job now has that review. Work does not land without each review that it needs.
 func (j *Job) HeardBack(task string, completed bool) {
 	// One that covers all that the session does stays, since another may have closed.
-	if v := j.is.Unheard[task]; v != nil && completed && !j.is.Reviewed.open() {
-		j.is.Reviewed = v
+	if v := j.is.Unheard[task]; v != nil && completed && j.is.OwesReview(v.Skill) {
+		j.addReview(v)
 	}
 
 	delete(j.is.Unheard, task)
@@ -314,7 +314,7 @@ func (j *Job) RanSkill(task string, review *Review) {
 
 	if task == "" {
 		if review != nil {
-			j.is.Reviewed = review
+			j.addReview(review)
 		}
 
 		return
@@ -414,7 +414,7 @@ func (j *Job) Told(person bool, work string) {
 }
 
 // TurnEnded notes that a turn ended with the words said, and with work to land up to a commit. prompts is the job's
-// Prompts as kiln began to judge that turn, which found that the work needs no other review.
+// Prompts as kiln began to judge that turn, which found that the work needs no more reviews.
 func (j *Job) TurnEnded(work, said string, prompts int) {
 	j.is.Said = said
 	if j.is.Prompts == prompts {
@@ -485,6 +485,15 @@ func (j *Job) addLanding(m OnMain) {
 	}
 
 	j.is.OnMain = m
+}
+
+// addReview notes that the session has the findings of a review. It replaces the last one by the same skill.
+func (j *Job) addReview(v *Review) {
+	if j.is.Reviews == nil {
+		j.is.Reviews = map[string]*Review{}
+	}
+
+	j.is.Reviews[v.Skill] = v
 }
 
 // getStuck moves the job to [Stuck], where it waits for the developer, since it cannot go on by itself. note says why.
