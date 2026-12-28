@@ -1,13 +1,15 @@
 // Package shell runs the commands that a project gives kiln, such as those of its gate or a monitor's check, and ends
 // all that is left of one that kiln cuts off.
 //
-// All that a command started ends with it, also in groups of processes of their own, in two cases:
+// All that a command started ends with it, also where the program that started it is gone, in two cases:
 //
-//   - The context of [Run] ends, as at a time limit. Run then ends all of it.
+//   - The context of [Run] ends, as at a time limit. Run then ends all of it before it returns.
 //   - kiln itself is killed. The command runs on until the next kiln calls [EndLeftovers] for the same folder, which it
 //     does before it works there again.
 //
-// A program in a group of its own is missed there once the one that started it is gone.
+// The session of processes that the command leads tells what it started, and so does a mark in the environment, for a
+// program that began a session of its own. One is missed there only where it did that, the program that started it is
+// gone, and the mark cannot be read: it got a new environment, or came with macOS, which hides those.
 //
 // Where a command ends by itself while its kiln runs, whether it did well or failed, kiln ends nothing more. A dev
 // server that it left in the background runs on, and no later kiln ends that either. So a gate has to stop what it
@@ -16,6 +18,7 @@ package shell
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -37,10 +40,13 @@ import (
 // Only one command at a time may run in dir. A file beside dir says which one does.
 func Run(ctx context.Context, dir, command string, out, failed io.Writer, env ...string) error {
 	// The shell itself notes who it is, before it becomes the command. So the note is there though kiln is killed.
-	const noted = `{ LC_ALL=C TZ=UTC /bin/ps -o pid=,lstart= -p $$ >"$1"; } 2>/dev/null; ` +
-		`exec /bin/bash --posix -o pipefail -c "$2"`
+	const noted = `{ echo $(LC_ALL=C TZ=UTC /bin/ps -o pid=,lstart= -p $$) "$2" >"$1"; } 2>/dev/null; ` +
+		`exec /bin/bash --posix -o pipefail -c "$3"`
 
-	cmd := exec.CommandContext(ctx, "/bin/bash", "-c", noted, "bash", dir+runs, command)
+	// A command that this one runs through another kiln has a mark of its own beside this one, since the names differ.
+	mark := "STARTED_BY_KILN_" + rand.Text()
+
+	cmd := exec.CommandContext(ctx, "/bin/bash", "-c", noted, "bash", dir+runs, mark, command)
 	defer os.Remove(dir + runs)
 
 	cmd.Dir = dir
@@ -49,9 +55,9 @@ func Run(ctx context.Context, dir, command string, out, failed io.Writer, env ..
 		return name == "KILN" || strings.HasPrefix(name, "KILN_")
 	})
 
-	cmd.Env = append(cmd.Env, env...)
-	cmd.SysProcAttr = &unix.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { _, err := endAll(cmd.Process.Pid); return err }
+	cmd.Env = append(append(cmd.Env, env...), mark+"=1")
+	cmd.SysProcAttr = &unix.SysProcAttr{Setsid: true}
+	cmd.Cancel = func() error { return endAll(cmd.Process.Pid, mark) }
 	// It prints into files. A pipe would break once kiln is killed, and could end the command, but not all it started.
 	printed := func(to io.Writer) (f *os.File, done func() error, err error) {
 		if f, err = os.CreateTemp("", "kiln-"); err != nil {

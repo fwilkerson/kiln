@@ -136,7 +136,7 @@ func (r *Repo) Tick(ctx context.Context) error {
 // Only one kiln at a time works there. What a killed kiln had started there is over by then.
 func (r *Repo) clean(ctx context.Context, id, commit string) (git.Worktree, error) {
 	tree := r.worktree(id)
-	if err := shell.EndLeftovers(ctx, tree.Dir); err != nil {
+	if err := shell.EndLeftovers(tree.Dir); err != nil {
 		return tree, err
 	}
 

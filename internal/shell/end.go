@@ -1,10 +1,11 @@
 package shell
 
 import (
-	"context"
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"strconv"
@@ -14,19 +15,25 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// runs ends the name of the file beside a folder that says which command [Run] has there: its process, and when that
-// began. It is gone once the command ended, so one that is left is of a kiln that was killed.
+// runs ends the name of the file beside a folder that says which command [Run] has there: its process, when that began,
+// and its mark. It is gone once the command ended, so one that is left is of a kiln that was killed.
 const runs = ".runs"
 
 // process is a program that runs.
 type process struct {
-	id, parent, group int
-	began             time.Time
+	id, parent, session int
+	began               time.Time
+}
+
+// is tells whether p is the program that was seen before, and not another that has its number by now. ps may round the
+// time.
+func (p process) is(was process) bool {
+	return p.id == was.id && p.began.Sub(was.began).Abs() <= 2*time.Second
 }
 
 // EndLeftovers ends all that a command left running in dir, where the kiln that ran it was killed. It returns once
 // nothing of that runs.
-func EndLeftovers(ctx context.Context, dir string) error {
+func EndLeftovers(dir string) error {
 	text, err := os.ReadFile(dir + runs)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -34,11 +41,11 @@ func EndLeftovers(ctx context.Context, dir string) error {
 		return err
 	}
 
-	id, began, _ := strings.Cut(strings.TrimSpace(string(text)), " ")
+	words := append(strings.Fields(string(text)), make([]string, 7)...)
+	root, _ := strconv.Atoi(words[0])
 
-	root, _ := strconv.Atoi(id)
-	at, err := time.Parse(time.ANSIC, strings.TrimSpace(began))
-	if root <= 1 || err != nil {
+	began, err := time.Parse(time.ANSIC, strings.Join(words[1:6], " "))
+	if mark := words[6]; root <= 1 || err != nil || mark == "" {
 		return os.Remove(dir + runs) // the kiln was killed before the command began
 	}
 
@@ -47,51 +54,53 @@ func EndLeftovers(ctx context.Context, dir string) error {
 		return err
 	}
 
-	// Another program may have the number by now. No group that it once named is left then. ps may round the time.
-	if p, ok := all[root]; ok && p.began.Sub(at).Abs() > 2*time.Second {
-		return os.Remove(dir + runs)
+	// Another program may have the number by now. No session that it once named is left then.
+	if p, ok := all[root]; ok && !p.is(process{id: root, began: began}) {
+		root = 0
 	}
 
-	ended, err := endAll(root)
-	if err != nil {
-		return err
+	if err := endAll(root, words[6]); err != nil {
+		return fmt.Errorf("an earlier run in %s: %w", dir, err)
 	}
 
-	for start := time.Now(); ; time.Sleep(20 * time.Millisecond) {
-		if all, err = processes(); err != nil {
-			return err
-		}
-
-		left := 0
-
-		for id, was := range ended {
-			if now, ok := all[id]; ok && now.began.Sub(was.began).Abs() <= 2*time.Second {
-				left++
-			}
-		}
-
-		switch {
-		case left == 0:
-			return os.Remove(dir + runs)
-		case ctx.Err() != nil:
-			return ctx.Err()
-		case time.Since(start) > 10*time.Second:
-			return fmt.Errorf("%d programs that an earlier run started in %s do not end", left, dir)
-		}
-	}
+	return os.Remove(dir + runs)
 }
 
-// endAll kills a process, its group, and all that these started, also in groups of their own, as mise does with each
-// task. It stops each of them first, so that none starts another meanwhile.
-func endAll(root int) (ended map[int]process, err error) {
-	ended = map[int]process{}
+// endAll kills all that a command started, and returns once nothing of it runs. That is each program in the session
+// that root leads, unless root is 0, each that has the mark, and each that one of these started. It stops them first,
+// so that none starts another meanwhile.
+func endAll(root int, mark string) error {
+	var failed error
+
+	// others lack the mark. That stays so, and to read all environments again would take long.
+	ended, others := map[int]process{}, map[int]process{}
 
 	for more := true; more; {
 		more = false
 
 		all, err := processes()
 		if err != nil {
-			return ended, errors.Join(err, unix.Kill(-root, unix.SIGKILL))
+			failed = err
+
+			if root != 0 {
+				_ = unix.Kill(-root, unix.SIGKILL) // its group is what can be found without ps
+			}
+
+			break
+		}
+
+		for id, p := range all {
+			if _, known := ended[id]; known || others[id].is(p) {
+				continue
+			}
+
+			if bytes.Contains(environment(id), []byte(mark)) {
+				ended[id] = p
+				_ = unix.Kill(id, unix.SIGSTOP) // it may have ended by itself
+				more = true
+			} else {
+				others[id] = p
+			}
 		}
 
 		for again := true; again; { // since a child may stand before its parent
@@ -100,12 +109,12 @@ func endAll(root int) (ended map[int]process, err error) {
 			for id, p := range all {
 				_, known := ended[id]
 				_, child := ended[p.parent]
-				if known || id != root && p.group != root && !child {
+				if known || !child && (root == 0 || p.session != root) {
 					continue
 				}
 
 				ended[id] = p
-				_ = unix.Kill(id, unix.SIGSTOP) // it may have ended by itself
+				_ = unix.Kill(id, unix.SIGSTOP)
 				more, again = true, true
 			}
 		}
@@ -115,12 +124,29 @@ func endAll(root int) (ended map[int]process, err error) {
 		_ = unix.Kill(id, unix.SIGKILL)
 	}
 
-	return ended, nil
+	for start := time.Now(); failed == nil; time.Sleep(20 * time.Millisecond) {
+		all, err := processes()
+		if err != nil {
+			return err
+		}
+
+		maps.DeleteFunc(ended, func(id int, was process) bool { return !all[id].is(was) })
+
+		if len(ended) == 0 {
+			return nil
+		}
+
+		if time.Since(start) > 10*time.Second {
+			return fmt.Errorf("%d programs that the command started do not end", len(ended))
+		}
+	}
+
+	return failed
 }
 
 // processes lists what runs, by number. It leaves out what ended and only waits for its parent to hear so.
 func processes() (map[int]process, error) {
-	cmd := exec.Command("/bin/ps", "-A", "-o", "pid=,ppid=,pgid=,stat=,lstart=")
+	cmd := exec.Command("/bin/ps", "-A", "-o", "pid=,ppid=,stat=,lstart=")
 	cmd.Env = append(os.Environ(), "LC_ALL=C", "TZ=UTC")
 
 	out, err := cmd.Output()
@@ -132,21 +158,21 @@ func processes() (map[int]process, error) {
 
 	for line := range strings.Lines(string(out)) {
 		words := strings.Fields(line)
-		if len(words) < 9 || strings.HasPrefix(words[3], "Z") {
+		if len(words) < 8 || strings.HasPrefix(words[2], "Z") {
 			continue
 		}
 
 		var (
 			p   process
-			bad [4]error
+			bad [3]error
 		)
 
 		p.id, bad[0] = strconv.Atoi(words[0])
 		p.parent, bad[1] = strconv.Atoi(words[1])
 
-		p.group, bad[2] = strconv.Atoi(words[2])
-		p.began, bad[3] = time.Parse(time.ANSIC, strings.Join(words[4:9], " "))
+		p.began, bad[2] = time.Parse(time.ANSIC, strings.Join(words[3:8], " "))
 		if errors.Join(bad[:]...) == nil && p.id > 1 {
+			p.session, _ = unix.Getsid(p.id) // ps does not tell it on macOS. The program may be gone by now
 			all[p.id] = p
 		}
 	}
