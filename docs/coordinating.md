@@ -36,10 +36,6 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
 
 ## Open
 
-- The release v0.8.0 waits for CI. The repository allows only GitHub's own actions, and the workflows use
-  `jdx/mise-action`, so CI does not start. The developer decides what is allowed there. (2026-12-27)
-- May new work skip the review? A job needs one review. What the developer asks for after it lands without another,
-  unless the session runs one by itself. See report 56 in `severe.md` with the trial notes. (2026-12-27)
 - jig tries out a second review, for code that is hard to read. If that earns its place, kiln is to take a list of
   reviews in `kiln.json`. (2026-12-27)
 - The architect now asks before it files bugs. See whether its next run does, around 2027-01-02. (2026-12-27)
