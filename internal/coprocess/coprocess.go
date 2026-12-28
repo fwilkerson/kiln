@@ -42,38 +42,38 @@ func New(command func() *exec.Cmd) *Program {
 	return p
 }
 
-// Ask returns the answer to a request: its first line without the size, and what follows. The request may reach the
-// program twice, since one that ended meanwhile, as when what it talks to restarted, is started again.
+// Ask returns the answer to a request: its first line without the size, and what follows. Where a program that ran
+// already fails to answer, Ask starts a new one and sends the request again. So the program may get a request twice.
 func (p *Program) Ask(ctx context.Context, request string) (head string, body []byte, err error) {
 	if strings.Contains(request, "\n") {
 		return "", nil, fmt.Errorf("%q holds a line break", request)
 	}
 
-	var at *process
+	var running *process
 	select {
 	case <-ctx.Done():
 		return "", nil, ctx.Err()
-	case at = <-p.free:
+	case running = <-p.free:
 	}
 
-	defer func() { p.free <- at }()
+	defer func() { p.free <- running }()
 
 	for {
-		old := at != nil
+		old := running != nil
 		if !old {
-			if at, err = start(p.command()); err != nil {
+			if running, err = start(p.command()); err != nil {
 				return "", nil, err
 			}
 		}
 
-		head, body, err = at.ask(ctx, request)
+		head, body, err = running.ask(ctx, request)
 		if err == nil || errors.Is(err, ErrMissing) {
 			return head, body, err
 		}
 
 		// What is left of the answer would pass for the next one.
-		err = at.end(err)
-		at = nil
+		err = running.end(err)
+		running = nil
 
 		if ctx.Err() != nil {
 			return "", nil, ctx.Err()
