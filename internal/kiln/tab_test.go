@@ -68,7 +68,9 @@ func TestRevive(t *testing.T) {
 }
 
 // TestSayAfterARestart checks that words for a job go to its session, and not to the shell that Rex left in its tab.
+// The developer may say them from that very shell, and kiln would end with it.
 func TestSayAfterARestart(t *testing.T) {
+	t.Setenv("REX_BLOCK", "block:1")
 	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	change(t, r, id, func(j *job.Facts) { j.Block, j.Session = "block:1", "mine" })
 
@@ -81,7 +83,12 @@ esac`)
 		t.Fatal(err)
 	}
 
-	if ran, err := os.ReadFile(log); err != nil || !strings.Contains(string(ran), "KILN_PROMPT=Round half up.") {
+	ran, err := os.ReadFile(log)
+	if err != nil || !strings.Contains(string(ran), "KILN_PROMPT=Round half up.") {
 		t.Errorf("no session starts with the words (%v). Rex ran:\n%s", err, ran)
+	}
+
+	if strings.Contains(string(ran), "block close") {
+		t.Errorf("kiln closes the tab that it runs in. Rex ran:\n%s", ran)
 	}
 }

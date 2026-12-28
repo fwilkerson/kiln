@@ -253,6 +253,9 @@ func Focus(ctx context.Context, block string) error {
 	return fmt.Errorf("the tab is in the Rex session %s: %w", name, err)
 }
 
+// Here is whether this process runs in a tab. That of a job's session does not say so, as claude.InTab has it.
+func Here(block string) bool { return block == os.Getenv("REX_BLOCK") }
+
 // IsBlock is whether a word is the ID of a tab.
 func IsBlock(id string) bool { return strings.HasPrefix(id, "block:") }
 

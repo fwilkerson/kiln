@@ -138,6 +138,14 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 		return err
 	}
 
+	// After a restart of Rex, the old tab is still there. Someone may have resumed the session by hand in its shell,
+	// and a second one in the same worktree would do harm. So it closes first, unless this kiln runs there.
+	if kept.Block != "" && !rex.Here(kept.Block) {
+		if err := rex.Close(ctx, kept.Block); err != nil {
+			return err
+		}
+	}
+
 	// The session may start before Open returns, and its first event names its tab. A kiln that is killed in between
 	// leaves the job without a tab for a minute, and not with the old one.
 	err = r.book.Update(ctx, func(b *book.Book) error {
@@ -170,7 +178,7 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 		return err
 	}
 
-	err = r.book.Update(ctx, func(b *book.Book) error {
+	return r.book.Update(ctx, func(b *book.Book) error {
 		b.Place = made
 
 		kept, err := b.Job(j.ID)
@@ -180,17 +188,6 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 
 		return err
 	})
-	if err != nil {
-		return err
-	}
-
-	// After a restart of Rex, the old tab is still there. This comes last, since the developer may run this kiln in the
-	// shell there. A tab that cannot be closed only stays beside the new one.
-	if kept.Block != "" {
-		_ = rex.Close(ctx, kept.Block)
-	}
-
-	return nil
 }
 
 // place is the ID of the Rex session where a job's tab opens, or "" where kiln has to make one. The board comes first,
