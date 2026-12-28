@@ -32,41 +32,6 @@ func (p process) is(was process) bool {
 	return p.id == was.id && p.began.Sub(was.began).Abs() <= 2*time.Second
 }
 
-// EndLeftovers ends all that a command left running in dir, where the kiln that ran it was killed. It returns once
-// nothing of that runs.
-func EndLeftovers(dir string) error {
-	text, err := os.ReadFile(dir + runs)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-
-	words := append(strings.Fields(string(text)), make([]string, 7)...)
-	root, _ := strconv.Atoi(words[0])
-
-	began, err := time.Parse(time.ANSIC, strings.Join(words[1:6], " "))
-	if mark := words[6]; root <= 1 || err != nil || mark == "" {
-		return os.Remove(dir + runs) // the kiln was killed before the command began
-	}
-
-	all, err := processes()
-	if err != nil {
-		return err
-	}
-
-	// Another program may have the number by now. No session that it once named is left then.
-	if p, ok := all[root]; ok && !p.is(process{id: root, began: began}) {
-		root = 0
-	}
-
-	if err := endAll(root, words[6]); err != nil {
-		return fmt.Errorf("an earlier run in %s: %w", dir, err)
-	}
-
-	return os.Remove(dir + runs)
-}
-
 // endAll ends all that a command started, and returns once nothing of it runs. That is each program in the session that
 // root leads, unless root is 0, each that has the mark, and each that one of these started. It asks them first, since a
 // git that is killed leaves its locks behind, in the developer's repository too, and kills what is left after a second.
@@ -119,6 +84,41 @@ func endAll(root int, mark string) error {
 	}
 
 	return nil
+}
+
+// endLeftovers ends all that a command left running in dir, where the kiln that ran it was killed. It returns once
+// nothing of that runs.
+func endLeftovers(dir string) error {
+	text, err := os.ReadFile(dir + runs)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+
+	words := append(strings.Fields(string(text)), make([]string, 7)...)
+	root, _ := strconv.Atoi(words[0])
+
+	began, err := time.Parse(time.ANSIC, strings.Join(words[1:6], " "))
+	if mark := words[6]; root <= 1 || err != nil || mark == "" {
+		return os.Remove(dir + runs) // the kiln was killed before the command began
+	}
+
+	all, err := processes()
+	if err != nil {
+		return err
+	}
+
+	// Another program may have the number by now. No session that it once named is left then.
+	if p, ok := all[root]; ok && !p.is(process{id: root, began: began}) {
+		root = 0
+	}
+
+	if err := endAll(root, words[6]); err != nil {
+		return fmt.Errorf("an earlier run in %s: %w", dir, err)
+	}
+
+	return os.Remove(dir + runs)
 }
 
 // processes lists what runs, by number. It leaves out what ended and only waits for its parent to hear so, and this

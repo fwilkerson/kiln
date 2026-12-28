@@ -496,8 +496,8 @@ func (r *Repo) since(ctx context.Context, j *job.Facts, work, main string) (stri
 // strike checks out a commit in kiln's checkout, and deletes the spec there that the job built. So main never holds
 // that beside the finished work. It returns the commit that main is to get.
 func (r *Repo) strike(ctx context.Context, j *job.Facts, head string) (string, error) {
-	tree, err := r.clean(ctx, gateID, head)
-	if err != nil || !j.Spec {
+	tree := r.worktree(gateID)
+	if err := shell.Clean(ctx, tree, head); err != nil || !j.Spec {
 		return head, err
 	}
 

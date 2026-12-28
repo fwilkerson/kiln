@@ -20,6 +20,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/plain"
 	"github.com/fwilkerson/kiln/internal/rex"
 	"github.com/fwilkerson/kiln/internal/settings"
+	"github.com/fwilkerson/kiln/internal/shell"
 )
 
 const (
@@ -411,8 +412,8 @@ func (r *Repo) demand(ctx context.Context, id, tell string) error {
 // version than read, it fails with errUnread, and returns that one. The caller holds the lock for [book.MovingMain].
 func (r *Repo) discard(ctx context.Context, j *job.Facts, read, why string) (now string, err error) {
 	for {
-		tree, err := r.clean(ctx, gateID, git.Main)
-		if err != nil {
+		tree := r.worktree(gateID)
+		if err := shell.Clean(ctx, tree, git.Main); err != nil {
 			return "", err
 		}
 

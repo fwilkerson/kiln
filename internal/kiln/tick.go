@@ -134,17 +134,6 @@ func (r *Repo) Tick(ctx context.Context) error {
 	return errors.Join(failed...)
 }
 
-// clean returns a checkout of kiln's own that holds what a commit does. id names it as the ID of a job does a worktree.
-// Only one kiln at a time works there. What a killed kiln had started there is over by then.
-func (r *Repo) clean(ctx context.Context, id, commit string) (git.Worktree, error) {
-	tree := r.worktree(id)
-	if err := shell.EndLeftovers(tree.Dir); err != nil {
-		return tree, err
-	}
-
-	return tree, tree.Reset(ctx, commit)
-}
-
 // detach runs this kiln with other arguments, in a process that outlives this one and its terminal.
 func (r *Repo) detach(args ...string) error {
 	self, err := os.Executable()
@@ -186,7 +175,9 @@ func (r *Repo) look(ctx context.Context, m settings.Monitor) (book.Watch, error)
 
 	var items []string
 
-	tree, failed := r.clean(ctx, ".main", git.Main)
+	tree := r.worktree(".main")
+	failed := shell.Clean(ctx, tree, git.Main)
+
 	unchecked := failed != nil
 	if unchecked {
 		failed = fmt.Errorf("kiln could not check out main for the check: %w", failed)

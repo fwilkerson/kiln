@@ -34,7 +34,7 @@ func TestEndLeftoversSparesAnother(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := EndLeftovers(dir); err != nil {
+	if err := endLeftovers(dir); err != nil {
 		t.Fatal(err)
 	}
 
@@ -81,7 +81,7 @@ func TestMain(m *testing.M) {
 	case "run":
 		_ = Run(context.Background(), args[1], args[2], io.Discard, io.Discard)
 	case "clean":
-		if err := EndLeftovers(args[1]); err != nil {
+		if err := endLeftovers(args[1]); err != nil {
 			panic(err)
 		}
 	case "detach": // as node does with a child that is to outlive it
@@ -141,7 +141,7 @@ func TestNothingOutlivesACommand(t *testing.T) {
 			_ = kiln.Process.Kill()
 			_ = kiln.Wait()
 
-			if err := EndLeftovers(dir); err != nil {
+			if err := endLeftovers(dir); err != nil {
 				t.Error(err)
 			}
 		},

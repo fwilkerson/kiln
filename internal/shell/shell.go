@@ -5,8 +5,8 @@
 //
 //   - The context of [Run] ends, as at a time limit. Run then ends all of it before it returns, or says what is
 //     left.
-//   - kiln itself is killed. The command runs on until the next kiln calls [EndLeftovers] for the same folder, which it
-//     does before it works there again.
+//   - kiln itself is killed. The command runs on until the next kiln calls [Clean] for the same checkout, as it does
+//     before it works there again.
 //
 // The session of processes that the command leads tells what it started, and so does a mark in the environment, for a
 // program that began a session of its own. One is missed there only where it did that, the program that started it is
@@ -33,6 +33,16 @@ import (
 	"github.com/fwilkerson/kiln/internal/git"
 )
 
+// Clean has a checkout hold what a commit does, for commands to run there. Nobody else may be at work in it. What a
+// killed kiln had started there is over by then.
+func Clean(ctx context.Context, tree git.Worktree, commit string) error {
+	if err := endLeftovers(tree.Dir); err != nil {
+		return err
+	}
+
+	return tree.Reset(ctx, commit)
+}
+
 // Run runs a shell command in dir as it is written, and adds env to its environment. The command is for sh, and runs
 // with bash, whose pipefail has a pipe fail with any of its commands. out and failed get what it printed once it ended,
 // and may be the same. The command does not learn which job it runs for, since a kiln that it starts, as in a test,
@@ -49,7 +59,7 @@ func Run(ctx context.Context, dir, command string, out, failed io.Writer, env ..
 
 	cmd := exec.CommandContext(ctx, "/bin/bash", "-c", noted, "bash", dir+runs, mark, command)
 
-	var left error // why something of it may still run after a cut-off. The next EndLeftovers then tries again
+	var left error // why something of it may still run after a cut-off. The next Clean then tries again
 
 	defer func() {
 		if left == nil {
