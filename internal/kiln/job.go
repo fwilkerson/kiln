@@ -17,6 +17,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/job"
+	"github.com/fwilkerson/kiln/internal/plain"
 	"github.com/fwilkerson/kiln/internal/rex"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
@@ -406,7 +407,7 @@ func (r *Repo) demand(ctx context.Context, id, tell string) error {
 	return errors.Join(failed, r.book.Update(context.WithoutCancel(ctx), func(b *book.Book) error {
 		j, err := b.Job(id)
 		if err == nil {
-			j.NotTold(tell, quoted("its session has to see to its work, and could not be told", failed)+
+			j.NotTold(tell, plain.Quoted("its session has to see to its work, and could not be told", failed)+
 				"\n\nWhat it has to do:\n\n"+tell)
 		}
 

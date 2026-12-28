@@ -281,7 +281,7 @@ func (m model) lines(w int) []string {
 		return m.helpLines(w - 1)
 	case !ok && m.lost != nil:
 		return m.page("kiln cannot see what goes on, and tries again each second.\n\n"+
-			kiln.Fence("text", m.lost.Error()), false, w-1)
+			plain.Fence("text", m.lost.Error()), false, w-1)
 	case !ok && !m.known:
 		return m.page("kiln looks at what goes on.", false, w-1)
 	case !ok && m.find.wants() != "":

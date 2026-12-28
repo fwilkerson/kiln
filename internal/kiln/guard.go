@@ -11,6 +11,7 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/job"
+	"github.com/fwilkerson/kiln/internal/plain"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
@@ -265,7 +266,7 @@ func printable(text string) string {
 func spans(files []string) string {
 	var list []string
 	for _, file := range files {
-		list = append(list, span(file))
+		list = append(list, plain.Span(file))
 	}
 
 	return strings.Join(list, ", ")
@@ -282,8 +283,8 @@ func under(file, name string) bool {
 func whyWaits(g job.Change, accepted bool) string {
 	list, gone := spans(g.Files), spans(g.Gone)
 	if g.Withdrawn != "" {
-		note := "Main no longer holds " + span(g.Withdrawn) + ", which this work is for. Drop the job, or accept the " +
-			"work as it is."
+		note := "Main no longer holds " + plain.Span(g.Withdrawn) + ", which this work is for. Drop the job, or " +
+			"accept the work as it is."
 		if list+gone != "" {
 			// Also where they accepted the work, it waits for the lost file. The change may be the very one they
 			// accepted, so the note must not call it another.

@@ -42,7 +42,7 @@ func (r *Repo) died(ctx context.Context, id, block string) error {
 		j, err := b.Job(id)
 		if err == nil {
 			j.Died(r.whySessionDidNotStart(said),
-				"Claude Code broke off. Its tab showed:\n\n"+Fence("text", plain.Tail(said, 20)))
+				"Claude Code broke off. Its tab showed:\n\n"+plain.Fence("text", plain.Tail(said, 20)))
 		}
 
 		return err
@@ -77,7 +77,7 @@ func (r *Repo) early(ctx context.Context, j *job.Facts, e claude.Event) (claude.
 	why := v.Tell
 	switch {
 	case err != nil:
-		why = quoted("kiln could not look at your work", err) // a hook that only fails would let the review run
+		why = plain.Quoted("kiln could not look at your work", err) // a hook that only fails would let the review run
 	case why == "" && ahead == "" && j.Landed == "":
 		why = "Your branch holds no commit that main lacks."
 	case why == "":
@@ -262,12 +262,12 @@ func (r *Repo) stop(ctx context.Context, j *job.Facts, e claude.Event) (claude.A
 func (r *Repo) whySessionDidNotStart(said string) string {
 	if claude.LacksAgent(said) {
 		return "its session did not start, since Claude Code does not trust this folder yet, or main lacks the " +
-			"agent. Run `claude` in " + span(r.Top) + " once and trust it, or commit your own agent on main. " +
+			"agent. Run `claude` in " + plain.Span(r.Top) + " once and trust it, or commit your own agent on main. " +
 			"Then press ⏎ here.\n\nClaude Code said:\n\n" +
-			Fence("text", plain.Tail(said, 10))
+			plain.Fence("text", plain.Tail(said, 10))
 	}
 
-	return "its session did not start. Its tab showed:\n\n" + Fence("text", plain.Tail(said, 20))
+	return "its session did not start. Its tab showed:\n\n" + plain.Fence("text", plain.Tail(said, 20))
 }
 
 // applySessionEvent tells a job what Claude Code reports of its session: that it started or closed, was told something,
@@ -289,7 +289,7 @@ func applySessionEvent(j *job.Job, e claude.Event, tab string, review *job.Revie
 	case claude.Used:
 		j.RanSkill(e.Task, review)
 	case claude.Failed:
-		j.BrokeOff("Claude Code: " + span(e.Error))
+		j.BrokeOff("Claude Code: " + plain.Span(e.Error))
 	case claude.Closed:
 		j.Closed()
 	}

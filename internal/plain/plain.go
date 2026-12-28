@@ -1,4 +1,5 @@
-// Package plain makes text that a person or a check can read of what a program printed for a terminal.
+// Package plain makes text that a person or a check can read of what a program printed for a terminal, and quotes text
+// in Markdown, so that it shows as it is.
 package plain
 
 import (

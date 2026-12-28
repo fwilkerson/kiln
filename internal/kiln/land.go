@@ -101,7 +101,7 @@ func (r *Repo) bring(ctx context.Context, id string) (tell string, err error) {
 	case errors.Is(err, errEnded), during.Err() != nil && v.Landed == "":
 		return "", nil
 	case err != nil:
-		v = job.Verdict{Note: quoted("kiln could not go on with its work", err)}
+		v = job.Verdict{Note: plain.Quoted("kiln could not go on with its work", err)}
 	default:
 		v.Said = said
 	}
@@ -162,14 +162,14 @@ func (r *Repo) gate(ctx context.Context, c settings.Config, j *job.Facts) (failu
 		if err != nil {
 			what = job.Refused
 
-			failure = fmt.Sprintf("The gate failed: %s, %v.", span(command), err)
+			failure = fmt.Sprintf("The gate failed: %s, %v.", plain.Span(command), err)
 
 			log, err := r.book.KeepOutput(j.ID, out.Bytes())
 			if err != nil {
 				return "", err
 			}
 
-			failure += fmt.Sprintf(" All it printed is in %s. The end of it:\n\n%s", span(log),
+			failure += fmt.Sprintf(" All it printed is in %s. The end of it:\n\n%s", plain.Span(log),
 				plain.Tail(out.String(), 80))
 
 			break
@@ -252,7 +252,7 @@ func (r *Repo) merged(ctx context.Context, j *job.Facts) (v job.Verdict, err err
 func (r *Repo) move(ctx context.Context, head string) (moved bool, refused string, err error) {
 	moved, why, err := r.git.MoveMain(ctx, head)
 	if why != nil {
-		refused = quoted("Its work passed, and cannot land in "+span(why.Dir), why.Why)
+		refused = plain.Quoted("Its work passed, and cannot land in "+plain.Span(why.Dir), why.Why)
 	}
 
 	return moved, refused, err

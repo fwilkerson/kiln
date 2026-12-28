@@ -11,6 +11,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
+	"github.com/fwilkerson/kiln/internal/plain"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
@@ -95,7 +96,7 @@ func (r row) detail(ctx context.Context, repo Repo, on sheet, columns, rows int)
 	switch {
 	case r.ready() && on == diffSheet:
 		diff, err := repo.Diff(ctx, r.job.Facts)
-		return kiln.Fence("diff", diff), err
+		return plain.Fence("diff", diff), err
 	case r.ready() && on == sourceSheet:
 		return repo.Source(ctx, r.job.Facts)
 	case block != "":
@@ -108,7 +109,7 @@ func (r row) detail(ctx context.Context, repo Repo, on sheet, columns, rows int)
 		return repo.Spec(ctx, r.spec)
 	case r.event != nil && len(r.event.Commits) > 0:
 		shown, err := repo.Commits(ctx, r.event.Commits)
-		return r.event.Note + "\n\n---\n\n" + kiln.Fence("text", shown), err
+		return r.event.Note + "\n\n---\n\n" + plain.Fence("text", shown), err
 	case r.event != nil:
 		return r.event.Note, nil
 	}
@@ -228,13 +229,13 @@ func about(m *kiln.MonitorNow) string {
 		facts = append(facts, "lands once you accept it")
 	}
 
-	text := kiln.Fence("sh", m.Check) + "\n\n" + strings.Join(facts, " · ") + "\n\n"
+	text := plain.Fence("sh", m.Check) + "\n\n" + strings.Join(facts, " · ") + "\n\n"
 	if m.Last.Note != "" {
-		text += "## Last look\n\n" + kiln.Fence("text", m.Last.Note) + "\n\n"
+		text += "## Last look\n\n" + plain.Fence("text", m.Last.Note) + "\n\n"
 	}
 
 	if len(m.Last.Dropped) > 0 {
-		text += "## Left alone until you press r\n\n" + kiln.Fence("text", strings.Join(m.Last.Dropped, "\n")) + "\n\n"
+		text += "## Left alone until you press r\n\n" + plain.Fence("text", strings.Join(m.Last.Dropped, "\n")) + "\n\n"
 	}
 
 	return text + "## What a session is told\n\n" + m.Prompt

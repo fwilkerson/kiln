@@ -365,7 +365,7 @@ func (m model) detail() (model, tea.Cmd) {
 		if err != nil {
 			text = err.Error()
 			if !screen {
-				text = kiln.Fence("text", text)
+				text = plain.Fence("text", text)
 			}
 		}
 
