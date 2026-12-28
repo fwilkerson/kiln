@@ -995,7 +995,8 @@ func askReview(c Config, base string, j Job) string {
 		"for this review in .kiln/kiln.json. Fix what it finds, unless you know that a finding is wrong or not "+
 		"worth a change, and commit.\n\nThe same holds for what you commit later because the developer asks for more, "+
 		"or because the spec or the report changed: once all of that is committed, have what is new reviewed, in "+
-		"one review. Fixes of what a review found need no other, and neither do repairs of what kiln sends back.",
+		"one review. Fixes of what a review found need no other, and neither do repairs of what kiln sends back, "+
+		"unless the developer said more before you committed them.",
 		skill, args)
 }
 

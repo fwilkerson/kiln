@@ -121,13 +121,29 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 			commit(t, s.tree, menu)
 			s.hears(claudetest.Hears("a1", claudetest.Completed))
 		}, true},
+		"what they ask for while the branch has another name": {func(t *testing.T, s session) {
+			run(t, s.tree, "branch", "--move", "menu")
+			s.hears(asked)
+			commit(t, s.tree, menu)
+			run(t, s.tree, "branch", "--move", "kiln/bugs-gone")
+		}, true},
 		"what is new in the spec": {func(t *testing.T, s session) {
 			changes(t, s)
 			commit(t, s.tree, menu)
 		}, true},
 		"a spec with nothing new to build": {changes, false},
-		"a fix of what the review found":   {func(t *testing.T, s session) { commit(t, s.tree, menu) }, false},
-		"an answer":                        {func(_ *testing.T, s session) { s.hears(asked) }, false},
+		"a settled report that only reads better": {func(t *testing.T, s session) {
+			commit(t, s.main, map[string]string{"bugs/gone.md": "# It is gone\n"})
+
+			if got := s.hears(stop); !strings.Contains(got, "bugs/gone.md") {
+				t.Fatalf("kiln answers %q, want it to have the session read the report", got)
+			}
+
+			run(t, s.tree, "reset", "--quiet", "--hard", trunk)
+			commit(t, s.tree, fixed)
+		}, false},
+		"a fix of what the review found": {func(t *testing.T, s session) { commit(t, s.tree, menu) }, false},
+		"an answer":                      {func(_ *testing.T, s session) { s.hears(asked) }, false},
 		"the same work on a newer main": {func(t *testing.T, s session) {
 			s.hears(asked)
 			commit(t, s.main, map[string]string{"pay.go": "package shop\n"})
@@ -156,7 +172,7 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 			err := r.update(t.Context(), func(b *book) (err error) {
 				j := b.Jobs[id]
 				j.From, j.Item, j.Spec = "checkout", "", true
-				j.Read, err = r.versions(t.Context(), trunkRef, specs)
+				j.Read, err = r.versions(t.Context(), trunkRef, specs, reports)
 
 				return err
 			})
@@ -177,7 +193,7 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 				return out.String()
 			}}
 
-			commit(t, s.tree, map[string]string{"page.go": "package shop\n"})
+			commit(t, s.tree, fixed)
 			s.hears(reviewed)
 			c.does(t, s)
 

@@ -135,9 +135,12 @@ func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answ
 		return claude.Answer{}, err
 	}
 
-	work, err := git(ctx, r.Top, "rev-parse", ref(id))
-	if err != nil {
-		return claude.Answer{}, err
+	var work string
+	if e.Kind == claude.Told {
+		// The session may have left its branch, or renamed it.
+		if work, err = git(ctx, r.Tree(id), "rev-parse", "HEAD"); err != nil {
+			return claude.Answer{}, err
+		}
 	}
 
 	return claude.Answer{}, r.update(ctx, func(b *book) error {
@@ -256,7 +259,7 @@ func (r *Repo) unborn(said string) string {
 }
 
 // heard has a job hear of an event of its session. review is whether the event is of a review of the job's work, and
-// work the session's last commit.
+// work the session's last commit as it was told something.
 func (b *book) heard(j *Job, e claude.Event, review bool, work string) {
 	switch e.Kind {
 	case claude.Started:

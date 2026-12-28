@@ -106,7 +106,7 @@ func (j *Job) frees(g guarded, covered bool) bool {
 
 // heardFrom notes that the session heard how an agent or a workflow of its own ended.
 func (j *Job) heardFrom(task string, completed bool) {
-	// An older review takes nothing back from a newer one.
+	// One that covers all that the session does stays, since another may have closed.
 	if v := j.Unheard[task]; v != nil && completed && !j.Reviewed.open() {
 		j.Reviewed = v
 	}

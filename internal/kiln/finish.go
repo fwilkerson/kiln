@@ -63,18 +63,15 @@ func (r *Repo) between(ctx context.Context, after, to string) ([]string, error) 
 	return strings.Fields(out), err
 }
 
-// built is whether a build's work changes more than specs and reports, where a session only says something. No check
-// tells whether a spec is built, as a monitor's does for a fix, and the spec goes from main with whatever lands.
+// built is whether a build's work changes more than specs and reports. No check tells whether a spec is built, as a
+// monitor's does for a fix, and the spec goes from main with whatever lands.
 func (r *Repo) built(ctx context.Context, j *Job, work string) (bool, error) {
 	from, err := r.since(ctx, j, work, trunkRef)
 	if err != nil {
 		return false, err
 	}
 
-	files, err := gitList(ctx, r.Top, changes(from, work, "--name-only", "--no-renames"))
-	says := func(file string) bool { return under(file, specs) || under(file, reports) }
-
-	return slices.ContainsFunc(files, func(file string) bool { return !says(file) }), err
+	return r.differs(ctx, from, work)
 }
 
 // committed is the first step of the way to main, and a review waits for it too. work is the last commit of the
@@ -117,6 +114,14 @@ func (r *Repo) decide(ctx context.Context, id string, v verdict, at string, prom
 	})
 
 	return tell, err
+}
+
+// differs is whether two commits or trees differ in more than specs and reports, where a session only says something.
+func (r *Repo) differs(ctx context.Context, a, b string) (bool, error) {
+	files, err := gitList(ctx, r.Top, changes(a, b, "--name-only", "--no-renames"))
+	says := func(file string) bool { return under(file, specs) || under(file, reports) }
+
+	return slices.ContainsFunc(files, func(file string) bool { return !says(file) }), err
 }
 
 // finish decides what becomes of a job whose session ended its turn with the words said. It returns what the session

@@ -54,8 +54,8 @@ func (r *Repo) Land(ctx context.Context, id string) error {
 	return r.soon(&j)
 }
 
-// adds is whether a session's work up to a commit differs from its work up to an earlier one. It does not where the
-// session only put that on a newer main.
+// adds is whether a session's work up to a commit differs from its work up to an earlier one, in more than specs and
+// reports. It does not where the session only put that on a newer main.
 func (r *Repo) adds(ctx context.Context, work, earlier string) (bool, error) {
 	if work == earlier {
 		return false, nil
@@ -66,14 +66,13 @@ func (r *Repo) adds(ctx context.Context, work, earlier string) (bool, error) {
 		return false, err
 	}
 
-	want, conflicts, err := r.merge(ctx, "", earlier, fork)
-	if err != nil || len(conflicts) > 0 {
-		return true, err
+	// A file in which the two conflict holds git's marks in that tree, so it differs from what the session made of it.
+	tree, _, err := r.merge(ctx, "", earlier, fork)
+	if err != nil {
+		return false, err
 	}
 
-	is, err := r.tree(ctx, work)
-
-	return is != want, err
+	return r.differs(ctx, tree, work)
 }
 
 // bring takes the work in a job's Lands to main, if there is any, or finds what keeps it from there. It goes by the
