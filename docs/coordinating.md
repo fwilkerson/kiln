@@ -16,7 +16,8 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
 - **Start jobs side by side.** Wait only where one depends on another, or where they are very likely to conflict.
   (2026-12-27)
 - **You may install kiln when it is needed.** Then close the developer's board and open it again. (2026-12-27)
-- **The first release is v0.8.0.** (2026-12-27)
+- **Push and release when you judge it right.** As the developer's peer, you answer for the design and the upkeep of the
+  repositories that you look after. (2026-12-27)
 - **No sleeps in a fix.** kiln gives events to wait for instead. (2026-12-27)
 - **A long function is fine if one can read it once and understand it.** Many small ones break the flow. (2026-12-27)
 - **Refused:** a command that starts a private Rex server with `HOME` set to a scratch folder. The journeys start

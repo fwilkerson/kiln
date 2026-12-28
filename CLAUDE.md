@@ -38,4 +38,4 @@ You own this code and its design. The developer decides what kiln is for, and ha
   the screen. Forty of those events in a row are what one gesture on a trackpad sends.
 - **Commits** are [Conventional Commits](https://www.conventionalcommits.org), with a subject under 72 characters and a
   body that says why. The commit hook runs the checks in `lefthook.yml`, so they need no run before it. Leave pushing to
-  the developer.
+  the developer and to the session that coordinates with them.
