@@ -39,16 +39,19 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
   notes of a job may change its form before 1.0, and the new kiln then cannot read it. (2026-12-27)
 - `kiln events` never ends by itself, so a script that waits for it hangs. Claude Code's Monitor tool runs it, for 30
   minutes at most, and then has to be started again. (2026-12-27)
+- Give each spec whose build tries things with paid sessions a limit in dollars. The trials of one without cost $45.
+  (2026-12-28, from jig's coordinator)
 - Notes on our trials of specs, prompts and hunters are in `~/Library/Caches/kiln-trial`. (2026-12-27)
 
 ## Open
 
-- jig builds a second review, `/legible`, for code that is hard to read. Its `CLAUDE.md` asks for the look in a few jobs
+- jig has a second review, `/legible`, for code that is hard to read. Its `CLAUDE.md` asks for the look in a few jobs
   first, and jig's coordinator tells what these raised, refused and cost. If it earns its place there, ask the developer
   whether kiln takes a list of reviews in `kiln.json`: each gets the range as the first word of its args, and work waits
   until each has run. The same text as a `REVIEW.md` for `/code-review` found too little. (2026-12-28)
 - v0.8.0 does not hear the answers to a session's questions, so work asked for that way still lands without a review.
-  Release and install the next kiln once jig's job `code-smells` is over. (2026-12-28)
+  Release and install the next kiln once no project has a job open, and tell jig's coordinator, who starts none until
+  then. (2026-12-28)
 - The architect now asks before it files bugs. See whether its next run does, around 2027-01-02. (2026-12-27)
 - An early hunt found bugs that nobody filed. `severe.md` with the trial notes names those that still hold and are rare.
   Of the others in `reports59.md`, many are fixed. (2026-12-27)
