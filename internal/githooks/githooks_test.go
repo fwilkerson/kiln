@@ -1,4 +1,4 @@
-package checks
+package githooks
 
 import (
 	"encoding/json"
@@ -390,7 +390,7 @@ func newClone(t *testing.T) clone {
 	}
 
 	for _, name := range []string{".oxlintrc.json", ".rumdl.toml", "go.mod", "go.sum",
-		"internal/checks/pre-push/journeys.go", "internal/checks/repair/main.go", "internal/checks/workflow.d.ts",
+		"internal/githooks/pre-push/journeys.go", "internal/githooks/repair/main.go", "internal/githooks/workflow.d.ts",
 		"lefthook.yml", "mise.lock", "mise.toml", "tsconfig.json"} {
 		text, err := files.All.ReadFile(name)
 		if err != nil {

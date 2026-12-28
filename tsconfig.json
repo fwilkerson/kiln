@@ -12,6 +12,6 @@
     "lib": ["esnext"],
     "types": []
   },
-  "files": ["internal/checks/workflow.d.ts"],
+  "files": ["internal/githooks/workflow.d.ts"],
   "include": ["plugin/workflows/*.js"]
 }

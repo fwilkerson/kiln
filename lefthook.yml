@@ -9,7 +9,7 @@ lefthook: mise exec --locked -- lefthook
 output: false
 
 # The scripts of a hook are in the folder here that has its name.
-source_dir: internal/checks
+source_dir: internal/githooks
 
 extends:
   - .config/jig/lefthook.yml
@@ -31,10 +31,10 @@ pre-commit:
 
     - name: plugin
       glob: ["plugin/**", ".claude/skills/kiln/**"]
-      run: mise exec -- go run ./internal/checks/repair
+      run: mise exec -- go run ./internal/githooks/repair
 
     - name: types
-      glob: ["plugin/workflows/*.js", "internal/checks/*.d.ts", "tsconfig.json"]
+      glob: ["plugin/workflows/*.js", "internal/githooks/*.d.ts", "tsconfig.json"]
       run: mise run --locked types
 
     - name: lint

@@ -2,7 +2,7 @@
   // The default ones, and import, for the rule that refuses import() of a name in a variable.
   "plugins": ["unicorn", "typescript", "oxc", "import"],
   "globals": {
-    // Those of internal/checks/workflow.d.ts. The type check misses a misspelled name in the return at a workflow's end.
+    // Those of internal/githooks/workflow.d.ts. The type check misses a misspelled name in the return at a workflow's end.
     "agent": "readonly",
     "args": "readonly",
     "budget": "readonly",
