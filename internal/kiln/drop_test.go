@@ -1,6 +1,7 @@
 package kiln
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -133,5 +134,26 @@ esac`)
 				t.Errorf("the log tells of %d drops, want one", drops)
 			}
 		})
+	}
+}
+
+// TestADroppedJobDoesNothingMore checks that a job which kiln has yet to take away takes no words, such as of a spec
+// that changed, and that its session takes no report from main.
+func TestADroppedJobDoesNothingMore(t *testing.T) {
+	t.Parallel()
+
+	r, id := repoWithJob(t)
+	change(t, r, id, func(j *job.Facts) { j.State = job.Dropped })
+
+	if err := r.Say(t.Context(), id, "Go on."); !errors.Is(err, errDropped) {
+		t.Errorf("words to it give %v, want %v", err, errDropped)
+	}
+
+	if err := r.Done(t.Context(), id, "no bug"); !errors.Is(err, errDropped) {
+		t.Errorf("kiln done gives %v, want %v", err, errDropped)
+	}
+
+	if _, err := r.git.MainFile(t.Context(), "bugs/gone.md"); err != nil {
+		t.Errorf("main lacks the report: %v", err)
 	}
 }

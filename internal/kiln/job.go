@@ -48,6 +48,9 @@ var unsafe = regexp.MustCompile(`[^a-z0-9]+`)
 // errToLand is why a session cannot end its job as done.
 var errToLand = errors.New("this worktree holds work to land. Commit it, and end your turn")
 
+// errDropped is why nothing comes of what is asked of a job, or by its session, until kiln has taken it away.
+var errDropped = errors.New("the job was dropped, and kiln is taking it away")
+
 // errUnread is why kiln does not delete a file that main holds in another version than the session read.
 var errUnread = errors.New("its session has not read what main holds")
 
@@ -176,6 +179,10 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 		return err
 	}
 
+	if j.State == job.Dropped {
+		return errDropped
+	}
+
 	left, ahead, err := r.unlanded(ctx, j)
 	if err != nil {
 		return err
@@ -263,7 +270,8 @@ func (r *Repo) Drop(ctx context.Context, seen job.Facts) error {
 		return r.detach("drop", was.ID) // this process ends with that tab, and so before the work is gone
 	}
 
-	return r.end(ctx, was.ID)
+	// Another kiln may have finished this meanwhile, and a later job may have the ID by now. Settle looks at both.
+	return git.Patiently(ctx, func() error { return r.settle(ctx, was.ID) })
 }
 
 // Focus shows the tab of a job, and opens it again if it was closed. id may be a session's tab too.
@@ -562,7 +570,7 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 	}
 
 	if kept.State == job.Dropped {
-		return fmt.Errorf("%s was dropped, so its tab stays closed", j.ID)
+		return errDropped
 	}
 
 	if here, err := rex.Here(ctx, kept.Block); err != nil {
@@ -736,6 +744,10 @@ func (r *Repo) say(ctx context.Context, id, words string,
 	j, err := b.Facts(id)
 	if err != nil {
 		return err
+	}
+
+	if j.State == job.Dropped {
+		return errDropped
 	}
 
 	limit := goesOn
