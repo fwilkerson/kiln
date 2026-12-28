@@ -60,16 +60,16 @@ type Config struct {
 	Session string `json:"session"`
 }
 
+// IsReview is whether a skill is the project's review.
+func (c Config) IsReview(skill string) bool {
+	review, _ := c.Reviewer()
+	return skill != "" && skill == review
+}
+
 // Reviewer splits Review into the skill's name and its arguments.
 func (c Config) Reviewer() (skill, args string) {
 	skill, args, _ = strings.Cut(strings.TrimPrefix(c.Review, "/"), " ")
 	return skill, args
-}
-
-// Reviews is whether a skill is the project's review.
-func (c Config) Reviews(skill string) bool {
-	review, _ := c.Reviewer()
-	return skill != "" && skill == review
 }
 
 // ReadConfig reads the [Config] at main's last commit.

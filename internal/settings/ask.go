@@ -18,12 +18,12 @@ func (c Config) CheckAsk(ctx context.Context, main *git.Repo) error {
 	var idle []error
 
 	for _, name := range c.Ask {
-		in := inTop(name)
-		if in == "" {
+		file := gitPath(name)
+		if file == "" {
 			continue // the whole repository
 		}
 
-		dir, _ := path.Split(in)
+		dir, _ := path.Split(file)
 		dir = strings.TrimSuffix(dir, "/")
 
 		there, err := main.MainFiles(ctx, dir)
@@ -31,7 +31,7 @@ func (c Config) CheckAsk(ctx context.Context, main *git.Repo) error {
 			return err
 		}
 
-		if !slices.Contains(there, dir+"/"+path.Base(in)) {
+		if !slices.Contains(there, dir+"/"+path.Base(file)) {
 			idle = append(idle, fmt.Errorf("%s in \"ask\" matches nothing on main", name))
 		}
 	}
@@ -39,9 +39,10 @@ func (c Config) CheckAsk(ctx context.Context, main *git.Repo) error {
 	return errors.Join(idle...)
 }
 
-// Sensitive names all whose change waits for the developer in a commit, in lower case as [Under] takes it. That is each
-// name in Ask, and what holds the gate and what sessions are told. It is also where each of these leads, where the
-// symlinks in there lead, and each symlink on the way. What is outside the repository is not among them.
+// Sensitive returns the paths whose change waits for the developer, as they are at a commit. They are the names in Ask,
+// and the folders that hold the gate and what sessions are told. Where one of them is a symlink or holds some, the
+// paths that these lead to are among them too, and so is each symlink on the way. The paths are in lower case, as
+// [Under] takes them, and those outside the repository are left out.
 func (c Config) Sensitive(ctx context.Context, repo *git.Repo, commit string) ([]string, error) {
 	held, err := repo.Symlinks(ctx, commit)
 	if err != nil {
@@ -59,7 +60,7 @@ func (c Config) Sensitive(ctx context.Context, repo *git.Repo, commit string) ([
 
 	var todo, all []string
 	for _, name := range slices.Concat(rulesDirs, c.Ask) {
-		todo = append(todo, path.Join(top, strings.ToLower(inTop(name))))
+		todo = append(todo, path.Join(top, strings.ToLower(gitPath(name))))
 	}
 
 	// A name may lead to a folder that holds more symlinks. Each goes on the list too, so the list grows on the way.
@@ -88,7 +89,7 @@ func (c Config) Sensitive(ctx context.Context, repo *git.Repo, commit string) ([
 // Under is whether a file is the one with that name, or lies in the folder with that name. A Mac's disk does not tell
 // .Claude from .claude, so neither does this.
 func Under(file, name string) bool {
-	file, name = strings.ToLower(file), strings.ToLower(inTop(name))
+	file, name = strings.ToLower(file), strings.ToLower(gitPath(name))
 	return name == "" || file == name || strings.HasPrefix(file, name+"/")
 }
 
@@ -126,5 +127,5 @@ func follow(links map[string]string, name string) (passed []string, end string) 
 	return passed, end
 }
 
-// inTop writes a name from the setting "ask" as git writes a path. It is "" for the whole repository.
-func inTop(name string) string { return path.Clean("/" + name)[1:] }
+// gitPath writes a name from the setting "ask" as git writes a path. It is "" for the whole repository.
+func gitPath(name string) string { return path.Clean("/" + name)[1:] }

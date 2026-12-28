@@ -68,7 +68,7 @@ func (w *Way) TooEarly(ctx context.Context, id, skill string) (why string, err e
 	}
 
 	c, m, err := w.rules(ctx, &j)
-	if !c.Reviews(skill) {
+	if !c.IsReview(skill) {
 		return "", err
 	}
 
@@ -101,7 +101,7 @@ func (w *Way) TooEarly(ctx context.Context, id, skill string) (why string, err e
 // needs a review.
 func (w *Way) review(ctx context.Context, j *job.Facts, skill string) (*job.Review, error) {
 	c, err := settings.ReadConfig(ctx, w.git)
-	if err != nil || !c.Reviews(skill) {
+	if err != nil || !c.IsReview(skill) {
 		return nil, err
 	}
 
