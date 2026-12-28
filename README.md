@@ -170,8 +170,9 @@ it, with:
 kiln coordinate
 ```
 
-On the board, `C` goes to its tab. It goes on until you type `/exit` or close the tab. After a restart of Rex or your
-Mac, the same command takes up the same conversation.
+Typed at a shell in Rex, that runs the coordinator right there, and you are back at the prompt once it ends. Anywhere
+else, it opens a tab. On the board, `C` goes to its tab. It goes on until you type `/exit` or close the tab. After a
+restart of Rex or your Mac, the same command takes up the same conversation.
 
 `.kiln/coordinating.md` holds what the next coordinator has to know, such as what you decided, and what this one may do
 without asking you. The first one writes and commits it. kiln keeps what you type to a coordinator in `.git/kiln/`, and

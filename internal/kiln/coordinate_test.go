@@ -3,6 +3,7 @@ package kiln
 import (
 	"bytes"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -91,6 +92,97 @@ func TestCoordinateKeepsOneConversation(t *testing.T) {
 
 			if c.tabs == back && !strings.Contains(calls, "block close -s block:1") {
 				t.Error("the tab that Rex brought back stays beside the new one")
+			}
+		})
+	}
+}
+
+// TestCoordinateRunsWhereItWasTyped checks that a coordinator runs in the tab at whose shell the developer typed the
+// command, also where it goes on after a restart of Rex. No other tab opens, and none closes. Once it ended, kiln no
+// longer takes the shell in that tab for a coordinator, and knows whether the developer ended it.
+func TestCoordinateRunsWhereItWasTyped(t *testing.T) {
+	was := endTime
+	endTime = 0
+
+	t.Cleanup(func() { endTime = was })
+
+	tells := func(e claudetest.Event) string {
+		return `echo '` + e.In("mine").String() + `' | "$KILN" hook >/dev/null; `
+	}
+	starts := tells(claudetest.Starts(claudetest.New))
+
+	for _, c := range []struct {
+		name, before, does string // before is the session that Rex cut off as it restarted
+		prompt, err        string
+		next               string // the session with which the next one goes on
+	}{
+		{"the developer ends it", "", starts + tells(claudetest.Closes()), beginCoordinating, "", ""},
+		{"it goes on", "mine", starts + tells(claudetest.Closes()), goOnCoordinating, "", ""},
+		{"it ends without a word", "", starts, beginCoordinating, "was cut off", "mine"},
+		{"it breaks off", "", starts + "exit 1", beginCoordinating, "was cut off", "mine"},
+		{"it never starts", "", "exit 1", beginCoordinating, "did not start", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
+			t.Setenv("REX_BLOCK", "block:1")
+			opens(t, r, c.before)
+
+			if err := r.book.Update(t.Context(), func(b *book.Book) error {
+				b.Coordinator.TakesOver("block:1", "first")
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			log := rextest.Fake(t, `case "$1" in
+all) echo '[{"block":"block:1","restored":true}]' ;;
+server) echo '{"instance_id":"second"}' ;;
+session) exit 3 ;;
+esac`)
+			saw := filepath.Join(t.TempDir(), "saw")
+			config := settings.Config{Session: `echo "$KILN_BLOCK $KILN_PROMPT" >'` + saw + `'; ` + c.does}
+
+			block, _, here, err := r.openCoordinator(t.Context(), config, "block:1")
+			if err != nil || here == nil {
+				t.Fatalf("the coordinator does not run where the command was typed (%v)", err)
+			}
+
+			if _, did, _, err := r.openCoordinator(t.Context(), config, "block:1"); err != nil ||
+				!strings.Contains(did, "open already") {
+				t.Errorf("beside it, another kiln coordinate says %q (%v)", did, err)
+			}
+
+			err = r.coordinateHere(t.Context(), block, here)
+			if c.err == "" && err != nil || c.err != "" && (err == nil || !strings.Contains(err.Error(), c.err)) {
+				t.Errorf("it ends with the error %v, want %q in it", err, c.err)
+			}
+
+			if got, err := os.ReadFile(saw); err != nil || string(got) != "block:1 "+c.prompt+"\n" {
+				t.Errorf("the session gets %q (%v), want its tab and %q", got, err, c.prompt)
+			}
+
+			ran, err := os.ReadFile(log)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for call := range strings.Lines(string(ran)) {
+				if strings.HasPrefix(call, "run ") || strings.HasPrefix(call, "new ") || strings.HasPrefix(call, "block close") {
+					t.Errorf("kiln opens or closes a tab: rex %s", call)
+				}
+			}
+
+			b, err := r.book.Read()
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if got := b.Coordinator.Block(); got != "" {
+				t.Errorf("kiln still takes %s for the coordinator's tab", got)
+			}
+
+			if got := b.Coordinator.SessionToResume("second"); got != c.next {
+				t.Errorf("the next one goes on with %q, want %q", got, c.next)
 			}
 		})
 	}
@@ -240,7 +332,7 @@ session) exit 3 ;;
 run|new) echo '{"block_ids":["block:2"]}' ;;
 esac`)
 
-	if _, _, err := r.openCoordinator(t.Context(), settings.Config{}); err != nil {
+	if _, _, _, err := r.openCoordinator(t.Context(), settings.Config{}, ""); err != nil {
 		t.Fatal(err)
 	}
 

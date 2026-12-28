@@ -584,6 +584,17 @@ func TestMain(m *testing.M) {
 		return
 	case len(os.Args) > 1 && os.Args[1] == "tick":
 		return
+	case len(os.Args) == 2 && os.Args[1] == "hook":
+		r, err := Open(context.Background(), os.Getenv("KILN_REPO"))
+		if err == nil {
+			err = r.HookCoordinator(context.Background(), os.Stdin, os.Stdout)
+		}
+
+		if err != nil {
+			fmt.Println(err)
+		}
+
+		return
 	case len(os.Args) == 3 && os.Args[1] == "drop":
 		r, err := Open(context.Background(), ".")
 		if err == nil {

@@ -152,7 +152,7 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 
 	// After a restart of Rex, the old tab is still there. Someone may have resumed the session by hand in its shell,
 	// and a second one in the same worktree would do harm. So it closes first, unless this kiln runs there.
-	if kept.Block != "" && !rex.Here(kept.Block) {
+	if kept.Block != "" && kept.Block != rex.Here() {
 		if err := rex.Close(ctx, kept.Block); err != nil {
 			return err
 		}

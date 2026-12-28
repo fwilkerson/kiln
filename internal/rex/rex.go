@@ -179,6 +179,13 @@ func (s *Server) Fit(ctx context.Context, block string, columns, rows int) error
 	}
 }
 
+// IsOpen is whether a tab is open, whatever runs there. A Rex that does not answer is an error, and no closed tab.
+func (s *Server) IsOpen(ctx context.Context, block string) (bool, error) {
+	programs, err := s.All(ctx)
+
+	return slices.ContainsFunc(programs, func(p Program) bool { return p.Block == block }), err
+}
+
 // Runs is whether a tab is open, and still runs what [Open] started there. A Rex that does not answer is an error, and
 // no closed tab.
 func (s *Server) Runs(ctx context.Context, block string) (bool, error) {
@@ -201,6 +208,20 @@ func (s *Server) Screen(ctx context.Context, block string) (string, error) {
 // Same is whether both say the same, whenever they did. The steps within the program are left out.
 func (s Status) Same(as Status) bool {
 	return s.State == as.State && s.Kind == as.Kind && s.Says == as.Says
+}
+
+// Here is a command that runs in the terminal of this process what [Open] would run in the tab. Place and Label do not
+// matter then.
+func (t Tab) Here() *exec.Cmd {
+	cmd := exec.Command("sh", "-c", t.Command)
+	cmd.Dir, cmd.Env = t.Dir, os.Environ()
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+
+	for name, value := range t.Env {
+		cmd.Env = append(cmd.Env, name+"="+value)
+	}
+
+	return cmd
 }
 
 // Close closes a tab, and ends its program. A tab that is closed already is no error.
@@ -253,8 +274,9 @@ func Focus(ctx context.Context, block string) error {
 	return fmt.Errorf("the tab is in the Rex session %s: %w", name, err)
 }
 
-// Here is whether this process runs in a tab. That of a job's session does not say so, as claude.InTab has it.
-func Here(block string) bool { return block == os.Getenv("REX_BLOCK") }
+// Here is the tab that this process runs in, or "". A hook of a session that kiln started gets "", as claude.InTab has
+// it.
+func Here() string { return os.Getenv("REX_BLOCK") }
 
 // Instance tells one run of Rex's server from the next. A restart closes each tab, or opens it again by itself. Where
 // no server runs, it is an error, and starts none.

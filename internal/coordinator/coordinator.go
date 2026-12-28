@@ -9,6 +9,7 @@
 package coordinator
 
 import (
+	"cmp"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -33,6 +34,16 @@ type Word struct {
 // Block is its tab, or "" where it has none that kiln knows of.
 func (c *Coordinator) Block() string { return c.kept.Block }
 
+// BlockIn is its tab in the server of Rex that runs now, or "" where a restart of Rex has ended the session since. Rex
+// may have brought the tab back then, with only a shell in it.
+func (c *Coordinator) BlockIn(server string) string {
+	if c.kept.Server != server {
+		return ""
+	}
+
+	return c.kept.Block
+}
+
 // Closed is for a session that the developer ended. The next one begins anew.
 func (c *Coordinator) Closed() { c.kept.Session, c.kept.Block = "", "" }
 
@@ -54,6 +65,14 @@ func (c *Coordinator) Died(block, why string, lost bool) {
 	}
 }
 
+// Ended is for a session that ended in a shell of the developer's, whose tab stays open. Unless they ended it
+// themselves, the conversation goes on the next time.
+func (c *Coordinator) Ended(block string) {
+	if c.kept.Block == block {
+		c.kept.Block, c.kept.Server = "", ""
+	}
+}
+
 // HandOver returns what the developer typed since the last HandOver whose turn changed the notes, as
 // [Coordinator.Replied] has it. notes is what they hold now.
 func (c *Coordinator) HandOver(now time.Time, notes string) []Word {
@@ -68,6 +87,16 @@ func (c *Coordinator) Is(session string) bool { return session != "" && session 
 // Left is for a session that gives its place to another in the same process, as with /clear.
 func (c *Coordinator) Left() { c.kept.Opening = true }
 
+// Leftover is the tab that kiln opened for it and may close, once the session there is gone. It is "" for a tab of the
+// developer's.
+func (c *Coordinator) Leftover() string {
+	if c.kept.Theirs {
+		return ""
+	}
+
+	return c.kept.Block
+}
+
 // MarshalJSON implements [json.Marshaler].
 func (c *Coordinator) MarshalJSON() ([]byte, error) { return json.Marshal(c.kept) }
 
@@ -81,7 +110,7 @@ func (c *Coordinator) Opened(block, server string) {
 // Opens is for a tab that is about to open, with a session to go on with or "".
 func (c *Coordinator) Opens(session string) {
 	c.kept.Session, c.kept.Block, c.kept.Server, c.kept.Failed = session, "", "", ""
-	c.kept.Opening = true
+	c.kept.Opening, c.kept.Theirs = true, false
 }
 
 // Replied is for a turn that ended with a reply. What the developer types next may answer the end of it. Where it is
@@ -120,7 +149,8 @@ func (c *Coordinator) Started(session, block, server string) bool {
 		return false
 	}
 
-	c.kept.Session, c.kept.Block, c.kept.Server = session, block, server
+	c.kept.Session, c.kept.Block = session, block
+	c.kept.Server = cmp.Or(server, c.kept.Server) // Rex may not have answered
 	c.kept.Opening, c.kept.Failures = false, 0
 	c.kept.Long = 0 // each start tells anew of notes that are too long
 
@@ -130,6 +160,12 @@ func (c *Coordinator) Started(session, block, server string) bool {
 // Starting is whether its tab opened and no session started there yet. failed is why none will, or "".
 func (c *Coordinator) Starting() (yes bool, failed string) {
 	return c.kept.Opening && c.kept.Failed == "", c.kept.Failed
+}
+
+// TakesOver is [Coordinator.Opened] for a tab of the developer's, in whose shell the session is about to start.
+func (c *Coordinator) TakesOver(block, server string) {
+	c.Opened(block, server)
+	c.kept.Theirs = true
 }
 
 // Told is for words that the developer typed. question is what they answer, or "" for the end of the last reply.
@@ -164,6 +200,8 @@ type kept struct {
 	Block   string `json:"block,omitempty"`
 	// Server is the server of Rex that the tab is in. A restart of Rex starts another.
 	Server string `json:"server,omitempty"`
+	// Theirs is whether the tab is the developer's, who typed the command at a shell there.
+	Theirs bool `json:"theirs,omitempty"`
 	// Opening is whether the next session that starts is the coordinator's, since its tab opens or its last one gave
 	// way to another. Failed is why none started in the tab.
 	Opening bool   `json:"opening,omitempty"`
