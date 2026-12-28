@@ -192,6 +192,12 @@ func (j *Job) recordBackgroundTaskEnded(task string, completed bool) {
 	delete(j.Unheard, task)
 }
 
+// recordLanding notes that main got the session's work up to a commit, as v says.
+func (j *Job) recordLanding(v verdict, work string) {
+	j.Landed, j.Took, j.Commits = v.landed, work, append(j.Commits, v.commits...)
+	j.Root, j.Settled = cmp.Or(v.root, j.Root), cmp.Or(v.settled, j.Settled)
+}
+
 // startsAnew notes that a session started in the job's tab. Unless it keeps what ran in the background, nobody will
 // hear of that, nor of a review there.
 func (j *Job) startsAnew(session string, keeps bool) {
@@ -231,8 +237,7 @@ func (b *book) decided(j *Job, v verdict, at string, prompts int, lands bool, ro
 	}
 
 	if v.landed != "" {
-		j.Landed, j.Took, j.Commits = v.landed, at, append(j.Commits, v.commits...)
-		j.Root = cmp.Or(v.root, j.Root)
+		j.recordLanding(v, at)
 	}
 
 	if late {

@@ -117,7 +117,7 @@ nothing added.
 Landing moves your local `main`, and updates its files if you have it checked out. kiln never pushes. The spec or the
 bug's report goes from `main` with the work, and the job is over. Its tab closes a minute later, unless you give the
 session more to do there. If the spec or the report changed meanwhile, the session first has to read it again. If you
-deleted or renamed it, the work waits for you.
+deleted or renamed it, or undid its commit, the work waits for you.
 
 Name the folders and files that you want to see before they change, in `.kiln/kiln.json`:
 

@@ -24,6 +24,8 @@ type verdict struct {
 	// it, the oldest first.
 	landed  string
 	commits []string
+	// settled is the job's Settled from now on, where main lost its [Job.Source] by that.
+	settled string
 	// held is the job's Held from now on.
 	held *guarded
 	// root is the job's Root from now on, where its work came to main.

@@ -210,7 +210,7 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 		}
 
 		why := "docs(bugs): delete a report that needs no fix\n\n" + why
-		read, err := r.discard(ctx, j.Source(), j.Read[j.Source()], why)
+		read, err := r.discard(ctx, j, j.Read[j.Source()], why)
 
 		unlock()
 
@@ -485,27 +485,6 @@ func (r *Repo) clear(ctx context.Context, id string) error {
 	return err
 }
 
-// deleteFileAndLand deletes a file in a worktree that stands on main's tip, commits that with why as the message, and
-// moves main to the commit. Where main moved meanwhile, landed is false with no error, and the caller has to check out
-// the new main and try again.
-func (r *Repo) deleteFileAndLand(ctx context.Context, tree, file, why string) (landed bool, err error) {
-	if err := r.deleteFileAndCommit(ctx, tree, file, why); err != nil {
-		return false, err
-	}
-
-	head, err := git(ctx, tree, "rev-parse", "HEAD")
-	if err != nil {
-		return false, err
-	}
-
-	landed, refused, err := r.move(ctx, head)
-	if refused != "" {
-		return false, errors.New(refused)
-	}
-
-	return landed, err
-}
-
 // demand is [Repo.Say] for what a job has to do before its work can land. was is the job before kiln noted that. Where
 // the session does not hear it, the board says so, and kiln has to say it anew.
 func (r *Repo) demand(ctx context.Context, was *Job, words string) error {
@@ -528,22 +507,22 @@ func (r *Repo) demand(ctx context.Context, was *Job, words string) error {
 	}))
 }
 
-// discard deletes a file from main, in a commit of its own that says why. Where main holds another version than read,
-// it fails with errUnread, and returns that one. The caller holds land.lock.
-func (r *Repo) discard(ctx context.Context, file, read, why string) (now string, err error) {
+// discard deletes a job's [Job.Source] from main, in a commit of its own that says why. Where main holds another
+// version than read, it fails with errUnread, and returns that one. The caller holds land.lock.
+func (r *Repo) discard(ctx context.Context, j *Job, read, why string) (now string, err error) {
 	for {
 		tree, err := r.clean(ctx, gateID, trunkRef)
 		if err != nil {
 			return "", err
 		}
 
-		// What deleteFileAndLand lands stands on this commit, so main cannot get another version meanwhile.
+		// The commit below stands on this one, so main cannot get another version meanwhile.
 		tip, err := git(ctx, tree, "rev-parse", "HEAD")
 		if err != nil {
 			return "", err
 		}
 
-		now, err := r.version(ctx, tip, file)
+		now, err := r.version(ctx, tip, j.Source())
 		if err != nil || now == "" {
 			return "", err // it is gone already, as where kiln was cut off here
 		}
@@ -552,7 +531,40 @@ func (r *Repo) discard(ctx context.Context, file, read, why string) (now string,
 			return now, errUnread
 		}
 
-		if landed, err := r.deleteFileAndLand(ctx, tree, file, why); err != nil || landed {
+		if err := r.deleteFileAndCommit(ctx, tree, j.Source(), why); err != nil {
+			return "", err
+		}
+
+		head, err := git(ctx, tree, "rev-parse", "HEAD")
+		if err != nil {
+			return "", err
+		}
+
+		by, err := r.removal(ctx, head, j.Source())
+		if err != nil {
+			return "", err
+		}
+
+		// This comes before main moves, since kiln may be cut off right after that. Until main holds the commit, the
+		// mark stands for nothing.
+		err = r.update(ctx, func(b *book) error {
+			kept, err := b.job(j.ID)
+			if err == nil {
+				kept.Settled = by
+			}
+
+			return err
+		})
+		if err != nil {
+			return "", err
+		}
+
+		moved, refused, err := r.move(ctx, head)
+		if refused != "" {
+			return "", errors.New(refused)
+		}
+
+		if err != nil || moved {
 			return "", err
 		}
 	}

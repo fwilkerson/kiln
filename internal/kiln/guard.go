@@ -73,33 +73,14 @@ func (r *Repo) Diff(ctx context.Context, j Job) (string, error) {
 	return printable(legible(text)), nil
 }
 
-// Source returns the spec or the bug's report that a job is for, as main held it when the job's work passed, or last
-// before that.
+// Source returns the spec or the bug's report that a job is for, as its session last read it.
 func (r *Repo) Source(ctx context.Context, j Job) (string, error) {
-	commit := j.Base
-	if by, err := r.deletion(ctx, commit, j.Source()); err != nil {
-		return "", err
-	} else if by != "" {
-		commit = by + "^"
+	fields := strings.Fields(j.Read[j.Source()]) // its mode, "blob" and its ID
+	if len(fields) != 3 {
+		return "", fmt.Errorf("main did not hold %s as the session of %s began", j.Source(), j.ID)
 	}
 
-	return git(ctx, r.Top, "show", commit+":"+j.Source())
-}
-
-// deletion is the commit that took a file from main, up to a commit of main. It is "" where that one holds the file, or
-// where main never did.
-func (r *Repo) deletion(ctx context.Context, commit, file string) (string, error) {
-	if file == "" {
-		return "", nil
-	}
-
-	if there, err := r.version(ctx, commit, file); err != nil || there != "" {
-		return "", err
-	}
-
-	// The last commit that changed the file deleted it. Without --full-history, git may follow a branch that never had
-	// it.
-	return git(ctx, r.Top, "--literal-pathspecs", "rev-list", "-1", "--full-history", commit, "--", file)
+	return git(ctx, r.Top, "cat-file", "blob", fields[2])
 }
 
 // guard finds what waits for the developer in the work of a job that last passed. A build may change its own spec. What
@@ -207,6 +188,14 @@ func (r *Repo) idle(ctx context.Context, c Config) error {
 	return errors.Join(idle...)
 }
 
+// removal marks the commit that took a file from main, up to a commit of main that lacks it. It is "" where the history
+// there does not tell of the file. A merge counts for all that it brought. The mark stays the same where the developer
+// rebases main, which gives the commit another ID.
+func (r *Repo) removal(ctx context.Context, commit, file string) (string, error) {
+	return git(ctx, r.Top, "--literal-pathspecs", "rev-list", "-1", "--first-parent", "--no-commit-header",
+		"--format=%at %ae %s", commit, "--", file)
+}
+
 // resolveSymlinks returns all that some names stand for in a commit: where each leads, where the symlinks in there
 // lead, and each symlink on the way. What is outside the repository is not among them.
 func (r *Repo) resolveSymlinks(ctx context.Context, commit string, names []string) ([]string, error) {
@@ -259,11 +248,19 @@ func (r *Repo) resolveSymlinks(ctx context.Context, commit string, names []strin
 	return all, nil
 }
 
-// withdrawn names the spec or the report that a job is for, where a commit of main lacks it, and no work of the job
-// took it from there. Else it is "".
+// withdrawn names the spec or the report that a job is for, where a commit of main lacks it, and neither kiln nor work
+// of the job took it from there. Else it is "".
 func (r *Repo) withdrawn(ctx context.Context, j *Job, commit string) (string, error) {
-	by, err := r.deletion(ctx, commit, j.Source())
-	if err != nil || by == "" || slices.Contains(j.Commits, by) {
+	if j.Source() == "" {
+		return "", nil
+	}
+
+	if there, err := r.version(ctx, commit, j.Source()); err != nil || there != "" {
+		return "", err
+	}
+
+	by, err := r.removal(ctx, commit, j.Source())
+	if err != nil || by != "" && by == j.Settled {
 		return "", err
 	}
 

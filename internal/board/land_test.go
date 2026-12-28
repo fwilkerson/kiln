@@ -634,6 +634,139 @@ func TestMain(m *testing.M) {
 	os.Exit(withRex(m.Run))
 }
 
+// TestMoreWorkIsJudgedBesideAnEditedSpec checks that kiln leaves the spec to the work that comes next, where the
+// developer merged a build and went on. A change to it that they have not committed keeps no work from its gate.
+func TestMoreWorkIsJudgedBesideAnEditedSpec(t *testing.T) {
+	t.Parallel()
+	s := build(t)
+	s.commit("feat: tax a cart", map[string]string{"billing/tax.go": tax("7")})
+	s.turn()
+	s.git("merge", "--quiet", "--no-ff", "--no-edit", "kiln/"+s.job)
+	s.put(s.repo.Top, map[string]string{theSpec: "# Checkout, with gifts\n"})
+	s.hook(claudetest.Tells("Sort them too."))
+	s.commit("feat: sort carts", map[string]string{"sort.go": "package cart\n"})
+	s.turn()
+
+	if j, err := s.repo.Job(s.job); err != nil || j.State != kiln.Ready {
+		t.Errorf("the job is %s (%v), want that it can be accepted: %s", j.State, err, j.Note)
+	}
+}
+
+// TestMoreWorkLandsOnceTheReportWentWithTheJob checks that what a session adds lands by itself where kiln or the job's
+// own work deleted the report, whatever the developer did to the history of main since.
+func TestMoreWorkLandsOnceTheReportWentWithTheJob(t *testing.T) {
+	t.Parallel()
+
+	fixes := func(s *shop, file string) {
+		s.commit("fix: list carts", map[string]string{file: "package cart\n", theBug: ""})
+		s.turn()
+	}
+
+	for name, went := range map[string]func(*shop){
+		"by kiln done": func(s *shop) {
+			if err := s.repo.Done(s.Context(), s.job, "it works as meant"); err != nil {
+				s.Fatal(err)
+			}
+
+			s.turn()
+		},
+		"and main was rebased": func(s *shop) {
+			before := s.git("rev-parse", "main~0")
+			s.git("branch", "theirs")
+			fixes(s, "cart.go")
+			s.git("checkout", "--quiet", "theirs")
+			s.change("docs: greet", map[string]string{"hello.md": "Hello\n"})
+			s.git("checkout", "--quiet", "main")
+			s.git("rebase", "--quiet", "theirs")
+
+			if s.git("rev-parse", "main~2") != before {
+				s.Fatal("the fix has the ID that it had")
+			}
+		},
+		"and an older branch was merged": func(s *shop) {
+			s.git("branch", "older")
+			fixes(s, "cart.go")
+			s.git("checkout", "--quiet", "older")
+			s.change("docs: greet", map[string]string{"hello.md": "Hello\n"})
+			s.git("checkout", "--quiet", "main")
+			s.git("merge", "--quiet", "--no-ff", "--no-edit", "older")
+		},
+		"by the developer's merge": func(s *shop) {
+			fixes(s, "billing/cart.go") // which waits for them
+			s.git("merge", "--quiet", "--no-ff", "--no-edit", "kiln/"+s.job)
+		},
+		"by the developer's merge into a newer main": func(s *shop) {
+			s.change("docs: greet", map[string]string{"hello.md": "Hello\n"})
+			fixes(s, "billing/cart.go")
+			s.git("merge", "--quiet", "--no-ff", "--no-edit", "kiln/"+s.job)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := fix(t)
+			went(s)
+
+			if s.holds("main", theBug, "") {
+				t.Fatal("main still holds the report")
+			}
+
+			s.hook(claudetest.Tells("Sort them too."))
+			s.commit("fix: sort carts", map[string]string{"sort.go": "package cart\n"})
+			s.turn()
+
+			j, err := s.repo.Job(s.job)
+			if err != nil || !s.holds("main", "sort.go", "") {
+				t.Errorf("what the session added did not land (%v): %s", err, j.Note)
+			}
+
+			if text, err := s.repo.Source(t.Context(), j); err != nil || !strings.Contains(text, "What the developer asked for.") {
+				t.Errorf("the report is shown as %q (%v)", text, err)
+			}
+		})
+	}
+}
+
+// TestMoreWorkWaitsOnceTheDeveloperWithdrewTheSource checks that what a session adds waits though its first work took
+// the spec or the report from main, where the developer undid that and then withdrew the file themselves.
+func TestMoreWorkWaitsOnceTheDeveloperWithdrewTheSource(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		start func(*testing.T) *shop
+		first map[string]string // what lands
+		then  func(*shop)
+	}{
+		"a report that came back": {fix, map[string]string{"cart.go": "package cart\n", theBug: ""}, func(s *shop) {
+			s.git("revert", "--no-edit", "HEAD")
+			s.change("docs: call it off", map[string]string{theBug: ""})
+		}},
+		"a spec whose build was undone": {build, map[string]string{"cart.go": "package cart\n"}, func(s *shop) {
+			s.git("reset", "--quiet", "--hard", "HEAD~2") // the build, and kiln's deletion of the spec
+			s.change("docs: call it off", map[string]string{theSpec: ""})
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := c.start(t)
+			s.commit("feat: list carts", c.first)
+			s.turn()
+
+			if !s.holds("main", "cart.go", "") {
+				t.Fatal("the first work did not land")
+			}
+
+			s.hook(claudetest.Tells("Sort them too."))
+			c.then(s)
+			s.commit("feat: sort carts", map[string]string{"sort.go": "package cart\n"})
+			s.turn()
+
+			if j, err := s.repo.Job(s.job); err != nil || j.State != kiln.Ready || s.holds("main", "sort.go", "") {
+				t.Errorf("the job is %s (%v), want that its work waits: %s", j.State, err, j.Note)
+			}
+		})
+	}
+}
+
 // TestNoAcceptOutlivesItsLanding checks that sensitive work waits for another accept where the first did not land it.
 // Either main refused the work, or the job got stuck, or the developer said more to the session.
 func TestNoAcceptOutlivesItsLanding(t *testing.T) {
@@ -1170,6 +1303,35 @@ func TestWorkBehindANewSymlinkIsNamed(t *testing.T) {
 	j, err := s.repo.Job(s.job)
 	if err != nil || !strings.Contains(j.Note, "theirs`, `lib`, `ours/SKILL.md`") {
 		t.Errorf("the job says %q, want each file that it waits for (%v)", j.Note, err)
+	}
+}
+
+// TestWorkOnAnUndoneSpecWaits checks that work waits too where no commit on main tells that the spec was there.
+func TestWorkOnAnUndoneSpecWaits(t *testing.T) {
+	t.Parallel()
+	s := newShop(t)
+	s.job = "gifts"
+	s.put(s.repo.Top, map[string]string{".kiln/specs/gifts.md": "# Gifts\n\nWrap them.\n"})
+
+	if _, err := s.repo.Build(t.Context(), s.job); err != nil { // which commits the spec
+		t.Fatal(err)
+	}
+
+	s.commit("feat: wrap gifts", map[string]string{"gift.go": "package cart\n"})
+	s.git("reset", "--quiet", "--hard", "HEAD~1")
+	s.turn()
+
+	if s.holds("main", "gift.go", "") {
+		t.Fatal("the work landed, though its spec is gone")
+	}
+
+	s.look()
+	s.shows(waiting)
+	s.press("s")
+	s.shows("Wrap them.")
+
+	if err := s.accept(); err != nil || !s.holds("main", "gift.go", "") {
+		t.Errorf("the accepted work did not land: %v", err)
 	}
 }
 

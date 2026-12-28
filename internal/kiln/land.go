@@ -154,6 +154,41 @@ func (r *Repo) commit(ctx context.Context, tree, parent, why string, of ...strin
 	return runGit(cmd)
 }
 
+// discardBuilt has a spec go from main whose build the developer merged themselves, unless the spec changed since. v is
+// the verdict on that merge. The caller holds land.lock.
+func (r *Repo) discardBuilt(ctx context.Context, j *Job, v verdict) (verdict, error) {
+	var is []string
+
+	for _, commit := range []string{trunkRef, j.Base, j.Work} {
+		version, err := r.version(ctx, commit, j.Source())
+		if err != nil {
+			return verdict{}, err
+		}
+
+		is = append(is, version)
+	}
+
+	if is[0] == "" || !slices.Contains(is[1:], is[0]) {
+		return v, nil
+	}
+
+	_, err := r.discard(ctx, j, is[0], "docs: delete what is done")
+	if errors.Is(err, errUnread) {
+		return v, nil
+	}
+
+	if err != nil {
+		return verdict{}, err
+	}
+
+	merge := v.landed
+	if v.landed, err = r.tip(ctx); err == nil && v.landed != merge {
+		v.commits = append(v.commits, v.landed)
+	}
+
+	return v, err
+}
+
 // forward moves main to the commit head once, in the checkout dir that holds main, or else in none. git refuses where
 // main holds a commit that head lacks.
 func (r *Repo) forward(ctx context.Context, head string) (dir string, err error) {
@@ -256,6 +291,16 @@ func (r *Repo) land(ctx context.Context, j *Job) (verdict, error) {
 	}
 }
 
+// landed is the verdict on a job's work that came to main as it passed.
+func (r *Repo) landed(ctx context.Context, j *Job) (v verdict, err error) {
+	v = verdict{state: Landed, landed: j.Passed, root: r.root(ctx, j, j.Work, j.Base)}
+	if v.commits, err = r.between(ctx, j.Base, j.Passed); err == nil {
+		v.settled, err = r.settledBy(ctx, j, j.Passed)
+	}
+
+	return v, err
+}
+
 // merge is what git makes of two commits, with no checkout. from is what both came from, or "" where git is to find
 // that. It returns the files in which they conflict, and then the tree holds git's marks.
 func (r *Repo) merge(ctx context.Context, from, ours, theirs string) (tree string, conflicts []string, err error) {
@@ -284,46 +329,15 @@ func (r *Repo) merge(ctx context.Context, from, ours, theirs string) (tree strin
 	return tree, nil, nil
 }
 
-// merged sees to work that passed, and that the developer merged themselves. It deletes the spec that kiln would have
-// deleted with it, unless that changed since. The caller holds land.lock.
-func (r *Repo) merged(ctx context.Context, j *Job) (verdict, error) {
-	landed, err := r.between(ctx, j.Base, j.Work)
-	if err != nil {
+// merged is the verdict on a job's work that passed, and that the developer merged themselves.
+func (r *Repo) merged(ctx context.Context, j *Job) (v verdict, err error) {
+	v = verdict{state: Landed, root: r.root(ctx, j, j.Work, j.Base)}
+	if v.landed, err = r.tip(ctx); err != nil {
 		return verdict{}, err
 	}
 
-	var is []string
-
-	for _, commit := range []string{trunkRef, j.Base, j.Work, j.Passed} {
-		version, err := r.version(ctx, commit, j.Source())
-		if err != nil {
-			return verdict{}, err
-		}
-
-		is = append(is, version)
-	}
-
-	tip, err := r.tip(ctx)
-	if err != nil {
-		return verdict{}, err
-	}
-
-	v := verdict{state: Landed, landed: tip, commits: landed}
-	if !j.Spec || is[0] == "" || is[3] != "" || !slices.Contains(is[1:3], is[0]) {
-		return v, nil
-	}
-
-	_, err = r.discard(ctx, j.Source(), is[0], "docs: delete what is done")
-	if errors.Is(err, errUnread) {
-		return v, nil
-	}
-
-	if err != nil {
-		return verdict{}, err
-	}
-
-	if v.landed, err = r.tip(ctx); err == nil && v.landed != tip {
-		v.commits = append(v.commits, v.landed)
+	if v.commits, err = r.between(ctx, j.Base, j.Work); err == nil {
+		v.settled, err = r.settledBy(ctx, j, j.Work)
 	}
 
 	return v, err
@@ -372,19 +386,17 @@ func (r *Repo) news(ctx context.Context, j *Job, work string) (bool, error) {
 	return was != is, err
 }
 
-// noteUnrecordedLanding notes work of a job that a kiln brought to main, and was killed before it could say so.
-// The session has work after that by now, since a person told it more.
+// noteUnrecordedLanding notes work of a job that is on main already, as [Repo.unrecorded] finds it. The session has
+// work after that by now, since a person told it more.
 func (r *Repo) noteUnrecordedLanding(ctx context.Context, j *Job) error {
-	if j.Work == j.Took || !r.within(ctx, j.Passed, trunkRef) {
+	if j.Work == j.Took {
 		return nil
 	}
 
-	commits, err := r.between(ctx, j.Base, j.Passed)
-	if err != nil {
+	v, err := r.unrecorded(ctx, j)
+	if err != nil || v.landed == "" {
 		return err
 	}
-
-	root := r.root(ctx, j, j.Work, j.Base)
 
 	return r.update(ctx, func(b *book) error {
 		is := b.Jobs[j.ID]
@@ -392,7 +404,7 @@ func (r *Repo) noteUnrecordedLanding(ctx context.Context, j *Job) error {
 			return errEnded
 		}
 
-		is.Landed, is.Took, is.Root, is.Commits = j.Passed, j.Work, root, append(is.Commits, commits...)
+		is.recordLanding(v, j.Work)
 		*j = *is
 
 		return nil
@@ -610,6 +622,22 @@ func (r *Repo) settled(ctx context.Context, j *Job, from, work string) ([]string
 	return files, err
 }
 
+// settledBy is the job's Settled once main got its work up to a commit. It is "" where that work took no
+// [Job.Source] from main, or where main holds one now.
+func (r *Repo) settledBy(ctx context.Context, j *Job, work string) (string, error) {
+	if j.Source() == "" {
+		return "", nil
+	}
+
+	for commit, holds := range map[string]bool{j.Base: true, work: false, trunkRef: false} {
+		if version, err := r.version(ctx, commit, j.Source()); err != nil || (version != "") != holds {
+			return "", err
+		}
+	}
+
+	return r.removal(ctx, trunkRef, j.Source())
+}
+
 // since is what a session's work up to a commit started from, as a commit or a tree. All that changed from there is
 // what main, or a commit of it, has yet to get. For a job of which nothing landed, that is where its branch left main.
 //
@@ -669,16 +697,12 @@ func (r *Repo) tree(ctx context.Context, commit string) (string, error) {
 func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
 	work := j.Lands
 	if work == j.Work {
-		// A kiln that was killed right after it moved main could not say so. The developer may have merged it too.
-		if r.within(ctx, j.Passed, trunkRef) {
-			commits, err := r.between(ctx, j.Base, j.Passed)
-			return verdict{state: Landed, landed: j.Passed, commits: commits, root: r.root(ctx, j, work, j.Base)}, err
+		v, err := r.unrecorded(ctx, j)
+		if err == nil && j.Spec && v.landed != "" && v.landed != j.Passed {
+			return r.discardBuilt(ctx, j, v) // no kiln deleted the spec with that work
 		}
 
-		if r.within(ctx, work, trunkRef) {
-			v, err := r.merged(ctx, j)
-			v.root = r.root(ctx, j, work, j.Base)
-
+		if err != nil || v.landed != "" {
 			return v, err
 		}
 	} else if err := r.noteUnrecordedLanding(ctx, j); err != nil {
@@ -766,7 +790,6 @@ func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
 	}
 
 	j.carryAcceptTo(g)
-	root := r.root(ctx, j, work, base)
 
 	moved, refused, err := r.move(ctx, j.Passed)
 	if err != nil || refused != "" {
@@ -777,9 +800,7 @@ func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
 		return v, nil
 	}
 
-	commits, err := r.between(context.WithoutCancel(ctx), base, j.Passed)
-
-	return verdict{state: Landed, landed: j.Passed, commits: commits, root: root}, err
+	return r.landed(context.WithoutCancel(ctx), j)
 }
 
 // unread has the session read each of the files that main holds in another version than it read, or than its branch
@@ -814,6 +835,20 @@ func (r *Repo) unread(ctx context.Context, j *Job, tip string, files []string) (
 
 	return verdict{state: Stuck, note: "it has not read what main holds of " + strings.Join(names, ", "), read: now,
 		tell: reread(r.rebase(ctx, j, j.Lands), names...)}, nil
+}
+
+// unrecorded is the verdict on a job's work that passed, and that main holds though the book may not say so. A kiln may
+// have been killed right after it moved main, or the developer merged the work. It is the zero value where main lacks
+// that work.
+func (r *Repo) unrecorded(ctx context.Context, j *Job) (verdict, error) {
+	switch {
+	case r.within(ctx, j.Passed, trunkRef):
+		return r.landed(ctx, j)
+	case r.within(ctx, j.Work, trunkRef):
+		return r.merged(ctx, j)
+	}
+
+	return verdict{}, nil
 }
 
 // within is whether a commit is another, or one before it. It is not where git knows no such commit.

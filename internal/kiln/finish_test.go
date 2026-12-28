@@ -407,7 +407,7 @@ func TestFinishTogether(t *testing.T) {
 	run(t, r.Top, "worktree", "add", "--quiet", "-b", "kiln/"+other, r.Tree(other), trunk)
 
 	err := r.update(t.Context(), func(b *book) error {
-		b.Jobs[other] = &Job{ID: other, From: "bugs", Item: "bugs/other.md", State: Working}
+		b.Jobs[other] = &Job{ID: other, From: "bugs", Item: "other", State: Working}
 		return nil
 	})
 	if err != nil {

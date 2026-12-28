@@ -97,6 +97,9 @@ type Job struct {
 	// Read holds the version of each spec and report that the session last read, as [Repo.versions] gives them. It
 	// starts as what main holds then, and gets each that the session is told to read. No other version goes from main.
 	Read map[string]string `json:"read"`
+	// Settled marks the commit by which kiln or the job's own work took the job's [Job.Source] from main, as
+	// [Repo.removal] has it, or is "". Where another commit took the file, or none did, someone else withdrew it.
+	Settled string `json:"settled,omitempty"`
 	// Work is the session's last commit in the work that last passed the gate. Moved is that work on Base, which main
 	// held then. Passed is what passed, and only kiln's deletion of the spec sets it apart from Moved.
 	Work   string `json:"work,omitempty"`
