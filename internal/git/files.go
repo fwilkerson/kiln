@@ -12,12 +12,12 @@ import (
 // Changed names the files that differ between two commits, at or below some paths, or all. One that has another name by
 // now counts as two.
 func (r *Repo) Changed(ctx context.Context, from, to string, paths ...string) ([]string, error) {
-	return list(ctx, r.Top, changes(from, to, "--name-only", "--no-renames"), paths...)
+	return list(ctx, r.Top, diffArgs(from, to, "--name-only", "--no-renames"), paths...)
 }
 
 // Deleted names the files at or below some paths that one commit holds, and a later one does not.
 func (r *Repo) Deleted(ctx context.Context, from, to string, paths ...string) ([]string, error) {
-	return list(ctx, r.Top, changes(from, to, "--name-only", "--no-renames", "--diff-filter=D"), paths...)
+	return list(ctx, r.Top, diffArgs(from, to, "--name-only", "--no-renames", "--diff-filter=D"), paths...)
 }
 
 // Diff is what changed from one commit to another, for a person to read. Some files may come first.
@@ -27,7 +27,7 @@ func (r *Repo) Diff(ctx context.Context, from, to string, first ...string) (stri
 		these, rest = append(these, ":(top,literal)"+file), append(rest, ":(top,literal,exclude)"+file)
 	}
 
-	diff := append(changes(from, to, "-p", "-M"), "--")
+	diff := append(diffArgs(from, to, "-p", "-M"), "--")
 
 	text, err := git(ctx, r.Top, slices.Concat(diff, rest)...)
 	if err != nil {
@@ -43,13 +43,13 @@ func (r *Repo) Diff(ctx context.Context, from, to string, first ...string) (stri
 		text = strings.TrimSpace(head + "\n" + text)
 	}
 
-	return legible(text), nil
+	return withoutBinaries(text), nil
 }
 
 // Fingerprint stands for what changed from one commit to another in some files, or in all. Two changes with the same
 // fingerprint differ at most in where their lines stand.
 func (r *Repo) Fingerprint(ctx context.Context, from, to string, files ...string) (string, error) {
-	diff := append([]string{"--literal-pathspecs"}, changes(from, to, "-p", "-U3", "--no-renames")...)
+	diff := append([]string{"--literal-pathspecs"}, diffArgs(from, to, "-p", "-U3", "--no-renames")...)
 
 	text, err := git(ctx, r.Top, slices.Concat(diff, []string{"--"}, files)...)
 	if err != nil {
@@ -136,15 +136,15 @@ const wholeModules = "--ignore-submodules=none"
 // blob is the ID in a version, which is a mode, a kind and that. It is "" where the version is "".
 func blob(version string) string { return version[strings.LastIndex(version, " ")+1:] }
 
-// changes is the git command that tells what changed from one commit to another. The project's files and the
-// developer's settings can have others leave out lines or whole submodules.
-func changes(from, to string, how ...string) []string {
+// diffArgs are the arguments for git to tell what changed from one commit to another. It uses diff-tree, since the
+// project's files and the developer's settings can have other commands leave out lines or whole submodules.
+func diffArgs(from, to string, how ...string) []string {
 	return slices.Concat([]string{"diff-tree", "-r", "--text", wholeModules}, how, []string{from, to})
 }
 
-// legible leaves out of a diff what a binary file holds, since [changes] has git print that too. A zero byte alone
-// makes no file binary, or one in a comment would hide the rest of the file from the developer.
-func legible(diff string) string {
+// withoutBinaries leaves out of a diff what a binary file holds, since [diffArgs] has git print that too. A zero byte
+// alone makes no file binary, or one in a comment would hide the rest of the file from the developer.
+func withoutBinaries(diff string) string {
 	const start = "\ndiff --git " // each line that a file holds has a sign before it
 
 	files := strings.Split("\n"+diff, start)

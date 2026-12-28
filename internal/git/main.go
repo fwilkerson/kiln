@@ -32,11 +32,11 @@ type Refusal struct {
 // try: a hook could go on for ever.
 func (r *Repo) CommitFile(ctx context.Context, file, message string) error {
 	full := filepath.Join(r.Top, file)
-	left := func() (string, error) {
+	uncommitted := func() (string, error) {
 		return gitNow(ctx, r.Top, "status", "--porcelain", "--untracked-files=all", "--", file)
 	}
 
-	// commit is whether the file changed while the hook refused it.
+	// commit commits the file. fixed is whether a hook refused that, and changed the file.
 	commit := func() (fixed bool, err error) {
 		was, err := os.ReadFile(full)
 		if err != nil {
@@ -48,7 +48,7 @@ func (r *Repo) CommitFile(ctx context.Context, file, message string) error {
 		}
 
 		// The status also told of a file whose staged version alone differed, and a hook may undo the change.
-		if left, err := left(); err != nil || left == "" {
+		if change, err := uncommitted(); err != nil || change == "" {
 			return false, err
 		}
 
@@ -67,7 +67,7 @@ func (r *Repo) CommitFile(ctx context.Context, file, message string) error {
 
 	// Between two tries, the developer's own git may check out another branch.
 	return Patiently(ctx, func() error {
-		if left, err := left(); err != nil || left == "" {
+		if change, err := uncommitted(); err != nil || change == "" {
 			return err
 		}
 
@@ -131,14 +131,14 @@ func (r *Repo) MainLacks(ctx context.Context, counts func(file string) bool, pat
 	last.Lock()
 	defer last.Unlock()
 
-	at, err := r.stands(ctx, paths)
-	if err != nil || at == last.at {
+	state, err := r.checkoutState(ctx, paths)
+	if err != nil || state == last.state {
 		return last.files, err
 	}
 
-	files, err := r.compare(ctx, counts, paths)
+	files, err := r.findLacking(ctx, counts, paths)
 	if err == nil {
-		last.at, last.files = at, files
+		last.state, last.files = state, files
 	}
 
 	return files, err
@@ -156,7 +156,7 @@ func (r *Repo) MoveMain(ctx context.Context, head string) (moved bool, refused *
 	var dir string
 
 	failed := Patiently(ctx, func() (err error) {
-		dir, err = r.forward(ctx, head)
+		dir, err = r.fastForwardMain(ctx, head)
 		return err
 	})
 	if failed == nil {
@@ -170,16 +170,74 @@ func (r *Repo) MoveMain(ctx context.Context, head string) (moved bool, refused *
 	return false, &Refusal{Dir: dir, Why: failed}, nil
 }
 
-// lacks is what [Repo.MainLacks] found last, and what [Repo.stands] was then.
+// lacks holds the last answer of [Repo.MainLacks], and the state of the checkout that it was for.
 type lacks struct {
 	sync.Mutex
 
-	at    string
+	state string
 	files []string
 }
 
-// compare asks git for what [Repo.MainLacks] returns.
-func (r *Repo) compare(ctx context.Context, counts func(file string) bool, paths []string) ([]string, error) {
+// checkoutState returns a text that changes whenever the answer of [Repo.MainLacks] may change. It holds the commits of
+// main and of HEAD, and the size and time of git's index and of each file at or below the paths.
+func (r *Repo) checkoutState(ctx context.Context, paths []string) (string, error) {
+	var at strings.Builder
+
+	fmt.Fprintf(&at, "%q\n", paths)
+
+	for _, name := range []string{Main, "HEAD"} {
+		id, _, err := r.object(ctx, name)
+		if err != nil && !errors.Is(err, ErrMissing) { // a new branch has no commit yet
+			return "", err
+		}
+
+		fmt.Fprintln(&at, id)
+	}
+
+	add := func(file string, _ fs.DirEntry, _ error) error {
+		// A folder changes with what is in it. A file that is gone is no longer among those here.
+		if is, err := os.Stat(file); err == nil && !is.IsDir() {
+			fmt.Fprintln(&at, file, is.Mode(), is.Size(), is.ModTime().UnixNano())
+		}
+
+		return nil
+	}
+
+	for _, place := range append([]string{".git/index"}, paths...) {
+		_ = filepath.WalkDir(filepath.Join(r.Top, place), add) // which add never ends
+	}
+
+	return at.String(), nil
+}
+
+// fastForwardMain moves main to the commit head once, in the checkout dir that holds main, or else in none. git refuses
+// where main holds a commit that head lacks.
+func (r *Repo) fastForwardMain(ctx context.Context, head string) (dir string, err error) {
+	list, err := gitNow(ctx, r.Top, "worktree", "list", "--porcelain")
+	if err != nil {
+		return r.Top, err
+	}
+
+	args, dir := []string{"fetch", "--quiet", ".", head + ":" + Main}, r.Top
+	for tree := range strings.SplitSeq(list, "\n\n") {
+		if lines := strings.Split(tree, "\n"); slices.Contains(lines, "branch "+Main) {
+			dir = strings.TrimPrefix(lines[0], "worktree ")
+			// By default, git writes over a file that it ignores.
+			args = []string{"merge", "--quiet", "--ff-only", "--no-autostash", "--no-overwrite-ignore", head}
+		}
+	}
+
+	// A merge that is cut off leaves half of its files behind. In a group of its own, it outlives what ends kiln's.
+	cmd := command(context.WithoutCancel(ctx), dir, args...)
+	cmd.SysProcAttr = &unix.SysProcAttr{Setpgid: true}
+	_, err = run(cmd)
+
+	return dir, err
+}
+
+// findLacking names the files that the main checkout changed, committed or not, and whose change main does not have. It
+// looks at or below the paths, and only at files that count.
+func (r *Repo) findLacking(ctx context.Context, counts func(file string) bool, paths []string) ([]string, error) {
 	entries, err := list(ctx, r.Top, []string{"status", "--porcelain", "--no-renames", "--untracked-files=all",
 		"--ignored"}, paths...)
 	if err != nil {
@@ -230,61 +288,4 @@ func (r *Repo) compare(ctx context.Context, counts func(file string) bool, paths
 	return slices.DeleteFunc(slices.Concat(left, ahead), func(file string) bool {
 		return blob(here[file]) == blob(held[file]) // main has the change too
 	}), nil
-}
-
-// forward moves main to the commit head once, in the checkout dir that holds main, or else in none. git refuses where
-// main holds a commit that head lacks.
-func (r *Repo) forward(ctx context.Context, head string) (dir string, err error) {
-	list, err := gitNow(ctx, r.Top, "worktree", "list", "--porcelain")
-	if err != nil {
-		return r.Top, err
-	}
-
-	args, dir := []string{"fetch", "--quiet", ".", head + ":" + Main}, r.Top
-	for tree := range strings.SplitSeq(list, "\n\n") {
-		if lines := strings.Split(tree, "\n"); slices.Contains(lines, "branch "+Main) {
-			dir = strings.TrimPrefix(lines[0], "worktree ")
-			// By default, git writes over a file that it ignores.
-			args = []string{"merge", "--quiet", "--ff-only", "--no-autostash", "--no-overwrite-ignore", head}
-		}
-	}
-
-	// A merge that is cut off leaves half of its files behind. In a group of its own, it outlives what ends kiln's.
-	cmd := command(context.WithoutCancel(ctx), dir, args...)
-	cmd.SysProcAttr = &unix.SysProcAttr{Setpgid: true}
-	_, err = run(cmd)
-
-	return dir, err
-}
-
-// stands sums up all that [Repo.compare] goes by: what main and the checkout's branch hold, git's index, and each file
-// at or below the paths in the checkout. The size of a file and the time of its last change stand for what it holds.
-func (r *Repo) stands(ctx context.Context, paths []string) (string, error) {
-	var at strings.Builder
-
-	fmt.Fprintf(&at, "%q\n", paths)
-
-	for _, name := range []string{Main, "HEAD"} {
-		id, _, err := r.object(ctx, name)
-		if err != nil && !errors.Is(err, ErrMissing) { // a new branch has no commit yet
-			return "", err
-		}
-
-		fmt.Fprintln(&at, id)
-	}
-
-	add := func(file string, _ fs.DirEntry, _ error) error {
-		// A folder changes with what is in it. A file that is gone is no longer among those here.
-		if is, err := os.Stat(file); err == nil && !is.IsDir() {
-			fmt.Fprintln(&at, file, is.Mode(), is.Size(), is.ModTime().UnixNano())
-		}
-
-		return nil
-	}
-
-	for _, place := range append([]string{".git/index"}, paths...) {
-		_ = filepath.WalkDir(filepath.Join(r.Top, place), add) // which add never ends
-	}
-
-	return at.String(), nil
 }

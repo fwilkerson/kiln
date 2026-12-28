@@ -111,9 +111,9 @@ func (r *Repo) Keep(ctx context.Context, name, commit string) error {
 	return err
 }
 
-// Removal marks the commit that took a file from the history up to a commit that lacks it. It is "" where the history
-// there does not tell of the file. A merge counts for all that it brought. The mark stays the same where a rebase gives
-// the commit another ID.
+// Removal returns a text that identifies the commit which deleted a file, in the history up to a commit that lacks it:
+// its author's date and address, and its subject. It is "" where the history there does not tell of the file. A merge
+// counts for all that it brought. The text stays the same where a rebase gives the commit another ID.
 func (r *Repo) Removal(ctx context.Context, commit, file string) (string, error) {
 	return git(ctx, r.Top, "--literal-pathspecs", "rev-list", "-1", "--first-parent", "--no-commit-header",
 		"--format=%at %ae %s", commit, "--", file)

@@ -55,18 +55,30 @@ func (r *Repo) Rebase(ctx context.Context, base, from, to, without, why string) 
 		return "", conflicts, err
 	}
 
-	if there, err := r.straight(ctx, base, to); err != nil {
+	// Work that stands on base already, with no merge in it, can stay as it is.
+	merges, err := git(ctx, r.Top, "rev-list", "-1", "--merges", to, "^"+base)
+	if err != nil {
 		return "", nil, err
-	} else if there {
+	}
+
+	if merges == "" && r.Within(ctx, base, to) {
 		if same, err := r.SameFiles(ctx, to, want); err != nil || same {
 			return to, nil, err
 		}
 	}
 
-	commits, err := r.own(ctx, base, to, without)
+	// These are the commits to make anew, the oldest first: those that neither base nor without holds, and no merges.
+	args := []string{"rev-list", "--reverse", "--topo-order", "--no-merges", to, "^" + base}
+	if without != "" {
+		args = append(args, "^"+without)
+	}
+
+	list, err := git(ctx, r.Top, args...)
 	if err != nil {
 		return "", nil, err
 	}
+
+	commits := strings.Fields(list)
 
 	head, err = r.pick(ctx, base, commits)
 	if err != nil {
@@ -124,19 +136,6 @@ func (r *Repo) commit(ctx context.Context, tree, parent, why string, of ...strin
 	return run(cmd)
 }
 
-// own names the commits up to one that neither base nor without holds, the oldest first, and no merge. without may be
-// "".
-func (r *Repo) own(ctx context.Context, base, to, without string) ([]string, error) {
-	args := []string{"rev-list", "--reverse", "--topo-order", "--no-merges", to, "^" + base}
-	if without != "" {
-		args = append(args, "^"+without)
-	}
-
-	list, err := git(ctx, r.Top, args...)
-
-	return strings.Fields(list), err
-}
-
 // pick makes commits anew on base, one on the other, but for those that change nothing there. It returns the last one,
 // or "" where one of them conflicts.
 func (r *Repo) pick(ctx context.Context, base string, commits []string) (head string, err error) {
@@ -164,10 +163,4 @@ func (r *Repo) pick(ctx context.Context, base string, commits []string) (head st
 	}
 
 	return head, nil
-}
-
-// straight is whether the commits up to one stand on base, with no merge among them.
-func (r *Repo) straight(ctx context.Context, base, to string) (bool, error) {
-	merges, err := git(ctx, r.Top, "rev-list", "-1", "--merges", to, "^"+base)
-	return err == nil && merges == "" && r.Within(ctx, base, to), err
 }
