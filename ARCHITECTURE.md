@@ -12,7 +12,7 @@ A package has one subject, and earns its place in one of three ways:
 
 - **It guards rules.** Only its own code changes what they protect: `job`.
 - **It changes with someone else's releases**: `claude`, `rex`.
-- **A reader looks for it there**: `git`, `book`, `launchd`.
+- **A reader looks for it there**: `git`, `shell`, `settings`, `book`, `launchd`.
 
 Rules take facts and return decisions. They run nothing and read nothing. A package exports what callers need to report
 or ask, and no way to set what a rule protects. Someone new should guess from `ls internal` where a change goes. If they
@@ -29,14 +29,16 @@ The code is on its way there. Each move has a spec of its own, and may change wh
 new code in `internal/kiln` keeps to the same lines, so that it can move: a rule takes facts, and what runs git knows no
 job.
 
-| Package   | Its subject                                                | Where that is today                |
-|-----------|------------------------------------------------------------|------------------------------------|
-| `job`     | the rules: what a job is, whom it waits for, what may land | `rules.go`, and parts of others    |
-| `landing` | the way from the end of a turn to main                     | `finish.go`, `land.go`, `guard.go` |
-| `git`     | commits, merges and worktrees. It knows no job             | most files of `internal/kiln`      |
-| `book`    | what kiln keeps on disk, and its locks                     | `book.go`, `repo.go`               |
-| `launchd` | when macOS runs kiln                                       | `schedule.go`                      |
-| `kiln`    | what one can ask of kiln, with about a method per command  | there, beside all of the above     |
+| Package    | Its subject                                                      | Where that is today                |
+|------------|------------------------------------------------------------------|------------------------------------|
+| `job`      | the rules: what a job is, whom it waits for, what may land       | `rules.go`, and parts of others    |
+| `landing`  | the way from the end of a turn to main                           | `finish.go`, `land.go`, `guard.go` |
+| `git`      | commits, merges and worktrees. It knows no job                   | most files of `internal/kiln`      |
+| `book`     | what kiln keeps on disk, and its locks                           | `book.go`, `repo.go`               |
+| `settings` | what the project tells kiln: `kiln.json` and its monitors        | `repo.go`, `monitor.go`            |
+| `shell`    | running the project's commands, and ending all that they started | `repo.go`, `over.go`               |
+| `launchd`  | when macOS runs kiln                                             | `schedule.go`                      |
+| `kiln`     | what one can ask of kiln, with about a method per command        | there, beside all of the above     |
 
 ## What lasts
 
