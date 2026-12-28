@@ -41,8 +41,11 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
 
 ## Open
 
-- jig tries out a second review, for code that is hard to read. If that earns its place, kiln is to take a list of
-  reviews in `kiln.json`. (2026-12-27)
+- jig tries out a second review, `/legible`, for code that is hard to read. Its spec waits for the developer. If they
+  approve it, jig's `CLAUDE.md` asks for the look in a few jobs first. If it earns its place there, kiln takes a list of
+  reviews in `kiln.json`: each gets the range as the first word of its args, and work waits until each has run. The same
+  text as a `REVIEW.md` for `/code-review` found too little. (2026-12-28)
+- Names in kiln have two to four words, which is the coordinator's guess. The developer is asked. (2026-12-28)
 - The architect now asks before it files bugs. See whether its next run does, around 2027-01-02. (2026-12-27)
 - An early hunt found bugs that nobody filed. `severe.md` with the trial notes names those that still hold and are rare.
   Of the others in `reports59.md`, many are fixed. (2026-12-27)
