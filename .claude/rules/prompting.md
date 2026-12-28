@@ -34,9 +34,9 @@ good a build without its Constraints, but for part of one decision.
 *Tried:* our hunter filed 59 reports, and 16 for the same finds once its text said what earns one.
 
 **Have a reviewer try each proposal before it gives it.** *Tried:* told so, `/legible` went from 18 wrong proposals of
-282 to none of 253.
+285 to 3 of 256.
 
-**Run a review of code at effort xhigh.** *Tried:* at medium, the same `/legible` got 8 of 195 wrong, and found a
+**Run a review of code at effort xhigh.** *Tried:* at medium, the same `/legible` got 9 of 200 wrong, and found a
 quarter less.
 
 **Cut what the agent does or knows unasked.** Length is not the measure: we have not shown that shorter is better.
