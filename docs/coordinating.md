@@ -56,12 +56,13 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
   first, and jig's coordinator tells what these raised, refused and cost. If it earns its place there, ask the developer
   whether kiln takes a list of reviews in `kiln.json`: each gets the range as the first word of its args, and work waits
   until each has run. The same text as a `REVIEW.md` for `/code-review` found too little. (2026-12-28)
-- `internal/kiln` is taken apart into the packages that `ARCHITECTURE.md` names. All have moved but `book`, which is at
-  work, and `landing`. A fresh agent vets the draft of `landing` before it is built, as one did for `job`. Start nothing
-  else in `internal/kiln` meanwhile. Before each move, look for calls that would go the wrong way. (2026-12-28)
-- The developer suspects that kiln's locks hide states of a job, and wants to see what `book` finds on their order. They
-  leave it to the builder: watch how it does, and send it nothing more on this. Where it falls short, the final review
-  takes it up. (2026-12-28)
+- `internal/kiln` is taken apart into the packages that `ARCHITECTURE.md` names. All have moved but `landing`. A fresh
+  agent drafts its interface and tries it on the code, I check the draft, and the developer sees it before the build.
+  Start nothing else in `internal/kiln` meanwhile. (2026-12-28)
+- What `book` found on the locks: their order stands in `go doc ./internal/book`, and no two places take the same locks
+  in different orders. One lock of a job hides a state: "sent back, and its session not told yet". A kiln that is killed
+  there leaves a job at work whose session has heard nothing. The book should hold what is still to be told, so that the
+  next kiln tells it, as with a landing. Settle that in the draft of `landing`, as a commit of its own. (2026-12-28)
 - The code of `launchd` ran only against a stand-in so far. After the next install, see `kiln off` and `kiln on` work
   with the real one. (2026-12-28)
 - Once all have moved, one job reviews the architecture as a whole, and may refactor as needed. The developer asked for
@@ -92,8 +93,6 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
 - Most of the time of `jig check` with nothing changed is `go test` looking whether its results still hold. jig-c puts
   it at 2.4 of 3.1 seconds, and blames the many files that the tests of `internal/kiln` and `internal/board` touch.
   Measure that once the packages have moved. (2026-12-28)
-- Once `book` has landed: `TestLandingGoesOnAfterAKill` starts a loop with no end, and leaves it running where the test
-  stops before the second gate. One ran for over an hour. The loop needs an end of its own. (2026-12-28)
 - The architect now asks before it files bugs. See whether its next run does, around 2027-01-02. (2026-12-27)
 - An early hunt found bugs that nobody filed. `severe.md` with the trial notes names those that still hold and are rare.
   Of the others in `reports59.md`, many are fixed. (2026-12-27)
