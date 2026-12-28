@@ -569,11 +569,6 @@ func TestHookWaitsUntilTheSessionHears(t *testing.T) {
 // TestMain is kiln where kiln has itself started, since here that is this test. It ticks as launchd has it do, lands
 // what the developer accepted, and ends at once where it would close a tab later.
 func TestMain(m *testing.M) {
-	// The tests may run in the tab of a job, and a kiln closes the tab that it takes for its job's.
-	if err := os.Unsetenv("KILN_BLOCK"); err != nil {
-		panic(err)
-	}
-
 	switch {
 	case len(os.Args) == 2 && os.Args[1] == "tick":
 		r, err := Open(context.Background(), ".")
@@ -625,6 +620,11 @@ func TestMain(m *testing.M) {
 		}
 
 		return
+	}
+
+	// The tests may run in the tab of a job, and a kiln closes the tab that it takes for its job's.
+	if err := os.Unsetenv("KILN_BLOCK"); err != nil {
+		panic(err)
 	}
 
 	os.Exit(m.Run())

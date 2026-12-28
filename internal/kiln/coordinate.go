@@ -170,6 +170,7 @@ func (r *Repo) coordinateHere(ctx context.Context, block string, session *exec.C
 		}
 
 		c.GivesBack(block)
+		b.CoordinatorCost.ClosePart() // also where it was cut off, since no other may follow for long
 
 		if _, failed := c.Starting(); failed != "" {
 			why = didNotStart(c)
