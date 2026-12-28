@@ -26,6 +26,8 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
 - **A long function is fine if one can read it once and understand it.** Many small ones break the flow. (2026-12-27)
 - **Two to four words are a decent start for the name of a function.** That of a test typically has more, and that of
   code that runs fewer. (2026-12-28)
+- **Stay silent where nothing changed.** A watch that ran out, a job that goes on or that nobody is needed is no news.
+  (2026-12-28)
 - **The developer leaves notes in `NOTES.md`**, which git ignores, when they think of something while you are away. Look
   there as you begin. (2026-12-28)
 - **Refused:** a command that starts a private Rex server with `HOME` set to a scratch folder. The journeys start
