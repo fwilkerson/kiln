@@ -320,6 +320,11 @@ func TestRules(t *testing.T) {
 			func(_ *testing.T, j *Job) { j.Died("no trust", "broke off") },
 			func(j *Facts) { moved(j, Stuck, "no trust", "") }, "stuck",
 		},
+		"a job whose tab breaks off as its session is cleared stays at work": {
+			func(j *Facts) { j.Session = "s1" },
+			func(_ *testing.T, j *Job) { j.Left(); j.Died("no trust", "broke off") },
+			func(j *Facts) { j.Session, j.Note = "", "broke off" }, "",
+		},
 		"a landing goes on though no session starts": {
 			func(j *Facts) { landing(j); j.Starts = true },
 			func(_ *testing.T, j *Job) { j.Died("no trust", "broke off") },

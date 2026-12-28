@@ -237,7 +237,7 @@ func (j *Job) HeardBack(task string, completed bool) {
 }
 
 // Left notes that the job's session gives its place to another in the same process. That one starts next.
-func (j *Job) Left() { j.is.Starts = true }
+func (j *Job) Left() { j.is.Session = "" }
 
 // LeftWork has a job that is over wait for the developer after all, since it left work behind that main lacks. note
 // says so.

@@ -113,8 +113,13 @@ func ExportTab(env, block string) error {
 // Hardly anyone types in the tab of a job. So Claude Code suggests no prompt there, which would cost a request over the
 // whole conversation after each turn: https://code.claude.com/docs/en/env-vars. In that of a coordinator, the
 // developer's own settings count.
+//
+// By what a session tells as it gives its place to another, kiln knows the next one for its own. Claude Code ends
+// such a hook after 1.5 seconds, whatever timeout a plugin sets, and kiln may wait longer for its book. So the tab
+// gives it 10: https://code.claude.com/docs/en/hooks#sessionend-input
 func InTab(session string) string {
-	return `PATH="${KILN%/*}:$PATH"; KILN_BLOCK="$REX_BLOCK"; export PATH KILN_BLOCK; ` +
+	return `PATH="${KILN%/*}:$PATH"; KILN_BLOCK="$REX_BLOCK"; CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS=10000; ` +
+		`export PATH KILN_BLOCK CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS; ` +
 		`[ -z "$KILN_JOB" ] || export CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false; unset REX_BLOCK OSC7577_TOKEN; (` +
 		session + "\n) || echo '" + died + `' | "$KILN" hook`
 }

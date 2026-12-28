@@ -41,11 +41,12 @@ type Facts struct {
 	// Prompts counts what the session was told, so that kiln can tell that it was told more while its work was judged.
 	Prompts int `json:"prompts,omitempty"`
 
-	// Block is the job's tab, and Session the session in it.
+	// Block is the job's tab, and Session the session in it. Session is "" until the first one starts, and from when
+	// one gives its place to another until that starts.
 	Block   string `json:"block,omitempty"`
 	Session string `json:"session,omitempty"`
-	// Starts is true while the job waits for its session to start: from when its tab opens, or its session gives its
-	// place to another, until the next one starts. That one is then the job's, whatever its ID.
+	// Starts is true from when the job's tab opens until a session starts there. That one is the job's, whatever its
+	// ID.
 	Starts bool `json:"starts,omitempty"`
 
 	// Reviewed is the last review whose findings the session has, or nil. Rounds counts how often the session heard why
@@ -171,8 +172,9 @@ func (f Facts) AcceptCovers(c Change) *Change {
 // Accepts is whether the developer accepted the job's work, and with just c in it. c may be nothing.
 func (f Facts) Accepts(c Change) bool { return f.Accepted != nil && c.same(*f.Accepted) }
 
-// IsOwn is whether a session is the job's own. One that this runs, such as to try its work, tells kiln of itself too.
-func (f Facts) IsOwn(session string) bool { return session == f.Session }
+// IsOwn is whether a session is the job's own, as any is while the job knows none. One that the job's session runs,
+// such as to try its work, tells kiln of itself too.
+func (f Facts) IsOwn(session string) bool { return f.Session == "" || f.Session == session }
 
 // Kind is "spec" for the build of a spec, "bug" for the fix of a reported bug, and "" for other work of a monitor.
 func (f Facts) Kind() string {

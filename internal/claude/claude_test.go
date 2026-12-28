@@ -22,7 +22,7 @@ func TestInTab(t *testing.T) {
 
 	got := strings.Split(string(out), "\n")
 	for _, want := range []string{"KILN_BLOCK=block:7", "PATH=/opt:/usr/bin:/bin",
-		"CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false"} {
+		"CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false", "CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS=10000"} {
 		if !slices.Contains(got, want) {
 			t.Errorf("the session gets %q, want %s among it", got, want)
 		}
