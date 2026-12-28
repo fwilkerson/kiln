@@ -56,20 +56,16 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
   first, and jig's coordinator tells what these raised, refused and cost. If it earns its place there, ask the developer
   whether kiln takes a list of reviews in `kiln.json`: each gets the range as the first word of its args, and work waits
   until each has run. The same text as a `REVIEW.md` for `/code-review` found too little. (2026-12-28)
-- `internal/kiln` is taken apart into the packages that `ARCHITECTURE.md` names. The last one, `landing`, is at work,
-  with `monitor` beside it. The developer approved both, and looks over the code themselves once it is in: tell them.
-  Start nothing else in `internal/kiln` meanwhile. The fix of a bug that the monitor `bugs` starts is fine. (2026-12-28)
+- All packages that `ARCHITECTURE.md` names have moved out of `internal/kiln`. The developer looks over the code of
+  `landing` themselves, and was told that it is in. What they say goes into the review below. (2026-12-28)
 - The code of `launchd` ran only against a stand-in so far. After the next install, see `kiln off` and `kiln on` work
   with the real one. (2026-12-28)
-- Once all have moved, one job reviews the architecture as a whole, and may refactor as needed. The developer asked for
-  that, since a fresh look at the draft of `job` found what its author had missed. What made it work: it began with
-  `ARCHITECTURE.md` and the code, wrote down its own design before it saw ours, and tried ours on the real code. So the
-  spec asks for the same. It looks at who calls each exported name, whether that is in the right place, and at
-  `internal/launchd/internal/limit`, a package only for a test's sake, though we wanted no folder `internal` within
-  another. Nothing changes for a user, and each change is a commit of its own. It asks the developer before it undoes
-  something they decided, or adds or drops a package of the table. It comes before the new jig and `/legible`, since
-  those are about how code reads where it stands. (2026-12-28)
-- Ask the developer, once all have moved: a server that a gate leaves behind as it ends by itself runs on, and may hold
+- Next, one job reviews the architecture as a whole, and may refactor as needed, as the developer asked. The spec is
+  ready in `/private/tmp/claude-501/s/770079500511/scratchpad/landing-design/architecture-review.md`, with what we
+  noted beside it. Copy it to `.kiln/specs/`, and build it once the developer has looked at `landing` or says to go on,
+  and no other job is at work in `internal/`. It comes before the new jig and `/legible`, since those are about how code
+  reads where it stands. (2026-12-28)
+- Ask the developer: a server that a gate leaves behind as it ends by itself runs on, and may hold
   a port that the next gate needs. I would have kiln end it. (2026-12-28)
 - After that, try `/legible` on kiln's old code, with jig v0.4.0, which is out. The developer asked for it. (2026-12-28)
   1. Take the setting of the output out of `lefthook.yml`, run `go run github.com/fwilkerson/jig@v0.4.0 init`, and
@@ -89,12 +85,12 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
   `AI_AGENT` itself for what it starts. (2026-12-28)
 
   In kiln this is for `kiln status`, and for what `kiln build <spec>` and `kiln run <monitor>` say, which tell a person
-  how an agent should wait. Write a spec once `landing` has moved, and show the developer the look before the build.
+  how an agent should wait. Write a spec, and show the developer the look before the build.
   With the new jig, have the tasks of `mise.toml` print nothing to agents on a pass. A gate that passed printed 37
   lines.
 - Most of the time of `jig check` with nothing changed is `go test` looking whether its results still hold. jig-c puts
   it at 2.4 of 3.1 seconds, and blames the many files that the tests of `internal/kiln` and `internal/board` touch.
-  Measure that once the packages have moved. (2026-12-28)
+  Measure that. (2026-12-28)
 - The architect now asks before it files bugs. See whether its next run does, around 2027-01-02. (2026-12-27)
 - An early hunt found bugs that nobody filed. `severe.md` with the trial notes names those that still hold and are rare.
   Of the others in `reports59.md`, many are fixed. (2026-12-27)
