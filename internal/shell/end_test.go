@@ -50,11 +50,40 @@ func TestEndLeftoversSparesAnother(t *testing.T) {
 	}
 }
 
+// TestEndLeftoversSparesItself checks that a kiln goes on which cleans up after a command that had started it.
+func TestEndLeftoversSparesItself(t *testing.T) {
+	t.Parallel()
+
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(dir+".runs", []byte("99999999 Mon Jan  2 15:04:05 2006 STARTED_BY_KILN_IT\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	kiln := exec.CommandContext(ctx, self, "clean", dir)
+
+	kiln.Env = append(os.Environ(), "STARTED_BY_KILN_IT=1")
+	if err := kiln.Run(); err != nil {
+		t.Errorf("the kiln ends with %v", err)
+	}
+}
+
 // TestMain lets the test's own program be a kiln that runs a command, and what that command starts.
 func TestMain(m *testing.M) {
 	switch args := os.Args[1:]; args[0] {
 	case "run":
 		_ = Run(context.Background(), args[1], args[2], io.Discard, io.Discard)
+	case "clean":
+		if err := EndLeftovers(args[1]); err != nil {
+			panic(err)
+		}
 	case "detach": // as node does with a child that is to outlive it
 		server := exec.Command(os.Args[0], "serve")
 		server.SysProcAttr = &unix.SysProcAttr{Setsid: true}
@@ -83,7 +112,10 @@ func TestNothingOutlivesACommand(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	command := "bash -c 'set -m; sleep 60 & echo $! >group.new; mv group.new group'; '" + self + "' detach; sleep 60"
+	// The server in the group does not end when asked.
+	command := "trap 'echo >asked; exit' TERM; " +
+		"bash -c 'trap \"\" TERM; set -m; sleep 60 & echo $! >group.new; mv group.new group'; " +
+		"'" + self + "' detach; sleep 60 & wait"
 
 	for name, cutOff := range map[string]func(t *testing.T, dir string, started func()){
 		"at a time limit": func(t *testing.T, dir string, started func()) {
@@ -135,6 +167,10 @@ func TestNothingOutlivesACommand(t *testing.T) {
 					}
 				}
 			})
+
+			if _, err := os.Stat(filepath.Join(dir, "asked")); err != nil {
+				t.Error("the command was not asked to end, so it could not clean up")
+			}
 
 			for in, server := range servers {
 				if server == 0 {

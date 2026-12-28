@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -66,85 +67,62 @@ func EndLeftovers(dir string) error {
 	return os.Remove(dir + runs)
 }
 
-// endAll kills all that a command started, and returns once nothing of it runs. That is each program in the session
-// that root leads, unless root is 0, each that has the mark, and each that one of these started. It stops them first,
-// so that none starts another meanwhile.
+// endAll ends all that a command started, and returns once nothing of it runs. That is each program in the session that
+// root leads, unless root is 0, each that has the mark, and each that one of these started. It asks them first, since a
+// git that is killed leaves its locks behind, in the developer's repository too, and kills what is left after a second.
 func endAll(root int, mark string) error {
-	var failed error
+	found := map[int]process{}
 
-	// others lack the mark. That stays so, and to read all environments again would take long.
-	ended, others := map[int]process{}, map[int]process{}
-
-	for more := true; more; {
-		more = false
-
-		all, err := processes()
+	for _, by := range []struct {
+		signal unix.Signal
+		wait   time.Duration
+	}{{unix.SIGTERM, time.Second}, {unix.SIGKILL, 10 * time.Second}} {
+		stopped, err := stopAll(root, mark, found)
 		if err != nil {
-			failed = err
+			by.signal = unix.SIGKILL // there may be no second look
 
 			if root != 0 {
-				_ = unix.Kill(-root, unix.SIGKILL) // its group is what can be found without ps
-			}
-
-			break
-		}
-
-		for id, p := range all {
-			if _, known := ended[id]; known || others[id].is(p) {
-				continue
-			}
-
-			if bytes.Contains(environment(id), []byte(mark)) {
-				ended[id] = p
-				_ = unix.Kill(id, unix.SIGSTOP) // it may have ended by itself
-				more = true
-			} else {
-				others[id] = p
+				_ = unix.Kill(-root, by.signal) // its group is what can be found without ps
 			}
 		}
 
-		for again := true; again; { // since a child may stand before its parent
-			again = false
-
-			for id, p := range all {
-				_, known := ended[id]
-				_, child := ended[p.parent]
-				if known || !child && (root == 0 || p.session != root) {
-					continue
-				}
-
-				ended[id] = p
-				_ = unix.Kill(id, unix.SIGSTOP)
-				more, again = true, true
-			}
+		for id := range stopped {
+			_ = unix.Kill(id, by.signal)
 		}
-	}
 
-	for id := range ended {
-		_ = unix.Kill(id, unix.SIGKILL)
-	}
+		for id := range stopped {
+			_ = unix.Kill(id, unix.SIGCONT)
+		}
 
-	for start := time.Now(); failed == nil; time.Sleep(20 * time.Millisecond) {
-		all, err := processes()
 		if err != nil {
 			return err
 		}
 
-		maps.DeleteFunc(ended, func(id int, was process) bool { return !all[id].is(was) })
+		for start := time.Now(); len(stopped) > 0; time.Sleep(20 * time.Millisecond) {
+			all, err := processes()
+			if err != nil {
+				return err
+			}
 
-		if len(ended) == 0 {
-			return nil
-		}
+			maps.DeleteFunc(stopped, func(id int, was process) bool { return !all[id].is(was) })
 
-		if time.Since(start) > 10*time.Second {
-			return fmt.Errorf("%d programs that the command started do not end", len(ended))
+			if time.Since(start) < by.wait {
+				continue
+			}
+
+			if by.signal == unix.SIGKILL && len(stopped) > 0 {
+				return fmt.Errorf("programs that it started do not end: %v", slices.Sorted(maps.Keys(stopped)))
+			}
+
+			break
 		}
 	}
 
-	return failed
+	return nil
 }
 
-// processes lists what runs, by number. It leaves out what ended and only waits for its parent to hear so.
+// processes lists what runs, by number. It leaves out what ended and only waits for its parent to hear so, and this
+// kiln, which may itself be what a command started.
 func processes() (map[int]process, error) {
 	cmd := exec.Command("/bin/ps", "-A", "-o", "pid=,ppid=,stat=,lstart=")
 	cmd.Env = append(os.Environ(), "LC_ALL=C", "TZ=UTC")
@@ -171,11 +149,53 @@ func processes() (map[int]process, error) {
 		p.parent, bad[1] = strconv.Atoi(words[1])
 
 		p.began, bad[2] = time.Parse(time.ANSIC, strings.Join(words[3:8], " "))
-		if errors.Join(bad[:]...) == nil && p.id > 1 {
+		if errors.Join(bad[:]...) == nil && p.id > 1 && p.id != os.Getpid() {
 			p.session, _ = unix.Getsid(p.id) // ps does not tell it on macOS. The program may be gone by now
 			all[p.id] = p
 		}
 	}
 
 	return all, nil
+}
+
+// stopAll stops all that [endAll] is to end, so that none starts another meanwhile, and adds it to found. What found
+// holds already counts too, also as the parent of another.
+func stopAll(root int, mark string, found map[int]process) (stopped map[int]process, err error) {
+	stopped = map[int]process{}
+
+	for more := true; more; {
+		more = false
+
+		all, err := processes()
+		if err != nil {
+			return stopped, err
+		}
+
+		stop := func(p process) {
+			found[p.id], stopped[p.id], more = p, p, true
+			_ = unix.Kill(p.id, unix.SIGSTOP) // it may have ended by itself
+		}
+
+		for id, p := range all {
+			if _, is := stopped[id]; !is && (found[id].is(p) || root != 0 && p.session == root ||
+				bytes.Contains(environment(id), []byte(mark))) {
+				stop(p)
+			}
+		}
+
+		for again := true; again; { // since a child may stand before its parent
+			again = false
+
+			for id, p := range all {
+				_, is := stopped[id]
+				if _, child := found[p.parent]; child && !is {
+					stop(p)
+
+					again = true
+				}
+			}
+		}
+	}
+
+	return stopped, nil
 }

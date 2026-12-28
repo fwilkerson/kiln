@@ -3,7 +3,8 @@
 //
 // All that a command started ends with it, also where the program that started it is gone, in two cases:
 //
-//   - The context of [Run] ends, as at a time limit. Run then ends all of it before it returns.
+//   - The context of [Run] ends, as at a time limit. Run then ends all of it before it returns, or says what is
+//     left.
 //   - kiln itself is killed. The command runs on until the next kiln calls [EndLeftovers] for the same folder, which it
 //     does before it works there again.
 //
@@ -47,7 +48,14 @@ func Run(ctx context.Context, dir, command string, out, failed io.Writer, env ..
 	mark := "STARTED_BY_KILN_" + rand.Text()
 
 	cmd := exec.CommandContext(ctx, "/bin/bash", "-c", noted, "bash", dir+runs, mark, command)
-	defer os.Remove(dir + runs)
+
+	var left error // why something of it may still run after a cut-off. The next EndLeftovers then tries again
+
+	defer func() {
+		if left == nil {
+			_ = os.Remove(dir + runs)
+		}
+	}()
 
 	cmd.Dir = dir
 	cmd.Env = slices.DeleteFunc(git.OutsideHook(os.Environ()), func(v string) bool {
@@ -57,7 +65,7 @@ func Run(ctx context.Context, dir, command string, out, failed io.Writer, env ..
 
 	cmd.Env = append(append(cmd.Env, env...), mark+"=1")
 	cmd.SysProcAttr = &unix.SysProcAttr{Setsid: true}
-	cmd.Cancel = func() error { return endAll(cmd.Process.Pid, mark) }
+	cmd.Cancel = func() error { left = endAll(cmd.Process.Pid, mark); return left }
 	// It prints into files. A pipe would break once kiln is killed, and could end the command, but not all it started.
 	printed := func(to io.Writer) (f *os.File, done func() error, err error) {
 		if f, err = os.CreateTemp("", "kiln-"); err != nil {
@@ -95,6 +103,8 @@ func Run(ctx context.Context, dir, command string, out, failed io.Writer, env ..
 
 	exit := new(exec.ExitError)
 	switch {
+	case left != nil:
+		return fmt.Errorf("%w, and %w", ctx.Err(), left)
 	case ctx.Err() != nil:
 		return ctx.Err()
 	case errors.As(err, &exit) && exit.ExitCode() == 128+int(unix.SIGPIPE):
