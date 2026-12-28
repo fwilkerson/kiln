@@ -67,12 +67,14 @@ func (r *Repo) noteReview(ctx context.Context, id string, e claude.Event) {
 			return errors.New("the job is gone")
 		case begins:
 			account.ReviewBegan(e.Skill)
-		case e.Kind == claude.Used && c.IsReview(e.Skill) && e.Task != "":
+		case e.Kind == claude.Used && (!e.Forked || !c.IsReview(e.Skill)):
+			// The session itself is at the review, until its next one or the end of its turn.
+		case e.Kind == claude.Used && e.Task != "":
 			account.ReviewWentOn(e.Task)
 		case e.Kind == claude.Heard:
 			account.ReviewEnded(e.Task)
 		default:
-			account.ReviewEnded("") // the session goes on, so it waits for none
+			account.ReviewEnded("")
 		}
 
 		return nil

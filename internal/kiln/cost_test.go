@@ -44,7 +44,7 @@ func TestTheLogTellsWhatWorkCost(t *testing.T) {
 	commit(t, r.Tree(id), fixed)
 	hears(claudetest.Tries("look"))
 	costs(id, "s1", 2, 4)
-	hears(claudetest.Uses("look"))
+	hears(claudetest.RunsSkill("look"))
 	costs(id, "s1", 5)
 	hears(claudetest.Tries("check"), claudetest.LaunchesSkill("check", "a1"))
 	costs(id, "s1", 6)
@@ -67,7 +67,12 @@ func TestTheLogTellsWhatWorkCost(t *testing.T) {
 	costs("", "c1", 7)
 	coordinatorHears(t, r, claudetest.Closes().In("c1"))
 
+	// This time the session looks itself, as it does with a skill that does not ask for an agent.
 	hears(claudetest.Prompted("Sort them too."))
+	costs(id, "s1", 11)
+	hears(claudetest.Tries("look"), claudetest.Uses("look"))
+	costs(id, "s1", 11.5)
+	hears(claudetest.Launches("a3"))
 	costs(id, "s1", 12)
 
 	// Its tab closes in the middle of a review, and the session goes on in another.
@@ -106,7 +111,8 @@ func TestTheLogTellsWhatWorkCost(t *testing.T) {
 	want := []string{"spent " + of + "2/0", "spent " + of + "3/0 look #1", "spent " + of + "1/0",
 		"spent " + of + "3/0 check #1", "spent " + of + "1/0", "landed " + of + "0/10",
 		"spent coordinator c1 high 7/0", "spent " + of + "0.5/0", "working " + of + "0/10.5",
-		"spent " + of + "3.5/0"}
+		"spent " + of + "1/0", "spent " + of + "0.5/0 look #2",
+		"spent " + of + "2/0"}
 	if !slices.Equal(got, want) {
 		t.Errorf("the log tells\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}

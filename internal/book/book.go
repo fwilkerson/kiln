@@ -276,7 +276,8 @@ func (s *Store) Update(ctx context.Context, change func(*Book) error) error {
 		return err
 	}
 
-	// The log comes first. A kiln that is killed in between logs the same again, and the board lists a job only once.
+	// The log comes first. A kiln that is killed in between logs the same again, which is better than never. The board
+	// lists a job only once, but what a session spent then counts twice.
 	if err := s.appendToLog(b.events); err != nil {
 		return err
 	}

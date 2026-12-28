@@ -64,6 +64,8 @@ type Event struct {
 	Skill string
 	// Task is the work in the background that a session Heard of, or began with the tool it Used. It is "" for none.
 	Task string
+	// Forked is whether an agent runs the Skill that the session Used. Otherwise the session has only read it by then.
+	Forked bool
 	// Completed is whether the Task that it Heard of did all it had to.
 	Completed bool
 	// Said is the last that a session said before it Stopped, and Running what goes on in the background.
@@ -136,7 +138,7 @@ func Hear(in io.Reader) (Event, error) {
 			break
 		}
 
-		e.Kind, e.Skill, e.Task = Used, h.skill(), h.Result.Resumed
+		e.Kind, e.Skill, e.Task, e.Forked = Used, h.skill(), h.Result.Resumed, h.Result.Status == "forked"
 		if h.Result.Background || h.Result.Status == "async_launched" {
 			e.Task = cmp.Or(h.Result.Workflow, h.Result.Agent)
 		}

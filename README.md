@@ -219,7 +219,8 @@ agent, what the past week cost, and it finds the answer there:
 
 - A line whose `what` is `spent` has in `spentUSD` what a session spent since the line before. So the sum of these is
   the cost of any time. The log gets one at least every ten minutes while a session spends. Each names the `session`,
-  its `model` and `effort`, and the `review` that it went to, such as `code-review #2`. A coordinator's has the `kind`
+  its `model` and `effort`, and the `review` that it went to, such as `code-review #2`. Where your session runs a review
+  itself, and no agent does, all goes to it until the end of the turn or the next review. A coordinator's has the `kind`
   `coordinator`, and any other names its `job`, and in `from` its monitor or spec.
 - A line on how a job stands, such as `landed`, has in `jobTotalUSD` what the job cost up to there.
 

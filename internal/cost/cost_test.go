@@ -30,6 +30,8 @@ func TestEachDollarCountsOnce(t *testing.T) {
 		{"it goes on in a new tab, after its exit cost some", func() { a.Began("s1", false) }, "s1", 2.5, 2.5},
 		{"it lost count, since it was killed", func() { a.Began("s1", false) }, "s1", 1, 2.5},
 		{"it goes on from there", nil, "s1", 1.5, 3},
+		{"what it told before comes late", nil, "s1", 1.2, 3},
+		{"and it says again where it stands", nil, "s1", 1.5, 3},
 		{"/clear begins another", func() { a.Began("s2", true) }, "s2", 1, 4},
 		{"/resume goes back to the first", func() { a.Began("s1", false) }, "s1", 1.5, 4},
 		{"/resume goes to one of the developer's own", func() { a.Began("s3", false) }, "s3", 50, 4},

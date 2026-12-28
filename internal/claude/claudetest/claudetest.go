@@ -154,6 +154,11 @@ func Resumes(agent string) Event {
 // Rule draws a horizontal line that is width columns long.
 func Rule(width int) string { return strings.Repeat("─", width) }
 
+// RunsSkill is the event of a session that had an agent run a skill, and waited for it.
+func RunsSkill(skill string) Event {
+	return Uses(skill).with("tool_response", map[string]any{"status": "forked", "agentId": "a0"})
+}
+
 // Starts is the event of a session that starts.
 func Starts(from string) Event { return Event{"hook_event_name": "SessionStart", "source": from} }
 
@@ -173,7 +178,7 @@ func Tries(skill string) Event {
 	return Uses(skill).with("hook_event_name", "PreToolUse")
 }
 
-// Uses is the event of a session that used a skill.
+// Uses is the event of a session that has read a skill, and does itself what that says.
 func Uses(skill string) Event {
 	return used("Skill", nil).with("tool_input", map[string]string{"skill": skill})
 }

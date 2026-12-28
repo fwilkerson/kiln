@@ -46,18 +46,21 @@ type Run struct {
 // the account does not know yet, anew is whether it has spent nothing so far. If it has spent, that was on something
 // else, and the first total that it tells does not count.
 func (a *Account) Began(session string, anew bool) {
-	if _, known := a.kept.Totals[session]; known || session == "" {
+	if session == "" {
 		return
 	}
 
 	if a.kept.Totals == nil {
-		a.kept.Totals = map[string]*float64{}
+		a.kept.Totals = map[string]total{}
 	}
 
-	a.kept.Totals[session] = nil
-	if anew {
-		a.kept.Totals[session] = new(float64)
+	last, known := a.kept.Totals[session]
+	if !known && anew {
+		last.USD = new(float64)
 	}
+
+	last.MayFall = true
+	a.kept.Totals[session] = last
 }
 
 // ClosePart ends the part that gathers what is spent, so that [Account.TakeClosed] returns it too. What is spent later
@@ -75,7 +78,8 @@ func (a *Account) LastRun() Run { return a.kept.Run }
 // MarshalJSON implements [json.Marshaler].
 func (a *Account) MarshalJSON() ([]byte, error) { return json.Marshal(a.kept) }
 
-// ReviewBegan notes that a session is about to run a review. It waits for that, unless [Account.ReviewWentOn] follows.
+// ReviewBegan notes that a session is about to run a review. That is under way until [Account.ReviewEnded] or the next
+// one, or goes on beside the session where [Account.ReviewWentOn] follows.
 func (a *Account) ReviewBegan(skill string) {
 	a.ReviewEnded("")
 
@@ -87,8 +91,8 @@ func (a *Account) ReviewBegan(skill string) {
 	a.kept.Reviews = append(a.kept.Reviews, review{Name: fmt.Sprintf("%s #%d", skill, a.kept.Runs[skill])})
 }
 
-// ReviewEnded notes that a review is over: the one of a task in the background, or with "" the one that its session
-// waited for.
+// ReviewEnded notes that a review is over: the one of a task in the background, or with "" the one that its session ran
+// or waited for.
 func (a *Account) ReviewEnded(task string) {
 	a.kept.Reviews = slices.DeleteFunc(a.kept.Reviews, func(r review) bool { return r.Task == task })
 }
@@ -125,15 +129,17 @@ func (a *Account) TakeClosed() []Part {
 //
 // A session tells its cost a moment after it spent it. So what it tells first after a review began was spent before
 // that, and what it tells first after one ended went to the review.
-func (a *Account) Told(at time.Time, run Run, total float64) (changed bool) {
+//
+// Each total comes from a process of its own, and one may come late, after a higher one. That is no news.
+func (a *Account) Told(at time.Time, run Run, usd float64) (changed bool) {
 	last, began := a.kept.Totals[run.Session]
-	if !began {
+	if !began || last.USD != nil && usd < *last.USD && !last.MayFall {
 		return false
 	}
 
 	spent := 0.0
-	if last != nil {
-		spent = max(0, total-*last)
+	if last.USD != nil {
+		spent = max(0, usd-*last.USD)
 	}
 
 	on, next := a.kept.SpendsOn, ""
@@ -141,8 +147,8 @@ func (a *Account) Told(at time.Time, run Run, total float64) (changed bool) {
 		next = a.kept.Reviews[0].Name
 	}
 
-	changed = last == nil || *last != total || run != a.kept.Run || on != next
-	a.kept.Totals[run.Session], a.kept.Run, a.kept.SpendsOn = &total, run, next
+	changed = last.MayFall || *last.USD != usd || run != a.kept.Run || on != next
+	a.kept.Totals[run.Session], a.kept.Run, a.kept.SpendsOn = total{USD: &usd}, run, next
 
 	if open := a.kept.Open; open != nil {
 		another := spent > 0 && (open.Run != run || open.Review != on)
@@ -181,8 +187,8 @@ const longest = 10 * time.Minute
 type kept struct {
 	USD float64 `json:"usd,omitempty"`
 	Run Run     `json:"run,omitzero"`
-	// Totals holds what each session told last, or nil where what it told first is not to count.
-	Totals map[string]*float64 `json:"totals,omitempty"`
+	// Totals holds what each session told last.
+	Totals map[string]total `json:"totals,omitempty"`
 
 	// Open is what was spent since Opened and is not ready for the log, or nil. Closed is what is.
 	Open   *Part     `json:"open,omitempty"`
@@ -197,10 +203,17 @@ type kept struct {
 	Runs map[string]int `json:"runs,omitempty"`
 }
 
-// review is a run of a review. Task is "" for one that its session waits for.
+// review is a run of a review. Task is "" for one that its session runs or waits for.
 type review struct {
 	Name string `json:"name"`
 	Task string `json:"task,omitempty"`
+}
+
+// total is what a session told last. USD is nil where what it tells next is not to count. MayFall is whether the
+// session started since, so that a lower total is news of it, and not an older one.
+type total struct {
+	USD     *float64 `json:"usd,omitempty"`
+	MayFall bool     `json:"mayFall,omitempty"`
 }
 
 // round cuts what a sum of floats adds behind the millionth of a dollar.
