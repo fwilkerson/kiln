@@ -28,7 +28,7 @@ func TestARexThatHangsIsAnError(t *testing.T) {
 	server := NewServer()
 
 	_, all := server.All(t.Context())
-	_, here := Here(t.Context(), "block:1")
+	_, here := Exists(t.Context(), "block:1")
 	for _, err := range []error{all, here} {
 		if err == nil || !strings.Contains(err.Error(), "no answer") {
 			t.Errorf("a rex that hangs fails with %v", err)
@@ -124,8 +124,8 @@ func TestSpaced(t *testing.T) {
 		"a\x1b[12Cb":                       "a            b",
 		"\x1b[38;2;177;185;249mrun\x1b[0m": "\x1b[38;2;177;185;249mrun\x1b[0m",
 	} {
-		if got := spaced(text); got != want {
-			t.Errorf("spaced(%q) = %q, want %q", text, got, want)
+		if got := cursorMovesToSpaces(text); got != want {
+			t.Errorf("cursorMovesToSpaces(%q) = %q, want %q", text, got, want)
 		}
 	}
 }

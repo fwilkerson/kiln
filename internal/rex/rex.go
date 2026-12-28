@@ -67,7 +67,7 @@ type Program struct {
 }
 
 // Server is Rex's server, asked through one process of rex that keeps running.
-type Server struct{ asked *coprocess.Program }
+type Server struct{ process *coprocess.Program }
 
 // Status is what the program in a tab last said of itself.
 type Status struct {
@@ -95,7 +95,7 @@ type Tab struct {
 
 // NewServer returns the server. The process starts with the first request.
 func NewServer() *Server {
-	return &Server{asked: coprocess.New(func() *exec.Cmd {
+	return &Server{process: coprocess.New(func() *exec.Cmd {
 		cmd := exec.Command("rex", "do", "-e", serve)
 		// By REX_BLOCK, Rex would attach it to the session of kiln's own tab, and send it what the tabs there print.
 		cmd.Env = append(os.Environ(), "REX_BLOCK=")
@@ -134,16 +134,24 @@ func (s *Server) All(ctx context.Context) ([]Program, error) {
 			p.Label = ""
 		}
 
-		p.App, p.Status = read(t.Records)
+		// The record without an ID is on the program as a whole. The others are on steps within it.
+		for _, r := range t.Records {
+			if r.ID == "" {
+				p.App, p.State, p.Kind, p.Says, p.Since = r.App, r.State, r.Kind, r.Says, r.Since
+			} else if r.State == Working {
+				p.Steps = append(p.Steps, r.Title)
+			}
+		}
+
 		programs[i] = p
 	}
 
 	return programs, nil
 }
 
-// Clear ends a Rex session that has no tab left, and reports whether the session is gone. Rex itself keeps a session
-// whose last tab closed.
-func (s *Server) Clear(ctx context.Context, place string) (gone bool, err error) {
+// EndIfEmpty ends a Rex session that has no tab left, and reports whether the session is gone. Rex itself keeps a
+// session whose last tab closed.
+func (s *Server) EndIfEmpty(ctx context.Context, place string) (gone bool, err error) {
 	out, err := s.ask(ctx, "clear "+place)
 	return string(out) == "true", err
 }
@@ -165,14 +173,15 @@ func (s *Server) Fit(ctx context.Context, block string, columns, rows int) error
 	}
 }
 
-// Screen returns what the tab shows, with its colors as escape sequences.
+// Screen returns all that the tab shows and showed, with its colors as escape sequences. [Text] is the same without
+// colors.
 func (s *Server) Screen(ctx context.Context, block string) (string, error) {
 	out, err := s.ask(ctx, "screen "+block)
 	if errors.Is(err, coprocess.ErrMissing) {
 		return "", ErrGone
 	}
 
-	return spaced(string(out)), err
+	return cursorMovesToSpaces(string(out)), err
 }
 
 // Same is whether both say the same, whenever they did. The steps within the program are left out.
@@ -188,6 +197,17 @@ func Close(ctx context.Context, block string) error {
 	}
 
 	return err
+}
+
+// Exists reports whether the tab is open, or the Rex session is there. A Rex that does not answer is an error, and no
+// closed tab.
+func Exists(ctx context.Context, id string) (bool, error) {
+	_, err := session(ctx, id)
+	if errors.Is(err, ErrGone) {
+		return false, nil
+	}
+
+	return err == nil, err
 }
 
 // Focus shows the tab to the developer. "rex focus" picks the pane of a split tab, but only on the server, and the Rex
@@ -220,17 +240,6 @@ func Focus(ctx context.Context, block string) error {
 	return fmt.Errorf("the tab is in the Rex session %s: %w", name, err)
 }
 
-// Here reports whether the tab is open, or the Rex session is there. A Rex that does not answer is an error, and no
-// closed tab.
-func Here(ctx context.Context, id string) (bool, error) {
-	_, err := session(ctx, id)
-	if errors.Is(err, ErrGone) {
-		return false, nil
-	}
-
-	return err == nil, err
-}
-
 // IsBlock is whether a word is the ID of a tab.
 func IsBlock(id string) bool { return strings.HasPrefix(id, "block:") }
 
@@ -240,15 +249,15 @@ func Key(ctx context.Context, block, key string) error {
 	return err
 }
 
-// New opens a tab in a Rex session of its own, which gets the name. It returns the IDs of both.
-func New(ctx context.Context, name string, tab Tab) (place, block string, err error) {
-	return open(ctx, tab, "new", name, "--window", tab.Label)
-}
-
 // Open opens a tab in the background, and returns its ID.
 func Open(ctx context.Context, tab Tab) (block string, err error) {
 	_, block, err = open(ctx, tab, "run", "-s", tab.Place, "--label", tab.Label, "--focus=false")
 	return block, err
+}
+
+// OpenInNewSession opens a tab in a Rex session of its own, which gets the name. It returns the IDs of both.
+func OpenInNewSession(ctx context.Context, name string, tab Tab) (place, block string, err error) {
+	return open(ctx, tab, "new", name, "--window", tab.Label)
 }
 
 // Paste pastes text into the tab, as the developer would. A program may take a key that is typed, such as a digit, for
@@ -439,11 +448,24 @@ type record struct {
 
 func (s *Server) ask(ctx context.Context, request string) (out []byte, err error) {
 	err = within(ctx, answerTime, func(ctx context.Context) error {
-		_, out, err = s.asked.Ask(ctx, request)
+		_, out, err = s.process.Ask(ctx, request)
 		return err
 	})
 
 	return out, err
+}
+
+// cursorMovesToSpaces writes spaces where a program moved the cursor over them. Text that is cut or put beside
+// other text would lose them.
+func cursorMovesToSpaces(text string) string {
+	return forward.ReplaceAllStringFunc(text, func(move string) string {
+		n, err := strconv.Atoi(move[2 : len(move)-1])
+		if err != nil {
+			n = 1 // without a number, it moves by one
+		}
+
+		return strings.Repeat(" ", n)
+	})
 }
 
 // open runs the command of rex that opens a tab. Only the one that makes a session says which.
@@ -478,19 +500,6 @@ func open(ctx context.Context, tab Tab, args ...string) (place, block string, er
 	}
 
 	return made.Place, made.Blocks[0], nil
-}
-
-// read sums up what a program reports.
-func read(records []record) (app string, s Status) {
-	for _, r := range records {
-		if r.ID == "" {
-			app, s.State, s.Kind, s.Says, s.Since = r.App, r.State, r.Kind, r.Says, r.Since
-		} else if r.State == Working {
-			s.Steps = append(s.Steps, r.Title)
-		}
-	}
-
-	return app, s
 }
 
 func run(ctx context.Context, args ...string) ([]byte, error) {
@@ -535,19 +544,6 @@ func session(ctx context.Context, target string) (place, error) {
 	return s, err
 }
 
-// spaced writes spaces where a program moved the cursor over them. Text that is cut or put beside
-// other text would lose them.
-func spaced(text string) string {
-	return forward.ReplaceAllStringFunc(text, func(move string) string {
-		n, err := strconv.Atoi(move[2 : len(move)-1])
-		if err != nil {
-			n = 1 // without a number, it moves by one
-		}
-
-		return strings.Repeat(" ", n)
-	})
-}
-
 // window returns the ID of the window that holds a block. Rex calls a tab a window.
 func window(ctx context.Context, block string) (string, error) {
 	out, err := run(ctx, "block", "inspect", "-s", block, block, "--json")
@@ -566,7 +562,7 @@ func window(ctx context.Context, block string) (string, error) {
 	return b.Block.Window, err
 }
 
-// within has Rex do something, and gives up once that takes longer than limit.
+// within runs do, and returns an error that says Rex gave no answer if it takes longer than limit.
 func within(ctx context.Context, limit time.Duration, do func(context.Context) error) error {
 	soon, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()

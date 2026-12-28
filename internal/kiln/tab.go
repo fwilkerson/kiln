@@ -30,7 +30,7 @@ func (r *Repo) Focus(ctx context.Context, id string) error {
 		return err
 	}
 
-	here, err := rex.Here(ctx, j.Block)
+	here, err := rex.Exists(ctx, j.Block)
 	if err != nil {
 		return err
 	}
@@ -112,7 +112,7 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 		return job.ErrDropped
 	}
 
-	if here, err := rex.Here(ctx, kept.Block); err != nil {
+	if here, err := rex.Exists(ctx, kept.Block); err != nil {
 		return err
 	} else if here {
 		j.Block = kept.Block
@@ -160,7 +160,7 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 	ctx = context.WithoutCancel(ctx)
 	made := b.Place
 	if place == "" {
-		made, j.Block, err = rex.New(ctx, "kiln-"+r.name(), tab)
+		made, j.Block, err = rex.OpenInNewSession(ctx, "kiln-"+r.name(), tab)
 	} else {
 		j.Block, err = rex.Open(ctx, tab)
 	}
@@ -221,7 +221,7 @@ func (r *Repo) place(ctx context.Context, b *book.Book) (string, error) {
 		return best, nil
 	}
 
-	here, err := rex.Here(ctx, b.Place)
+	here, err := rex.Exists(ctx, b.Place)
 	if err != nil || !here {
 		return "", err
 	}
@@ -244,7 +244,7 @@ func (r *Repo) revive(ctx context.Context) error {
 		}
 
 		// A rex that fails says nothing of the tab. A second session in the same worktree would do harm.
-		if here, err := rex.Here(ctx, j.Block); err != nil || here {
+		if here, err := rex.Exists(ctx, j.Block); err != nil || here {
 			failed = append(failed, err)
 			continue
 		}
@@ -327,7 +327,7 @@ func (r *Repo) vacate(ctx context.Context) error {
 		return err
 	}
 
-	if gone, err := r.rex.Clear(ctx, b.Place); err != nil || !gone {
+	if gone, err := r.rex.EndIfEmpty(ctx, b.Place); err != nil || !gone {
 		return err
 	}
 
