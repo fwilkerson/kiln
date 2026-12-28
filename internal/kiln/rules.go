@@ -36,18 +36,19 @@ var (
 	onRefusal = fate{stays, ends, stays, stays, stays}
 	// the work comes to main just as a person says more, which has ended the accept and the landing
 	onLateLanding = fate{stays, stays, ends, ends, stays}
-	// kiln comes to any other verdict, on work or on a turn that left none
+	// nothing is left to land, so what the session does next is new work
+	onNothingLeft = fate{ends, ends, ends, ends, stays}
+	// the job comes to any other state by a verdict of kiln, or as its session says that there is nothing to land
 	onVerdict = map[State]fate{
-		Landed: {ends, ends, ends, ends, stays},
-		Asks:   {ends, ends, ends, ends, stays},
+		Landed: onNothingLeft,
+		Asks:   onNothingLeft,
+		Done:   onNothingLeft,
 		Ready:  {ends, ends, begins, stays, stays},
 		Stuck:  {ends, ends, ends, stays, stays},
 	}
 
 	// the job cannot go on without the developer, as where its session did not start, was closed or could not be told
 	onLoss = fate{ends, stays, stays, stays, stays}
-	// the session says that there is nothing to land
-	onDone = fate{ends, stays, stays, stays, stays}
 )
 
 // fate says what becomes of each part of a job as something happens to it. Each is written without the names of the
@@ -56,7 +57,7 @@ type fate struct {
 	accept  part // Accepted. It begins with the change in Held.
 	landing part // Lands
 	held    part // Held, the change that the job waits with
-	review  part // Reviewed. Once it ends, the session owes another.
+	review  part // Reviewed. Once it ends, the session owes another, and one that still runs will not count.
 	tries   part // Rounds, Told and Reopened. Once they end, kiln counts from 0 again.
 }
 
@@ -109,8 +110,11 @@ func (j *Job) meets(f fate, work, sum string) {
 	text(f.accept, &j.Accepted, j.Held)
 	text(f.landing, &j.Lands, work)
 	text(f.held, &j.Held, sum)
-	if f.review != stays {
-		j.Reviewed = f.review == begins
+	if f.review == ends {
+		j.Reviewed = false
+		for task := range j.Unheard {
+			j.Unheard[task] = false
+		}
 	}
 
 	if f.tries != stays {
@@ -239,11 +243,16 @@ func (b *book) died(j *Job, unborn, broke string) {
 	}
 }
 
-// done notes that the session found nothing to land, and why.
-func (b *book) done(j *Job, why string) {
-	j.meets(onDone, "", "")
+// done notes that the session found nothing to land, and why. It fails with errToLand while work of the job is landing.
+func (b *book) done(j *Job, why string) error {
+	if j.landing() {
+		return errToLand
+	}
+
+	j.meets(onVerdict[Done], "", "")
 	b.leave(j)
 	b.to(j, Done, "", why)
+	return nil
 }
 
 // lose has a job wait for the developer, since it cannot go on by itself.

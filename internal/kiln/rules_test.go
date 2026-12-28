@@ -218,9 +218,25 @@ func TestRules(t *testing.T) {
 				j.Reopened = reopens + 1
 			}, "stuck",
 		},
-		"a job with nothing to land is done, with no accept": {
-			landing, func(_ *testing.T, b *book, j *Job) { b.done(j, "no bug") },
-			func(j *Job) { moved(j, Done, "", "no bug") }, "done",
+		"a job with nothing to land is done, with no accept, and no review, also from one that still runs": {
+			func(j *Job) { j.Unheard = map[string]bool{"a1": true} },
+			func(t *testing.T, b *book, j *Job) {
+				if err := b.done(j, "no bug"); err != nil {
+					t.Error(err)
+				}
+			},
+			func(j *Job) {
+				moved(j, Done, "", "no bug")
+				j.Held, j.Reviewed, j.Unheard = "", false, map[string]bool{"a1": false}
+			}, "done",
+		},
+		"a job whose work is landing is not done": {
+			landing,
+			func(t *testing.T, b *book, j *Job) {
+				if b.done(j, "no bug") == nil {
+					t.Error("the job is done")
+				}
+			}, nil, "",
 		},
 
 		"an accept covers one change, and none where there is no accept": {

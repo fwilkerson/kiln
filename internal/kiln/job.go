@@ -47,6 +47,9 @@ var unsafe = regexp.MustCompile(`[^a-z0-9]+`)
 // nameable matches the name of a monitor or a spec that git takes for a branch, since a job may have it for its ID.
 var nameable = regexp.MustCompile(`^[\pL\pM\pN_-]+(\.[\pL\pM\pN_-]+)*$`)
 
+// errToLand is why a session cannot end its job as done.
+var errToLand = errors.New("this worktree holds work to land. Commit it, and end your turn")
+
 // errUnread is why kiln does not delete a file that main holds in another version than the session read.
 var errUnread = errors.New("its session has not read what main holds")
 
@@ -192,7 +195,7 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 	}
 
 	if left+ahead != "" || j.landing() {
-		return errors.New("this worktree holds work to land. Commit it, and end your turn")
+		return errToLand
 	}
 
 	if j.Source() != "" && !j.Spec {
@@ -226,8 +229,7 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 			return err
 		}
 
-		b.done(j, why)
-		return nil
+		return b.done(j, why)
 	})
 }
 

@@ -90,7 +90,7 @@ type Job struct {
 	Reviewed bool `json:"reviewed,omitempty"`
 	Rounds   int  `json:"rounds,omitempty"`
 	// Unheard holds the ID of each agent and workflow that the session has in the background, until it hears that this
-	// one ended. The value is true for a review of the job's work. Until it is empty, the work is not judged.
+	// one ended. The value is true for a review that will count. Until it is empty, the work is not judged.
 	Unheard map[string]bool `json:"unheard,omitempty"`
 	// Told is what kiln last sent back, with the versions to read, and the commit it was about.
 	Told string `json:"told,omitempty"`
