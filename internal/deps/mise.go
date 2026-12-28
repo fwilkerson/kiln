@@ -14,7 +14,10 @@ import (
 	"time"
 )
 
-const miseFile = "mise.toml"
+const (
+	miseFile = "mise.toml"
+	miseLock = "mise.lock"
+)
 
 // auditFinding is a vulnerability that mise audit lists.
 type auditFinding struct {
@@ -48,8 +51,8 @@ func (l look) tools(ctx context.Context) ([]dependency, error) {
 
 	m := mise{l, []string{
 		"MISE_CACHE_DIR=" + cache,
-		// This is for a tool that names a line of versions, such as node 24.
-		fmt.Sprintf("MISE_MINIMUM_RELEASE_AGE=%dd", int(minAge.Hours()/24)),
+		// mise tells by a warning alone what it could not look up, and a developer may have turned those off.
+		"MISE_QUIET=0", "MISE_SILENT=0", "MISE_LOG_LEVEL=warn",
 		// kiln runs the commands of main as they are, and so mise may read its files there.
 		"MISE_TRUSTED_CONFIG_PATHS=" + l.dir,
 		// A checkout of kiln's lies in the main one, whose files are not of this commit.
@@ -148,7 +151,8 @@ func (m mise) flaws(ctx context.Context, name string, is version, known []auditF
 }
 
 func (m mise) lsRemote(ctx context.Context, name string, flags ...string) ([]release, error) {
-	args := slices.Concat([]string{"ls-remote", "--json"}, flags, []string{name})
+	// Where the developer has mise hide young versions, it would hide the fix of a vulnerability too.
+	args := slices.Concat([]string{"ls-remote", "--json", "--minimum-release-age", "0d"}, flags, []string{name})
 
 	out, _, err := m.run(ctx, m.env, "mise", args...)
 	if err != nil {
@@ -203,14 +207,19 @@ func (m mise) releases(ctx context.Context, name string, used []use) ([]release,
 // used are the versions of each tool that mise.toml names. One such as latest is what the lock file holds, or else what
 // it stands for now. What has no number is left out, such as a branch.
 func (m mise) used(ctx context.Context, file string) (map[string][]use, error) {
-	out, warned, err := m.run(ctx, m.env, "mise", "ls", "--current", "--no-global", "--json")
+	// Of a line such as node 24, it takes no version that is too young, on any machine.
+	limit := fmt.Sprintf("MISE_MINIMUM_RELEASE_AGE=%dd", int(minAge.Hours()/24))
+
+	env := append(slices.Clone(m.env), limit)
+
+	out, warned, err := m.run(ctx, env, "mise", "ls", "--current", "--no-global", "--json")
 	if err != nil {
 		return nil, err
 	}
 
-	// It leaves out what it could not look up, and exits with 0.
+	// It leaves out what it could not look up, or takes the name of the line for a version, and exits with 0.
 	for line := range strings.Lines(warned) {
-		if strings.Contains(line, "Failed to resolve") {
+		if strings.Contains(line, "Failed to resolve") || strings.Contains(line, "versions cannot be fetched") {
 			return nil, fmt.Errorf("mise ls: %s", strings.TrimSpace(line))
 		}
 	}
@@ -224,13 +233,16 @@ func (m mise) used(ctx context.Context, file string) (map[string][]use, error) {
 		return nil, fmt.Errorf("mise ls --json: %w", err)
 	}
 
+	// Without a lock file, it depends on the machine which version of a line it takes, and no commit can change that.
+	_, err = os.Stat(filepath.Join(m.dir, miseLock))
+	floats := errors.Is(err, fs.ErrNotExist)
 	used := map[string][]use{}
 
 	for name, versions := range tools {
 		for _, v := range versions {
 			is, ok := parseVersion(v.Version)
 			if ok && sameFile(v.Source.Path, file) {
-				used[name] = append(used[name], use{file: miseFile, names: v.Requested, is: is})
+				used[name] = append(used[name], use{file: miseFile, names: v.Requested, is: is, floats: floats})
 			}
 		}
 	}

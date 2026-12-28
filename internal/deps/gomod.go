@@ -93,7 +93,10 @@ func (m goModule) newer() []string {
 	return slices.DeleteFunc(slices.Clone(m.Versions), func(v string) bool {
 		// A commit after v1.2.3 counts as a version before v1.2.4, and is no reason to take a v1.3.0-rc.1.
 		early := semver.Prerelease(v) != "" && module.IsPseudoVersion(m.Version)
-		return semver.Compare(v, m.Version) <= 0 || early
+		// go passes over a v2.0.0+incompatible where the module has a go.mod by now, and offers it in Update otherwise.
+		stray := oldStyle(v) && !oldStyle(m.Version) && (m.Update == nil || !oldStyle(m.Update.Version))
+
+		return semver.Compare(v, m.Version) <= 0 || early || stray
 	})
 }
 
@@ -258,6 +261,11 @@ func (l look) modules(ctx context.Context) ([]dependency, error) {
 // reachedFlaws are the vulnerabilities that the project's code reaches, by module. They come from govulncheck, which go
 // gets and builds, so nobody has to install it.
 func (l look) reachedFlaws(ctx context.Context, toolchain string) (map[string][]flaw, error) {
+	// govulncheck fails where there is no code, as in a project that has only tools in go.mod.
+	if code, _, err := l.run(ctx, nil, "go", "list", "./..."); err != nil || code == "" {
+		return nil, err
+	}
+
 	known, err := l.goList(ctx, "-versions", scanner+"@latest")
 	if err != nil {
 		return nil, err
@@ -289,15 +297,18 @@ func (l look) reachedFlaws(ctx context.Context, toolchain string) (map[string][]
 	}
 
 	// It cannot read code for a newer Go than it was built with. With auto, go still takes a newer one for the scanner,
-	// where that needs it.
+	// where that needs it. go run cannot get a module where GOFLAGS has it use vendor/.
 	out, _, err := l.run(ctx, []string{"GOTOOLCHAIN=" + toolchain + "+auto"},
-		"go", "run", scanner+"/cmd/govulncheck@"+newest.to.text, "-json", "./...")
+		"go", "run", "-mod=readonly", scanner+"/cmd/govulncheck@"+newest.to.text, "-json", "./...")
 	if err != nil {
 		return nil, err
 	}
 
 	return readScan(out)
 }
+
+// oldStyle is whether a version is of a time when its module had no go.mod.
+func oldStyle(v string) bool { return semver.Build(v) == "+incompatible" }
 
 // readAll reads JSON values that follow each other.
 func readAll[T any](text string) ([]T, error) {

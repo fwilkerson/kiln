@@ -176,11 +176,14 @@ func taggedVersion(list, commit string) (best version, ok bool) {
 	return best, ok
 }
 
-// versionIn is the version in a comment, such as v7.0.1, tag=v7.0.1 or actions/checkout@v7.0.1.
+// versionIn is the version in a comment, such as v7.0.1, tag=v7.0.1 or actions/checkout@v7.0.1. A number that may be
+// anything, such as that of an issue or a day, is none.
 func versionIn(comment string) (version, bool) {
 	for word := range strings.FieldsSeq(comment) {
-		word = strings.TrimRight(word[strings.LastIndexAny(word, "=@")+1:], ",.;:")
-		if v, ok := parseVersion(word); ok {
+		word = strings.Trim(word[strings.LastIndexAny(word, "=@")+1:], "()[],.;:")
+
+		v, ok := parseVersion(word)
+		if ok && v.prefix == "" && (strings.HasPrefix(word, "v") || len(v.numbers) > 1) {
 			return v, true
 		}
 	}

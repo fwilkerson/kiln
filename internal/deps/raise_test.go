@@ -46,6 +46,8 @@ func TestRaise(t *testing.T) {
 			releases: []release{out("1.27.3", 30), out("1.27.5", 2)}}, nil, "x 1.27.5 (go.mod has 1.27.2)"},
 		{"takes no release candidate", dependency{uses: uses, releases: []release{out("v2.0.0-rc.1", 30)}}, nil, ""},
 		{"leaves a tag that stands for the newest", dependency{uses: tag("v1"), releases: month}, nil, ""},
+		{"leaves a name such as latest", dependency{uses: []use{{names: "latest", is: uses[0].is, floats: true}},
+			releases: month}, nil, ""},
 		{"raises a tag of an older line", dependency{uses: tag("v1"), releases: []release{out("v2.0.1", 9)}}, nil,
 			"x v2.0.1 (ci.yml has v1)"},
 
@@ -54,6 +56,9 @@ func TestRaise(t *testing.T) {
 			"x v1.2.0 (go.mod has v1.0.0)"},
 		{"finds it again for a vulnerability", dependency{uses: uses, releases: month,
 			flaws: []flaw{fixedIn("GO-1", "v1.1.0")}}, notes{"x v1.2.0"}, "x v1.1.0, which fixes GO-1 (go.mod has v1.0.0)"},
+		{"offers an older fix where the newest was left out", dependency{uses: uses, releases: month,
+			flaws: []flaw{fixedIn("GO-1", "v1.1.0")}}, notes{"x v1.2.0, which fixes GO-1"},
+			"x v1.1.0, which fixes GO-1 (go.mod has v1.0.0)"},
 		{"leaves out a fix that the developer named", dependency{uses: uses, releases: month,
 			flaws: []flaw{fixedIn("GO-1", "v1.2.0")}}, notes{"x v1.2.0, which fixes GO-1"}, ""},
 		{"finds it again for another vulnerability", dependency{uses: uses, releases: month,

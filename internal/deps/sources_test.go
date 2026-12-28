@@ -25,7 +25,7 @@ func TestActionsInEachForm(t *testing.T) {
 	put(t, dir+"/.github/workflows/ci.yml", `jobs:
   test:
     steps:
-      - uses: acme/pinned@`+commit+` # v4.0.0
+      - uses: acme/pinned@`+commit+` # since 2026-01-05 (v4.0.0)
       - name: Tagged
         uses: "acme/tagged/sub/folder@v4"
       - uses: acme/tagged@v5.0.1
@@ -196,6 +196,22 @@ tool example.com/tool/cmd/draw
 	}
 }
 
+// TestOldMajorVersionIsNoUpdate checks that a module stays at its newest version where an old one has a higher number, of
+// a time when the module had no go.mod.
+func TestOldMajorVersionIsNoUpdate(t *testing.T) {
+	t.Parallel()
+
+	m := goModule{Version: "v1.6.0", Versions: []string{"v1.6.0", "v2.0.0+incompatible"}}
+	if got := m.newer(); len(got) > 0 {
+		t.Errorf("from %s it goes to %q", m.Version, got)
+	}
+
+	m.Update = &goModule{Version: "v2.0.0+incompatible"}
+	if got := m.newer(); len(got) != 1 {
+		t.Errorf("where go offers it, it goes to %q", got)
+	}
+}
+
 // TestScanTellsWhatTheCodeReaches checks that only a vulnerability in a function that the code calls counts, and that
 // a version with the fix of its own line is known for one.
 func TestScanTellsWhatTheCodeReaches(t *testing.T) {
@@ -224,6 +240,7 @@ func TestScanTellsWhatTheCodeReaches(t *testing.T) {
 func TestToolsThatMiseCannotLookUp(t *testing.T) {
 	bin, dir := t.TempDir(), t.TempDir()
 	put(t, dir+"/mise.toml", "")
+	put(t, dir+"/mise.lock", "")
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 
 	entry := func(name, source string) string {
@@ -243,7 +260,13 @@ esac`
 	for _, c := range []struct{ name, ls, remote, audit, want string }{
 		{"all answer", ls, fine, clean, "draw 1.1.0 (mise.toml has 1)"},
 		{"a vulnerability", ls, fine, flawy, "draw 1.1.0, which fixes GHSA-1 (mise.toml has 1)"},
+		{"a fix from yesterday", ls, `case "$*" in
+*"--minimum-release-age 0d"*) echo '[{"version": "1.0.1", "created_at": "2026-12-27T00:00:00Z"}]' ;;
+*) echo '[{"version": "1.0.0", "created_at": "2026-01-27T00:00:00Z"}]' ;;
+esac`, strings.Replace(flawy, "1.1.0", "1.0.1", 1), "draw 1.0.1, which fixes GHSA-1 (mise.toml has 1)"},
 		{"a tool it could not resolve", "echo '{}'; echo 'mise WARN  Failed to resolve tool version list for draw' >&2",
+			fine, clean, "error"},
+		{"a line it took for a version", ls + "; echo 'mise WARN  Remote versions cannot be fetched for draw' >&2",
 			fine, clean, "error"},
 		{"no versions", ls, "exit 1", clean, "error"},
 		{"an empty list", ls, "echo '[]'", clean, "error"},

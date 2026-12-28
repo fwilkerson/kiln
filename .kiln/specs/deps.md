@@ -103,7 +103,8 @@ afterwards.
 - **When**: the developer says to leave that one out.
 - **Then**: the project notes the version that was left out, and why, in `.kiln/left-out.json`. The others land once the
   developer accepts the work with that note. The monitor finds it again once a newer version is due, or a vulnerability
-  affects the project, and not before. A session that leaves one out without being told to cannot land that unseen,
+  affects the project, and not before. Where the version that was left out fixes a vulnerability, an older one with the
+  fix is due in its place. A session that leaves one out without being told to cannot land that unseen,
   since kiln cannot tell the two apart: any work with such a note waits for the accept.
 
 ## Constraints

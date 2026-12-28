@@ -49,7 +49,7 @@ type use struct {
 	file  string
 	names string // as the file has it
 	is    version
-	// floats is whether a name such as v4 stands for each version of that line.
+	// floats is whether a name such as v4 or latest stands for whatever is newest of that line.
 	floats bool
 }
 
@@ -147,12 +147,6 @@ func (d dependency) raise(now time.Time, left notes) (*raise, error) {
 
 	r := raise{name: d.name, to: to}
 
-	for _, u := range d.uses {
-		if u.is.compare(to) < 0 && !(u.floats && u.is.spans(to)) {
-			r.from = append(r.from, u)
-		}
-	}
-
 	for _, f := range d.flaws {
 		if !slices.Contains(flaws, f.id) {
 			r.fixes = append(r.fixes, f.id)
@@ -160,6 +154,12 @@ func (d dependency) raise(now time.Time, left notes) (*raise, error) {
 	}
 
 	slices.Sort(r.fixes)
+
+	for _, u := range d.uses {
+		if u.is.compare(to) < 0 && (len(r.fixes) > 0 || !u.allows(to)) {
+			r.from = append(r.from, u)
+		}
+	}
 
 	if len(r.from) == 0 || left.cover(r) {
 		return nil, nil
@@ -169,13 +169,14 @@ func (d dependency) raise(now time.Time, left notes) (*raise, error) {
 }
 
 // cover is whether the project left out a raise. A newer version, or a vulnerability that the note does not name, makes
-// it another.
+// it another. So does an older version with a fix, since that may work where the one in the note did not.
 func (n notes) cover(r raise) bool {
 	return slices.ContainsFunc(n, func(note string) bool {
 		noted, fixes, ok := parseNote(note)
 		unknown := func(id string) bool { return !slices.Contains(fixes, id) }
 
-		return ok && strings.HasPrefix(note, r.name+" ") && r.to.compare(noted) <= 0 &&
+		return ok && strings.HasPrefix(note, r.name+" ") &&
+			(r.to.compare(noted) == 0 || r.to.compare(noted) < 0 && len(r.fixes) == 0) &&
 			!slices.ContainsFunc(r.fixes, unknown)
 	})
 }
@@ -193,6 +194,12 @@ func (r raise) String() string {
 	}
 
 	return line + " (" + strings.Join(from, ", ") + ")"
+}
+
+// allows is whether the place needs no change for a version, since its name stands for that one too.
+func (u use) allows(v version) bool {
+	named, ok := parseVersion(u.names)
+	return u.floats && (!ok || named.spans(v))
 }
 
 // endOfDay is when a day such as 2026-12-28 ends, in UTC. Where only the day of a version is known, it is out by then
