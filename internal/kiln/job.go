@@ -387,49 +387,58 @@ func (r *Repo) Settle(ctx context.Context) error {
 // Tree is the job's worktree.
 func (r *Repo) Tree(id string) string { return filepath.Join(r.Top, work, id) }
 
-// approve commits a spec as the main checkout holds it, unless main holds that. A commit hook may fix the spec, and may
-// refuse the commit for that alone. What it fixed is then committed too, once: a hook could go on for ever.
+// approve commits a spec as the main checkout holds it, unless main holds that. A commit hook may fix the spec, and
+// refuse the commit for that alone. What it fixed is then committed, in one more try: a hook could go on for ever.
 func (r *Repo) approve(ctx context.Context, spec, file string) error {
 	full := filepath.Join(r.Top, file)
 	if _, err := os.Stat(full); err != nil {
 		return nil // main may hold it, while another branch is checked out
 	}
 
-	try := func() (fixed bool, err error) {
-		on, err := gitNow(ctx, r.Top, "symbolic-ref", "--quiet", "HEAD")
-		onMain := err == nil && on == trunkRef
-		if onMain {
-			// Staged first, since the status also tells of a file whose staged version alone differs.
-			if _, err := gitNow(ctx, r.Top, "add", "--", file); err != nil {
-				return false, err
-			}
-		}
+	left := func() (string, error) {
+		return gitNow(ctx, r.Top, "status", "--porcelain", "--untracked-files=all", "--", file)
+	}
 
-		left, err := gitNow(ctx, r.Top, "status", "--porcelain", "--untracked-files=all", "--", file)
-		if err != nil || left == "" {
-			return false, err
-		}
-
-		if !onMain {
-			return false, fmt.Errorf("%s is not committed, and %s is not on main: commit the spec on main first",
-				file, r.Top)
-		}
-
+	// commit is whether the file changed while the hook refused it.
+	commit := func() (fixed bool, err error) {
 		was, err := os.ReadFile(full)
 		if err != nil {
 			return false, err
 		}
 
+		if _, err := gitNow(ctx, r.Top, "add", "--", file); err != nil {
+			return false, err
+		}
+
+		// The status also told of a file whose staged version alone differed, and a hook may undo the change.
+		if left, err := left(); err != nil || left == "" {
+			return false, err
+		}
+
 		// The path leaves out what else the developer has staged.
 		_, err = gitNow(ctx, r.Top, "commit", "--quiet", "-m", "docs("+spec+"): approve the spec", "--", file)
-		is, gone := os.ReadFile(full)
-		return gone == nil && !bytes.Equal(is, was), err
+		if err != nil {
+			is, gone := os.ReadFile(full)
+			return gone == nil && !bytes.Equal(is, was), err
+		}
+
+		// A fix that the hook staged is in the commit, and not in the index that git goes back to.
+		_, err = gitNow(ctx, r.Top, "reset", "--quiet", "--", file)
+		return false, err
 	}
 
 	return patiently(ctx, func() error {
-		fixed, err := try()
+		if left, err := left(); err != nil || left == "" {
+			return err
+		}
+
+		if on, err := gitNow(ctx, r.Top, "symbolic-ref", "--quiet", "HEAD"); err != nil || on != trunkRef {
+			return fmt.Errorf("%s is not committed, and %s is not on main: commit the spec on main first", file, r.Top)
+		}
+
+		fixed, err := commit()
 		if fixed {
-			_, err = try()
+			_, err = commit()
 		}
 
 		return err

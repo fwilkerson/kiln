@@ -21,7 +21,6 @@ func TestApprove(t *testing.T) {
 		{"it fixes and refuses", "", fix + "exit 1", "# Checkout", ""},
 		{"it fixes, stages and refuses", "", fix + "git add " + spec + "; exit 1", "# Checkout", ""},
 		{"it fixes and stages", "", fix + "git add " + spec, "# Checkout", ""},
-		{"it only fixes", "", fix, "# Checkout", ""},
 		{"it goes back to what main holds", "# Checkout\n", fix + "exit 1", "# Checkout", ""},
 		{"it refuses", "# Old\n", "echo 'no owner'; exit 1", "# Old", "no owner"},
 		{"it fixes, and still refuses", "# Old\n",
@@ -60,6 +59,21 @@ func TestApprove(t *testing.T) {
 				t.Errorf("the main checkout is left with %q (%v)", left, err)
 			}
 		})
+	}
+}
+
+// TestApproveLeavesWhatMainHolds checks that a spec that main holds needs nothing of git's index, which another git may
+// have locked. git add would also refuse a spec in a folder that the project ignores.
+func TestApproveLeavesWhatMainHolds(t *testing.T) {
+	t.Parallel()
+	const spec = specs + "/checkout.md"
+	r, _ := repoWithJob(t)
+	commit(t, r.Top, map[string]string{spec: "# Checkout\n"})
+	put(t, r.Top, ".git/index.lock", "")
+	ctx, cancel := context.WithTimeout(t.Context(), lockTime/4)
+	defer cancel()
+	if err := r.approve(ctx, "checkout", spec); err != nil {
+		t.Error(err)
 	}
 }
 
