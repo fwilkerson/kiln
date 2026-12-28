@@ -56,8 +56,9 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
   this order, once `architecture-review` has landed. Shape each with the developer. (2026-12-28)
   1. The coordinator becomes a part of kiln, with one command that starts it with the right model, effort and text. This
      takes the place of a skill for coordinators. The draft is `.kiln/specs/coordinator.md`, and that for the board
-     waits for it. The developer decided on Opus 5.6 at xhigh, and that each start begins fresh from the notes.
-     `efficiency-c` tries at which effort its own agents should run.
+     waits for it. The developer decided on Opus 5.6 at xhigh, and on `coordinate` as the name of the command. One lasts
+     for a day or an initiative, through compactions, which work well for them. The next begins fresh from the notes.
+     Those also say what it may do unasked. `efficiency-c` tries at which effort its own agents should run.
   2. kiln tells what each job cost, and the model and effort it ran with. The draft is `.kiln/specs/job-cost.md`. No
      draft is committed yet.
   3. What kiln says as work lands is enough to go on, so that nobody reads landed work again. One spec with the two
@@ -77,6 +78,7 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
   of them now, and may change names in all. Start nothing else in `internal/` meanwhile, but for the bugs that the
   monitor picks up. The developer reads the code of `landing` themselves: tell them once the pass is in. Tell jig-c what
   it raised and cost, and above all which finds were refused. (2026-12-28)
+- Once `legible-pass` has landed, build `.kiln/specs/zsh-completions.md`. The developer asked for it. (2026-12-28)
 - The installed kiln is of the morning of 2026-12-28, and lacks all since v0.9.0. Install once neither kiln nor jig has
   a job open, after the journeys. jig-c knows, and tells when. (2026-12-28)
 - The code of `launchd` ran only against a stand-in so far. After the next install, see `kiln off` and `kiln on` work
