@@ -45,30 +45,6 @@ func (c *Coordinator) Died(why string) {
 	}
 }
 
-// GoesOn is the session to go on with now that its tab is gone, or "" where a new one begins. A developer closes the
-// tab of a coordinator that is done. A restart of Rex closes it too, and then server is another than before.
-func (c *Coordinator) GoesOn(server string) string {
-	if c.kept.Server == server {
-		return ""
-	}
-
-	return c.kept.Session
-}
-
-// Grown is whether the notes became too long, or longer than when it last said so. It says so once for each length, so
-// that a coordinator which cannot trim them still gets to work.
-func (c *Coordinator) Grown(words int) bool {
-	if words <= MostWords {
-		c.kept.Long = 0
-		return false
-	}
-
-	grown := words > c.kept.Long
-	c.kept.Long = max(words, c.kept.Long)
-
-	return grown
-}
-
 // HandOver returns what the developer typed since the last HandOver that a change of the notes followed. So nothing is
 // lost where the edit was refused, or where the session broke off before it. notes is what they hold now.
 func (c *Coordinator) HandOver(now time.Time, notes string) []Word {
@@ -108,6 +84,16 @@ func (c *Coordinator) Said(reply string) {
 // Session is the session that is the coordinator, or "".
 func (c *Coordinator) Session() string { return c.kept.Session }
 
+// SessionToResume is the session to go on with now that its tab is gone, or "" where a new one begins. A developer
+// closes the tab of a coordinator that is done. A restart of Rex closes it too, and then server is another than before.
+func (c *Coordinator) SessionToResume(server string) string {
+	if c.kept.Server == server {
+		return ""
+	}
+
+	return c.kept.Session
+}
+
 // Started is for a session that started in a tab, or goes on there. It is false for one that is not the coordinator's,
 // but that this runs in its tab.
 func (c *Coordinator) Started(session, block, server string) bool {
@@ -119,6 +105,8 @@ func (c *Coordinator) Started(session, block, server string) bool {
 	if block != "" { // which Rex does not say where it goes on with the session by itself, in the same tab
 		c.kept.Block = block
 	}
+
+	c.kept.Long = 0 // each start tells anew of notes that are too long
 
 	return true
 }
@@ -139,6 +127,20 @@ func (c *Coordinator) Told(at time.Time, text, question string) {
 
 // UnmarshalJSON implements [json.Unmarshaler].
 func (c *Coordinator) UnmarshalJSON(text []byte) error { return json.Unmarshal(text, &c.kept) }
+
+// WarnOfLength is whether to tell the coordinator that its notes are too long, and notes that it was told. It is true
+// once for each length, so that a coordinator which cannot trim them still gets to work.
+func (c *Coordinator) WarnOfLength(words int) bool {
+	if words <= MostWords {
+		c.kept.Long = 0
+		return false
+	}
+
+	grown := words > c.kept.Long
+	c.kept.Long = max(words, c.kept.Long)
+
+	return grown
+}
 
 // kept is what the disk holds of a [Coordinator].
 type kept struct {

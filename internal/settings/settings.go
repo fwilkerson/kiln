@@ -68,8 +68,9 @@ type Config struct {
 	Coordinator Coordinator `json:"coordinator"`
 }
 
-// Coordinator is on what a coordinator and its own agents run. Each value is one that
-// Claude Code takes. A variable of the machine wins over the project, since it is the developer there who pays.
+// Coordinator holds the model and the effort of a coordinator, and the effort of the agents that it starts. Each value
+// is one that Claude Code takes. A variable of the machine wins over the project, since it is the developer there who
+// pays.
 type Coordinator struct {
 	// Model is claude-opus-5-6 by default, and Effort xhigh. The variables are KILN_COORDINATOR_MODEL and
 	// KILN_COORDINATOR_EFFORT.
@@ -92,8 +93,8 @@ func (c Config) Reviewer() (skill, args string) {
 	return skill, args
 }
 
-// Here is c with what this machine sets in its place.
-func (c Coordinator) Here() Coordinator {
+// WithEnv is c, with the value of each KILN_COORDINATOR_ variable that is set in place of the project's.
+func (c Coordinator) WithEnv() Coordinator {
 	return Coordinator{
 		Model:       cmp.Or(os.Getenv("KILN_COORDINATOR_MODEL"), c.Model),
 		Effort:      cmp.Or(os.Getenv("KILN_COORDINATOR_EFFORT"), c.Effort),

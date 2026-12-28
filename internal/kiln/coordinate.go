@@ -79,9 +79,43 @@ func (r *Repo) HookCoordinator(ctx context.Context, in io.Reader, out io.Writer)
 const (
 	beginCoordinating = voice + "You coordinate this project from now on. Begin."
 	goOnCoordinating  = cutOff + " Then tell the developer in a few lines how things stand."
-	goesOn            = voice + "This conversation goes on after a break, in which you heard nothing of the jobs. " +
+	missedNews        = voice + "This conversation goes on after a break, in which you heard nothing of the jobs. " +
 		"kiln status tells how they stand by now."
 )
+
+// awaitClaudeInTab is whether the coordinator's tab is there, and whether Claude Code runs in it. It gives Claude Code
+// a few seconds to start, since Rex opens the tab first after a restart.
+func (r *Repo) awaitClaudeInTab(ctx context.Context, c *coordinator.Coordinator) (there, runs bool, err error) {
+	if c.Block() == "" {
+		return false, false, nil
+	}
+
+	for start := time.Now(); ; {
+		programs, err := r.rex.All(ctx)
+		if err != nil {
+			return false, false, err
+		}
+
+		at := slices.IndexFunc(programs, func(p rex.Program) bool { return p.Block == c.Block() })
+		if at < 0 {
+			return false, false, nil
+		}
+
+		if programs[at].App == claude.App {
+			return true, true, nil
+		}
+
+		if time.Since(start) >= steady {
+			return true, false, nil
+		}
+
+		select {
+		case <-ctx.Done():
+			return false, false, ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
 
 // awaitCoordinator returns once the coordinator's session started. The error says why it did not, or not yet.
 func (r *Repo) awaitCoordinator(ctx context.Context) error {
@@ -146,10 +180,12 @@ func (r *Repo) hearCoordinator(ctx context.Context, e claude.Event, block string
 		return claude.Answer{}, nil
 	}
 
-	notes, err := r.notes()
-	if err != nil {
+	text, err := os.ReadFile(filepath.Join(r.Top, settings.Notes))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) { // a project may have none yet
 		return claude.Answer{}, err
 	}
+
+	notes := string(text)
 
 	var answer claude.Answer
 
@@ -164,14 +200,12 @@ func (r *Repo) hearCoordinator(ctx context.Context, e claude.Event, block string
 				return nil
 			}
 
-			answer.Knows = goesOn
+			answer.Knows = missedNews
 			if e.Forgets {
-				answer.Knows = bringUpToDate(notes, c.HandOver(time.Now(), notes))
+				answer.Knows = askForNotes(notes, c.HandOver(time.Now(), notes))
 			}
 
-			c.Grown(0) // so that each start tells of it anew
-
-			if c.Grown(long) {
+			if c.WarnOfLength(long) {
 				answer.Knows = voice + tooLong + " Trim it as you next change it.\n\n" + answer.Knows
 				answer.Shows = "kiln: " + tooLong
 			}
@@ -185,11 +219,11 @@ func (r *Repo) hearCoordinator(ctx context.Context, e claude.Event, block string
 
 		switch e.Kind {
 		case claude.Told:
-			tellCoordinator(c, e)
+			noteTyped(c, e)
 		case claude.Stopped:
 			c.Said(e.Said)
 
-			if c.Grown(long) {
+			if c.WarnOfLength(long) {
 				answer.Next, answer.Shows = voice+tooLong+" Trim it now.", "kiln: "+tooLong
 			}
 		case claude.Closed:
@@ -202,50 +236,6 @@ func (r *Repo) hearCoordinator(ctx context.Context, e claude.Event, block string
 	})
 
 	return answer, err
-}
-
-// holdsClaude is whether the coordinator's tab is there, and whether Claude Code runs in it. After a restart, Rex opens
-// the tab before Claude Code runs there.
-func (r *Repo) holdsClaude(ctx context.Context, c *coordinator.Coordinator) (there, runs bool, err error) {
-	if c.Block() == "" {
-		return false, false, nil
-	}
-
-	for start := time.Now(); ; {
-		programs, err := r.rex.All(ctx)
-		if err != nil {
-			return false, false, err
-		}
-
-		at := slices.IndexFunc(programs, func(p rex.Program) bool { return p.Block == c.Block() })
-		if at < 0 {
-			return false, false, nil
-		}
-
-		if programs[at].App == claude.App {
-			return true, true, nil
-		}
-
-		if time.Since(start) >= steady {
-			return true, false, nil
-		}
-
-		select {
-		case <-ctx.Done():
-			return false, false, ctx.Err()
-		case <-time.After(200 * time.Millisecond):
-		}
-	}
-}
-
-// notes is what the notes of the coordinators hold in the main checkout, or "" where there are none.
-func (r *Repo) notes() (string, error) {
-	text, err := os.ReadFile(filepath.Join(r.Top, settings.Notes))
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", nil
-	}
-
-	return string(text), err
 }
 
 // openCoordinator returns the tab of the coordinator, and what it did to have one, in words that follow its name.
@@ -267,9 +257,9 @@ func (r *Repo) openCoordinator(ctx context.Context, c settings.Config) (block, d
 		return "", "", err
 	}
 
-	session := b.Coordinator.GoesOn(server)
+	session := b.Coordinator.SessionToResume(server)
 
-	switch there, runs, err := r.holdsClaude(ctx, b.Coordinator); {
+	switch there, runs, err := r.awaitClaudeInTab(ctx, b.Coordinator); {
 	case err != nil:
 		return "", "", err
 	case runs:
@@ -288,7 +278,7 @@ func (r *Repo) openCoordinator(ctx context.Context, c settings.Config) (block, d
 		return "", "", err
 	}
 
-	on := c.Coordinator.Here()
+	on := c.Coordinator.WithEnv()
 	name, prompt, did := r.coordinatorName(), beginCoordinating, " coordinates this project now, in a tab of its own"
 
 	if session != "" {
@@ -321,8 +311,9 @@ func (r *Repo) openCoordinator(ctx context.Context, c settings.Config) (block, d
 	})
 }
 
-// bringUpToDate asks the coordinator for its one edit of the notes, and hands it what the developer typed.
-func bringUpToDate(notes string, words []coordinator.Word) string {
+// askForNotes is the message that asks the coordinator for its one edit of the notes. It holds what the developer
+// typed.
+func askForNotes(notes string, words []coordinator.Word) string {
 	text := voice + "It is time to bring " + settings.Notes + " up to date, as you were told to. "
 	if notes == "" {
 		text = voice + "This project has no " + settings.Notes + " yet. It is time to write it, as you were told to. "
@@ -346,8 +337,8 @@ func bringUpToDate(notes string, words []coordinator.Word) string {
 	return text
 }
 
-// tellCoordinator notes what the developer typed, and leaves out what kiln or another session did.
-func tellCoordinator(c *coordinator.Coordinator, e claude.Event) {
+// noteTyped notes what the developer typed, and leaves out what kiln or another session did.
+func noteTyped(c *coordinator.Coordinator, e claude.Event) {
 	if e.Relayed {
 		return
 	}

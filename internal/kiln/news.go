@@ -20,7 +20,7 @@ import (
 // the event's What may be [job.Working]. For a job that needs the developer, it is what [JobNow.Needs] says, and the
 // note is all of what is asked.
 func (r *Repo) Events(ctx context.Context, since time.Time, all bool, tell func(book.Event) error) error {
-	return r.follow(ctx, newNews(since, all), tell)
+	return r.tellNews(ctx, newNews(since, all), tell)
 }
 
 // News is [Repo.Events] for the coordinator, which looked at the jobs itself as it started. So it tells only of what
@@ -32,7 +32,7 @@ func (r *Repo) News(ctx context.Context, tell func(book.Event) error) error {
 	for {
 		var deaf error
 
-		_ = r.follow(ctx, n, func(e book.Event) error {
+		_ = r.tellNews(ctx, n, func(e book.Event) error {
 			deaf = tell(e)
 			return deaf
 		})
@@ -142,8 +142,8 @@ func (r *Repo) eye() *eye {
 	return &eye{repo: r, shown: map[string]shown{}}
 }
 
-// follow tells what is new at each look, until ctx ends.
-func (r *Repo) follow(ctx context.Context, n *news, tell func(book.Event) error) error {
+// tellNews tells what is new at each look, until ctx ends or a look fails.
+func (r *Repo) tellNews(ctx context.Context, n *news, tell func(book.Event) error) error {
 	eye := r.eye()
 	for {
 		jobs, log, err := eye.look(ctx)
