@@ -74,8 +74,8 @@ func (s *stage) open(label string, words ...string) {
 }
 
 // openBoard opens the board, and waits until it shows the repository.
-func (s *stage) openBoard(label string) {
-	s.open(label, "--", s.kiln)
+func (s *stage) openBoard() {
+	s.open(home, "--", s.kiln)
 	s.wait("the board to show the shop", func(board string) bool { return strings.Contains(board, "MONITORS") })
 }
 

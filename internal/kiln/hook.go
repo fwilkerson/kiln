@@ -94,8 +94,8 @@ func (r *Repo) early(ctx context.Context, j *Job, e claude.Event) (claude.Answer
 		return claude.Answer{}, nil
 	}
 
-	return claude.Answer{Refuses: "kiln: the review did not start, since it looks only at what is committed. Start it " +
-		"again once all of your work is. " + why}, nil
+	return claude.Answer{Refuses: "kiln: the review did not start, since it looks only at what is committed. Start " +
+		"it again once all of your work is. " + why}, nil
 }
 
 // hear sees to an event of a job's session, and returns what the session or the developer is to hear.

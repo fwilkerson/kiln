@@ -18,7 +18,7 @@ var journeys = []journey{
 		name:    "an approved spec is built, and lands",
 		scripts: []script{{{hears: "specs/cart.md", turns: work("The cart is there.", "cart.go", "feat: add a cart")}}},
 		what: func(s *stage) {
-			s.openBoard(home)
+			s.openBoard()
 			s.spec("cart")
 			s.run(s.kiln, "build", "cart")
 			s.lands("cart", "cart.go", ".kiln/specs/cart.md")
@@ -29,7 +29,7 @@ var journeys = []journey{
 		scripts: []script{{{hears: "bugs/lost-page.md",
 			turns: work("The page is back.", "page.go", "fix: keep the last page", "bugs/lost-page.md")}}},
 		what: func(s *stage) {
-			s.openBoard(home)
+			s.openBoard()
 			s.write(filepath.Join(s.repo, "bugs/lost-page.md"), "# The last page is lost\n")
 			s.commit("docs(bugs): report the lost page")
 			s.pick("bugs")
@@ -44,7 +44,7 @@ var journeys = []journey{
 			s.write(filepath.Join(s.repo, ".kiln/kiln.json"),
 				`{"gate": ["make test"], "review": "/code-review medium", "ask": ["billing/"]}`)
 			s.commit("chore: ask for billing")
-			s.openBoard(home)
+			s.openBoard()
 			s.spec("tax")
 			s.run(s.kiln, "build", "tax")
 			s.wait("the work on tax to wait for an accept", func(board string) bool {
@@ -70,7 +70,7 @@ var journeys = []journey{
 			{hears: "You were cut off.", turns: work("The carts are counted.", "count.go", "feat: count the carts")},
 		}},
 		what: func(s *stage) {
-			s.openBoard(home)
+			s.openBoard()
 			s.spec("cart")
 			s.run(s.kiln, "build", "cart")
 			s.shows("cart", "I count the carts.")
@@ -100,7 +100,7 @@ var journeys = []journey{
 			// The first job opens beside the shell, and the second beside the board.
 			s.open("shell")
 			s.run(s.kiln, "build", "cart")
-			s.openBoard(home)
+			s.openBoard()
 			s.pick("tax")
 			s.press("enter")
 			s.wait("both jobs to be at work on the board", func(board string) bool {

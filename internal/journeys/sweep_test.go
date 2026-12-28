@@ -38,7 +38,7 @@ func TestNothingIsLeftRunning(t *testing.T) {
 	}
 
 	dir := filepath.Join(top, "journeys")
-	ends := map[string]chan error{}
+	ends := map[string]chan struct{}{}
 	for _, name := range []string{"journeys/shop", "journeys-of-another"} {
 		place := filepath.Join(top, name)
 		if err := os.MkdirAll(place, 0o755); err != nil {
@@ -51,8 +51,12 @@ func TestNothingIsLeftRunning(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		ended := make(chan error, 1)
-		go func() { ended <- cmd.Wait() }()
+		ended := make(chan struct{})
+		go func() {
+			_ = cmd.Wait() // it was killed, or ends with the test
+			close(ended)
+		}()
+
 		ends[name] = ended
 	}
 
