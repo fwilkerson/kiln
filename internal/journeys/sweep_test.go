@@ -9,10 +9,10 @@ import (
 	"time"
 )
 
-// TestMain lets the test's own program be the one that cleans up, as [cleaner] starts it. After a job
+// TestMain lets the test's own program be the one that cleans up, as [startCleaner] starts it. After a job
 // ends, kiln starts itself to look for more work, which is this program too, and does nothing here.
 func TestMain(m *testing.M) {
-	if len(os.Args) == 3 && os.Args[1] == sweeps {
+	if len(os.Args) == 3 && os.Args[1] == sweepArg {
 		sweep(os.Args[2])
 		return
 	}
@@ -64,7 +64,7 @@ func TestNothingIsLeftRunning(t *testing.T) {
 		ends[name] = ended
 	}
 
-	clean, err := cleaner(dir)
+	clean, err := startCleaner(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

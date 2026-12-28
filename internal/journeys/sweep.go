@@ -16,38 +16,13 @@ import (
 	"time"
 )
 
-// sweeps is the first argument of the process that cleans up.
-const sweeps = "sweep"
+// sweepArg is the first argument of the process that cleans up.
+const sweepArg = "sweep"
 
-// cleaner starts a process that ends all that runs in dir, and deletes dir, once clean is called or this process is
-// gone. So nothing is left either where this one is killed, as kiln kills a check.
-func cleaner(dir string) (clean func() error, err error) {
-	self, err := os.Executable()
-	if err != nil {
-		return nil, err
-	}
-
-	cmd := exec.Command(self, sweeps, dir)
-	cmd.Dir = "/"
-	cmd.Stderr = os.Stderr
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // what ends this one's group leaves it alone
-
-	alive, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, err
-	}
-
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-
-	return func() error { return errors.Join(alive.Close(), cmd.Wait()) }, nil
-}
-
-// inside finds the processes that work in dir or were started with a path in it, and all that those started. A session
-// and the kiln that outlives a tab work there, whatever their parent is by now. Claude Code starts git in the home
-// folder.
-func inside(dir string) ([]int, error) {
+// processesIn finds the processes that work in dir or were started with a path in it, and all that those started. A
+// session and the kiln that outlives a tab work there, whatever their parent is by now. Claude Code starts git in the
+// home folder.
+func processesIn(dir string) ([]int, error) {
 	// lsof exits with 1 where a process ended while it looked.
 	out, err := exec.Command("lsof", "-w", "-a", "-d", "cwd", "-u", strconv.Itoa(os.Getuid()), "-F", "pn").Output()
 	if len(out) == 0 {
@@ -105,7 +80,33 @@ func inside(dir string) ([]int, error) {
 	return slices.Collect(maps.Keys(all)), nil
 }
 
-// sweep is what the process of [cleaner] does.
+// startCleaner starts a process that ends all that runs in dir, and deletes dir, once clean is called or this process
+// is gone. So nothing is left either where this one is killed, as kiln kills a check.
+func startCleaner(dir string) (clean func() error, err error) {
+	self, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+
+	cmd := exec.Command(self, sweepArg, dir)
+	cmd.Dir = "/"
+	cmd.Stderr = os.Stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // what ends this one's group leaves it alone
+
+	alive, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+
+	return func() error { return errors.Join(alive.Close(), cmd.Wait()) }, nil
+}
+
+// sweep waits until its standard input closes, which it does once the journeys end or are killed. Then it kills all
+// that runs in dir, and deletes dir.
 func sweep(dir string) {
 	signal.Ignore(os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 
@@ -113,7 +114,7 @@ func sweep(dir string) {
 
 	// One that is about to start another may do so between the look and its end, so one empty look is not enough.
 	for end, empty := time.Now().Add(20*time.Second), 0; empty < 3; {
-		left, err := inside(dir)
+		left, err := processesIn(dir)
 		if empty++; err != nil || len(left) > 0 {
 			empty = 0
 		}

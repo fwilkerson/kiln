@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"path/filepath"
 	"strings"
 )
@@ -17,9 +16,9 @@ var journeys = []journey{
 	{
 		name:    "an approved spec is built, and lands",
 		scripts: []script{{{hears: "specs/cart.md", turns: work("The cart is there.", "cart.go", "feat: add a cart")}}},
-		what: func(s *stage) {
+		steps: func(s *stage) {
 			s.openBoard()
-			s.spec("cart")
+			s.writeSpec("cart")
 			s.run(s.kiln, "build", "cart")
 			s.lands("cart", "cart.go", ".kiln/specs/cart.md")
 		},
@@ -28,7 +27,7 @@ var journeys = []journey{
 		name: "a filed bug is found, fixed, and lands",
 		scripts: []script{{{hears: "bugs/lost-page.md",
 			turns: work("The page is back.", "page.go", "fix: keep the last page", "bugs/lost-page.md")}}},
-		what: func(s *stage) {
+		steps: func(s *stage) {
 			s.openBoard()
 			s.write(filepath.Join(s.repo, "bugs/lost-page.md"), "# The last page is lost\n")
 			s.commit("docs(bugs): report the lost page")
@@ -40,12 +39,12 @@ var journeys = []journey{
 	{
 		name:    "work on a file that \"ask\" names waits, and one accept on the board lands it",
 		scripts: []script{{{hears: "specs/tax.md", turns: work("The tax is there.", "billing/tax.go", "feat: add a tax")}}},
-		what: func(s *stage) {
+		steps: func(s *stage) {
 			s.write(filepath.Join(s.repo, ".kiln/kiln.json"),
 				`{"gate": ["make test"], "review": "/code-review medium", "ask": ["billing/"]}`)
 			s.commit("chore: ask for billing")
 			s.openBoard()
-			s.spec("tax")
+			s.writeSpec("tax")
 			s.run(s.kiln, "build", "tax")
 			s.wait("the work on tax to wait for an accept", func(board string) bool {
 				return strings.Contains(under(board, waiting), " tax ") && !s.holds("billing/tax.go")
@@ -64,14 +63,14 @@ var journeys = []journey{
 	{
 		name: "a session whose tab was closed goes on where it was, and its work lands",
 		scripts: []script{{
-			{hears: "specs/cart.md", turns: append(write("cart.go", "feat: add a cart"),
+			{hears: "specs/cart.md", turns: append(writeAndCommit("cart.go", "feat: add a cart"),
 				turn{says: "I count the carts.", stays: true})},
 			// Only a session that still has the words above gets here.
 			{hears: "You were cut off.", turns: work("The carts are counted.", "count.go", "feat: count the carts")},
 		}},
-		what: func(s *stage) {
+		steps: func(s *stage) {
 			s.openBoard()
-			s.spec("cart")
+			s.writeSpec("cart")
 			s.run(s.kiln, "build", "cart")
 			s.shows("cart", "I count the carts.")
 			s.run("rex", "block", "close", "-s", home, "cart")
@@ -94,9 +93,9 @@ var journeys = []journey{
 			{{hears: "specs/cart.md", turns: []turn{{says: "I count the carts.", stays: true}}}},
 			{{hears: "specs/tax.md", turns: []turn{{says: "I add up the taxes.", stays: true}}}},
 		},
-		what: func(s *stage) {
-			s.spec("cart")
-			s.spec("tax")
+		steps: func(s *stage) {
+			s.writeSpec("cart")
+			s.writeSpec("tax")
 			s.commit("docs: write two specs")
 			// The first job opens beside the shell, and the second beside the board.
 			s.open("shell")
@@ -123,20 +122,11 @@ var journeys = []journey{
 	},
 }
 
-// journey is something that kiln's users do. what does it on a stage where the model follows the scripts.
+// journey is something that kiln's users do. steps carries it out on a stage where the model follows the scripts.
 type journey struct {
 	name    string
 	scripts []script
-	what    func(s *stage)
-}
-
-func (j journey) take(ctx context.Context, dir, program string) error {
-	s := newStage(ctx, dir, program, j.scripts...)
-	if s.err == nil {
-		j.what(s)
-	}
-
-	return s.err
+	steps   func(s *stage)
 }
 
 // lands waits until a job's work is on main, without what it settled, and the board says so.
@@ -155,21 +145,22 @@ func (s *stage) shows(job, words string) {
 	})
 }
 
-// spec writes a spec into the checkout of main.
-func (s *stage) spec(name string) {
+// writeSpec writes a spec into the checkout of main.
+func (s *stage) writeSpec(name string) {
 	s.write(filepath.Join(s.repo, ".kiln/specs", name+".md"), "# Add the "+name+"\n")
 }
 
 // work is what a session does from its first turn to its report: it commits a file, and has it reviewed. The commit
-// deletes the bug reports that the work settles.
+// deletes the bug reports in settled.
 func work(report, file, message string, settled ...string) []turn {
-	return append(write(file, message, settled...),
+	return append(writeAndCommit(file, message, settled...),
 		turn{says: "I have it reviewed.", tool: "Skill", input: map[string]string{"skill": "code-review"}},
 		turn{says: report})
 }
 
-// write is what a session does to write a file and commit it, without the bug reports that this settles.
-func write(file, message string, settled ...string) []turn {
+// writeAndCommit returns the turns in which a session writes a file and commits it. The commit also deletes the bug
+// reports in settled.
+func writeAndCommit(file, message string, settled ...string) []turn {
 	command := "git add " + file
 	if len(settled) > 0 {
 		command += " && git rm --quiet " + strings.Join(settled, " ")

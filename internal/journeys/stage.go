@@ -40,7 +40,8 @@ type stage struct {
 	board string
 }
 
-// command runs a program as [stage.run] does, and gives up on one that hangs.
+// command runs a program in the checkout of main, and returns what it prints. It ends one that hangs after a minute.
+// Unlike [stage.run], it returns a failure and does not keep it in s.err.
 func (s *stage) command(program string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(s.ctx, patience)
 	defer cancel()
@@ -67,7 +68,7 @@ func (s *stage) commit(message string) {
 }
 
 // holds is whether main holds a file.
-func (s *stage) holds(file string) bool { return s.try("git", "cat-file", "-e", "main:"+file) }
+func (s *stage) holds(file string) bool { return s.succeeds("git", "cat-file", "-e", "main:"+file) }
 
 // open opens a tab in a Rex session of its own, which gets the label. From then on, it stands for the board.
 func (s *stage) open(label string, words ...string) {
@@ -81,8 +82,8 @@ func (s *stage) openBoard() {
 	s.wait("the board to show the shop", func(board string) bool { return strings.Contains(board, "MONITORS") })
 }
 
-// others is what the tabs beside the board show. A session that Claude Code holds up says why only there.
-func (s *stage) others() string {
+// otherTabs is what the tabs beside the board show. A session that Claude Code holds up says why only there.
+func (s *stage) otherTabs() string {
 	var all strings.Builder
 
 	tabs, err := s.command("rex", "block", "ls", "--all", "--quiet", "--short=false")
@@ -156,8 +157,8 @@ func (s *stage) screen(tab string) string {
 	return out
 }
 
-// try is whether a program does well.
-func (s *stage) try(program string, args ...string) bool {
+// succeeds runs a program, and tells whether it exits without an error.
+func (s *stage) succeeds(program string, args ...string) bool {
 	_, err := s.command(program, args...)
 	return err == nil
 }
@@ -177,7 +178,7 @@ func (s *stage) wait(what string, ok func(board string) bool) {
 		case s.ctx.Err() != nil:
 			s.err = s.ctx.Err()
 		case time.Now().After(end):
-			s.err = fmt.Errorf("it waited a minute for %s\nThe board showed:\n%s%s", what, board, s.others())
+			s.err = fmt.Errorf("it waited a minute for %s\nThe board showed:\n%s%s", what, board, s.otherTabs())
 		}
 	}
 }
@@ -192,7 +193,7 @@ func (s *stage) write(file, text string) {
 	}
 }
 
-// newStage sets up a stage in dir. What it starts there goes with dir, as [cleaner] has it.
+// newStage sets up a stage in dir. What it starts there goes with dir, as [startCleaner] has it.
 func newStage(ctx context.Context, dir, program string, scripts ...script) *stage {
 	s := &stage{ctx: ctx, kiln: program, repo: filepath.Join(dir, "shop")}
 	settings, config := filepath.Join(dir, "claude"), filepath.Join(dir, "rex.lua")
@@ -260,7 +261,7 @@ func newStage(ctx context.Context, dir, program string, scripts ...script) *stag
 		default:
 		}
 
-		return s.try("rex", "ls", "--autostart=false")
+		return s.succeeds("rex", "ls", "--autostart=false")
 	})
 
 	s.run("git", "init", "--quiet", "--initial-branch=main")

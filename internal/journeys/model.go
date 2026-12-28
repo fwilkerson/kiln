@@ -81,7 +81,7 @@ func (m model) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // next is the turn that a conversation has come to.
 func (m model) next(said []message) turn {
 	for _, s := range m.sessions {
-		if at, ok := s.at(said); ok {
+		if at, ok := s.next(said); ok {
 			return at
 		}
 	}
@@ -89,7 +89,9 @@ func (m model) next(said []message) turn {
 	return turn{says: "No journey has a session like this."}
 }
 
-func (s script) at(said []message) (does turn, ok bool) {
+// next returns the turn that a conversation has come to in this script. ok is false where the conversation has not
+// heard the words of the first part.
+func (s script) next(said []message) (does turn, ok bool) {
 	from := 0
 	for _, p := range s {
 		heard := slices.IndexFunc(said[from:], func(m message) bool {

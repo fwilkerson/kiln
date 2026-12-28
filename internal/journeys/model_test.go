@@ -82,7 +82,7 @@ func (p player) play(s script) {
 
 	last := s[len(s)-1].turns
 	for range 20 {
-		does, ok := s.at(said)
+		does, ok := s.next(said)
 		if !ok {
 			p.Fatalf("the script has no turn for a session that is told %q", p.told())
 		}

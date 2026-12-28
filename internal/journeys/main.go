@@ -26,7 +26,7 @@ import (
 )
 
 func main() {
-	if len(os.Args) == 3 && os.Args[1] == sweeps {
+	if len(os.Args) == 3 && os.Args[1] == sweepArg {
 		sweep(os.Args[2])
 		return
 	}
@@ -108,7 +108,7 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 		return err
 	}
 
-	clean, err := cleaner(dir)
+	clean, err := startCleaner(dir)
 	if err != nil {
 		return errors.Join(err, os.RemoveAll(dir))
 	}
@@ -124,7 +124,14 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 
 	ends := make([]error, len(journeys))
 	for i, j := range journeys {
-		all.Go(func() { ends[i] = j.take(ctx, filepath.Join(dir, fmt.Sprint(i+1)), program) })
+		all.Go(func() {
+			s := newStage(ctx, filepath.Join(dir, fmt.Sprint(i+1)), program, j.scripts...)
+			if s.err == nil {
+				j.steps(s)
+			}
+
+			ends[i] = s.err
+		})
 	}
 
 	all.Wait()
