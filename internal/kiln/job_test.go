@@ -11,6 +11,58 @@ import (
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
 )
 
+// TestApprove checks that a spec gets to main as the project's commit hook leaves it, whichever way the hook fixes it.
+// A hook that goes on refusing the spec is the error, in its own words.
+func TestApprove(t *testing.T) {
+	t.Parallel()
+	const spec = specs + "/checkout.md"
+	const fix = "grep -q draft " + spec + " || exit 0; echo '# Checkout' >" + spec + "; "
+	for _, c := range []struct{ name, main, hook, want, fails string }{
+		{"it fixes and refuses", "", fix + "exit 1", "# Checkout", ""},
+		{"it fixes, stages and refuses", "", fix + "git add " + spec + "; exit 1", "# Checkout", ""},
+		{"it fixes and stages", "", fix + "git add " + spec, "# Checkout", ""},
+		{"it only fixes", "", fix, "# Checkout", ""},
+		{"it goes back to what main holds", "# Checkout\n", fix + "exit 1", "# Checkout", ""},
+		{"it refuses", "# Old\n", "echo 'no owner'; exit 1", "# Old", "no owner"},
+		{"it fixes, and still refuses", "# Old\n",
+			"grep -q draft " + spec + " || { echo 'no owner'; exit 1; }; " + fix + "exit 1",
+			"# Old", "no owner"},
+		{"it never has enough", "# Old\n", "echo more >>" + spec + "; echo 'no owner'; exit 1", "# Old", "no owner"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r, _ := repoWithJob(t)
+			if c.main != "" {
+				commit(t, r.Top, map[string]string{spec: c.main})
+			}
+
+			hook := filepath.Join(r.Top, ".git", "hooks", "pre-commit")
+			if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.WriteFile(hook, []byte("#!/bin/sh\n"+c.hook+"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+
+			put(t, r.Top, spec, "# Checkout, a draft\n")
+			err := r.approve(t.Context(), "checkout", spec)
+			if c.fails == "" && err != nil || c.fails != "" && (err == nil || !strings.Contains(err.Error(), c.fails)) {
+				t.Errorf("it gives %v, want the error %q", err, c.fails)
+			}
+
+			if got, err := r.show(t.Context(), spec); err != nil || got != c.want {
+				t.Errorf("main holds %q (%v), want %q", got, err, c.want)
+			}
+
+			left, err := git(t.Context(), r.Top, "status", "--porcelain", "--", spec)
+			if err != nil || c.fails == "" && left != "" {
+				t.Errorf("the main checkout is left with %q (%v)", left, err)
+			}
+		})
+	}
+}
+
 // TestBuild checks that kiln build commits the spec, and nothing else that the developer has staged. The session runs
 // at the effort of its agent. Once the developer changes the spec, the next build tells the same session of it.
 func TestBuild(t *testing.T) {

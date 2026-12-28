@@ -1,6 +1,7 @@
 package kiln
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -386,28 +387,51 @@ func (r *Repo) Settle(ctx context.Context) error {
 // Tree is the job's worktree.
 func (r *Repo) Tree(id string) string { return filepath.Join(r.Top, work, id) }
 
-// approve commits a spec as the main checkout holds it, unless main holds that.
+// approve commits a spec as the main checkout holds it, unless main holds that. A commit hook may fix the spec, and may
+// refuse the commit for that alone. What it fixed is then committed too, once: a hook could go on for ever.
 func (r *Repo) approve(ctx context.Context, spec, file string) error {
-	if _, err := os.Stat(filepath.Join(r.Top, file)); err != nil {
+	full := filepath.Join(r.Top, file)
+	if _, err := os.Stat(full); err != nil {
 		return nil // main may hold it, while another branch is checked out
 	}
 
-	return patiently(ctx, func() error {
+	try := func() (fixed bool, err error) {
+		on, err := gitNow(ctx, r.Top, "symbolic-ref", "--quiet", "HEAD")
+		onMain := err == nil && on == trunkRef
+		if onMain {
+			// Staged first, since the status also tells of a file whose staged version alone differs.
+			if _, err := gitNow(ctx, r.Top, "add", "--", file); err != nil {
+				return false, err
+			}
+		}
+
 		left, err := gitNow(ctx, r.Top, "status", "--porcelain", "--untracked-files=all", "--", file)
 		if err != nil || left == "" {
-			return err
+			return false, err
 		}
 
-		if on, err := gitNow(ctx, r.Top, "symbolic-ref", "--quiet", "HEAD"); err != nil || on != trunkRef {
-			return fmt.Errorf("%s is not committed, and %s is not on main: commit the spec on main first", file, r.Top)
+		if !onMain {
+			return false, fmt.Errorf("%s is not committed, and %s is not on main: commit the spec on main first",
+				file, r.Top)
 		}
 
-		if _, err := gitNow(ctx, r.Top, "add", "--", file); err != nil {
-			return err
+		was, err := os.ReadFile(full)
+		if err != nil {
+			return false, err
 		}
 
 		// The path leaves out what else the developer has staged.
 		_, err = gitNow(ctx, r.Top, "commit", "--quiet", "-m", "docs("+spec+"): approve the spec", "--", file)
+		is, gone := os.ReadFile(full)
+		return gone == nil && !bytes.Equal(is, was), err
+	}
+
+	return patiently(ctx, func() error {
+		fixed, err := try()
+		if fixed {
+			_, err = try()
+		}
+
 		return err
 	})
 }
