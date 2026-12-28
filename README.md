@@ -301,10 +301,10 @@ mise run --locked journeys   # kiln in the real Rex and Claude Code, with a scri
 The journeys take seconds, and leave your own tabs and settings alone. Name a commit to try the kiln of that one. The
 monitor `journeys` runs them each night once it is on, and a push of a release tag stops where one fails.
 
-To release kiln, choose the version, write the notes in a file, and run this on `main`:
+To release kiln, choose the version, write the notes in a file outside of the clone, and run this on `main`:
 
 ```sh
-mise exec --locked -- go tool jig release v1.2.3 notes.md
+mise exec --locked -- go tool jig release v1.2.3 /tmp/kiln-v1.2.3.md
 ```
 
 It pushes `main`, waits for CI, builds the files, pushes the tag, publishes the release, and tries the kiln that is out.
