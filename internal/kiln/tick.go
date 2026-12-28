@@ -16,6 +16,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/job"
+	"github.com/fwilkerson/kiln/internal/monitor"
 	"github.com/fwilkerson/kiln/internal/settings"
 	"github.com/fwilkerson/kiln/internal/shell"
 )
@@ -182,7 +183,7 @@ func (r *Repo) look(ctx context.Context, m settings.Monitor) (book.Watch, error)
 	if unchecked {
 		failed = fmt.Errorf("kiln could not check out main for the check: %w", failed)
 	} else {
-		items, failed = runCheck(ctx, m, tree.Dir, b.Watch(m.Name).Tip)
+		items, failed = monitor.Check(ctx, m, tree.Dir, b.Watch(m.Name).Tip)
 	}
 
 	if ctx.Err() != nil {

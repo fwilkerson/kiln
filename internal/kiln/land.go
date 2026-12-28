@@ -23,6 +23,9 @@ import (
 // the lock for [book.MovingMain] works there. It stays from one gate to the next, with the files that git ignores.
 const gateID = ".gate"
 
+// gateTime bounds one run of the gate.
+const gateTime = time.Hour
+
 // errEnded is why kiln stops on the way to main: the developer said more to the session, or dropped the job.
 var errEnded = errors.New("the work is no longer on its way to main")
 

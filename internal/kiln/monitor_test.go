@@ -1,8 +1,6 @@
 package kiln
 
 import (
-	"encoding/json"
-	"slices"
 	"testing"
 	"time"
 
@@ -37,37 +35,5 @@ func TestDue(t *testing.T) {
 		if got := isDue(night, c.now, c.last, c.jobs); got != c.want {
 			t.Errorf("%s: due is %t, want %t", c.name, got, c.want)
 		}
-	}
-}
-
-// TestFoundKeepsItsText checks that the book gives back what a check found, or kiln would take it for new at each look.
-func TestFoundKeepsItsText(t *testing.T) {
-	items := foundIn(settings.Monitor{Lines: true}, "caf\xe9.go\n")
-
-	text, err := json.Marshal(items)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var kept []string
-	if err := json.Unmarshal(text, &kept); err != nil || !slices.Equal(kept, items) {
-		t.Errorf("the book holds %q (%v), and the check found %q", kept, err, items)
-	}
-
-	// The second sequence has no end.
-	items = foundIn(settings.Monitor{Lines: true}, "\x1b[31ma.md\x1b[0m\nb.md\x1b]0;title\nc.md\n")
-	if !slices.Equal(items, []string{"a.md", "b.md ]0;title", "c.md"}) {
-		t.Errorf("with escape sequences, the check found %q, want three files", items)
-	}
-}
-
-// TestLookReadsStandardOutput checks that what a check says beside its output is no work. The check does not learn
-// either which job kiln itself runs in.
-func TestLookReadsStandardOutput(t *testing.T) {
-	t.Setenv("KILN_JOB", "bugs-gone")
-
-	m := settings.Monitor{Name: "bugs", Check: `echo "warning: slow" >&2; echo "a.md$KILN_JOB"`, Lines: true}
-	if items, err := runCheck(t.Context(), m, t.TempDir(), ""); err != nil || !slices.Equal(items, []string{"a.md"}) {
-		t.Errorf("the check finds %q (%v), want a.md alone", items, err)
 	}
 }

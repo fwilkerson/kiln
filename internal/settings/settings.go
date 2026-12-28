@@ -17,8 +17,8 @@
 //
 // [Config.Sensitive] and [Under] tell which files wait for the developer, by the key "ask".
 //
-// The package runs nothing of what it reads, and knows no job. When a monitor is due, and what becomes of what it
-// finds, is up to internal/kiln.
+// The package runs nothing of what it reads, and knows no job. internal/monitor runs the check of a monitor. When that
+// is due, and what becomes of what it finds, is up to internal/kiln.
 package settings
 
 import (

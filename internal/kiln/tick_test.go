@@ -13,6 +13,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
+	"github.com/fwilkerson/kiln/internal/monitor"
 	"github.com/fwilkerson/kiln/internal/rex"
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
 	"github.com/fwilkerson/kiln/internal/settings"
@@ -274,7 +275,7 @@ func TestNoCheckLooksAgain(t *testing.T) {
 	for _, m := range []settings.Monitor{{Name: "tidy", Sessions: 1}, {Name: "tidy", Sessions: 1, Lines: true}} {
 		r, id := repoWithJob(t)
 
-		items, err := runCheck(t.Context(), m, r.Top, "")
+		items, err := monitor.Check(t.Context(), m, r.Top, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -452,7 +453,7 @@ func TestSinceWaitsForASession(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			items, err := runCheck(t.Context(), c.m, r.Top, b.Watch("bugs").Tip)
+			items, err := monitor.Check(t.Context(), c.m, r.Top, b.Watch("bugs").Tip)
 			if err != nil || !slices.Equal(items, c.want) {
 				t.Errorf("the next look finds %q (%v), want %q", items, err, c.want)
 			}

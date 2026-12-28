@@ -10,6 +10,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/job"
+	"github.com/fwilkerson/kiln/internal/monitor"
 	"github.com/fwilkerson/kiln/internal/plain"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
@@ -319,7 +320,7 @@ func (r *Repo) noteFoundVersions(ctx context.Context, j *job.Facts) error {
 
 // recheck says what the monitor's check still finds in a job's work, or "".
 func (r *Repo) recheck(ctx context.Context, j *job.Facts, m settings.Monitor) string {
-	items, err := runCheck(ctx, m, r.Tree(gateID), "")
+	items, err := monitor.Check(ctx, m, r.Tree(gateID), "")
 	if err != nil {
 		return fmt.Sprintf("On your work, %v", err)
 	}

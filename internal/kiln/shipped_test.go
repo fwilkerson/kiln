@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/monitor"
 	"github.com/fwilkerson/kiln/internal/settings"
 	"github.com/fwilkerson/kiln/plugin"
 )
@@ -64,13 +65,13 @@ func TestDepsGo(t *testing.T) {
 	check := m.Check
 	m.Check = env("file://"+proxy) + "go list -mod=mod -m all >/dev/null; " + check
 
-	items, err := runCheck(t.Context(), m, dir, "")
+	items, err := monitor.Check(t.Context(), m, dir, "")
 	if want := []string{"example.com/weekly"}; err != nil || !slices.Equal(items, want) {
 		t.Errorf("the check finds %q (%v), want %q", items, err, want)
 	}
 
 	m.Check = env("off") + check
-	if items, err := runCheck(t.Context(), m, dir, ""); err == nil {
+	if items, err := monitor.Check(t.Context(), m, dir, ""); err == nil {
 		t.Errorf("with no proxy, the check finds %q, want it broken", items)
 	}
 }
@@ -103,7 +104,7 @@ func TestFlakyGo(t *testing.T) {
 			m := flaky
 
 			m.Check = "go() { cat printed; return " + c.status + "; }; " + m.Check
-			items, err := runCheck(t.Context(), m, dir, "")
+			items, err := monitor.Check(t.Context(), m, dir, "")
 			if !slices.Equal(items, c.want) || (err != nil) != (c.want == nil) {
 				t.Errorf("the check finds %q (%v), want %q", items, err, c.want)
 			}
