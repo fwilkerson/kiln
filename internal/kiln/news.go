@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/fwilkerson/kiln/internal/claude"
+	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
@@ -55,7 +56,7 @@ type told map[string]string
 
 // topic is what tells one need of a job from the next.
 func (e Event) topic() string {
-	if e.What == string(Asks) {
+	if e.What == string(job.Asks) {
 		return e.What + " " + claude.Topic(e.Note)
 	}
 
@@ -64,8 +65,8 @@ func (e Event) topic() string {
 
 // Events tells of each job that ends or needs the developer, and of each monitor that broke, until ctx ends. all has it
 // tell of each other step too. It begins with what ended since a time, and with each job that is not over. Then
-// [Event.What] may be [Working]. For a job that needs the developer, it is what [JobNow.Needs] says, and the note is
-// all of what is asked.
+// [Event.What] may be [job.Working]. For a job that needs the developer, it is what [JobNow.Needs] says, and the note
+// is all of what is asked.
 func (r *Repo) Events(ctx context.Context, since time.Time, all bool, tell func(Event) error) error {
 	n := newNews(since, all)
 
@@ -166,15 +167,15 @@ func (l *eye) look(ctx context.Context) ([]JobNow, []Event, error) {
 // needs is what a job needs the developer for, and whether that is certain. The status of a session names only the
 // first part of a question, and does so before the tab shows it. So the note is what the tab shows.
 func (l *eye) needs(ctx context.Context, j JobNow) (Event, bool) {
-	if l.blind && j.State == Working {
+	if l.blind && j.State == job.Working {
 		return Event{}, false
 	}
 
 	says, _ := j.Says()
 
-	e := j.event(j.Needs(), says)
+	e := event(&j.Facts, j.Needs(), says)
 	e.At = time.Now()
-	if e.What != string(Asks) || j.State != Working {
+	if e.What != string(job.Asks) || j.State != job.Working {
 		delete(l.shown, j.ID)
 		return e, e.What != ""
 	}
@@ -230,12 +231,12 @@ func (n *news) take(jobs []JobNow, log []Event, needs func(JobNow) (Event, bool)
 
 	for _, e := range log[n.read:] {
 		broke := n.justBroke(e)
-		switch State(e.What) {
-		case Asks, Stuck, Ready: // which the jobs below tell, for as long as it is so
+		switch job.State(e.What) {
+		case job.Asks, job.Stuck, job.Ready: // which the jobs below tell, for as long as it is so
 			continue
-		case Landed, Done, State(Dropped):
+		case job.Landed, job.Done, job.State(job.Dropped):
 			over := n.landed[e.Job]
-			n.landed[e.Job] = e.What == string(Landed)
+			n.landed[e.Job] = e.What == string(job.Landed)
 			if over && !n.landed[e.Job] {
 				continue
 			}
@@ -244,7 +245,7 @@ func (n *news) take(jobs []JobNow, log []Event, needs func(JobNow) (Event, bool)
 				continue
 			}
 		default:
-			if e.What == Started || e.What == string(Working) {
+			if e.What == job.Started || e.What == string(job.Working) {
 				delete(n.landed, e.Job)
 			}
 
@@ -277,7 +278,7 @@ func (n *news) take(jobs []JobNow, log []Event, needs func(JobNow) (Event, bool)
 		case n.told.adds(e, certain):
 			tell = append(tell, e)
 		case begins && !certain && !j.Over():
-			works := j.event(string(Working), "")
+			works := event(&j.Facts, string(job.Working), "")
 			works.At = time.Now()
 			tell = append(tell, works)
 		}

@@ -31,7 +31,7 @@ job.
 
 | Package    | Its subject                                                      | Where that is today                |
 |------------|------------------------------------------------------------------|------------------------------------|
-| `job`      | the rules: what a job is, whom it waits for, what may land       | `rules.go`, and parts of others    |
+| `job`      | the rules: what a job is, whom it waits for, what may land       | `internal/job`                     |
 | `landing`  | the way from the end of a turn to main                           | `finish.go`, `land.go`, `guard.go` |
 | `git`      | commits, merges and worktrees. It knows no job                   | `internal/git`                     |
 | `book`     | what kiln keeps on disk, and its locks                           | `book.go`, `repo.go`               |

@@ -23,6 +23,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/fwilkerson/kiln/internal/claude"
+	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/plain"
 	"github.com/fwilkerson/kiln/internal/rex"
@@ -42,14 +43,14 @@ const readTime = 30 * time.Second
 type Repo interface {
 	Now(ctx context.Context) (kiln.Now, error)
 	Commits(ctx context.Context, commits []string) (string, error)
-	Diff(ctx context.Context, j kiln.Job) (string, error)
+	Diff(ctx context.Context, j job.Facts) (string, error)
 	Screen(ctx context.Context, block string, columns, rows int) (string, error)
-	Source(ctx context.Context, j kiln.Job) (string, error)
+	Source(ctx context.Context, j job.Facts) (string, error)
 	Spec(ctx context.Context, name string) (string, error)
 
-	Accept(ctx context.Context, seen kiln.Job) error
-	Build(ctx context.Context, spec string) (*kiln.Job, error)
-	Drop(ctx context.Context, seen kiln.Job) error
+	Accept(ctx context.Context, seen job.Facts) error
+	Build(ctx context.Context, spec string) (*job.Facts, error)
+	Drop(ctx context.Context, seen job.Facts) error
 	Focus(ctx context.Context, session string) error
 	Off(ctx context.Context, monitor string) error
 	On(ctx context.Context, monitor string) error

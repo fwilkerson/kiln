@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/fwilkerson/kiln/internal/git"
+	"github.com/fwilkerson/kiln/internal/job"
+	"github.com/fwilkerson/kiln/internal/job/jobtest"
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
@@ -139,8 +141,8 @@ func TestBuild(t *testing.T) {
 
 // TestDoneIsLeftAlone checks that a monitor does not start a session again on what a session found nothing to do for.
 func TestDoneIsLeftAlone(t *testing.T) {
-	r, job := repoWithJob(t)
-	if err := r.Done(t.Context(), job, "it works as meant"); err != nil {
+	r, id := repoWithJob(t)
+	if err := r.Done(t.Context(), id, "it works as meant"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -149,7 +151,7 @@ func TestDoneIsLeftAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if j := b.Jobs[job]; j.State != Done || j.Said != "it works as meant" {
+	if j := b.Jobs[id].Facts(); j.State != job.Done || j.Said != "it works as meant" {
 		t.Errorf("the job is %s and says %q, want it done with its reason", j.State, j.Said)
 	}
 
@@ -169,7 +171,10 @@ func TestDoneKeepsTheSpec(t *testing.T) {
 	commit(t, r.Top, map[string]string{specs + "/checkout.md": "# Checkout\n"})
 
 	err := r.update(t.Context(), func(b *book) error {
-		b.Jobs[id].From, b.Jobs[id].Item, b.Jobs[id].Spec = "checkout", "", true
+		jobtest.Set(t, b.Jobs[id], func(j *job.Facts) {
+			j.From, j.Item, j.Spec, j.Source = "checkout", "", true, specs+"/checkout.md"
+		})
+
 		return nil
 	})
 	if err != nil {
@@ -188,19 +193,19 @@ func TestDoneKeepsTheSpec(t *testing.T) {
 // TestDoneKeepsWork checks that a session cannot end its job as done while its worktree holds work. A report that it
 // deleted would then stay on main, and the monitor would find it again.
 func TestDoneKeepsWork(t *testing.T) {
-	r, job := repoWithJob(t)
-	report := filepath.Join(r.Tree(job), "bugs", "gone.md")
+	r, id := repoWithJob(t)
+	report := filepath.Join(r.Tree(id), "bugs", "gone.md")
 	if err := os.Remove(report); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := r.Done(t.Context(), job, "gone already"); err == nil {
+	if err := r.Done(t.Context(), id, "gone already"); err == nil {
 		t.Error("Done took a job whose worktree holds a deleted report")
 	}
 
-	run(t, r.Tree(job), "commit", "--quiet", "--all", "-m", "docs: delete the report")
+	run(t, r.Tree(id), "commit", "--quiet", "--all", "-m", "docs: delete the report")
 
-	if err := r.Done(t.Context(), job, "gone already"); err == nil {
+	if err := r.Done(t.Context(), id, "gone already"); err == nil {
 		t.Error("Done took a job whose branch holds a commit that main lacks")
 	}
 }
@@ -214,8 +219,8 @@ func TestFirst(t *testing.T) {
 		{"abc", "", ""},
 		{"abc", cutOff, cutOff},
 	} {
-		j := Job{Prompt: "Fix it.", Session: c.session}
-		if got := j.first(c.words); got != c.want {
+		j := job.Facts{Prompt: "Fix it.", Session: c.session}
+		if got := first(&j, c.words); got != c.want {
 			t.Errorf("the session %q, opened with %q, is told %q, want %q", c.session, c.words, got, c.want)
 		}
 	}
@@ -224,7 +229,8 @@ func TestFirst(t *testing.T) {
 // TestReview checks that a session is asked for the review that kiln.json names.
 func TestReview(t *testing.T) {
 	c := settings.Config{Review: "/code-review medium"}
-	build, fix := Job{From: "checkout", Spec: true}, Job{From: "bugs"}
+	build := job.Task{From: "checkout", Spec: true, Source: specs + "/checkout.md"}
+	fix := job.Task{From: "bugs"}
 
 	got, want := askReview(c, "abc", fix), "`code-review` on it with the args `medium abc...HEAD`."
 	if !strings.Contains(got, want) {
@@ -246,7 +252,10 @@ func TestRevive(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
 
-			err := r.update(t.Context(), func(b *book) error { b.Jobs[id].Block = "block:1"; return nil })
+			err := r.update(t.Context(), func(b *book) error {
+				jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.Block = "block:1" })
+				return nil
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -266,7 +275,7 @@ func TestRevive(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if opened := b.Jobs[id].Block == "block:2"; opened != c.opens {
+			if opened := b.Jobs[id].Facts().Block == "block:2"; opened != c.opens {
 				t.Errorf("a tab was opened: %t, want %t", opened, c.opens)
 			}
 
@@ -287,7 +296,10 @@ func TestSettle(t *testing.T) {
 			commit(t, r.Tree(id), fixed)
 		}
 
-		if err := r.update(t.Context(), func(b *book) error { b.Jobs[id].State = Landed; return nil }); err != nil {
+		if err := r.update(t.Context(), func(b *book) error {
+			jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.State = job.Landed })
+			return nil
+		}); err != nil {
 			t.Fatal(err)
 		}
 
@@ -300,7 +312,7 @@ func TestSettle(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if j := b.Jobs[id]; (j != nil) != work || work && j.State != Stuck || r.worktree(id).Exists() != work {
+		if j, _ := b.facts(id); (j != nil) != work || work && j.State != job.Stuck || r.worktree(id).Exists() != work {
 			t.Errorf("with work left: %t, the job is %v, and its worktree is there: %t", work, j, r.worktree(id).Exists())
 		}
 	}
@@ -312,7 +324,10 @@ func TestSettleDoesNotWait(t *testing.T) {
 	t.Parallel()
 
 	r, id := repoWithJob(t)
-	if err := r.update(t.Context(), func(b *book) error { b.Jobs[id].State = Landed; return nil }); err != nil {
+	if err := r.update(t.Context(), func(b *book) error {
+		jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.State = job.Landed })
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -340,7 +355,7 @@ func TestSettleDoesNotWait(t *testing.T) {
 }
 
 // repoWithJob makes a repository with one bug report, and a job of the monitor bugs at work on it.
-func repoWithJob(t *testing.T) (r *Repo, job string) {
+func repoWithJob(t *testing.T) (r *Repo, id string) {
 	t.Helper()
 	top := t.TempDir()
 	run(t, top, "init", "--quiet", "-b", "main")
@@ -366,8 +381,8 @@ func repoWithJob(t *testing.T) (r *Repo, job string) {
 
 	t.Cleanup(r.AwaitDetached)
 
-	job = "bugs-gone"
-	run(t, top, "worktree", "add", "--quiet", "-b", "kiln/"+job, r.Tree(job), "main")
+	id = "bugs-gone"
+	run(t, top, "worktree", "add", "--quiet", "-b", "kiln/"+id, r.Tree(id), "main")
 
 	read, err := r.git.Versions(t.Context(), git.Main, reports)
 	if err != nil {
@@ -375,14 +390,14 @@ func repoWithJob(t *testing.T) (r *Repo, job string) {
 	}
 
 	err = r.update(t.Context(), func(b *book) error {
-		b.Jobs[job] = &Job{ID: job, From: "bugs", Item: "bugs/gone.md", State: Working, Read: read}
+		b.Jobs[id] = jobtest.New(t, job.Facts{ID: id, From: "bugs", Item: "bugs/gone.md", Source: "bugs/gone.md", State: job.Working, Read: read})
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	return r, job
+	return r, id
 }
 
 func run(t *testing.T, dir string, args ...string) {

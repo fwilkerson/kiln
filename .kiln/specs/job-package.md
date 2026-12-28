@@ -15,18 +15,24 @@ The developer approved this shape. A name may change where another says more, an
 
 A `Job` has private fields. It changes only by a method that says what happened to it:
 
-| Who         | What happened                                                                                       |
-|-------------|-----------------------------------------------------------------------------------------------------|
-| a person    | `Accept`, `Told`, `Drop`                                                                            |
-| the session | `SessionStarted`, `RanSkill`, `HeardBack`, `BrokeOff`, `Closed`, `Died`, `NothingToLand`            |
-| its turn    | `TurnEnded`, `Decide`, `Remind`, `NotTold`                                                          |
-| its landing | `Passed`, `WasOnMain`, `Settled`                                                                    |
-| its spec    | `MustRead`, `HasRead`, `FoundVersions`                                                              |
-| its tab     | `Opens`, `Opened`, `Reopened`, `LeftWork`, and one for words that arrived, so that `Changed` is now |
+| Who         | What happened                                                                            |
+|-------------|------------------------------------------------------------------------------------------|
+| a person    | `Accept`, `Told`, `Drop`                                                                 |
+| the session | `SessionStarted`, `RanSkill`, `HeardBack`, `BrokeOff`, `Closed`, `Died`, `NothingToLand` |
+| its turn    | `TurnEnded`, `Decide`, `Remind`, `NotTold`, `StaysOver`                                  |
+| its landing | `Passed`, `WasOnMain`, `Settled`                                                         |
+| its spec    | `MustRead`, `HasRead`, `FoundVersions`                                                   |
+| its tab     | `Opens`, `Opened`, `Reopened`, `LeftWork`, `WordsArrived`                                |
+
+`WordsArrived` is for words that reached the tab, and `StaysOver` for a turn with nothing to land after the job was
+over. Each only makes `Changed` now.
+
+`New` makes a job from a `Task`, which is what the job is for and how its session begins. `TakeLines` hands its lines to
+the book. The book keeps a job as JSON, so `UnmarshalJSON` is the one way past the rules, for a job that was kept.
 
 `Facts` is a copy of where a job stands, and shares nothing with it. It answers what others ask: `Kind`, `Over`,
-`Report`, `NeedsSession`, `Needs`, `OwesReview`, `Accepts`, `MayLand`, and what an accept covers once kiln has put the
-work on a newer main.
+`Report`, `NeedsSession`, `Needs`, `OwesReview`, `Accepts`, `MayLand`, `Landing`, `LandsNow`, `MayReopen`, and in
+`AcceptCovers` what an accept covers once kiln has put the work on a newer main.
 
 Values that go in or out: `Pass` for the work that last passed the gate, `OnMain` for what main got of the job so far,
 `Change` for what the developer wants to see before it lands, `Verdict`, `Review`, and `Line` for what a change adds to

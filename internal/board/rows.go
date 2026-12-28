@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
@@ -92,10 +93,10 @@ func (r row) detail(ctx context.Context, repo Repo, on sheet, columns, rows int)
 	block := r.screen()
 	switch {
 	case r.ready() && on == diffSheet:
-		diff, err := repo.Diff(ctx, r.job.Job)
+		diff, err := repo.Diff(ctx, r.job.Facts)
 		return kiln.Fence("diff", diff), err
 	case r.ready() && on == sourceSheet:
-		return repo.Source(ctx, r.job.Job)
+		return repo.Source(ctx, r.job.Facts)
 	case block != "":
 		return repo.Screen(ctx, block, columns, rows)
 	case r.job != nil:
@@ -119,7 +120,7 @@ func (r row) live() rex.Status {
 	switch {
 	case r.tab != nil:
 		return r.tab.Live
-	case r.job != nil && r.job.State == kiln.Working:
+	case r.job != nil && r.job.State == job.Working:
 		return r.job.Live
 	}
 
@@ -159,14 +160,14 @@ func (r row) names() []string {
 }
 
 // ready is whether the row is of work that lands once the developer accepts it.
-func (r row) ready() bool { return r.job != nil && r.job.State == kiln.Ready }
+func (r row) ready() bool { return r.job != nil && r.job.State == job.Ready }
 
 // screen is the tab whose screen the row shows, or "". A job that stopped shows its report instead, where it has one.
 func (r row) screen() string {
 	switch {
 	case r.tab != nil:
 		return r.tab.Block
-	case r.job != nil && r.job.Open && (r.job.State == kiln.Working || r.job.Report() == ""):
+	case r.job != nil && r.job.Open && (r.job.State == job.Working || r.job.Report() == ""):
 		return r.job.Block
 	}
 
@@ -199,7 +200,7 @@ func (r row) sheets() []leaf {
 	switch {
 	case r.job.Spec:
 		all = append(all, leaf{sourceSheet, "s", "spec"})
-	case r.job.Source() != "":
+	case r.job.Source != "":
 		all = append(all, leaf{sourceSheet, "s", "bug"})
 	}
 

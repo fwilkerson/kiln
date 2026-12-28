@@ -1,0 +1,457 @@
+// Package job holds the rules of a job: what one is, whom it waits for, and when its work may land.
+//
+// A [Job] is one piece of work, with a session of its own. It changes only as something happens to it, and its method
+// of that name says what becomes of it then:
+//
+//	a person      Accept, Told, Drop
+//	the session   SessionStarted, RanSkill, HeardBack, BrokeOff, Closed, Died, NothingToLand
+//	its turn      TurnEnded, Decide, Remind, NotTold, StaysOver
+//	its landing   Passed, WasOnMain, Settled
+//	its spec      MustRead, HasRead, FoundVersions
+//	its tab       Opens, Opened, Reopened, LeftWork, WordsArrived
+//
+// [Facts] is a copy of where a job stands. It tells whom the job waits for in [Facts.Needs], and whether work may land
+// in [Facts.MayLand].
+//
+// Work lands without a word where the developer has nothing to see in it, and else once they accept it. An accept
+// covers just the [Change] that they saw. It lasts while the session repairs that work, and ends as a person says more
+// to the session, as does the landing. The words of kiln itself end neither. The table in fate.go has the rest.
+//
+// The rules take facts and return decisions. They run nothing, read nothing, and know of no package of kiln's.
+package job
+
+import (
+	"encoding/json"
+	"fmt"
+	"time"
+)
+
+// The words of a [Line] that is no [State].
+const (
+	Started = "started"
+	Refused = "refused" // its work, or what the developer accepted
+	Dropped = "dropped"
+)
+
+// The words for what a job needs the developer for, beside the states [Asks], [Stuck] and [Ready]. No [Line] has
+// either, since only the job's tab tells.
+const (
+	Permission = "permission" // its session asks what only the developer can answer, such as whether a command may run
+	Stopped    = "stopped"    // its session does nothing, or its tab is closed
+)
+
+// SaidMore is why accepted work did not land, until the session ends its turn.
+const SaidMore = "you told its session more, so what you accepted did not land"
+
+// reopens is how often kiln goes on with a session whose tab closed before it waits for the developer.
+const reopens = 3
+
+// Job is one piece of work. Only the methods here change it, each as something happens to the job. The caller says so
+// while nobody else can change the job. So words that a person says just as a turn or a landing ends come before that
+// or after it, and count.
+type Job struct {
+	is    Facts
+	lines []Line
+}
+
+// Line is what a change of a job adds to the log.
+type Line struct {
+	At time.Time
+	// What is the [State] that the job came to, or one of the words above.
+	What string
+	Note string
+	// Commits are all that the job landed so far, where the line is on a state.
+	Commits []string
+}
+
+// State is where a job stands.
+type State string
+
+const (
+	Working State = "working" // its session is at work
+	Asks    State = "asks"    // its session ended its turn with nothing to land, so it told the developer something
+	Stuck   State = "stuck"   // kiln cannot go on with it, such as after it refused its work too often
+	Ready   State = "ready"   // its work passed, and lands once the developer accepts it
+	Landed  State = "landed"  // its work is on main
+	Done    State = "done"    // its session found nothing to land, and said why
+)
+
+// New is a job whose tab is about to open. read holds what main has of each spec and report.
+func New(t Task, read map[string]string) *Job {
+	now := time.Now()
+	j := &Job{is: Facts{Task: t, State: Working, Started: now, Changed: now, Read: read}}
+	j.is = j.Facts() // which shares nothing with read
+	j.log(Started, t.Item, nil)
+
+	return j
+}
+
+// Accept has the work of a job that is [Ready] land. The accept lasts until the job comes to another state, or a person
+// says more.
+func (j *Job) Accept() error {
+	if j.is.State != Ready {
+		return fmt.Errorf("%s is %s, so there is nothing to accept", j.is.ID, j.is.State)
+	}
+
+	j.applyFate(onAccept, j.is.Work, nil)
+	j.to(Working, "", j.is.Said)
+
+	return nil
+}
+
+// BrokeOff notes why the session's turn broke off. The session is still there.
+func (j *Job) BrokeOff(why string) { j.is.Note = why }
+
+// Closed notes that a person closed the session.
+func (j *Job) Closed() {
+	if j.is.NeedsSession() {
+		j.lose("its session was closed")
+	}
+}
+
+// Decide enters a verdict on the job, and returns what the session must do next, or "". at is the commit that the
+// verdict is on, and lands whether that was on its way to main. prompts is the job's Prompts as its turn ended, and
+// rounds how often kiln sends work back.
+func (j *Job) Decide(v Verdict, at string, prompts int, lands bool, rounds int) (tell string) {
+	late := lands && !j.is.LandsNow(at) // the developer said more meanwhile, so this is no longer what they wait for
+	if late && v.Landed == "" {
+		return ""
+	}
+
+	if v.Landed != "" {
+		j.got(v.OnMain)
+	}
+
+	if late {
+		// The job goes on, and is judged as that turn ends.
+		j.applyFate(onLateLanding, "", nil)
+		j.is.Note = ""
+		j.log(string(Landed), v.Said, j.is.Commits)
+
+		return ""
+	}
+
+	// A session that heard this before, and committed nothing since, will not do it. The developer has to step in.
+	told := fmt.Sprintf("%s %v at %s", v.Note, v.Read, at)
+	if v.Tell != "" && j.is.Rounds < rounds && j.is.Told != told {
+		j.applyFate(onRefusal, "", nil)
+
+		if len(v.Read) > 0 {
+			j.MustRead(v.Read, at)
+		}
+
+		j.wake()
+
+		j.is.Told = told
+		j.is.Rounds++
+		j.is.Note, j.is.Said, j.is.Changed = v.Note, "", time.Now()
+		j.log(Refused, v.Note, nil)
+
+		return v.Tell
+	}
+
+	// The accept was for this landing, also where the job goes on below.
+	j.applyFate(onVerdict[v.state()], "", clone(v.Held))
+
+	if j.is.Prompts == prompts { // else the session was told more, and the job goes on
+		j.to(v.state(), v.Note, v.Said)
+	}
+
+	return ""
+}
+
+// Died notes that the job's tab outlived its session. unborn says so of one that never started, which waits for the
+// developer, and broke of one that broke off. That one stays at work, and goes on at kiln's next look.
+func (j *Job) Died(unborn, broke string) {
+	switch {
+	case j.is.Starts && !j.is.Landing():
+		j.lose(unborn)
+	case j.is.State == Working:
+		j.is.Note = broke
+	}
+}
+
+// Drop notes that the developer dropped the job. Whoever keeps it deletes it then.
+func (j *Job) Drop() { j.log(Dropped, j.is.Report(), nil) }
+
+// Facts is where the job stands now.
+func (j *Job) Facts() Facts { return j.is.clone() }
+
+// FoundVersions notes that the session's branch got versions of specs and reports that kiln did not have it read. work
+// is its last commit before that. The session may have built what is new there since.
+func (j *Job) FoundVersions(versions map[string]string, work string) {
+	j.applyFate(onNewVersion, work, nil)
+
+	for _, version := range versions {
+		j.is.Had = append(j.is.Had, version)
+	}
+}
+
+// HasRead notes that the session was told to read a version of a spec, in the developer's own words. What those do to
+// the job, [Job.Told] says.
+func (j *Job) HasRead(name, version string) {
+	if j.is.Read == nil {
+		j.is.Read = map[string]string{}
+	}
+
+	j.is.Read[name] = version
+}
+
+// HeardBack notes that the session heard how an agent or a workflow that it ran in the background ended. Kiln does not
+// look at whether the job's work can land until the session has heard from each. Where this one was a review of the
+// work, and completed, the job now has that review. Work that needs a review does not land without it.
+func (j *Job) HeardBack(task string, completed bool) {
+	// One that covers all that the session does stays, since another may have closed.
+	if v := j.is.Unheard[task]; v != nil && completed && !j.is.Reviewed.open() {
+		j.is.Reviewed = v
+	}
+
+	delete(j.is.Unheard, task)
+}
+
+// LeftWork has a job that is over wait for the developer after all, since it left work behind that main lacks. note
+// says so.
+func (j *Job) LeftWork(note string) {
+	if j.is.Over() {
+		j.lose(note)
+	}
+}
+
+// MarshalJSON writes where the job stands, for whoever keeps it.
+func (j *Job) MarshalJSON() ([]byte, error) { return json.Marshal(j.is) }
+
+// MustRead notes that kiln has the session read versions of specs and reports. work is its last commit before that.
+func (j *Job) MustRead(versions map[string]string, work string) {
+	j.applyFate(onNewVersion, work, nil)
+
+	for name, version := range versions {
+		// The branch may hold the old one for a while.
+		j.is.Had = append(j.is.Had, j.is.Read[name])
+		j.HasRead(name, version)
+	}
+}
+
+// NotTold notes that the session could not be told what to do, so kiln has to say it anew. The job then waits for the
+// developer, unless its work is landing. read is the job's Read from before, and note why.
+func (j *Job) NotTold(read map[string]string, note string) {
+	j.is.Read, j.is.Told = Facts{Read: read}.clone().Read, ""
+	if j.is.NeedsSession() {
+		j.lose(note)
+	}
+}
+
+// NothingToLand notes that the session found nothing to land, and why. It returns false, and changes nothing, while
+// work of the job is landing.
+func (j *Job) NothingToLand(why string) bool {
+	if j.is.Landing() {
+		return false
+	}
+
+	j.applyFate(onVerdict[Done], "", nil)
+	j.to(Done, "", why)
+
+	return true
+}
+
+// Opened notes the job's tab, once it is open.
+func (j *Job) Opened(tab string) { j.is.Block, j.is.Changed = tab, time.Now() }
+
+// Opens notes that a tab is about to open for the job. The session there may start before [Job.Opened].
+func (j *Job) Opens() { j.is.Block, j.is.Starts, j.is.Changed = "", true, time.Now() }
+
+// Passed notes that work of the job passed the gate. It returns false, and changes nothing, where that work is no
+// longer on its way to main.
+func (j *Job) Passed(p Pass) bool {
+	if !j.is.LandsNow(p.Work) {
+		return false
+	}
+
+	j.is.Pass = p
+
+	return true
+}
+
+// RanSkill notes that the session ran a skill, in the background where it names a task. review is what that covers of
+// the job's work, or nil where it was no review. One in the background counts only once the session hears that it
+// completed.
+func (j *Job) RanSkill(task string, review *Review) {
+	review = clone(review)
+
+	if task == "" {
+		if review != nil {
+			j.is.Reviewed = review
+		}
+
+		return
+	}
+
+	if j.is.Unheard == nil {
+		j.is.Unheard = map[string]*Review{}
+	}
+
+	if review != nil || j.is.Unheard[task] == nil {
+		j.is.Unheard[task] = review
+	}
+}
+
+// Remind notes what the session is told as its turn ends, and returns whether that is new. Where it is not, the
+// session heard it last time, and need not hear it again.
+func (j *Job) Remind(told string) bool {
+	if j.is.Told == told {
+		return false
+	}
+
+	j.is.Told = told
+
+	return true
+}
+
+// Reopened notes that kiln went on with a job whose tab was gone, or would have, had [Facts.MayReopen] let it.
+func (j *Job) Reopened() {
+	if j.is.Reopened++; j.is.Reopened <= reopens {
+		return
+	}
+
+	note := fmt.Sprintf("its tab closed %d times", j.is.Reopened)
+	if j.is.Note != "" {
+		note += ". It said last:\n\n" + j.is.Note
+	}
+
+	j.lose(note)
+}
+
+// SessionStarted notes that a session started in the job's tab, which names itself where tab is not "". Unless the
+// session keeps what ran in the background, nobody will hear of that, nor of a review there. The tab may open just
+// now, so this leaves Changed alone.
+func (j *Job) SessionStarted(session, tab string, keeps bool) {
+	j.is.Session, j.is.Starts = session, false
+	if tab != "" {
+		j.is.Block = tab
+	}
+
+	if !keeps {
+		j.is.Unheard = nil
+	}
+}
+
+// Settled notes the commit by which main is about to lose what the job is for. See [OnMain].
+func (j *Job) Settled(by string) { j.is.Settled = by }
+
+// StaysOver notes that a turn ended with nothing to land after the job was over. Its tab stays open for whoever reads
+// that turn, so Changed is now.
+func (j *Job) StaysOver() {
+	if j.is.Over() {
+		j.is.Changed = time.Now()
+	}
+}
+
+// TakeLines returns what the changes of the job add to the log, the oldest first, and has the job forget it. Whoever
+// keeps the job calls it as they save the job, or delete it.
+func (j *Job) TakeLines() []Line {
+	lines := j.lines
+	j.lines = nil
+
+	return lines
+}
+
+// Told notes that the session was told something, by a person or by kiln. work is its last commit before that.
+func (j *Job) Told(person bool, work string) {
+	j.is.Prompts++
+	// Work that they did not have to accept does not land either: they may have stopped its session to say so.
+	tookBack := person && j.is.Landing() && j.is.Accepted != nil
+	if person {
+		j.applyFate(onWords, work, nil)
+	}
+
+	j.wake()
+
+	if tookBack {
+		j.is.Note = SaidMore
+		j.log(Refused, j.is.Note, nil)
+	}
+}
+
+// TurnEnded notes that a turn ended with the words said, and with work to land up to a commit. prompts is the job's
+// Prompts as kiln began to judge that turn, which found that the work needs no other review.
+func (j *Job) TurnEnded(work, said string, prompts int) {
+	j.is.Said = said
+	if j.is.Prompts == prompts {
+		j.applyFate(onTurn, work, nil)
+	} else {
+		j.applyFate(onOvertakenTurn, "", nil)
+	}
+}
+
+// UnmarshalJSON reads what [Job.MarshalJSON] wrote. It is there to get back a job that was kept, and for nothing else.
+func (j *Job) UnmarshalJSON(text []byte) error {
+	var is Facts
+	if err := json.Unmarshal(text, &is); err != nil {
+		return err
+	}
+
+	j.is = is
+
+	return nil
+}
+
+// WasOnMain notes work that main got before anyone noted that, as where kiln was killed. That adds nothing to the log,
+// and the landing of the work up to the commit lands goes on. It returns false, and changes nothing, where that is no
+// longer on its way to main.
+func (j *Job) WasOnMain(m OnMain, lands string) bool {
+	if !j.is.LandsNow(lands) {
+		return false
+	}
+
+	j.got(m)
+
+	return true
+}
+
+// WordsArrived notes that words came to the job's tab. A session that stopped is at work for the book, and starts on
+// them in a moment, so Changed is now. The session itself tells of them later, for [Job.Told].
+func (j *Job) WordsArrived() {
+	if j.is.State == Working {
+		j.is.Changed = time.Now()
+	}
+}
+
+// got notes what main got of the job by one landing.
+func (j *Job) got(m OnMain) {
+	was := j.is.OnMain
+	m.Commits = append(was.Commits, m.Commits...)
+
+	if m.Root == "" {
+		m.Root = was.Root
+	}
+
+	if m.Settled == "" {
+		m.Settled = was.Settled
+	}
+
+	j.is.OnMain = m
+}
+
+func (j *Job) log(what, note string, commits []string) {
+	j.lines = append(j.lines, Line{At: time.Now(), What: what, Note: note, Commits: commits})
+}
+
+// lose has a job wait for the developer, since it cannot go on by itself.
+func (j *Job) lose(note string) {
+	j.applyFate(onLoss, "", nil)
+	j.to(Stuck, note, "")
+}
+
+// to moves a job to a state, and logs it. note is kiln's word on why, and said the session's. Each caller has applied
+// the job's fate before.
+func (j *Job) to(s State, note, said string) {
+	j.is.State, j.is.Note, j.is.Said, j.is.Changed = s, note, said, time.Now()
+	j.log(string(s), j.is.Report(), j.is.Commits)
+}
+
+// wake puts a job back to work, unless it is at work.
+func (j *Job) wake() {
+	if j.is.State != Working {
+		j.applyFate(onWake, "", nil)
+		j.to(Working, "", "")
+	}
+}

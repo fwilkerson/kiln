@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/fwilkerson/kiln/internal/board"
+	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 )
 
@@ -236,7 +237,7 @@ func helps(args []string) bool {
 }
 
 // onJob is a command that does something with the job it names, as that is now.
-func onJob(do func(*kiln.Repo, context.Context, kiln.Job) error) func(context.Context, *kiln.Repo, []string) error {
+func onJob(do func(*kiln.Repo, context.Context, job.Facts) error) func(context.Context, *kiln.Repo, []string) error {
 	return func(ctx context.Context, r *kiln.Repo, args []string) error {
 		j, err := r.Job(args[0])
 		if err != nil {
@@ -345,7 +346,7 @@ func wait(ctx context.Context, r *kiln.Repo, args []string) error {
 		err = tell(e)
 	}
 
-	if err == nil && e.What != string(kiln.Landed) {
+	if err == nil && e.What != string(job.Landed) {
 		return landedNothing
 	}
 

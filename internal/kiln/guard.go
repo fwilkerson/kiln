@@ -10,31 +10,16 @@ import (
 	"unicode"
 
 	"github.com/fwilkerson/kiln/internal/claude"
+	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
 // rulesDirs hold the gate and what sessions are told. So a change there waits for the developer in each project.
 var rulesDirs = []string{".kiln", claude.Folder}
 
-// guarded is the part of a job's work that the developer wants to see before it lands. It is the zero value for none.
-type guarded struct {
-	// Files are those that the project names, or that lie in rulesDirs, also through a symlink.
-	Files []string `json:"files,omitempty"`
-	// All is whether the developer wants to see the other files too, since the job's monitor asks for that.
-	All bool `json:"all,omitempty"`
-	// Gone are the files that the work changed as the developer accepted it, and changes no longer. Only another accept
-	// settles that, whatever they say to the session.
-	Gone []string `json:"gone,omitempty"`
-	// Withdrawn is the spec or the report that the job is for, where main lacks it, and not by work of the job.
-	Withdrawn string `json:"withdrawn,omitempty"`
-	// Sum stands for the change to all that they want to see. It is "" for none. Two changes with the same sum differ
-	// at most in where their lines stand.
-	Sum string `json:"sum,omitempty"`
-}
-
-// Diff is what the work of a job that is [Ready] changes, with the files first that it waits for. It holds what the
+// Diff is what the work of a job that is [job.Ready] changes, with the files first that it waits for. It holds what the
 // session did, and not what kiln deletes as it lands.
-func (r *Repo) Diff(ctx context.Context, j Job) (string, error) {
+func (r *Repo) Diff(ctx context.Context, j job.Facts) (string, error) {
 	c, m, err := r.rules(ctx, &j)
 	if err != nil {
 		return "", err
@@ -51,10 +36,10 @@ func (r *Repo) Diff(ctx context.Context, j Job) (string, error) {
 }
 
 // Source returns the spec or the bug's report that a job is for, as its session last read it.
-func (r *Repo) Source(ctx context.Context, j Job) (string, error) {
-	version := j.Read[j.Source()]
+func (r *Repo) Source(ctx context.Context, j job.Facts) (string, error) {
+	version := j.Read[j.Source]
 	if version == "" {
-		return "", fmt.Errorf("main did not hold %s as the session of %s began", j.Source(), j.ID)
+		return "", fmt.Errorf("main did not hold %s as the session of %s began", j.Source, j.ID)
 	}
 
 	return r.git.Text(ctx, version)
@@ -62,7 +47,9 @@ func (r *Repo) Source(ctx context.Context, j Job) (string, error) {
 
 // guard finds what waits for the developer in the work of a job that last passed. A build may change its own spec. What
 // they accepted stays in it, also where the project or the monitor no longer asks for that.
-func (r *Repo) guard(ctx context.Context, c settings.Config, m settings.Monitor, j *Job) (g guarded, err error) {
+func (r *Repo) guard(
+	ctx context.Context, c settings.Config, m settings.Monitor, j *job.Facts,
+) (g job.Change, err error) {
 	files, err := r.git.Changed(ctx, j.Base, j.Moved)
 	if err != nil {
 		return g, err
@@ -80,11 +67,11 @@ func (r *Repo) guard(ctx context.Context, c settings.Config, m settings.Monitor,
 	}
 
 	var (
-		was   guarded
+		was   job.Change
 		known []string
 	)
 
-	if j.accepted() {
+	if j.Accepted != nil {
 		was = *j.Accepted
 		known = slices.Concat(was.Files, was.Gone)
 	} else if j.Held != nil {
@@ -94,7 +81,7 @@ func (r *Repo) guard(ctx context.Context, c settings.Config, m settings.Monitor,
 	for _, file := range files {
 		// A name can also lie below what changed, such as in a submodule.
 		in := func(name string) bool { return under(file, name) || under(name, file) }
-		if !(j.Spec && file == j.Source()) && slices.ContainsFunc(sensitive, in) || slices.Contains(known, file) {
+		if !(j.Spec && file == j.Source) && slices.ContainsFunc(sensitive, in) || slices.Contains(known, file) {
 			g.Files = append(g.Files, file)
 		}
 	}
@@ -192,70 +179,33 @@ func (r *Repo) resolveSymlinks(ctx context.Context, commit string, names []strin
 
 // withdrawn names the spec or the report that a job is for, where a commit of main lacks it, and neither kiln nor work
 // of the job took it from there. Else it is "".
-func (r *Repo) withdrawn(ctx context.Context, j *Job, commit string) (string, error) {
-	if j.Source() == "" {
+func (r *Repo) withdrawn(ctx context.Context, j *job.Facts, commit string) (string, error) {
+	if j.Source == "" {
 		return "", nil
 	}
 
-	if there, err := r.git.Version(ctx, commit, j.Source()); err != nil || there != "" {
+	if there, err := r.git.Version(ctx, commit, j.Source); err != nil || there != "" {
 		return "", err
 	}
 
-	by, err := r.git.Removal(ctx, commit, j.Source())
+	by, err := r.git.Removal(ctx, commit, j.Source)
 	if err != nil || by != "" && by == j.Settled {
 		return "", err
 	}
 
-	return j.Source(), nil
+	return j.Source, nil
 }
 
 // workAccepted is whether the developer accepted the very work that is on its way to main. Then it lands once it
 // passes, and need not look the same: on a newer main, other lines may stand around the change.
-func (r *Repo) workAccepted(ctx context.Context, c settings.Config, m settings.Monitor, j *Job) (bool, error) {
-	if !j.accepted() || !j.lands(j.Work) {
+func (r *Repo) workAccepted(ctx context.Context, c settings.Config, m settings.Monitor, j *job.Facts) (bool, error) {
+	if j.Accepted == nil || !j.LandsNow(j.Work) {
 		return false, nil
 	}
 
 	g, err := r.guard(ctx, c, m, j)
 
-	return j.acceptedExactly(g), err
-}
-
-// same is whether two changes are the same to the developer. It leaves out Withdrawn, which says nothing of the change:
-// main can lose the spec while the work stays as it is. [Job.mayLand] looks at that first, before work lands by this.
-func (g guarded) same(other guarded) bool {
-	return g.Sum == other.Sum && slices.Equal(g.Gone, other.Gone)
-}
-
-// why says what a job's work waits for. accepted is whether the developer accepted it as it was before.
-func (g guarded) why(accepted bool) string {
-	list, gone := spans(g.Files), spans(g.Gone)
-	if g.Withdrawn != "" {
-		note := "Main no longer holds " + span(g.Withdrawn) + ", which this work is for. Drop the job, or accept the " +
-			"work as it is."
-		if list+gone != "" {
-			// Also where they accepted the work, it waits for the lost file. The change may be the very one they
-			// accepted, so the note must not call it another.
-			note += " " + guarded{Files: g.Files, Gone: g.Gone}.why(false)
-		}
-
-		return note
-	}
-
-	switch {
-	case gone != "" && list != "":
-		return "No longer changes " + gone + ", as the work that you accepted did. It changes " + list + "."
-	case gone != "":
-		return "No longer changes " + gone + ", as the work that you accepted did."
-	case accepted && list != "":
-		return "Changes " + list + ", and this change is another by now than the one you accepted."
-	case accepted:
-		return "This change is another by now than the one you accepted."
-	case list != "":
-		return "Changes " + list + ", which you want to see first."
-	}
-
-	return "Its monitor has you see all of its work first."
+	return j.Accepts(g), err
 }
 
 // follow goes along an absolute path as the system does. It returns the symlinks that it passed, and where it ended,
@@ -326,6 +276,37 @@ func spans(files []string) string {
 func under(file, name string) bool {
 	file, name = strings.ToLower(file), strings.ToLower(inTop(name))
 	return name == "" || file == name || strings.HasPrefix(file, name+"/")
+}
+
+// whyWaits says why the change in a job's work waits. accepted is whether the developer accepted it as it was before.
+func whyWaits(g job.Change, accepted bool) string {
+	list, gone := spans(g.Files), spans(g.Gone)
+	if g.Withdrawn != "" {
+		note := "Main no longer holds " + span(g.Withdrawn) + ", which this work is for. Drop the job, or accept the " +
+			"work as it is."
+		if list+gone != "" {
+			// Also where they accepted the work, it waits for the lost file. The change may be the very one they
+			// accepted, so the note must not call it another.
+			note += " " + whyWaits(job.Change{Files: g.Files, Gone: g.Gone}, false)
+		}
+
+		return note
+	}
+
+	switch {
+	case gone != "" && list != "":
+		return "No longer changes " + gone + ", as the work that you accepted did. It changes " + list + "."
+	case gone != "":
+		return "No longer changes " + gone + ", as the work that you accepted did."
+	case accepted && list != "":
+		return "Changes " + list + ", and this change is another by now than the one you accepted."
+	case accepted:
+		return "This change is another by now than the one you accepted."
+	case list != "":
+		return "Changes " + list + ", which you want to see first."
+	}
+
+	return "Its monitor has you see all of its work first."
 }
 
 // without are the files that are not among others.

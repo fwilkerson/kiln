@@ -38,6 +38,14 @@ linters:
           deny:
             - pkg: github.com/fwilkerson/kiln
               desc: internal/launchd knows launchd alone, and nothing of what kiln has it run. Have the caller pass it in
+        job:
+          files: ["**/internal/job/**"]
+          list-mode: lax
+          allow:
+            - github.com/fwilkerson/kiln/internal/job
+          deny:
+            - pkg: github.com/fwilkerson/kiln
+              desc: internal/job holds the rules of a job, which take facts and return decisions. Have the caller pass it in
         settings:
           files: ["**/internal/settings/*.go"]
           list-mode: lax

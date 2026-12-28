@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
@@ -26,9 +27,9 @@ type desk struct {
 func TestADiffIsReadOnce(t *testing.T) {
 	t.Parallel()
 
-	job := kiln.JobNow{ID: "checkout", State: kiln.Ready, Changed: time.Unix(1, 0)}
+	one := kiln.JobNow{ID: "checkout", State: job.Ready, Changed: time.Unix(1, 0)}
 	m := newModel(t.Context(), nil)
-	next, _ := m.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{job}}})
+	next, _ := m.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{one}}})
 
 	m = next.(model).turn(diffSheet)
 	next, _ = m.Update(detailed{of: m.rows[0], sheet: diffSheet, text: "+tax"})
@@ -36,9 +37,9 @@ func TestADiffIsReadOnce(t *testing.T) {
 		t.Error("the board reads the same diff again")
 	}
 
-	job.Changed = time.Unix(2, 0)
+	one.Changed = time.Unix(2, 0)
 
-	next, _ = next.(model).took(looked{now: kiln.Now{Jobs: []kiln.JobNow{job}}})
+	next, _ = next.(model).took(looked{now: kiln.Now{Jobs: []kiln.JobNow{one}}})
 	if next, _ = next.Update(again{}); !next.(model).reading {
 		t.Error("the board goes on to show the diff of a job that changed")
 	}
@@ -49,13 +50,13 @@ func TestADiffIsReadOnce(t *testing.T) {
 func TestAJobThatIsBackIsNotDroppedUnseen(t *testing.T) {
 	t.Parallel()
 	d := newDesk(t)
-	job := kiln.JobNow{Open: true, ID: "alpha", Block: "alpha", State: kiln.Working}
+	one := kiln.JobNow{Open: true, ID: "alpha", Block: "alpha", State: job.Working}
 	look := func(jobs ...kiln.JobNow) {
 		next, _ := d.took(looked{now: kiln.Now{Jobs: jobs, Open: []string{"alpha"}}})
 		d.model = next.(model)
 	}
 
-	look(job)
+	look(one)
 
 	for _, key := range []string{"m", "y", "esc"} {
 		d.press(key)
@@ -63,7 +64,7 @@ func TestAJobThatIsBackIsNotDroppedUnseen(t *testing.T) {
 
 	look()
 	d.read()
-	look(job)
+	look(one)
 	d.press("x")
 
 	if d.sure != nil || !strings.Contains(d.line, "not on the screen yet") {
@@ -255,7 +256,7 @@ func TestNoReadWhileAKeyIsOnItsWay(t *testing.T) {
 func TestThePastIsReadOnce(t *testing.T) {
 	t.Parallel()
 	m := newModel(t.Context(), nil)
-	landed := kiln.Event{What: string(kiln.Landed), Commits: []string{"abc"}}
+	landed := kiln.Event{What: string(job.Landed), Commits: []string{"abc"}}
 
 	next, read := m.took(looked{now: kiln.Now{Log: []kiln.Event{landed}}})
 	if m = next.(model); read == nil || !m.reading {

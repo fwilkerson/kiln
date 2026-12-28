@@ -6,38 +6,12 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
-	"time"
 
 	"github.com/fwilkerson/kiln/internal/git"
+	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/plain"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
-
-// verdict is what kiln decides as a session ends its turn.
-type verdict struct {
-	state State
-	note  string // kiln's word on why
-	said  string // the session's, where that tells why
-	// tell is what the session has to do before its work can land. "" lets its turn end.
-	tell string
-	// read holds the specs and reports that tell has the session read, as in the job's Read.
-	read map[string]string
-	// landed is the job's Landed from now on, where its work came to main just now. commits are those that main got by
-	// it, the oldest first.
-	landed  string
-	commits []string
-	// settled is the job's Settled from now on, where main lost its [Job.Source] by that.
-	settled string
-	// held is the job's Held from now on.
-	held *guarded
-	// root is the job's Root from now on, where its work came to main.
-	root string
-}
-
-// mayOweReview is whether what a job's session commits next needs the project's review before it can land.
-func (j *Job) mayOweReview(c settings.Config, m settings.Monitor) bool {
-	return c.Review != "" && !j.Reviewed.open() && (j.Spec || m.Review)
-}
 
 // astray says what the session has to do where its worktree is not on the job's branch, or "". Only that branch lands.
 func (r *Repo) astray(ctx context.Context, id string) (tell string, err error) {
@@ -58,7 +32,7 @@ func (r *Repo) astray(ctx context.Context, id string) (tell string, err error) {
 
 // built is whether a build's work changes more than specs and reports. No check tells whether a spec is built, as a
 // monitor's does for a fix, and the spec goes from main with whatever lands.
-func (r *Repo) built(ctx context.Context, j *Job, work string) (bool, error) {
+func (r *Repo) built(ctx context.Context, j *job.Facts, work string) (bool, error) {
 	from, err := r.since(ctx, j, work, git.Main)
 	if err != nil {
 		return false, err
@@ -70,29 +44,29 @@ func (r *Repo) built(ctx context.Context, j *Job, work string) (bool, error) {
 // committed is the first step of the way to main, and a review waits for it too. work is the last commit of the
 // session, or "" where main lacks nothing of it. The verdict tells the session what to do where that is not all of its
 // work.
-func (r *Repo) committed(ctx context.Context, j *Job) (work string, v verdict, err error) {
+func (r *Repo) committed(ctx context.Context, j *job.Facts) (work string, v job.Verdict, err error) {
 	if tell, err := r.astray(ctx, j.ID); err != nil || tell != "" {
-		return "", verdict{state: Stuck, note: "its worktree is not on its branch", tell: tell}, err
+		return "", job.Verdict{Note: "its worktree is not on its branch", Tell: tell}, err
 	}
 
 	left, work, err := r.unlanded(ctx, j)
 	if err != nil || left == "" {
-		return work, verdict{}, err
+		return work, job.Verdict{}, err
 	}
 
-	return work, verdict{state: Stuck, note: "it left changes that are not committed", tell: "Your worktree holds " +
+	return work, job.Verdict{Note: "it left changes that are not committed", Tell: "Your worktree holds " +
 		"changes that are not committed. Commit those that belong to your work, and delete the rest. If you need the " +
 		"developer first, ask with the AskUserQuestion tool.\n\n" + left}, nil
 }
 
 // decide enters a verdict in the book, and returns what the session must do next, or "". at is the commit that the
 // verdict is on, and prompts the job's Prompts as its turn ended. lands is whether that commit was on its way to main.
-func (r *Repo) decide(ctx context.Context, id string, v verdict, at string, prompts int, lands bool) (tell string,
+func (r *Repo) decide(ctx context.Context, id string, v job.Verdict, at string, prompts int, lands bool) (tell string,
 	err error,
 ) {
 	c, err := r.Config(ctx)
 	if err != nil {
-		v.tell = "" // the developer has to see to that first, and a landing must not start over until they do
+		v.Tell = "" // the developer has to see to that first, and a landing must not start over until they do
 	}
 
 	err = r.update(ctx, func(b *book) error {
@@ -101,7 +75,7 @@ func (r *Repo) decide(ctx context.Context, id string, v verdict, at string, prom
 			return err
 		}
 
-		tell = b.decided(j, v, at, prompts, lands, c.Rounds)
+		tell = j.Decide(v, at, prompts, lands, c.Rounds)
 
 		return nil
 	})
@@ -141,7 +115,7 @@ func (r *Repo) finish(ctx context.Context, id, said string) (tell string, err er
 		return "", err
 	}
 
-	j, err := b.job(id)
+	j, err := b.facts(id)
 	if err != nil {
 		return "", err
 	}
@@ -155,8 +129,8 @@ func (r *Repo) finish(ctx context.Context, id, said string) (tell string, err er
 
 		if left+ahead == "" {
 			return "", r.update(ctx, func(b *book) error {
-				if j := b.Jobs[id]; j != nil && j.Over() {
-					j.Changed = time.Now() // its tab stays open for whoever reads this turn
+				if j := b.Jobs[id]; j != nil {
+					j.StaysOver()
 				}
 
 				return nil
@@ -166,14 +140,14 @@ func (r *Repo) finish(ctx context.Context, id, said string) (tell string, err er
 
 	var (
 		work string
-		v    verdict
+		v    job.Verdict
 	)
 	if err = r.noteFoundVersions(ctx, j); err == nil {
 		work, v, err = r.judge(ctx, j)
 	}
 
 	if err != nil {
-		v = verdict{state: Stuck, note: quoted("kiln could not go on with its work", err)}
+		v = job.Verdict{Note: quoted("kiln could not go on with its work", err)}
 	}
 
 	if err != nil || work == "" {
@@ -182,8 +156,8 @@ func (r *Repo) finish(ctx context.Context, id, said string) (tell string, err er
 			return "", err
 		}
 
-		if v.state == Asks {
-			v.said = said
+		if v.Note == "" {
+			v.Said = said
 		}
 
 		return r.decide(ctx, id, v, head, j.Prompts, false)
@@ -192,7 +166,7 @@ func (r *Repo) finish(ctx context.Context, id, said string) (tell string, err er
 	err = r.update(ctx, func(b *book) error {
 		kept, err := b.job(id)
 		if err == nil {
-			b.turned(kept, work, said, j.Prompts)
+			kept.TurnEnded(work, said, j.Prompts)
 		}
 
 		return err
@@ -220,7 +194,7 @@ func (r *Repo) forkVersions(ctx context.Context, work, main string, files []stri
 // foundVersions are the versions of the specs and reports that a job's work settles, where the session's branch got
 // them from main and kiln did not have it read them. before is the session's last commit without them. Where git no
 // longer knows that, it is what the work started from, so all of the work counts as new.
-func (r *Repo) foundVersions(ctx context.Context, j *Job) (found map[string]string, before string, err error) {
+func (r *Repo) foundVersions(ctx context.Context, j *job.Facts) (found map[string]string, before string, err error) {
 	work, err := r.worktree(j.ID).Head(ctx)
 	if err != nil {
 		return nil, "", err
@@ -237,7 +211,7 @@ func (r *Repo) foundVersions(ctx context.Context, j *Job) (found map[string]stri
 	}
 
 	// The session may read the report of its bug long before it deletes that.
-	if name := j.Source(); name != "" && !slices.Contains(files, name) {
+	if name := j.Source; name != "" && !slices.Contains(files, name) {
 		files = append(files, name)
 	}
 
@@ -279,9 +253,9 @@ func (r *Repo) foundVersions(ctx context.Context, j *Job) (found map[string]stri
 
 // judge looks at what a session left in its worktree, and changes nothing there. work is the commit that is to land.
 // Where it is "", the verdict says why none is.
-func (r *Repo) judge(ctx context.Context, j *Job) (work string, v verdict, err error) {
+func (r *Repo) judge(ctx context.Context, j *job.Facts) (work string, v job.Verdict, err error) {
 	work, v, err = r.committed(ctx, j)
-	if err != nil || v.tell != "" {
+	if err != nil || v.Tell != "" {
 		return "", v, err
 	}
 
@@ -290,12 +264,12 @@ func (r *Repo) judge(ctx context.Context, j *Job) (work string, v verdict, err e
 			return j.Work, v, nil // the developer merged it, which kiln has yet to note
 		}
 
-		return "", verdict{state: Asks}, nil
+		return "", job.Verdict{}, nil
 	}
 
 	if j.Spec {
 		if built, err := r.built(ctx, j, work); err != nil || !built {
-			return "", verdict{state: Asks}, err
+			return "", job.Verdict{}, err
 		}
 	}
 
@@ -310,7 +284,7 @@ func (r *Repo) judge(ctx context.Context, j *Job) (work string, v verdict, err e
 	}
 
 	if unreviewed != "" {
-		return "", verdict{state: Stuck, note: "it has no review of " + unreviewed, tell: "This work has not landed, " +
+		return "", job.Verdict{Note: "it has no review of " + unreviewed, Tell: "This work has not landed, " +
 			"since you have no findings of `" + c.Review + "` on " + unreviewed + ". The developer asks for that " +
 			"review in .kiln/kiln.json."}, nil
 	}
@@ -319,7 +293,7 @@ func (r *Repo) judge(ctx context.Context, j *Job) (work string, v verdict, err e
 }
 
 // noteFoundVersions notes what [Repo.foundVersions] returns, in the book and in j.
-func (r *Repo) noteFoundVersions(ctx context.Context, j *Job) error {
+func (r *Repo) noteFoundVersions(ctx context.Context, j *job.Facts) error {
 	found, before, err := r.foundVersions(ctx, j)
 	if err != nil || len(found) == 0 {
 		return err
@@ -328,8 +302,8 @@ func (r *Repo) noteFoundVersions(ctx context.Context, j *Job) error {
 	return r.update(ctx, func(b *book) error {
 		is, err := b.job(j.ID)
 		if err == nil {
-			is.foundVersions(found, before)
-			*j = *is
+			is.FoundVersions(found, before)
+			*j = is.Facts()
 		}
 
 		return err
@@ -337,7 +311,7 @@ func (r *Repo) noteFoundVersions(ctx context.Context, j *Job) error {
 }
 
 // recheck says what the monitor's check still finds in a job's work, or "".
-func (r *Repo) recheck(ctx context.Context, j *Job, m settings.Monitor) string {
+func (r *Repo) recheck(ctx context.Context, j *job.Facts, m settings.Monitor) string {
 	items, err := runCheck(ctx, m, r.Tree(gateID), "")
 	if err != nil {
 		return fmt.Sprintf("On your work, %v", err)
@@ -356,7 +330,7 @@ func (r *Repo) recheck(ctx context.Context, j *Job, m settings.Monitor) string {
 }
 
 // rules are the settings that a job's work has to meet, as main holds them now. A spec has no monitor.
-func (r *Repo) rules(ctx context.Context, j *Job) (c settings.Config, m settings.Monitor, err error) {
+func (r *Repo) rules(ctx context.Context, j *job.Facts) (c settings.Config, m settings.Monitor, err error) {
 	c, err = r.Config(ctx)
 	if err == nil && !j.Spec {
 		m, err = settings.ReadMonitor(ctx, r.git, j.From)
@@ -367,7 +341,7 @@ func (r *Repo) rules(ctx context.Context, j *Job) (c settings.Config, m settings
 
 // unlanded is what would go with a job's worktree and its branch. left are changes that are not committed, and ahead is
 // the last commit where main lacks some of the work up to it.
-func (r *Repo) unlanded(ctx context.Context, j *Job) (left, ahead string, err error) {
+func (r *Repo) unlanded(ctx context.Context, j *job.Facts) (left, ahead string, err error) {
 	if left, err = r.worktree(j.ID).Uncommitted(ctx); err != nil {
 		return "", "", err
 	}
@@ -396,10 +370,10 @@ func (r *Repo) unlanded(ctx context.Context, j *Job) (left, ahead string, err er
 
 // unreviewedPart names the part of a job's work up to a commit that still needs the project's review, or is "".
 func (r *Repo) unreviewedPart(
-	ctx context.Context, c settings.Config, m settings.Monitor, j *Job, work string,
+	ctx context.Context, c settings.Config, m settings.Monitor, j *job.Facts, work string,
 ) (string, error) {
 	switch {
-	case !j.mayOweReview(c, m):
+	case !j.OwesReview(asksReview(c, m, j)):
 		return "", nil
 	case j.Reviewed == nil:
 		return "the work", nil
@@ -411,4 +385,9 @@ func (r *Repo) unreviewedPart(
 	}
 
 	return fmt.Sprintf("what was asked for and done after %.12s", j.Reviewed.Until), nil
+}
+
+// asksReview is whether the project asks for a review of a job's work.
+func asksReview(c settings.Config, m settings.Monitor, j *job.Facts) bool {
+	return c.Review != "" && (j.Spec || m.Review)
 }

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fwilkerson/kiln/internal/job"
+	"github.com/fwilkerson/kiln/internal/job/jobtest"
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
@@ -22,7 +24,9 @@ func TestNothingIsLeftInRex(t *testing.T) {
 			log := rextest.Fake(t, `[ "$1" != clear ] || printf `+c.gone)
 
 			err := r.update(t.Context(), func(b *book) error {
-				b.Jobs[id].Block, b.Place = "block:1", c.made
+				jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.Block = "block:1" })
+				b.Place = c.made
+
 				return nil
 			})
 			if err != nil {
@@ -64,7 +68,7 @@ func TestPlace(t *testing.T) {
 	}
 
 	board := `{"place":"session:board","block":"block:board","dir":"` + r.Top + `","records":[{"app":"kiln"}]}`
-	far, job, mine := tab("far", "far", t.TempDir()), tab("jobs", "job", r.Tree(other)), tab("mine", "mine", r.Top)
+	far, ours, mine := tab("far", "far", t.TempDir()), tab("jobs", "job", r.Tree(other)), tab("mine", "mine", r.Top)
 	for _, c := range []struct {
 		name string
 		tabs []string
@@ -72,12 +76,12 @@ func TestPlace(t *testing.T) {
 		want string
 	}{
 		{"nothing open", []string{far}, "", "new kiln-" + r.Name() + " "},
-		{"other jobs", []string{far, job}, "", "run -s session:jobs "},
-		{"the developer's own work", []string{far, job, mine}, "", "run -s session:mine "},
+		{"other jobs", []string{far, ours}, "", "run -s session:jobs "},
+		{"the developer's own work", []string{far, ours, mine}, "", "run -s session:mine "},
 		{"both in one of the developer's", []string{mine, tab("both", "job", r.Tree(other)), tab("both", "own", r.Top)}, "",
 			"run -s session:both "},
 		{"the board", []string{mine, board}, "", "run -s session:board "},
-		{"a tab that a job opened", []string{job, tab("jobs", "more", r.Tree(other)), mine}, "", "run -s session:mine "},
+		{"a tab that a job opened", []string{ours, tab("jobs", "more", r.Tree(other)), mine}, "", "run -s session:mine "},
 		{"an empty session of kiln's", []string{far}, "session:made", "run -s session:made "},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -90,8 +94,9 @@ run*) echo '{"block_ids":["block:new"]}' ;;
 esac`)
 
 			err := r.update(t.Context(), func(b *book) error {
-				b.Jobs[other].Block, b.Place = "block:job", c.made
-				b.Jobs["one"] = &Job{ID: "one", State: Working}
+				jobtest.Set(t, b.Jobs[other], func(j *job.Facts) { j.Block = "block:job" })
+				b.Place = c.made
+				b.Jobs["one"] = jobtest.New(t, job.Facts{ID: "one", State: job.Working})
 
 				return nil
 			})
@@ -99,7 +104,7 @@ esac`)
 				t.Fatal(err)
 			}
 
-			if err := r.open(t.Context(), &Job{ID: "one"}, ""); err != nil {
+			if err := r.open(t.Context(), &job.Facts{ID: "one"}, ""); err != nil {
 				t.Fatal(err)
 			}
 

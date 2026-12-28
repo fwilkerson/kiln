@@ -11,6 +11,23 @@ import (
 	"github.com/fwilkerson/kiln/internal/kiln"
 )
 
+// TestADropEndsTheWait checks that whoever waits for a job at work hears that the developer dropped it. The job leaves
+// the book with the line that says so, and that line comes once.
+func TestADropEndsTheWait(t *testing.T) {
+	t.Parallel()
+	top, env := project(t, "")
+	put(t, filepath.Join(top, ".git/kiln/book.json"),
+		`{"jobs": {"vat": {"id": "vat", "from": "vat", "spec": true, "state": "working", "read": {}}}}`, 0o600)
+
+	got := sh(t, top, env, `kiln wait vat >"$OUT/wait" &
+until [ -s "$OUT/wait" ]; do sleep 0.05; done
+kiln drop vat
+s=0; wait $! || s=$?; tail -n 1 "$OUT/wait"; echo $s; grep -c '"dropped"' .git/kiln/log.jsonl`)
+	if want := "vat was dropped\n4\n1\n"; got != want {
+		t.Errorf("kiln wait ends with %q, and then how often the log tells of it, want %q", got, want)
+	}
+}
+
 // TestHelpIsNeverAName checks that whoever asks a command for help gets it, and that the command does not run. Words
 // for a session still reach it where they speak of --help.
 func TestHelpIsNeverAName(t *testing.T) {

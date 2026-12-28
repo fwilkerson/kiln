@@ -10,6 +10,8 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
+	"github.com/fwilkerson/kiln/internal/job"
+	"github.com/fwilkerson/kiln/internal/job/jobtest"
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
 )
 
@@ -17,15 +19,15 @@ import (
 // thing once. A question that comes back after its answer is news again, and one where only the choice moved is none.
 func TestEventsTellWhatIsNew(t *testing.T) {
 	now := time.Now()
-	ago := func(d time.Duration, what State, job, note string) Event {
-		return Event{At: now.Add(-d), What: string(what), Job: job, From: "lint", Note: note}
+	ago := func(d time.Duration, what job.State, id, note string) Event {
+		return Event{At: now.Add(-d), What: string(what), Job: id, From: "lint", Note: note}
 	}
 
-	job := func(id string, s State, note string) JobNow { return JobNow{ID: id, State: s, Note: note} }
-	log := []Event{ago(3*time.Hour, Started, "old", ""), ago(2*time.Hour, Landed, "old", ""),
-		ago(time.Hour, Working, "old", ""), ago(time.Hour, Broken, "", "no go"), ago(time.Hour, Started, "a", ""), ago(time.Hour, Started, "b", ""),
-		ago(4*time.Minute, Started, "new", ""), ago(3*time.Minute, Landed, "new", ""),
-		ago(2*time.Minute, Dropped, "new", ""), ago(time.Minute, Dropped, "old", "")}
+	jobNow := func(id string, s job.State, note string) JobNow { return JobNow{ID: id, State: s, Note: note} }
+	log := []Event{ago(3*time.Hour, job.Started, "old", ""), ago(2*time.Hour, job.Landed, "old", ""),
+		ago(time.Hour, job.Working, "old", ""), ago(time.Hour, Broken, "", "no go"), ago(time.Hour, job.Started, "a", ""), ago(time.Hour, job.Started, "b", ""),
+		ago(4*time.Minute, job.Started, "new", ""), ago(3*time.Minute, job.Landed, "new", ""),
+		ago(2*time.Minute, job.Dropped, "new", ""), ago(time.Minute, job.Dropped, "old", "")}
 	part := claudetest.Question("How many?", "One", "Two", "Type something else")
 	part2 := strings.Replace(part, "How many", "How large", 1)
 	typed := strings.Replace(claudetest.Choose(part, 3), "Type something else", "five", 1)
@@ -39,15 +41,15 @@ func TestEventsTellWhatIsNew(t *testing.T) {
 			jobs       []JobNow
 			want, more string // more is what comes only with all
 		}{
-			{nil, []JobNow{job("a", Working, ""), job("b", Working, "")}, "landed new, dropped old, working a, working b",
+			{nil, []JobNow{jobNow("a", job.Working, ""), jobNow("b", job.Working, "")}, "landed new, dropped old, working a, working b",
 				""},
-			{[]Event{ago(0, Landed, "a", ""), ago(0, Refused, "b", "")}, []JobNow{job("a", Landed, ""), job("b", Asks, part)},
+			{[]Event{ago(0, job.Landed, "a", ""), ago(0, job.Refused, "b", "")}, []JobNow{jobNow("a", job.Landed, ""), jobNow("b", job.Asks, part)},
 				"landed a, asks b", "refused b"},
-			{[]Event{ago(0, Dropped, "a", "")}, []JobNow{job("b", Asks, part)}, "", ""}, // which only closed its tab
-			{nil, []JobNow{job("b", Asks, typed)}, "", ""},
-			{nil, []JobNow{job("b", Asks, part2)}, "asks b", ""},
-			{nil, []JobNow{job("b", Working, "")}, "", ""},
-			{nil, []JobNow{job("b", Asks, part2)}, "asks b", ""},
+			{[]Event{ago(0, job.Dropped, "a", "")}, []JobNow{jobNow("b", job.Asks, part)}, "", ""}, // which only closed its tab
+			{nil, []JobNow{jobNow("b", job.Asks, typed)}, "", ""},
+			{nil, []JobNow{jobNow("b", job.Asks, part2)}, "asks b", ""},
+			{nil, []JobNow{jobNow("b", job.Working, "")}, "", ""},
+			{nil, []JobNow{jobNow("b", job.Asks, part2)}, "asks b", ""},
 			{[]Event{ago(0, Broken, "", "no go")}, nil, "", ""}, // as it was before the watch began
 			{[]Event{ago(0, Broken, "", "no tool, at 10:41")}, nil, "broken lint", ""},
 			{[]Event{ago(0, Broken, "", "no tool, at 10:42")}, nil, "", ""},
@@ -113,7 +115,10 @@ func TestNeedsAreCertain(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			r, id := repoWithJob(t)
 
-			err := r.update(t.Context(), func(b *book) error { b.Jobs[id].Block = "block:1"; return nil })
+			err := r.update(t.Context(), func(b *book) error {
+				jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.Block = "block:1" })
+				return nil
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -153,12 +158,12 @@ func TestNeedsAreCertain(t *testing.T) {
 // TestSayReturnsOnceTheJobGoesOn checks that whoever waits for a job right after they answered it does not get the old
 // question. The session's hook takes a moment to say that it goes on.
 func TestSayReturnsOnceTheJobGoesOn(t *testing.T) {
-	for _, was := range []State{Asks, Working} { // one whose session stopped is at work for the book
+	for _, was := range []job.State{job.Asks, job.Working} { // one whose session stopped is at work for the book
 		t.Run(string(was), func(t *testing.T) {
 			r, id := repoWithJob(t)
 
 			err := r.update(t.Context(), func(b *book) error {
-				b.Jobs[id].Block, b.Jobs[id].State = "block:1", was
+				jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.Block, j.State = "block:1", was })
 				return nil
 			})
 			if err != nil {
@@ -183,7 +188,7 @@ esac`)
 				time.Sleep(100 * time.Millisecond)
 
 				heard <- r.update(t.Context(), func(b *book) error {
-					b.applySessionEvent(b.Jobs[id], claude.Event{Kind: claude.Told, Words: []string{"euros"}}, nil, "")
+					applySessionEvent(b.Jobs[id], claude.Event{Kind: claude.Told, Words: []string{"euros"}}, "", nil, "")
 					return nil
 				})
 			}()
@@ -207,9 +212,9 @@ func TestWaitGoesByWhatItWaitedFor(t *testing.T) {
 	rextest.Fake(t, "exit 1")
 
 	err := r.update(t.Context(), func(b *book) error {
-		b.events = append(b.events, Event{At: time.Now().Add(-time.Hour), What: string(Landed), Job: id})
-		b.Jobs[id].Block = "block:1"
-		b.to(b.Jobs[id], Working, "", "")
+		b.events = append(b.events, Event{At: time.Now().Add(-time.Hour), What: string(job.Landed), Job: id})
+		jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.Block, j.State = "block:1", job.Asks })
+		b.Jobs[id].Told(true, "") // which puts it back to work
 
 		return nil
 	})
@@ -226,14 +231,14 @@ func TestWaitGoesByWhatItWaitedFor(t *testing.T) {
 
 		dropped <- r.update(t.Context(), func(b *book) error {
 			delete(b.Jobs, id)
-			b.log(Event{What: Dropped, Job: id})
+			b.log(Event{What: job.Dropped, Job: id})
 
 			return nil
 		})
 	}()
 
-	if e, err := r.Wait(t.Context(), id, func(Event) error { return nil }); err != nil || e.What != Dropped {
-		t.Errorf("the wait ends with %q (%v), want %s", e.What, err, Dropped)
+	if e, err := r.Wait(t.Context(), id, func(Event) error { return nil }); err != nil || e.What != job.Dropped {
+		t.Errorf("the wait ends with %q (%v), want %s", e.What, err, job.Dropped)
 	}
 
 	if err := <-dropped; err != nil {

@@ -21,6 +21,7 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
+	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/settings"
 	"github.com/fwilkerson/kiln/plugin"
@@ -533,7 +534,7 @@ func TestAnAcceptOutlivesTheBoard(t *testing.T) {
 
 	for _, id := range []string{first, s.job} {
 		j, err := s.repo.Job(id)
-		if err != nil || j.State != kiln.Ready {
+		if err != nil || j.State != job.Ready {
 			t.Fatalf("%s is %s (%v)", id, j.State, err)
 		}
 
@@ -650,7 +651,7 @@ func TestMoreWorkIsJudgedBesideAnEditedSpec(t *testing.T) {
 	s.commit("feat: sort carts", map[string]string{"sort.go": "package cart\n"})
 	s.turn()
 
-	if j, err := s.repo.Job(s.job); err != nil || j.State != kiln.Ready {
+	if j, err := s.repo.Job(s.job); err != nil || j.State != job.Ready {
 		t.Errorf("the job is %s (%v), want that it can be accepted: %s", j.State, err, j.Note)
 	}
 }
@@ -763,7 +764,7 @@ func TestMoreWorkWaitsOnceTheDeveloperWithdrewTheSource(t *testing.T) {
 			s.commit("feat: sort carts", map[string]string{"sort.go": "package cart\n"})
 			s.turn()
 
-			if j, err := s.repo.Job(s.job); err != nil || j.State != kiln.Ready || s.holds("main", "sort.go", "") {
+			if j, err := s.repo.Job(s.job); err != nil || j.State != job.Ready || s.holds("main", "sort.go", "") {
 				t.Errorf("the job is %s (%v), want that its work waits: %s", j.State, err, j.Note)
 			}
 		})
@@ -941,7 +942,7 @@ func TestNoSettingHidesAChange(t *testing.T) {
 			s.turn()
 
 			j, err := s.repo.Job(s.job)
-			if err != nil || j.State != kiln.Ready {
+			if err != nil || j.State != job.Ready {
 				t.Fatalf("the job is %s, want it to wait: %s (%v)", j.State, j.Note, err)
 			}
 
@@ -1372,8 +1373,8 @@ func TestWorkOnAnyNameLands(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if j.Source() != source {
-				t.Errorf("the job is for %q, want %q", j.Source(), source)
+			if j.Source != source {
+				t.Errorf("the job is for %q, want %q", j.Source, source)
 			}
 
 			files := map[string]string{"size.go": "package size\n"}
@@ -1445,7 +1446,7 @@ func TestWorkThatMainHasAlreadyIsOver(t *testing.T) {
 				landed := 0
 
 				for _, e := range s.now.Log {
-					if e.What == string(kiln.Landed) {
+					if e.What == string(job.Landed) {
 						landed++
 					}
 				}

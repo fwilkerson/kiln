@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 )
 
@@ -93,7 +94,7 @@ func TestLongNamesDiffer(t *testing.T) {
 
 	for _, end := range []string{"ansi", "term"} {
 		id := "deps-go-github-com-charmbracelet-x-" + end
-		jobs = append(jobs, kiln.JobNow{ID: id, State: kiln.Ready})
+		jobs = append(jobs, kiln.JobNow{ID: id, State: job.Ready})
 	}
 
 	next, _ := m.took(looked{now: kiln.Now{Jobs: jobs}})
@@ -133,8 +134,8 @@ func TestLongTextScrolls(t *testing.T) {
 func TestQuestionFits(t *testing.T) {
 	m := newModel(t.Context(), nil)
 	m.w, m.h = 80, 24
-	job := kiln.Job{ID: "deps-go-github-com-charmbracelet-x-ansi", State: kiln.Ready}
-	next, _ := m.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{{Job: job}}}})
+	one := job.Facts{ID: "deps-go-github-com-charmbracelet-x-ansi", State: job.Ready}
+	next, _ := m.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{{Facts: one}}}})
 	m = next.(model)
 	m.shown = detailed{of: m.rows[0]}
 
@@ -149,8 +150,8 @@ func TestQuestionFits(t *testing.T) {
 func TestQuestionStaysUntilAnswered(t *testing.T) {
 	m := newModel(t.Context(), nil)
 	m.w, m.h = 100, 40
-	next, _ := m.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{{ID: "one", State: kiln.Ready},
-		{ID: "two", State: kiln.Ready}}}})
+	next, _ := m.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{{ID: "one", State: job.Ready},
+		{ID: "two", State: job.Ready}}}})
 	m = next.(model)
 	m.shown = detailed{of: m.rows[0]}
 
@@ -179,7 +180,7 @@ func TestQuestionStaysUntilAnswered(t *testing.T) {
 // person does not lose their place.
 func TestSelectionStays(t *testing.T) {
 	start := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	job := func(id string, s kiln.State) kiln.JobNow {
+	one := func(id string, s job.State) kiln.JobNow {
 		return kiln.JobNow{ID: id, State: s, Spec: true}
 	}
 
@@ -193,8 +194,8 @@ func TestSelectionStays(t *testing.T) {
 		m = next.(model)
 	}
 
-	past := []kiln.Event{event(string(kiln.Landed), 0)}
-	look(kiln.Now{Jobs: []kiln.JobNow{job("first", kiln.Stuck), job("second", kiln.Working)}, Log: past})
+	past := []kiln.Event{event(string(job.Landed), 0)}
+	look(kiln.Now{Jobs: []kiln.JobNow{one("first", job.Stuck), one("second", job.Working)}, Log: past})
 
 	if r, _ := m.selected(); r.name() != "first" {
 		t.Fatalf("the board starts at %q, want the first row", m.key)
@@ -206,8 +207,8 @@ func TestSelectionStays(t *testing.T) {
 		t.Fatal("the first job's text does not scroll")
 	}
 
-	past = append(past, event(string(kiln.Landed), time.Minute))
-	look(kiln.Now{Jobs: []kiln.JobNow{job("second", kiln.Working)}, Log: past})
+	past = append(past, event(string(job.Landed), time.Minute))
+	look(kiln.Now{Jobs: []kiln.JobNow{one("second", job.Working)}, Log: past})
 
 	if r, _ := m.selected(); r.name() != "second" {
 		t.Errorf("after the first job left, the board selects %q, want the second", m.key)

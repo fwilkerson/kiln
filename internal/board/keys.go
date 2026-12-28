@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
@@ -169,7 +170,7 @@ func (m model) leads(r row) *kiln.JobNow {
 		j := &m.now.Jobs[i]
 		switch {
 		case r.monitor != nil && !j.Spec && j.From == r.monitor.Name && !j.Over():
-			if j.State == kiln.Working {
+			if j.State == job.Working {
 				return j
 			} else if found == nil {
 				found = j
@@ -336,11 +337,11 @@ func (m model) pressJob(key string, r row) (tea.Model, tea.Cmd) {
 
 	switch key {
 	case "a":
-		return m.act("accepted "+j.ID, func() error { return m.repo.Accept(m.ctx, j.Job) })
+		return m.act("accepted "+j.ID, func() error { return m.repo.Accept(m.ctx, j.Facts) })
 	case "x":
 		m.sure = &question{
 			text: fmt.Sprintf("Close the tab of %s, and delete its work? y/n", j.ID),
-			yes:  func() tea.Msg { return did{what: "dropped " + j.ID, err: m.repo.Drop(m.ctx, j.Job)} },
+			yes:  func() tea.Msg { return did{what: "dropped " + j.ID, err: m.repo.Drop(m.ctx, j.Facts)} },
 		}
 	}
 

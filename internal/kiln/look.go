@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/fwilkerson/kiln/internal/claude"
+	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/rex"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
@@ -29,7 +30,7 @@ var kilns = []string{settings.File, settings.Monitors, specs, agents, pluginDir}
 
 // JobNow is a job with what its tab says at the moment.
 type JobNow struct {
-	Job
+	job.Facts
 
 	Open bool
 	Live rex.Status
@@ -78,47 +79,44 @@ type TabNow struct {
 	Live rex.Status
 }
 
-// Needs is what the job needs the developer for: [Asks], [Stuck], [Ready], [Permission] or [Stopped]. It is "" for a
-// job that waits for nobody. The board, what it tells Rex, each command and each monitor go by this.
+// Needs is [job.Facts.Needs] by what the job's tab says now. The board, what it tells Rex, each command and each
+// monitor go by this.
 func (j JobNow) Needs() string {
-	asks := j.Open && j.Live.State == rex.Blocked
-	switch {
-	case !j.landing() && (j.State == Asks || j.State == Stuck || j.State == Ready):
-		return string(j.State)
-	case !j.landing() && j.State != Working:
-		return ""
+	tab := ""
+
+	switch asks := j.Open && j.Live.State == rex.Blocked; {
 	case asks && j.Live.Kind == rex.Question:
-		return string(Asks)
+		tab = string(job.Asks)
 	case asks:
-		return Permission
-	case !j.landing() && j.Still:
-		return Stopped
+		tab = job.Permission
+	case j.Still:
+		tab = job.Stopped
 	}
 
-	return ""
+	return j.Facts.Needs(tab)
 }
 
 // Says is what the job does, or all of what it waits for. It is Markdown, unless live is true. Then the program in the
 // tab says it, and it is shown as it is.
 func (j JobNow) Says() (words string, live bool) {
 	switch {
-	case j.State == Working && j.Open && j.Live.State == rex.Blocked:
+	case j.State == job.Working && j.Open && j.Live.State == rex.Blocked:
 		return doing(j.Live), true
-	case j.landing():
+	case j.Landing():
 		return "its work is landing", false
-	case j.State == Working && j.Note == saidMore:
+	case j.State == job.Working && j.Note == job.SaidMore:
 		// The person's words ended the landing of accepted work, and the session is still at them. Whatever gives the
 		// job another note ends this.
-		return saidMore, false
-	case j.State == Working && !j.Open && j.Still:
+		return job.SaidMore, false
+	case j.State == job.Working && !j.Open && j.Still:
 		return "its tab is closed. ⏎ on the board goes on with it", false
-	case j.State == Working && j.opens():
+	case j.State == job.Working && j.opens():
 		return "its tab opens", false
-	case j.State == Working && !j.Open:
+	case j.State == job.Working && !j.Open:
 		return "its tab is closed. kiln goes on with it at its next look", false
-	case j.State == Working && j.Waits():
+	case j.State == job.Working && j.Waits():
 		return cmp.Or(j.Report(), "its session stopped"), false
-	case j.State == Working:
+	case j.State == job.Working:
 		return doing(j.Live), true
 	}
 
@@ -142,7 +140,7 @@ func (j JobNow) opens() bool {
 // still is the job's Still. alone is whether no kiln looks by itself.
 func (j JobNow) still(alone func() bool) bool {
 	switch {
-	case j.State != Working || j.opens():
+	case j.State != job.Working || j.opens():
 		return false
 	case !j.Open:
 		return alone()
@@ -266,7 +264,7 @@ func (r *Repo) jobs(ctx context.Context) (jobs []JobNow, blind, err error) {
 	var programs []rex.Program
 
 	for _, j := range b.Jobs {
-		if j.State == Working && j.Block != "" {
+		if is := j.Facts(); is.State == job.Working && is.Block != "" {
 			programs, blind = r.rex.All(ctx)
 			break
 		}
@@ -334,8 +332,8 @@ func (t TabNow) Waits() bool { return t.Live.State == rex.Blocked }
 // first, then the newest. alone is whether no kiln looks by itself, which costs a process to find out.
 func (b *book) now(programs []rex.Program, alone func() bool) (jobs []JobNow, others []rex.Program) {
 	for _, j := range b.Jobs {
-		live := JobNow{Job: *j}
-		at := slices.IndexFunc(programs, func(p rex.Program) bool { return p.Block == j.Block })
+		live := JobNow{Facts: j.Facts()}
+		at := slices.IndexFunc(programs, func(p rex.Program) bool { return p.Block == live.Block })
 		if at >= 0 {
 			live.Live, live.Open = programs[at].Status, true
 			programs = slices.Delete(programs, at, at+1)

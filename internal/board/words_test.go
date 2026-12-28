@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
+	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
@@ -64,7 +65,7 @@ func TestAfterMOrSlashNoLetterIsAKey(t *testing.T) {
 			d.model = next.(model)
 		},
 		"a question of the board": func(d *desk) {
-			next, _ := d.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{{ID: "a", State: kiln.Ready}}}})
+			next, _ := d.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{{ID: "a", State: job.Ready}}}})
 			d.model = next.(model)
 			d.read()
 			d.left = nil // as if the developer had chosen the job
@@ -128,8 +129,8 @@ func TestAllOfAMessageShows(t *testing.T) {
 			}
 
 			update(looked{now: kiln.Now{Jobs: []kiln.JobNow{{Open: true, ID: "alpha", Block: "alpha",
-				State: kiln.Asks, Said: "Which one is first?"}, {Open: true, ID: "beta", Block: "beta",
-				State: kiln.Asks}}}})
+				State: job.Asks, Said: "Which one is first?"}, {Open: true, ID: "beta", Block: "beta",
+				State: job.Asks}}}})
 
 			d.shown = detailed{of: d.rows[0], text: "a line\nanother"}
 
@@ -374,8 +375,8 @@ func TestWordsAreForOneJob(t *testing.T) {
 	t.Parallel()
 	d := newDesk(t)
 	look := func(started time.Time) {
-		j := kiln.Job{ID: "bugs", State: kiln.Working, Started: started}
-		next, _ := d.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{{Job: j}}}})
+		j := job.Facts{ID: "bugs", State: job.Working, Started: started}
+		next, _ := d.took(looked{now: kiln.Now{Jobs: []kiln.JobNow{{Facts: j}}}})
 		d.model = next.(model)
 	}
 

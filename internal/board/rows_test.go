@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
+	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
@@ -42,7 +43,7 @@ func TestDetailsKeepWhatWasPrinted(t *testing.T) {
 		},
 		{
 			"a commit with a block of code",
-			kiln.Now{Log: []kiln.Event{{What: string(kiln.Landed), Job: "a", Note: "It works.", Commits: []string{"abc"}}}},
+			kiln.Now{Log: []kiln.Event{{What: string(job.Landed), Job: "a", Note: "It works.", Commits: []string{"abc"}}}},
 			[]string{"abc fix: it", "```", "__init__.py | 2 +-"},
 		},
 		{
@@ -90,9 +91,9 @@ func TestDetailsKeepWhatWasPrinted(t *testing.T) {
 func TestLatelyListsAJobOnce(t *testing.T) {
 	var log []kiln.Event
 
-	for i, e := range []kiln.Event{{What: kiln.Started}, {What: string(kiln.Landed), Note: "first"},
-		{What: string(kiln.Landed), Note: "second"}, {What: kiln.Dropped, Note: "third"}, {What: kiln.Started},
-		{What: kiln.Dropped, Note: "fourth"}} {
+	for i, e := range []kiln.Event{{What: job.Started}, {What: string(job.Landed), Note: "first"},
+		{What: string(job.Landed), Note: "second"}, {What: job.Dropped, Note: "third"}, {What: job.Started},
+		{What: job.Dropped, Note: "fourth"}} {
 		e.Job, e.At = "a", time.Unix(int64(i), 0)
 		log = append(log, e)
 	}
@@ -112,7 +113,7 @@ func TestQuestionIsShownAsAsked(t *testing.T) {
 	const ask = "Run `rm` src/**/a/**/*.tmp?"
 
 	m := newModel(t.Context(), nil)
-	j := kiln.JobNow{ID: "a", State: kiln.Working, Open: true,
+	j := kiln.JobNow{ID: "a", State: job.Working, Open: true,
 		Live: rex.Status{State: rex.Blocked, Says: claudetest.Asks(ask + "\nor\tnot")}}
 	if got := ansi.Strip(m.row(row{job: &j}, 100)); !strings.Contains(got, ask+" or not") {
 		t.Errorf("the row reads %q, want %q in it", got, ask)
@@ -122,17 +123,17 @@ func TestQuestionIsShownAsAsked(t *testing.T) {
 // TestReturnGoesToATab checks that return on any row goes to the tab that the row is about, or says that there is none.
 func TestReturnGoesToATab(t *testing.T) {
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	job := func(id, from string, s kiln.State) kiln.JobNow {
+	jobNow := func(id, from string, s job.State) kiln.JobNow {
 		return kiln.JobNow{ID: id, From: from, State: s, Started: at, Block: id, Open: true}
 	}
 
-	build := job("bugs", "bugs", kiln.Landed) // a spec may have a monitor's name
+	build := jobNow("bugs", "bugs", job.Landed) // a spec may have a monitor's name
 	build.Spec = true
-	again := job("bugs-a", "bugs", kiln.Working)
+	again := jobNow("bugs-a", "bugs", job.Working)
 	again.Started = at.Add(time.Hour)
 	bugs := kiln.MonitorNow{Name: "bugs"}
 	landed := func(id string) kiln.Event {
-		return kiln.Event{What: string(kiln.Landed), Job: id, At: at.Add(time.Minute)}
+		return kiln.Event{What: string(job.Landed), Job: id, At: at.Add(time.Minute)}
 	}
 
 	for _, c := range []struct {
@@ -142,15 +143,15 @@ func TestReturnGoesToATab(t *testing.T) {
 		says      []string
 	}{
 		{"a monitor with two sessions", "monitor bugs", kiln.Now{Monitors: []kiln.MonitorNow{bugs}, Jobs: []kiln.JobNow{
-			build, job("deps", "deps", kiln.Working), job("bugs-done", "bugs", kiln.Done),
-			job("bugs-a", "bugs", kiln.Working), job("bugs-b", "bugs", kiln.Working)}}, "bugs-a", []string{"bugs-a"}},
+			build, jobNow("deps", "deps", job.Working), jobNow("bugs-done", "bugs", job.Done),
+			jobNow("bugs-a", "bugs", job.Working), jobNow("bugs-b", "bugs", job.Working)}}, "bugs-a", []string{"bugs-a"}},
 		{"a monitor whose older session waits", "monitor bugs", kiln.Now{Monitors: []kiln.MonitorNow{bugs},
-			Jobs: []kiln.JobNow{job("bugs-a", "bugs", kiln.Ready), job("bugs-b", "bugs", kiln.Working)}}, "bugs-b",
+			Jobs: []kiln.JobNow{jobNow("bugs-a", "bugs", job.Ready), jobNow("bugs-b", "bugs", job.Working)}}, "bugs-b",
 			[]string{"bugs-b"}},
 		{"a monitor whose only session waits", "monitor bugs", kiln.Now{Monitors: []kiln.MonitorNow{bugs},
-			Jobs: []kiln.JobNow{job("bugs-a", "bugs", kiln.Ready)}}, "bugs-a", []string{"bugs-a"}},
+			Jobs: []kiln.JobNow{jobNow("bugs-a", "bugs", job.Ready)}}, "bugs-a", []string{"bugs-a"}},
 		{"a monitor with nothing at work", "monitor bugs", kiln.Now{Monitors: []kiln.MonitorNow{bugs},
-			Jobs: []kiln.JobNow{build, job("bugs-done", "bugs", kiln.Done)}}, "", []string{"bugs has no session", "r "}},
+			Jobs: []kiln.JobNow{build, jobNow("bugs-done", "bugs", job.Done)}}, "", []string{"bugs has no session", "r "}},
 		{"a spec that has just landed", endKey(landed("bugs")),
 			kiln.Now{Jobs: []kiln.JobNow{build}, Log: []kiln.Event{landed("bugs")}}, "bugs", []string{"bugs"}},
 		{"a job that is over", endKey(landed("bugs-a")),

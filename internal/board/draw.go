@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/fwilkerson/kiln/internal/claude"
+	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/plain"
 	"github.com/fwilkerson/kiln/internal/rex"
@@ -373,9 +374,9 @@ func (m model) mark(j *kiln.JobNow) string {
 	switch {
 	case !j.Waits():
 		return m.spinning()
-	case j.State == kiln.Stuck || j.Live.State == rex.Failed && j.State == kiln.Working:
+	case j.State == job.Stuck || j.Live.State == rex.Failed && j.State == job.Working:
 		return m.theme.bad.Render("!")
-	case j.State == kiln.Ready:
+	case j.State == job.Ready:
 		return m.you.Render("◆")
 	}
 
@@ -461,7 +462,7 @@ func (m model) row(r row, w int) string {
 	}
 
 	mark, note := m.good.Render("✓"), r.event.Note
-	if r.event.What == kiln.Dropped {
+	if r.event.What == job.Dropped {
 		mark = m.dim.Render("✗")
 	}
 

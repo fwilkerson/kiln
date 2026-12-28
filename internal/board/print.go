@@ -9,6 +9,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 )
 
@@ -21,32 +22,32 @@ var sentence = regexp.MustCompile(`^.*?[.!?](?: |$)`)
 // Line is what happened on one line, for an agent that watches jobs to read. What a session asks stands there in full,
 // since whoever answers has to know it.
 func Line(e kiln.Event) string {
-	job, note := e.Job, strings.Join(strings.Fields(flat(e.Note)), " ")
-	switch kiln.State(e.What) {
-	case kiln.Working:
-		return job + " is at work"
-	case kiln.Landed:
-		return job + " landed: " + first(e.Note)
-	case kiln.Done:
-		return job + " ended with nothing to land: " + first(e.Note)
-	case kiln.Dropped:
-		return job + " was dropped"
-	case kiln.Ready:
+	id, note := e.Job, strings.Join(strings.Fields(flat(e.Note)), " ")
+	switch job.State(e.What) {
+	case job.Working:
+		return id + " is at work"
+	case job.Landed:
+		return id + " landed: " + first(e.Note)
+	case job.Done:
+		return id + " ended with nothing to land: " + first(e.Note)
+	case job.Dropped:
+		return id + " was dropped"
+	case job.Ready:
 		why, _, _ := strings.Cut(e.Note, "\n") // the session's own report follows
-		return job + " waits for the developer to look at its work: " + flat(why)
-	case kiln.Asks:
-		return job + " asks: " + note
-	case kiln.Permission:
-		return job + " asks what only the developer can answer, in its tab: " + note
-	case kiln.Stuck:
-		return job + " cannot go on without the developer: " + note
-	case kiln.Stopped:
-		return job + " stopped, and waits for the developer: " + note
+		return id + " waits for the developer to look at its work: " + flat(why)
+	case job.Asks:
+		return id + " asks: " + note
+	case job.Permission:
+		return id + " asks what only the developer can answer, in its tab: " + note
+	case job.Stuck:
+		return id + " cannot go on without the developer: " + note
+	case job.Stopped:
+		return id + " stopped, and waits for the developer: " + note
 	case kiln.Broken:
 		return "the monitor " + e.From + " is broken: " + ansi.Truncate(note, most, "…")
 	}
 
-	return strings.TrimSuffix(cmp.Or(job, "the monitor "+e.From)+": "+e.What+" "+ansi.Truncate(note, most, "…"), " ")
+	return strings.TrimSuffix(cmp.Or(id, "the monitor "+e.From)+": "+e.What+" "+ansi.Truncate(note, most, "…"), " ")
 }
 
 // Print writes the board as plain text, for an agent or a pipe to read. Each thing on it takes one line, whatever a

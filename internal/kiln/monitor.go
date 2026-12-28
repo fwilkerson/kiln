@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/fwilkerson/kiln/internal/git"
+	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/plain"
 	"github.com/fwilkerson/kiln/internal/settings"
 	"github.com/fwilkerson/kiln/internal/shell"
@@ -57,7 +58,7 @@ func freeSessions(m settings.Monitor, jobs []JobNow) int {
 		}
 
 		// A job that waits for the developer keeps its item, and holds up no other.
-		if j.State == Working && !j.Waits() {
+		if j.State == job.Working && !j.Waits() {
 			free--
 		}
 	}

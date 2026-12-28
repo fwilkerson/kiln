@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
+	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
@@ -56,7 +57,7 @@ func TestARowSaysThatMoreFollows(t *testing.T) {
 	t.Parallel()
 	m := newModel(t.Context(), nil)
 
-	j := kiln.JobNow{ID: "a", State: kiln.Asks, Said: "Which one?\n\nAnd which color?"}
+	j := kiln.JobNow{ID: "a", State: job.Asks, Said: "Which one?\n\nAnd which color?"}
 	w := kiln.MonitorNow{Name: "bugs", Last: kiln.Watch{What: kiln.Found, Note: "a.md\nb.md"}}
 	for want, r := range map[string]row{"Which one? …": {job: &j}, "a.md b.md": {monitor: &w},
 		"kiln build a b": {file: ".kiln/specs/a\nb.md"}} {
@@ -113,7 +114,7 @@ func TestAllThatASessionShowsCanBeRead(t *testing.T) {
 		questions = append(questions, fmt.Sprintf("Question %d of the session?", i))
 	}
 
-	report := kiln.JobNow{Open: true, ID: "alpha", Block: "alpha", State: kiln.Asks,
+	report := kiln.JobNow{Open: true, ID: "alpha", Block: "alpha", State: job.Asks,
 		Said: strings.Join(questions, "\n\n")}
 	for _, size := range []tea.WindowSizeMsg{{Width: 40, Height: 12}, {Width: 80, Height: 24},
 		{Width: 200, Height: 16}} {
@@ -213,7 +214,7 @@ func TestStatusTakesOneLineForEach(t *testing.T) {
 
 	var out strings.Builder
 	Print(&out, kiln.Now{Name: "shop",
-		Jobs: []kiln.JobNow{{ID: "a", State: kiln.Asks, Said: forged}},
+		Jobs: []kiln.JobNow{{ID: "a", State: job.Asks, Said: forged}},
 		Tabs: []kiln.TabNow{{Block: "block:1", Name: forged, Live: rex.Status{State: rex.Blocked, Says: forged}}},
 		Monitors: []kiln.MonitorNow{{On: true, Name: "bugs", Last: kiln.Watch{What: kiln.Found,
 			Note: forged}}}})
@@ -223,7 +224,7 @@ func TestStatusTakesOneLineForEach(t *testing.T) {
 		t.Errorf("kiln status prints %d lines, want 4 with no control character:\n%q", got, out.String())
 	}
 
-	for _, what := range []string{string(kiln.Landed), string(kiln.Asks), string(kiln.Ready), kiln.Broken, kiln.Found} {
+	for _, what := range []string{string(job.Landed), string(job.Asks), string(job.Ready), kiln.Broken, kiln.Found} {
 		l := Line(kiln.Event{What: what, Job: "a", Note: "a\r\x1b[2Kb " + forged})
 		if strings.ContainsAny(l, "\n\r\x1b") {
 			t.Errorf("kiln events tells that a job is %s in more than one line: %q", what, l)

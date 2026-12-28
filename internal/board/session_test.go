@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
+	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
@@ -36,8 +37,8 @@ func TestKeysReachASession(t *testing.T) {
 		return kiln.Now{Tabs: []kiln.TabNow{{Block: "block:1", Name: "Sizes", Live: live}}}
 	}
 
-	job := func(live rex.Status) kiln.Now {
-		return kiln.Now{Jobs: []kiln.JobNow{{ID: "a", State: kiln.Working, Block: "block:2", Open: true,
+	one := func(live rex.Status) kiln.Now {
+		return kiln.Now{Jobs: []kiln.JobNow{{ID: "a", State: job.Working, Block: "block:2", Open: true,
 			Live: live}}}
 	}
 
@@ -53,7 +54,7 @@ func TestKeysReachASession(t *testing.T) {
 	}{
 		{"a tab's question", tab(question), []tea.Key{letter('2'), left, right, letter('c')},
 			[]string{"press block:1 2", "press block:1 left", "press block:1 right", "press block:1 enter"}},
-		{"a job's question", job(question), []tea.Key{letter('2'), right, letter('c')},
+		{"a job's question", one(question), []tea.Key{letter('2'), right, letter('c')},
 			[]string{"press block:2 2", "press block:2 right", "press block:2 enter"}},
 		{"a tab's permission", tab(permission), []tea.Key{letter('1'), right, letter('c')}, []string{"press block:1 1"}},
 		{"a tab at work", tab(works), []tea.Key{letter('1'), right, letter('c')}, nil},
@@ -101,8 +102,8 @@ func TestSessionsStandWithTheJobs(t *testing.T) {
 	m := newModel(t.Context(), nil)
 	m.w, m.h = 100, 40
 	next, _ := m.took(looked{now: kiln.Now{
-		Jobs: []kiln.JobNow{{ID: "job-asks", State: kiln.Asks}, {ID: "job-works",
-			State: kiln.Working, Open: true}},
+		Jobs: []kiln.JobNow{{ID: "job-asks", State: job.Asks}, {ID: "job-works",
+			State: job.Working, Open: true}},
 		Tabs: []kiln.TabNow{{Block: "block:1", Name: "tab-asks", Live: rex.Status{State: rex.Blocked}},
 			{Block: "block:2", Name: "tab-works", Live: rex.Status{State: rex.Working}}},
 	}})

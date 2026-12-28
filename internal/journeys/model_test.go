@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
+	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 )
 
@@ -99,8 +100,8 @@ func (p player) play(s script) {
 			hears("done")
 		default:
 			answer := p.hook(claudetest.Stops(does.says))
-			if j, err := p.repo.Job(p.job); err != nil || j.State != kiln.Landed {
-				p.Errorf("the job is %s (%v), want it %s. The session is told %s", j.State, err, kiln.Landed, answer)
+			if j, err := p.repo.Job(p.job); err != nil || j.State != job.Landed {
+				p.Errorf("the job is %s (%v), want it %s. The session is told %s", j.State, err, job.Landed, answer)
 			}
 
 			return

@@ -14,6 +14,8 @@ import (
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/git"
+	"github.com/fwilkerson/kiln/internal/job"
+	"github.com/fwilkerson/kiln/internal/job/jobtest"
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
 	"github.com/fwilkerson/kiln/internal/settings"
 	"github.com/fwilkerson/kiln/plugin"
@@ -27,8 +29,9 @@ func TestALandingNeedsNoSession(t *testing.T) {
 	t.Setenv("KILN_BLOCK", "block:7")
 
 	err := r.update(t.Context(), func(b *book) error {
-		j := b.Jobs[id]
-		j.Starts, j.Lands, j.Accepted = true, "its commit", new(guarded)
+		jobtest.Set(t, b.Jobs[id], func(j *job.Facts) {
+			j.Starts, j.Lands, j.Accepted = true, "its commit", new(job.Change)
+		})
 
 		return nil
 	})
@@ -40,7 +43,7 @@ func TestALandingNeedsNoSession(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if j, err := r.Job(id); err != nil || j.State != Working || j.Accepted == nil {
+	if j, err := r.Job(id); err != nil || j.State != job.Working || j.Accepted == nil {
 		t.Errorf("the job is %s, with the accept %v (%v), want it at work and still accepted", j.State, j.Accepted, err)
 	}
 }
@@ -113,7 +116,7 @@ func TestHook(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if j := b.Jobs[id]; j.Session != "mine" || j.State != Working {
+	if j := b.Jobs[id].Facts(); j.Session != "mine" || j.State != job.Working {
 		t.Errorf("the job is %s, and its session is %q", j.State, j.Session)
 	}
 }
@@ -267,10 +270,11 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 			commit(t, r.Top, map[string]string{spec: "# Checkout\n"})
 			run(t, r.Tree(id), "rebase", "--quiet", "main")
 
-			err := r.update(t.Context(), func(b *book) (err error) {
-				j := b.Jobs[id]
-				j.From, j.Item, j.Spec = "checkout", "", true
-				j.Read, err = r.git.Versions(t.Context(), git.Main, specs, reports)
+			err := r.update(t.Context(), func(b *book) error {
+				read, err := r.git.Versions(t.Context(), git.Main, specs, reports)
+				jobtest.Set(t, b.Jobs[id], func(j *job.Facts) {
+					j.From, j.Item, j.Spec, j.Source, j.Read = "checkout", "", true, spec, read
+				})
 
 				return err
 			})
@@ -319,7 +323,7 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 				s.hears(stop) // with nothing more to build
 			}
 
-			if j, err := r.Job(id); err != nil || j.State != Landed {
+			if j, err := r.Job(id); err != nil || j.State != job.Landed {
 				t.Errorf("the job is %s: %s (%v), want it landed", j.State, j.Note, err)
 			}
 		})
@@ -332,7 +336,10 @@ func TestHookLeavesTheReportToTheSession(t *testing.T) {
 	t.Parallel()
 
 	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
-	if err := r.update(t.Context(), func(b *book) error { b.Jobs[id].Spec = true; return nil }); err != nil {
+	if err := r.update(t.Context(), func(b *book) error {
+		jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.Spec = true })
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -494,7 +501,7 @@ func TestHookWaitsUntilTheSessionHears(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if lands := j.State == Landed; lands != c.lands || !lands && j.State != Working {
+			if lands := j.State == job.Landed; lands != c.lands || !lands && j.State != job.Working {
 				t.Errorf("the job is %s, want it to land: %t", j.State, c.lands)
 			}
 
@@ -570,7 +577,7 @@ func TestReviewOfAChangedReportCounts(t *testing.T) {
 
 	hears(stop)
 
-	if j, err := r.Job(id); err != nil || j.State != Landed {
+	if j, err := r.Job(id); err != nil || j.State != job.Landed {
 		t.Errorf("the job is %s: %s (%v), want it landed", j.State, j.Note, err)
 	}
 }
@@ -584,7 +591,10 @@ func TestWordsCountWhereGitFails(t *testing.T) {
 	run(t, r.Tree(id), "checkout", "--quiet", "--orphan", "alone")
 	run(t, r.Tree(id), "commit", "--quiet", "-m", "chore: start over")
 
-	err := r.update(t.Context(), func(b *book) error { b.Jobs[id].Lands = "its commit"; return nil })
+	err := r.update(t.Context(), func(b *book) error {
+		jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.Lands = "its commit" })
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -594,7 +604,7 @@ func TestWordsCountWhereGitFails(t *testing.T) {
 		t.Error("nobody hears that git failed")
 	}
 
-	if j, err := r.Job(id); err != nil || j.landing() {
+	if j, err := r.Job(id); err != nil || j.Landing() {
 		t.Errorf("the work goes on landing (%v)", err)
 	}
 }

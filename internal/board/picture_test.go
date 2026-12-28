@@ -13,6 +13,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/fwilkerson/kiln/docs"
+	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
@@ -50,12 +51,12 @@ func sample(t *testing.T) model {
 	ago := func(d time.Duration) time.Time { return at.Add(-d) }
 	asks := kiln.JobNow{Open: true, Live: rex.Status{State: rex.Blocked, Kind: "question",
 		Says: "How much of an order may a refund return?"},
-		ID: "refunds", State: kiln.Working, Spec: true, Started: ago(12 * time.Minute)}
+		ID: "refunds", State: job.Working, Spec: true, Started: ago(12 * time.Minute)}
 	ready := kiln.JobNow{Open: true,
-		ID: "guest-checkout", State: kiln.Ready, Spec: true, Started: ago(3 * time.Hour),
+		ID: "guest-checkout", State: job.Ready, Spec: true, Started: ago(3 * time.Hour),
 		Note: "Changes `billing/tax.go`, which you want to see first."}
 	works := kiln.JobNow{Open: true, Live: rex.Status{State: rex.Working, Steps: []string{"go test ./..."}},
-		ID: "bugs-last-page-is-lost", State: kiln.Working, Started: ago(4 * time.Minute)}
+		ID: "bugs-last-page-is-lost", State: job.Working, Started: ago(4 * time.Minute)}
 
 	now := kiln.Now{At: at, Name: "shop", Tip: "4be19c0 fix: round tax once",
 		Jobs: []kiln.JobNow{asks, ready, works}, Specs: []string{"gift-cards"}}
@@ -86,9 +87,9 @@ func sample(t *testing.T) model {
 	}
 
 	now.Log = append(now.Log,
-		kiln.Event{At: ago(26 * time.Hour), What: string(kiln.Landed), Job: "deps-go",
+		kiln.Event{At: ago(26 * time.Hour), What: string(job.Landed), Job: "deps-go",
 			Note: "The three modules with new releases are up to date."},
-		kiln.Event{At: ago(5 * time.Hour), What: string(kiln.Landed), Job: "bugs-tax-is-rounded-twice",
+		kiln.Event{At: ago(5 * time.Hour), What: string(job.Landed), Job: "bugs-tax-is-rounded-twice",
 			Note: "Tax is rounded once, on the order's total."})
 
 	m := newModel(t.Context(), nil)

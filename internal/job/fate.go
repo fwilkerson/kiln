@@ -1,0 +1,104 @@
+package job
+
+// This file holds what becomes of a job's accept, its landing and its review as something happens to the job.
+//
+// Kiln's own words change nothing of a job at work. While its work is landing, neither does a session that is closed or
+// does not start, since a landing takes none. A job whose first tab cannot open is gone from the book.
+
+// What becomes of accept, landing, held, review and tries, in this order, where:
+var (
+	// the developer accepts work that waits for them
+	onAccept = fate{begins, begins, stays, stays, ends}
+	// a person says something to the session. What it does from then on is what they asked for
+	onWords = fate{ends, ends, stays, closes, ends}
+	// a job that does not work goes back to work, since anyone speaks to its session
+	onWake = fate{ends, stays, stays, stays, stays}
+
+	// a turn ends with work to land. What the developer accepted lasts, as the session may have repaired just
+	// that. Its work needs no other review, so what follows is repairs again, whatever was asked for before
+	onTurn = fate{stays, begins, stays, resumes, stays}
+	// a turn ends with work to land, and the session was told more since. That turn ends too, and is the one to judge
+	onOvertakenTurn = fate{stays, ends, stays, stays, stays}
+
+	// the work is refused, and the session is told what to do
+	onRefusal = fate{stays, ends, stays, stays, stays}
+	// the session gets a spec or a report that changed. What it does from then on may be what is new there
+	onNewVersion = fate{stays, stays, stays, closes, stays}
+	// the work comes to main just as a person says more, which has ended the accept and the landing
+	onLateLanding = fate{stays, stays, ends, ends, stays}
+	// nothing is left to land, so what the session does next is new work
+	onNothingLeft = fate{ends, ends, ends, ends, stays}
+	// the job comes to any other state by a verdict of kiln, or as its session says that there is nothing to land
+	onVerdict = map[State]fate{
+		Landed: onNothingLeft,
+		Asks:   onNothingLeft,
+		Done:   onNothingLeft,
+		Ready:  {ends, ends, begins, stays, stays},
+		Stuck:  {ends, ends, stays, stays, stays},
+	}
+
+	// the job cannot go on without the developer, as where its session did not start, was closed or could not be told
+	onLoss = fate{ends, stays, stays, stays, stays}
+)
+
+// fate says what becomes of each part of a job as something happens to it. Each is written without the names of the
+// parts, since Go then builds none that leaves one out.
+type fate struct {
+	accept  part // Accepted. It begins with the change in Held.
+	landing part // Lands
+	held    part // Held, the change that the job waits with
+	review  part // Reviewed, and each review that still runs, as [Review] has it. Once it ends, neither counts.
+	tries   part // Rounds, Told and Reopened. Once they end, kiln counts from 0 again.
+}
+
+// part says what becomes of a part of a job.
+type part int
+
+const (
+	stays part = iota
+	ends
+	begins
+	closes  // only for a review: it covers what the session did so far, and nothing after that
+	resumes // only for a review: one that closed covers again all that the session does
+)
+
+// applyFate changes each part of the job as its fate says. work is the commit with which a landing begins, or the last
+// that a review covers as it closes. held is the change with which the job begins to wait.
+func (j *Job) applyFate(f fate, work string, held *Change) {
+	applyPart(f.accept, &j.is.Accepted, j.is.Held)
+	applyPart(f.landing, &j.is.Lands, work)
+	applyPart(f.held, &j.is.Held, held)
+
+	switch f.review {
+	case ends:
+		j.is.Reviewed = nil
+		// Kiln cannot tell whether one that still runs is of the work that ended here, so the session runs another.
+		for task := range j.is.Unheard {
+			j.is.Unheard[task] = nil
+		}
+	case resumes:
+		if j.is.Reviewed != nil {
+			j.is.Reviewed.Until = ""
+		}
+	case closes:
+		j.is.Reviewed.close(work)
+
+		for _, v := range j.is.Unheard {
+			v.close(work)
+		}
+	}
+
+	if f.tries != stays {
+		j.is.Rounds, j.is.Told, j.is.Reopened = 0, "", 0
+	}
+}
+
+// applyPart changes one part of a job as its fate says. first is what the part begins with.
+func applyPart[T any](p part, is *T, first T) {
+	switch p {
+	case ends:
+		*is = *new(T)
+	case begins:
+		*is = first
+	}
+}

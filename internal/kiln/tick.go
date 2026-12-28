@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/fwilkerson/kiln/internal/git"
+	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/settings"
 	"github.com/fwilkerson/kiln/internal/shell"
 )
@@ -215,7 +216,7 @@ func (r *Repo) look(ctx context.Context, m settings.Monitor) (Watch, error) {
 	// work.
 	for id, j := range b.Jobs {
 		if !slices.ContainsFunc(jobs, func(now JobNow) bool { return now.ID == id }) {
-			jobs = append(jobs, JobNow{Job: *j})
+			jobs = append(jobs, JobNow{Facts: j.Facts()})
 		}
 	}
 
@@ -242,10 +243,12 @@ func (r *Repo) look(ctx context.Context, m settings.Monitor) (Watch, error) {
 		return now, err
 	}
 
+	taken := func(id string) bool { return b.Jobs[id] != nil }
+
 	var told []string
 
 	for _, item := range next {
-		if _, err := r.start(ctx, jobFor(m, item, b.Jobs), m.Review); err != nil {
+		if _, err := r.start(ctx, taskFor(m, item, taken), m.Review); err != nil {
 			on := cmp.Or(summary([]string{item}), m.Name)
 			failed = errors.Join(failed, fmt.Errorf("no session could start on %s: %w", on, err))
 			now.What, now.Note = Broken, failed.Error()
@@ -315,26 +318,13 @@ func (r *Repo) next(ctx context.Context, monitor string) error {
 }
 
 // soon has [Repo.Follow] run for a job in a process of its own, since the session waits for this one.
-func (r *Repo) soon(j *Job) error {
+func (r *Repo) soon(j *job.Facts) error {
 	monitor := j.From
 	if j.Spec {
 		monitor = "" // though one may have the spec's name
 	}
 
 	return r.detach("tick", monitor)
-}
-
-// jobFor is the job that works on an item, and enters its ID in jobs.
-func jobFor(m settings.Monitor, item string, jobs map[string]*Job) Job {
-	id := m.Name
-	if m.Lines {
-		id = slug(m.Name, item, func(id string) bool { return jobs[id] != nil })
-	}
-
-	j := Job{ID: id, From: m.Name, Item: item, Agent: m.Agent, Prompt: strings.ReplaceAll(m.Prompt, "{{found}}", item)}
-	jobs[id] = &j
-
-	return j
 }
 
 // lookOf is what a kiln does that holds tick.lock for a monitor.
@@ -370,4 +360,19 @@ func summary(items []string) string {
 	}
 
 	return fmt.Sprintf("%s, and %d more", first, len(items)-1)
+}
+
+// taskFor is what the job is for that works on an item. taken are the IDs in use.
+func taskFor(m settings.Monitor, item string, taken func(id string) bool) job.Task {
+	t := job.Task{ID: m.Name, From: m.Name, Item: item, Agent: m.Agent,
+		Prompt: strings.ReplaceAll(m.Prompt, "{{found}}", item)}
+	if m.Lines {
+		t.ID = slug(m.Name, item, taken)
+	}
+
+	if report.MatchString(item) {
+		t.Source = item
+	}
+
+	return t
 }

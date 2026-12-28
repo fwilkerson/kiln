@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
@@ -13,7 +14,7 @@ import (
 func TestDue(t *testing.T) {
 	night := settings.Monitor{Name: "bugs", Every: 20 * time.Hour, From: 1, To: 6, Lines: true, Sessions: 1}
 
-	busy := []JobNow{{From: "bugs", State: Working}}
+	busy := []JobNow{{From: "bugs", State: job.Working}}
 	at := func(day, hour int) time.Time { return time.Date(2026, 3, day, hour, 0, 0, 0, time.Local) }
 	for _, c := range []struct {
 		name string

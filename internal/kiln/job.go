@@ -15,6 +15,7 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/git"
+	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/rex"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
@@ -25,8 +26,6 @@ const (
 	work = ".kiln/work"
 	// reports holds a file for each bug that somebody filed.
 	reports = "bugs"
-	// reopens is how often kiln goes on with a session whose tab closed before it waits for the developer.
-	reopens = 3
 	// settles is how long a landed job's tab stays open, for whoever is reading it. A job that is just starting has no
 	// tab for a moment either.
 	settles = time.Minute
@@ -51,25 +50,13 @@ var errToLand = errors.New("this worktree holds work to land. Commit it, and end
 // errUnread is why kiln does not delete a file that main holds in another version than the session read.
 var errUnread = errors.New("its session has not read what main holds")
 
-// first is what a session is told as its tab opens: the job, where the session never started, and otherwise words.
-func (j *Job) first(words string) string {
-	switch {
-	case j.Session != "":
-		return words
-	case words == "" || words == cutOff:
-		return j.Prompt
-	}
-
-	return j.Prompt + "\n\n" + words
-}
-
-// Accept lands the work of a job that is [Ready], and ends the job. The accept is for the change as it was when the job
-// began to wait, also where the session first has to repair the work. It ends once the job comes to another state, or a
-// person says more to the session. seen is the job as the developer saw it.
+// Accept lands the work of a job that is [job.Ready], and ends the job. The accept is for the change as it was when the
+// job began to wait, also where the session first has to repair the work. It ends once the job comes to another state,
+// or a person says more to the session. seen is the job as the developer saw it.
 //
 // A process of its own lands the work, so it lands also where Accept is cut off. Accept only waits for it, and says why
 // the work did not land.
-func (r *Repo) Accept(ctx context.Context, seen Job) error {
+func (r *Repo) Accept(ctx context.Context, seen job.Facts) error {
 	// A second accept of the same job waits here until the first has ended the job.
 	unlock, err := r.claim(ctx, accepting(seen.ID), "the accept of "+seen.ID)
 	if err != nil {
@@ -78,7 +65,7 @@ func (r *Repo) Accept(ctx context.Context, seen Job) error {
 
 	defer unlock()
 
-	var was Job
+	var was job.Facts
 
 	err = r.update(ctx, func(b *book) error {
 		if b.Jobs[seen.ID] == nil {
@@ -90,8 +77,8 @@ func (r *Repo) Accept(ctx context.Context, seen Job) error {
 			return err
 		}
 
-		err = b.accept(kept)
-		was = *kept
+		err = kept.Accept()
+		was = kept.Facts()
 
 		return err
 	})
@@ -108,8 +95,9 @@ func (r *Repo) Accept(ctx context.Context, seen Job) error {
 		}
 
 		// Until the kiln at it lets go, the session may still have to hear of it.
-		if over, err := r.arrived(b.Jobs[was.ID], &was); over || err != nil {
-			if err == nil && b.Jobs[was.ID] != nil {
+		now, _ := b.facts(was.ID)
+		if over, err := r.arrived(now, &was); over || err != nil {
+			if err == nil && now != nil {
 				err = r.settle(ctx, was.ID)
 			}
 
@@ -132,7 +120,7 @@ func (r *Repo) Accept(ctx context.Context, seen Job) error {
 
 // Build starts a session on a spec. To build a spec is to approve it, so Build first commits what the main checkout
 // holds of it. Where the spec has a job already, the session of that one hears that the spec changed.
-func (r *Repo) Build(ctx context.Context, spec string) (*Job, error) {
+func (r *Repo) Build(ctx context.Context, spec string) (*job.Facts, error) {
 	file := path.Join(specs, spec+".md")
 	if err := git.ValidateName(spec); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
@@ -156,7 +144,7 @@ func (r *Repo) Build(ctx context.Context, spec string) (*Job, error) {
 		return nil, err
 	}
 
-	if j := b.Jobs[spec]; j != nil && j.Spec && j.Read[file] != now {
+	if j, _ := b.facts(spec); j != nil && j.Spec && j.Read[file] != now {
 		if err := r.Say(ctx, spec, reread(r.rebase(ctx, j, ref(spec)), file)); err != nil {
 			return j, fmt.Errorf("main holds the changed spec, and its session has not heard of it: %w", err)
 		}
@@ -164,14 +152,14 @@ func (r *Repo) Build(ctx context.Context, spec string) (*Job, error) {
 		return j, r.update(ctx, func(b *book) error {
 			j, err := b.job(spec)
 			if err == nil {
-				j.Read[file] = now
+				j.HasRead(file, now)
 			}
 
 			return err
 		})
 	}
 
-	return r.start(ctx, Job{ID: spec, From: spec, Spec: true, Agent: "kiln:builder",
+	return r.start(ctx, job.Task{ID: spec, From: spec, Spec: true, Source: file, Agent: "kiln:builder",
 		Prompt: "Build the spec " + file + "."}, true)
 }
 
@@ -186,7 +174,7 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 		return err
 	}
 
-	j, err := b.job(id)
+	j, err := b.facts(id)
 	if err != nil {
 		return err
 	}
@@ -196,18 +184,18 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 		return err
 	}
 
-	if left+ahead != "" || j.landing() {
+	if left+ahead != "" || j.Landing() {
 		return errToLand
 	}
 
-	if j.Source() != "" && !j.Spec {
+	if j.Source != "" && !j.Spec {
 		unlock, err := r.claim(ctx, "land.lock", "the landing of "+j.ID)
 		if err != nil {
 			return err
 		}
 
 		why := "docs(bugs): delete a report that needs no fix\n\n" + why
-		read, err := r.discard(ctx, j, j.Read[j.Source()], why)
+		read, err := r.discard(ctx, j, j.Read[j.Source], why)
 
 		unlock()
 
@@ -217,10 +205,10 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 				return err
 			}
 
-			return errors.Join(errors.New(reread("git rebase main", j.Source())), r.update(ctx, func(b *book) error {
-				j, err := b.job(id)
+			return errors.Join(errors.New(reread("git rebase main", j.Source)), r.update(ctx, func(b *book) error {
+				kept, err := b.job(id)
 				if err == nil {
-					j.hasToRead(map[string]string{j.Source(): read}, head)
+					kept.MustRead(map[string]string{j.Source: read}, head)
 				}
 
 				return err
@@ -238,13 +226,20 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 			return err
 		}
 
-		return b.done(j, why)
+		if !j.NothingToLand(why) {
+			return errToLand
+		}
+
+		is := j.Facts()
+		b.leave(&is)
+
+		return nil
 	})
 }
 
 // Drop closes a job's tab, and deletes its work. seen is the job as the developer saw it. A monitor then leaves what
 // its check found alone, for as long as the check goes on finding it.
-func (r *Repo) Drop(ctx context.Context, seen Job) error {
+func (r *Repo) Drop(ctx context.Context, seen job.Facts) error {
 	b, err := r.read()
 	if err != nil {
 		return err
@@ -254,7 +249,7 @@ func (r *Repo) Drop(ctx context.Context, seen Job) error {
 		return err
 	}
 
-	return r.end(ctx, seen.ID, Dropped)
+	return r.end(ctx, seen.ID, true)
 }
 
 // Focus shows the tab of a job, and opens it again if it was closed. id may be a session's tab too.
@@ -268,7 +263,7 @@ func (r *Repo) Focus(ctx context.Context, id string) error {
 		return err
 	}
 
-	j, err := b.job(id)
+	j, err := b.facts(id)
 	if err != nil {
 		return err
 	}
@@ -280,7 +275,7 @@ func (r *Repo) Focus(ctx context.Context, id string) error {
 
 	if !here {
 		prompt := ""
-		if j.needsSession() {
+		if j.NeedsSession() {
 			prompt = cutOff
 		}
 
@@ -293,15 +288,15 @@ func (r *Repo) Focus(ctx context.Context, id string) error {
 }
 
 // Job returns a job as it is now.
-func (r *Repo) Job(id string) (Job, error) {
+func (r *Repo) Job(id string) (job.Facts, error) {
 	b, err := r.read()
 	if err != nil {
-		return Job{}, err
+		return job.Facts{}, err
 	}
 
-	j, err := b.job(id)
+	j, err := b.facts(id)
 	if err != nil {
-		return Job{}, err
+		return job.Facts{}, err
 	}
 
 	return *j, nil
@@ -340,7 +335,7 @@ func (r *Repo) Settle(ctx context.Context) error {
 	var failed []error
 
 	for id, j := range b.Jobs {
-		if j.Over() && time.Since(j.Changed) > settles {
+		if j := j.Facts(); j.Over() && time.Since(j.Changed) > settles {
 			failed = append(failed, r.settle(ctx, id))
 		}
 	}
@@ -380,16 +375,16 @@ func (r *Repo) approve(ctx context.Context, spec, file string) error {
 
 // arrived is whether a job that the developer accepted has landed. now is the job at the moment, or nil. The error says
 // why its work did not land.
-func (r *Repo) arrived(now, was *Job) (bool, error) {
+func (r *Repo) arrived(now, was *job.Facts) (bool, error) {
 	switch {
-	case now == nil || !now.Started.Equal(was.Started) || now.State == Landed || now.Landed != was.Landed:
+	case now == nil || !now.Started.Equal(was.Started) || now.State == job.Landed || now.Landed != was.Landed:
 		return true, nil
-	case now.lands(was.Lands):
+	case now.LandsNow(was.Lands):
 		return false, nil
-	case now.State != Working:
+	case now.State != job.Working:
 		return false, errors.New(cmp.Or(now.Note, fmt.Sprintf("%s did not land, and is %s now", now.ID, now.State)))
-	case !now.accepted():
-		return false, errors.New(saidMore)
+	case now.Accepted == nil:
+		return false, errors.New(job.SaidMore)
 	}
 
 	if busy, err := r.busy(now.ID); err != nil || busy {
@@ -401,7 +396,7 @@ func (r *Repo) arrived(now, was *Job) (bool, error) {
 
 // demand is [Repo.Say] for what a job has to do before its work can land. was is the job before kiln noted that. Where
 // the session does not hear it, the board says so, and kiln has to say it anew.
-func (r *Repo) demand(ctx context.Context, was *Job, words string) error {
+func (r *Repo) demand(ctx context.Context, was *job.Facts, words string) error {
 	failed := r.Say(ctx, was.ID, voice+words)
 	if failed == nil {
 		return nil
@@ -413,7 +408,7 @@ func (r *Repo) demand(ctx context.Context, was *Job, words string) error {
 			return err
 		}
 
-		b.noteSessionNotTold(j, was.Read,
+		j.NotTold(was.Read,
 			quoted("its session has to see to its work, and could not be told", failed)+
 				"\n\nWhat it has to do:\n\n"+strings.TrimPrefix(words, voice))
 
@@ -421,9 +416,9 @@ func (r *Repo) demand(ctx context.Context, was *Job, words string) error {
 	}))
 }
 
-// discard deletes a job's [Job.Source] from main, in a commit of its own that says why. Where main holds another
+// discard deletes a job's Source from main, in a commit of its own that says why. Where main holds another
 // version than read, it fails with errUnread, and returns that one. The caller holds land.lock.
-func (r *Repo) discard(ctx context.Context, j *Job, read, why string) (now string, err error) {
+func (r *Repo) discard(ctx context.Context, j *job.Facts, read, why string) (now string, err error) {
 	for {
 		tree, err := r.clean(ctx, gateID, git.Main)
 		if err != nil {
@@ -436,7 +431,7 @@ func (r *Repo) discard(ctx context.Context, j *Job, read, why string) (now strin
 			return "", err
 		}
 
-		now, err := r.git.Version(ctx, tip, j.Source())
+		now, err := r.git.Version(ctx, tip, j.Source)
 		if err != nil || now == "" {
 			return "", err // it is gone already, as where kiln was cut off here
 		}
@@ -445,12 +440,12 @@ func (r *Repo) discard(ctx context.Context, j *Job, read, why string) (now strin
 			return now, errUnread
 		}
 
-		head, err := tree.DeleteFile(ctx, j.Source(), why)
+		head, err := tree.DeleteFile(ctx, j.Source, why)
 		if err != nil {
 			return "", err
 		}
 
-		by, err := r.git.Removal(ctx, head, j.Source())
+		by, err := r.git.Removal(ctx, head, j.Source)
 		if err != nil {
 			return "", err
 		}
@@ -460,7 +455,7 @@ func (r *Repo) discard(ctx context.Context, j *Job, read, why string) (now strin
 		err = r.update(ctx, func(b *book) error {
 			kept, err := b.job(j.ID)
 			if err == nil {
-				kept.Settled = by
+				kept.Settled(by)
 			}
 
 			return err
@@ -480,8 +475,9 @@ func (r *Repo) discard(ctx context.Context, j *Job, read, why string) (now strin
 	}
 }
 
-// end closes a job's tab, deletes its worktree and its branch, and forgets the job.
-func (r *Repo) end(ctx context.Context, id, what string) error {
+// end closes a job's tab, deletes its worktree and its branch, and forgets the job. dropped is whether the developer
+// asked for that.
+func (r *Repo) end(ctx context.Context, id string, dropped bool) error {
 	return git.Patiently(ctx, func() error {
 		unlock, err := lock(ctx, r.path("tabs.lock"))
 		if err != nil {
@@ -490,19 +486,19 @@ func (r *Repo) end(ctx context.Context, id, what string) error {
 
 		defer unlock()
 
-		return r.endLocked(ctx, id, what)
+		return r.endLocked(ctx, id, dropped)
 	})
 }
 
 // endLocked is end for a caller that holds tabs.lock. It does not wait for another git, since the board settles before
 // each look. A later try goes on from where this one stopped.
-func (r *Repo) endLocked(ctx context.Context, id, what string) error {
+func (r *Repo) endLocked(ctx context.Context, id string, dropped bool) error {
 	b, err := r.read()
 	if err != nil {
 		return err
 	}
 
-	j, err := b.job(id)
+	j, err := b.facts(id)
 	if err != nil {
 		return err
 	}
@@ -530,15 +526,12 @@ func (r *Repo) endLocked(ctx context.Context, id, what string) error {
 	}
 
 	err = r.update(ctx, func(b *book) error {
-		delete(b.Jobs, id)
-
-		if what != "" {
-			b.log(j.event(what, j.Report()))
-		}
-
-		if what == Dropped {
+		if kept := b.Jobs[id]; kept != nil && dropped {
+			kept.Drop()
 			b.leave(j)
 		}
+
+		b.forget(id)
 
 		return nil
 	})
@@ -556,7 +549,7 @@ func (r *Repo) endLocked(ctx context.Context, id, what string) error {
 
 // open opens a tab for a job, and starts its session there or goes on with it. Another kiln may have opened it since
 // the caller looked. Then the session there gets the words.
-func (r *Repo) open(ctx context.Context, j *Job, words string) error {
+func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 	c, err := r.Config(ctx)
 	if err != nil {
 		return err
@@ -574,7 +567,7 @@ func (r *Repo) open(ctx context.Context, j *Job, words string) error {
 		return err
 	}
 
-	kept, err := b.job(j.ID)
+	kept, err := b.facts(j.ID)
 	if err != nil {
 		return err
 	}
@@ -610,7 +603,7 @@ func (r *Repo) open(ctx context.Context, j *Job, words string) error {
 	err = r.update(ctx, func(b *book) error {
 		kept, err := b.job(j.ID)
 		if err == nil {
-			kept.Block, kept.Starts, kept.Changed = "", true, time.Now()
+			kept.Opens()
 		}
 
 		return err
@@ -622,7 +615,7 @@ func (r *Repo) open(ctx context.Context, j *Job, words string) error {
 	tab := rex.Tab{Place: place, Label: j.ID, Dir: r.Tree(j.ID),
 		Command: claude.InTab(c.Session),
 		Env: map[string]string{"KILN": self, "KILN_REPO": r.Top, "KILN_JOB": j.ID, "KILN_TITLE": j.ID,
-			"KILN_AGENT": j.Agent, "KILN_EFFORT": r.effort(ctx, j.Agent), "KILN_SESSION": j.Session, "KILN_PROMPT": j.first(words)}}
+			"KILN_AGENT": j.Agent, "KILN_EFFORT": r.effort(ctx, j.Agent), "KILN_SESSION": j.Session, "KILN_PROMPT": first(j, words)}}
 	// Once Rex has opened the tab, the book has to say so, even where the developer stops this kiln.
 	ctx = context.WithoutCancel(ctx)
 	made := b.Place
@@ -641,7 +634,7 @@ func (r *Repo) open(ctx context.Context, j *Job, words string) error {
 
 		kept, err := b.job(j.ID)
 		if err == nil {
-			kept.Block, kept.Changed = j.Block, time.Now()
+			kept.Opened(j.Block)
 		}
 
 		return err
@@ -658,7 +651,7 @@ func (r *Repo) place(ctx context.Context, b *book) (string, error) {
 
 	ours := map[string]bool{}
 	for _, j := range b.Jobs {
-		ours[j.Block] = true
+		ours[j.Facts().Block] = true
 	}
 
 	const jobs, theirs, board = 1, 2, 4
@@ -705,8 +698,9 @@ func (r *Repo) revive(ctx context.Context) error {
 
 	var failed []error
 
-	for id, j := range b.Jobs {
-		if !j.needsSession() || time.Since(j.Changed) < settles {
+	for id, kept := range b.Jobs {
+		j := kept.Facts()
+		if !j.NeedsSession() || time.Since(j.Changed) < settles {
 			continue
 		}
 
@@ -716,8 +710,8 @@ func (r *Repo) revive(ctx context.Context) error {
 			continue
 		}
 
-		if j.Reopened < reopens {
-			if err := r.open(ctx, j, cutOff); err != nil {
+		if j.MayReopen() {
+			if err := r.open(ctx, &j, cutOff); err != nil {
 				failed = append(failed, fmt.Errorf("%s: %w", id, err))
 				continue
 			}
@@ -726,7 +720,7 @@ func (r *Repo) revive(ctx context.Context) error {
 		failed = append(failed, r.update(ctx, func(b *book) error {
 			kept, err := b.job(id)
 			if err == nil {
-				b.reopened(kept)
+				kept.Reopened()
 			}
 
 			return err
@@ -747,7 +741,7 @@ func (r *Repo) say(ctx context.Context, id, words string,
 		return err
 	}
 
-	j, err := b.job(id)
+	j, err := b.facts(id)
 	if err != nil {
 		return err
 	}
@@ -760,10 +754,9 @@ func (r *Repo) say(ctx context.Context, id, words string,
 	}
 
 	if err == nil {
-		// One whose session stopped is at work for the book, and starts on the words in a moment.
 		_ = r.update(ctx, func(b *book) error {
-			if j := b.Jobs[id]; j != nil && j.State == Working {
-				j.Changed = time.Now()
+			if j := b.Jobs[id]; j != nil {
+				j.WordsArrived()
 			}
 
 			return nil
@@ -772,7 +765,7 @@ func (r *Repo) say(ctx context.Context, id, words string,
 
 	// The session's hook puts the job back to work. Until then, whoever looks would find that it still waits. No error
 	// comes of that, since the words have arrived.
-	for start := time.Now(); err == nil && j.State != Working && time.Since(start) < limit; {
+	for start := time.Now(); err == nil && j.State != job.Working && time.Since(start) < limit; {
 		time.Sleep(50 * time.Millisecond)
 
 		if now, err := r.Job(id); err != nil || now.Prompts != j.Prompts {
@@ -798,7 +791,7 @@ func (r *Repo) settle(ctx context.Context, id string) error {
 		return err
 	}
 
-	j := b.Jobs[id]
+	j, _ := b.facts(id)
 	if j == nil || !j.Over() {
 		return nil
 	}
@@ -811,8 +804,8 @@ func (r *Repo) settle(ctx context.Context, id string) error {
 
 		if left+ahead != "" {
 			return r.update(ctx, func(b *book) error {
-				if j, err := b.job(id); err == nil && j.Over() {
-					b.lose(j, "it is over, and its worktree still holds work that main lacks. Tell its session "+
+				if j := b.Jobs[id]; j != nil {
+					j.LeftWork("it is over, and its worktree still holds work that main lacks. Tell its session " +
 						"to finish that, or drop the job")
 				}
 
@@ -821,11 +814,11 @@ func (r *Repo) settle(ctx context.Context, id string) error {
 		}
 	}
 
-	return r.endLocked(ctx, id, "")
+	return r.endLocked(ctx, id, false)
 }
 
 // start enters a job in the book, and opens its tab. A job that cannot open leaves nothing behind.
-func (r *Repo) start(ctx context.Context, j Job, review bool) (*Job, error) {
+func (r *Repo) start(ctx context.Context, task job.Task, review bool) (*job.Facts, error) {
 	c, err := r.Config(ctx)
 	if err != nil {
 		return nil, err
@@ -836,36 +829,38 @@ func (r *Repo) start(ctx context.Context, j Job, review bool) (*Job, error) {
 		return nil, err
 	}
 
-	if j.Read, err = r.git.Versions(ctx, tip, specs, reports); err != nil {
+	read, err := r.git.Versions(ctx, tip, specs, reports)
+	if err != nil {
 		return nil, err
 	}
 
-	j.Prompt += "\n\n" + howItLands(j)
+	task.Prompt += "\n\n" + howItLands(task)
 	if review && c.Review != "" {
-		j.Prompt += "\n\n" + askReview(c, tip, j)
+		task.Prompt += "\n\n" + askReview(c, tip, task)
 	}
 
-	j.Started, j.Changed = time.Now(), time.Now()
+	var j *job.Facts
 
 	err = r.update(ctx, func(b *book) error {
-		if there := b.Jobs[j.ID]; there != nil {
+		if there, _ := b.facts(task.ID); there != nil {
 			return fmt.Errorf("%s has a job already, which is %s: drop it, or tell its session what you want",
-				j.ID, there.State)
+				task.ID, there.State)
 		}
 
-		b.started(&j)
+		b.Jobs[task.ID] = job.New(task, read)
+		j, err = b.facts(task.ID)
 
-		return nil
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	if err := r.open(ctx, &j, ""); err != nil {
-		return nil, errors.Join(err, r.end(context.WithoutCancel(ctx), j.ID, ""))
+	if err := r.open(ctx, j, ""); err != nil {
+		return nil, errors.Join(err, r.end(context.WithoutCancel(ctx), task.ID, false))
 	}
 
-	return &j, nil
+	return j, nil
 }
 
 // vacate ends the Rex session that kiln made, once no tab is left in it. The caller holds tabs.lock, so that no tab is
@@ -891,11 +886,11 @@ func accepting(id string) string { return "accept-" + id + ".lock" }
 
 // askReview is the part of a session's first message that asks for the review. A session may decline a review that only
 // a hook asks for. So this names the developer's setting where the session takes its task from.
-func askReview(c settings.Config, base string, j Job) string {
+func askReview(c settings.Config, base string, j job.Task) string {
 	skill, args := c.Reviewer()
 	args = strings.TrimSpace(args + " " + base + "...HEAD")
 	if j.Spec {
-		args += ", which builds the spec " + j.Source() +
+		args += ", which builds the spec " + j.Source +
 			": report too where it does not do what the spec says"
 	}
 
@@ -909,16 +904,29 @@ func askReview(c settings.Config, base string, j Job) string {
 		skill, args)
 }
 
+// first is what a job's session is told as its tab opens: the job, where the session never started, and otherwise
+// words.
+func first(j *job.Facts, words string) string {
+	switch {
+	case j.Session != "":
+		return words
+	case words == "" || words == cutOff:
+		return j.Prompt
+	}
+
+	return j.Prompt + "\n\n" + words
+}
+
 // howItLands is the part of a session's first message that tells what kiln does with its work, whatever agent it runs.
 // Only a session that works on a report hears how to settle one. A build always has something to land, so only a
 // monitor's session hears of kiln done. One that is stuck must not run it, since its monitor would then leave the
 // problem alone.
-func howItLands(j Job) string {
+func howItLands(j job.Task) string {
 	text := "When you end your turn, kiln takes over: in a checkout of its own, it puts your commits on main, runs " +
 		"the project's gate, and lands them. What fails comes back to you as your next message. So commit your work, " +
 		"and never push or merge it yourself. End with a report for the developer, who did not watch you work. Its " +
 		"first sentence stands alone on their board."
-	if name := j.Source(); name != "" && !j.Spec {
+	if name := j.Source; name != "" && !j.Spec {
 		text += " In your commit, delete `" + name + "`, and any other report in `" + reports +
 			"/` that your work settles."
 	}

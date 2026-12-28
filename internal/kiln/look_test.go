@@ -13,6 +13,8 @@ import (
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/git"
+	"github.com/fwilkerson/kiln/internal/job"
+	"github.com/fwilkerson/kiln/internal/job/jobtest"
 	"github.com/fwilkerson/kiln/internal/rex"
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
 	"github.com/fwilkerson/kiln/internal/settings"
@@ -23,7 +25,10 @@ import (
 func TestAClosedSessionSaysWhy(t *testing.T) {
 	r, id := repoWithJob(t)
 
-	err := r.update(t.Context(), func(b *book) error { b.Jobs[id].Block = "block:1"; return nil })
+	err := r.update(t.Context(), func(b *book) error {
+		jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.Block = "block:1" })
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,8 +53,8 @@ mv '`+r.path("closed")+`' '`+r.path("book.json")+`'
 				t.Fatal(err)
 			}
 
-			if got := jobs[0].Needs(); got != string(Stuck) {
-				t.Errorf("the job needs the developer for %q, want %q", got, Stuck)
+			if got := jobs[0].Needs(); got != string(job.Stuck) {
+				t.Errorf("the job needs the developer for %q, want %q", got, job.Stuck)
 			}
 
 			if err := os.WriteFile(r.path("book.json"), was, 0o600); err != nil {
@@ -76,7 +81,9 @@ func TestLooksStartNoProcess(t *testing.T) {
 	commit(t, r.Top, map[string]string{settings.Monitors + "/lint.md": "---\ncheck: true\n---\nFix it.\n"})
 
 	err := r.update(t.Context(), func(b *book) error {
-		b.Jobs[id].Block, b.Place = "block:1", "session:made"
+		jobtest.Set(t, b.Jobs[id], func(j *job.Facts) { j.Block = "block:1" })
+		b.Place = "session:made"
+
 		return nil
 	})
 	if err != nil {
@@ -162,24 +169,25 @@ func TestOnlyAJobThatStoppedWaits(t *testing.T) {
 		want          string
 	}{
 		{"between two turns", rex.Done, 0, long, false, ""},
-		{"stopped", rex.Done, long, long, false, Stopped},
-		{"failed", rex.Failed, long, long, false, Stopped},
+		{"stopped", rex.Done, long, long, false, job.Stopped},
+		{"failed", rex.Failed, long, long, false, job.Stopped},
 		{"has yet to hear that there is more to do", rex.Done, long, 0, false, ""},
 		{"at work", rex.Working, long, long, false, ""},
 		{"opens", "", 0, 0, true, ""},
-		{"never opened", "", 0, long, true, Stopped},
+		{"never opened", "", 0, long, true, job.Stopped},
 		{"opened just now", "", 0, 0, false, ""},
-		{"closed", "", 0, long, false, Stopped},
+		{"closed", "", 0, long, false, job.Stopped},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, id := repoWithJob(t)
 
 			err := r.update(t.Context(), func(b *book) error {
-				j := b.Jobs[id]
-				j.Block, j.State, j.Changed = "block:1", Working, time.Now().Add(-c.changed)
-				if c.opens {
-					j.Block = ""
-				}
+				jobtest.Set(t, b.Jobs[id], func(j *job.Facts) {
+					j.Block, j.State, j.Changed = "block:1", job.Working, time.Now().Add(-c.changed)
+					if c.opens {
+						j.Block = ""
+					}
+				})
 
 				return nil
 			})

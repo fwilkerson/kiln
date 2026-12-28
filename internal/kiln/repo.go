@@ -23,8 +23,8 @@
 // An agent or a script hears what becomes of the jobs from [Repo.Wait] and [Repo.Events]. They and the board go by
 // [JobNow.Needs] and [Ends], so all tell the same. A job that needs the developer takes none of its monitor's sessions.
 //
-// What becomes of a job's accept, its landing and its review stands in rules.go, for each thing that may happen to the
-// job. All other code only says what happened.
+// What becomes of a job's accept, its landing and its review as something happens to it, the package job decides. All
+// other code only says what happened.
 //
 // Work that changes what the project calls sensitive stops before main, and so does work whose spec or report is gone
 // from there other than by the job. [Repo.Accept] lands it, in a process that outlives the board. A finished spec and

@@ -10,6 +10,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 )
 
@@ -37,10 +38,10 @@ func TestFindReachesAllThatIsPast(t *testing.T) {
 	d := newDesk(t)
 	d.h = 100 // so that the whole list shows
 	now := kiln.Now{Specs: []string{"gift-cards"}, Jobs: []kiln.JobNow{
-		{ID: "refunds", From: "refunds", Spec: true, State: kiln.Asks},
-		{ID: "deps-go-x", From: "deps-go", State: kiln.Working, Open: true}}}
-	over := func(job, from, kind string) {
-		now.Log = append(now.Log, kiln.Event{At: time.Unix(int64(len(now.Log)), 0), What: string(kiln.Landed), Job: job,
+		{ID: "refunds", From: "refunds", Spec: true, State: job.Asks},
+		{ID: "deps-go-x", From: "deps-go", State: job.Working, Open: true}}}
+	over := func(one, from, kind string) {
+		now.Log = append(now.Log, kiln.Event{At: time.Unix(int64(len(now.Log)), 0), What: string(job.Landed), Job: one,
 			From: from, Kind: kind})
 	}
 

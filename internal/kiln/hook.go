@@ -10,23 +10,10 @@ import (
 	"strings"
 
 	"github.com/fwilkerson/kiln/internal/claude"
+	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/plain"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
-
-// hears is whether an event is of the job's own session. A session may start another Claude Code in its tab, such as to
-// try a plugin. That one gives kiln its events for the same job, and so does each agent of the session.
-func (j *Job) hears(e claude.Event) bool {
-	if e.Agent {
-		return false
-	}
-
-	if e.Kind == claude.Started {
-		return j.Starts || j.Session == "" || !e.New
-	}
-
-	return j.Session == "" || e.Session == "" || e.Session == j.Session
-}
 
 // Hook takes an event of the session of a job, in the JSON that Claude Code gives a hook, and writes the answer to out.
 func (r *Repo) Hook(ctx context.Context, id string, in io.Reader, out io.Writer) error {
@@ -50,7 +37,7 @@ func (r *Repo) died(ctx context.Context, id, block string) error {
 	err = r.update(ctx, func(b *book) error {
 		j, err := b.job(id)
 		if err == nil {
-			b.died(j, r.whySessionDidNotStart(said),
+			j.Died(r.whySessionDidNotStart(said),
 				"Claude Code broke off. Its tab showed:\n\n"+Fence("text", plain.Tail(said, 20)))
 		}
 
@@ -65,25 +52,25 @@ func (r *Repo) died(ctx context.Context, id, block string) error {
 
 // early refuses the review that a job owes until its work is committed, since the review would miss the rest. A job
 // whose work landed owes none until its session does more.
-func (r *Repo) early(ctx context.Context, j *Job, e claude.Event) (claude.Answer, error) {
+func (r *Repo) early(ctx context.Context, j *job.Facts, e claude.Event) (claude.Answer, error) {
 	c, m, err := r.rules(ctx, j)
 	if !c.Reviews(e.Skill) {
 		return claude.Answer{}, err
 	}
 
-	if err == nil && !j.mayOweReview(c, m) {
+	if err == nil && !j.OwesReview(asksReview(c, m, j)) {
 		return claude.Answer{}, nil
 	}
 
 	var (
 		ahead string
-		v     verdict
+		v     job.Verdict
 	)
 	if err == nil {
 		ahead, v, err = r.committed(ctx, j)
 	}
 
-	why := v.tell
+	why := v.Tell
 	switch {
 	case err != nil:
 		why = quoted("kiln could not look at your work", err) // a hook that only fails would let the review run
@@ -115,25 +102,26 @@ func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answ
 		return claude.Answer{}, err
 	}
 
-	if j, err := b.job(id); err != nil || !j.hears(e) {
+	j, err := b.facts(id)
+	if err != nil || !hears(j, e) {
 		return claude.Answer{}, err
 	}
 
 	switch e.Kind {
 	case claude.Stopped:
-		return r.stop(ctx, b.Jobs[id], e)
+		return r.stop(ctx, j, e)
 	case claude.Tries:
-		return r.early(ctx, b.Jobs[id], e)
+		return r.early(ctx, j, e)
 	}
 
-	reviews, err := r.reviewed(ctx, b.Jobs[id], e)
+	reviews, err := r.reviewed(ctx, j, e)
 	if err != nil {
 		return claude.Answer{}, err
 	}
 
 	var (
 		work    string
-		review  *reviewScope
+		review  *job.Review
 		unknown error
 	)
 
@@ -142,11 +130,11 @@ func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answ
 			return claude.Answer{}, err
 		}
 
-		unknown = r.noteFoundVersions(ctx, b.Jobs[id]) // a person's words count all the same
+		unknown = r.noteFoundVersions(ctx, j) // a person's words count all the same
 	}
 
 	if reviews {
-		review, err = r.scope(ctx, b.Jobs[id], work)
+		review, err = r.scope(ctx, j, work)
 		if err := errors.Join(unknown, err); err != nil {
 			return claude.Answer{}, err
 		}
@@ -155,11 +143,7 @@ func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answ
 	return claude.Answer{}, errors.Join(unknown, r.update(ctx, func(b *book) error {
 		j, err := b.job(id)
 		if err == nil {
-			b.applySessionEvent(j, e, review, work)
-		}
-
-		if err == nil && e.Kind == claude.Started && block != "" {
-			j.Block = block
+			applySessionEvent(j, e, block, review, work)
 		}
 
 		return err
@@ -168,7 +152,7 @@ func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answ
 
 // reviewed is whether an event is of a review of a job's work. Once that landed, the session may review it again. This
 // says nothing of the work that follows.
-func (r *Repo) reviewed(ctx context.Context, j *Job, e claude.Event) (bool, error) {
+func (r *Repo) reviewed(ctx context.Context, j *job.Facts, e claude.Event) (bool, error) {
 	if e.Kind != claude.Used {
 		return false, nil
 	}
@@ -183,17 +167,17 @@ func (r *Repo) reviewed(ctx context.Context, j *Job, e claude.Event) (bool, erro
 
 // scope is what a review covers that starts on a job's work up to a commit. One that finds only what another covers
 // already has yet to see what the session was asked for since, so that still needs a review.
-func (r *Repo) scope(ctx context.Context, j *Job, work string) (*reviewScope, error) {
-	if j.Reviewed == nil || j.Reviewed.open() {
-		return &reviewScope{}, nil
+func (r *Repo) scope(ctx context.Context, j *job.Facts, work string) (*job.Review, error) {
+	if j.Reviewed == nil || j.Reviewed.Until == "" {
+		return &job.Review{}, nil
 	}
 
 	changed, err := r.hasChangedSince(ctx, work, j.Reviewed.Until)
 	if err != nil || changed {
-		return &reviewScope{}, err
+		return &job.Review{}, err
 	}
 
-	return &reviewScope{Until: work}, nil
+	return &job.Review{Until: work}, nil
 }
 
 // still has a session end the commands that it no longer needs, since kiln judges its work only once none runs. A
@@ -207,7 +191,7 @@ func (r *Repo) still(ctx context.Context, id string, running []claude.Task) (tel
 
 	err = r.update(ctx, func(b *book) error {
 		j, err := b.job(id)
-		if err == nil && j.noteTold(told) {
+		if err == nil && j.Remind(told) {
 			tell = "Commands of yours still run in the background, and your work is judged only once none does. " +
 				"Stop those that you no longer need, such as a server. If you wait for one to end, end your turn " +
 				"again.\n" + list
@@ -220,7 +204,7 @@ func (r *Repo) still(ctx context.Context, id string, running []claude.Task) (tel
 }
 
 // stop answers the end of a session's turn: it lands the work, or says what is missing.
-func (r *Repo) stop(ctx context.Context, j *Job, e claude.Event) (claude.Answer, error) {
+func (r *Repo) stop(ctx context.Context, j *job.Facts, e claude.Event) (claude.Answer, error) {
 	id := j.ID
 	if len(j.Unheard) > 0 || slices.ContainsFunc(e.Running, func(t claude.Task) bool { return !t.Command }) {
 		return claude.Answer{}, nil // the turn goes on once the session hears that its workflow ended
@@ -251,19 +235,19 @@ func (r *Repo) stop(ctx context.Context, j *Job, e claude.Event) (claude.Answer,
 		return claude.Answer{}, err
 	}
 
-	if j, err = b.job(id); err != nil {
+	if j, err = b.facts(id); err != nil {
 		return claude.Answer{}, err
 	}
 
 	answer := claude.Answer{Shows: fmt.Sprintf("kiln: %s is %s.", id, j.State)}
 	switch {
-	case j.State == Working:
+	case j.State == job.Working:
 		return answer, nil
-	case j.State == Landed:
+	case j.State == job.Landed:
 		answer.Shows = "kiln: the work is on main. This tab closes in a minute."
-	case j.State == Ready:
+	case j.State == job.Ready:
 		answer.Shows = fmt.Sprintf("kiln: the work passed, and lands with kiln accept %s. %s", id, j.Note)
-	case j.State == Stuck:
+	case j.State == job.Stuck:
 		answer.Shows = "kiln: this needs you: " + j.Note
 	}
 
@@ -282,28 +266,41 @@ func (r *Repo) whySessionDidNotStart(said string) string {
 	return "its session did not start. Its tab showed:\n\n" + Fence("text", plain.Tail(said, 20))
 }
 
-// applySessionEvent changes a job by what Claude Code reports of its session: that it started or closed, was told
-// something, ran a skill, heard from an agent, or failed. That may change whether the job's work lands. A message from
-// a person, and not from kiln, calls off a landing and takes back the developer's accept. A review that completed
-// counts for the job. review is what a review of the job's work covers, or nil where the event is of none. work matters
-// only for a message: it is the session's last commit as that came, and what a person asks for after it needs a new
-// review.
-func (b *book) applySessionEvent(j *Job, e claude.Event, review *reviewScope, work string) {
+// applySessionEvent tells a job what Claude Code reports of its session: that it started or closed, was told something,
+// ran a skill, heard from an agent, or failed. That may change whether the job's work lands. tab is the one that the
+// event comes from, or "". review is what a review of the job's work covers, or nil where the event is of none. work
+// matters only for a message: it is the session's last commit as that came, and what a person asks for after it needs a
+// new review.
+func applySessionEvent(j *job.Job, e claude.Event, tab string, review *job.Review, work string) {
 	switch e.Kind {
 	case claude.Started:
-		j.startsAnew(e.Session, e.Keeps)
+		j.SessionStarted(e.Session, tab, e.Keeps)
 	case claude.Heard:
-		j.recordBackgroundTaskEnded(e.Task, e.Completed)
+		j.HeardBack(e.Task, e.Completed)
 	case claude.Told:
 		kilns := len(e.Words) > 0 && !slices.ContainsFunc(e.Words, func(words string) bool {
 			return !strings.HasPrefix(words, voice)
 		})
-		b.spoke(j, !kilns, work)
+		j.Told(!kilns, work)
 	case claude.Used:
-		j.ranSkill(e.Task, review)
+		j.RanSkill(e.Task, review)
 	case claude.Failed:
-		j.Note = "Claude Code: " + span(e.Error)
+		j.BrokeOff("Claude Code: " + span(e.Error))
 	case claude.Closed:
-		b.closed(j)
+		j.Closed()
 	}
+}
+
+// hears is whether an event is of a job's own session. A session may start another Claude Code in its tab, such as to
+// try a plugin. That one gives kiln its events for the same job, and so does each agent of the session.
+func hears(j *job.Facts, e claude.Event) bool {
+	if e.Agent {
+		return false
+	}
+
+	if e.Kind == claude.Started {
+		return j.Starts || j.Session == "" || !e.New
+	}
+
+	return j.Session == "" || e.Session == "" || e.Session == j.Session
 }

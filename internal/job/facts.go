@@ -1,0 +1,286 @@
+package job
+
+import (
+	"maps"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Change is the part of a job's work that the developer wants to see before it lands. It is the zero value for none.
+type Change struct {
+	// Files are those that the project has the developer see.
+	Files []string `json:"files,omitempty"`
+	// All is whether the developer wants to see the other files too, since the job's monitor asks for that.
+	All bool `json:"all,omitempty"`
+	// Gone are the files that the work changed as the developer accepted it, and changes no longer. Only another accept
+	// settles that, whatever they say to the session.
+	Gone []string `json:"gone,omitempty"`
+	// Withdrawn is the job's Source, where main lacks it, and not by work of the job.
+	Withdrawn string `json:"withdrawn,omitempty"`
+	// Sum stands for the change to all that they want to see. It is "" for none. Two changes with the same sum differ
+	// at most in where their lines stand.
+	Sum string `json:"sum,omitempty"`
+}
+
+// Facts is where a job stands, as a copy that shares nothing with the [Job]. To change it changes no job.
+type Facts struct {
+	Task
+	Pass
+	OnMain
+
+	State State `json:"state"`
+	// Note is what kiln says of why the job stands there, such as what refused its work, and Said what its session says
+	// of it. Either may be "", and [Facts.Report] is both. They are Markdown, so Note quotes what a program printed.
+	Note    string    `json:"note,omitempty"`
+	Said    string    `json:"said,omitempty"`
+	Started time.Time `json:"started"`
+	Changed time.Time `json:"changed"`
+
+	// Prompts counts what the session was told, so that kiln can tell that it was told more while its work was judged.
+	Prompts int `json:"prompts,omitempty"`
+
+	// Block is the job's tab, and Session the session in it.
+	Block   string `json:"block,omitempty"`
+	Session string `json:"session,omitempty"`
+	// Starts is true from when the job's tab opens until its session starts there.
+	Starts bool `json:"starts,omitempty"`
+
+	// Reviewed is the last review whose findings the session has, or nil. Rounds counts how often kiln sent the work
+	// back since a person spoke.
+	Reviewed *Review `json:"reviewed,omitempty"`
+	Rounds   int     `json:"rounds,omitempty"`
+	// Unheard holds the ID of each agent and workflow that the session has in the background, until it hears that this
+	// one ended. The value is nil for all but a review that will count. Until it is empty, the work is not judged.
+	Unheard map[string]*Review `json:"unheard,omitempty"`
+	// Told is what kiln last sent back, with the versions to read, and the commit it was about.
+	Told string `json:"told,omitempty"`
+	// Read holds the version of each spec and report that the session last read. It starts as what main holds then, and
+	// gets each that the session is told to read. No other version goes from main.
+	Read map[string]string `json:"read"`
+	// Had are all other versions of these that the session knows by now: those that Read held before, and those that
+	// its branch got from main before kiln had it read them.
+	Had []string `json:"had,omitempty"`
+	// Lands is the session's last commit in the work that is on its way to main now, or "". What the session does after
+	// that does not land with it. The next kiln that looks goes on with it where one was killed.
+	Lands string `json:"lands,omitempty"`
+	// Held is the change that the developer is to see before it lands, while the job is [Ready]. Accepted is the one
+	// which they accepted, while kiln or the session is at work to land it. See [Job.Accept].
+	//
+	// Nil and the zero value differ. Nil is no such change: nothing waits, or nobody accepted. The zero value is a
+	// change with nothing to see in it, as where only main refused the work, and an accept of that is an accept too.
+	// Work once landed without the developer's word because the two were one.
+	Held     *Change `json:"held,omitempty"`
+	Accepted *Change `json:"accepted,omitempty"`
+	// Reopened counts how often kiln went on with a session whose tab was gone, since a person spoke.
+	Reopened int `json:"reopened,omitempty"`
+}
+
+// OnMain is what main got of a job so far. In a [Verdict], and for [Job.WasOnMain], it is what main got by one landing.
+// A Root or a Settled of "" there leaves the one from before.
+type OnMain struct {
+	// Landed is the commit of main by which it last got work of the job, or "" where it got none. Took is the session's
+	// last commit in that work, and Root the commit of main from which the session's own commits up to there started.
+	Landed string `json:"landed,omitempty"`
+	Took   string `json:"took,omitempty"`
+	Root   string `json:"root,omitempty"`
+	// Commits are those that main got, the oldest first. There may be none, as where the work was only a merge of main.
+	Commits []string `json:"commits,omitempty"`
+	// Settled marks the commit by which kiln or the job's own work took the job's Source from main, or is "". Where
+	// another commit took it, or none did, someone else withdrew it.
+	Settled string `json:"settled,omitempty"`
+}
+
+// Pass is the work of a job that last passed the gate.
+type Pass struct {
+	// Work is the session's last commit in that work. Moved is that work on Base, which main held then. Passed is what
+	// passed, and only kiln's deletion of the spec sets it apart from Moved.
+	Work   string `json:"work,omitempty"`
+	Base   string `json:"base,omitempty"`
+	Moved  string `json:"moved,omitempty"`
+	Passed string `json:"passed,omitempty"`
+}
+
+// Review is what a review of a job's work covers, whether it ended or still runs. That is also all that the session
+// does later, such as to fix what the review found, until it is asked for more.
+type Review struct {
+	// Until is the session's last commit before it was asked for more, by a person or by a spec that changed. The
+	// review covers nothing after that. It is "" while nobody asked.
+	Until string `json:"until,omitempty"`
+}
+
+// Task is what a job is for, and how its session begins. It stays as it is.
+type Task struct {
+	// ID names the job.
+	ID string `json:"id"`
+	// From is the spec or the monitor that the job is for, and Item what the monitor's check found. Item is "" for a
+	// spec, and for a monitor with no check.
+	From string `json:"from"`
+	Item string `json:"item,omitempty"`
+	Spec bool   `json:"spec,omitempty"`
+	// Source is the spec, or the report of a bug, that the job is for. It is "" for other work of a monitor. Whoever
+	// makes the job says so.
+	Source string `json:"source,omitempty"`
+	Agent  string `json:"agent,omitempty"`
+	// Prompt is the session's first message.
+	Prompt string `json:"prompt,omitempty"`
+}
+
+// Verdict is what kiln finds as a session ends its turn, or at the end of a landing. The state that the job comes to
+// follows from it: [Landed] with a commit on main, else [Ready] with a held change, else [Stuck] with a note, and else
+// [Asks], since the session only said something.
+type Verdict struct {
+	OnMain // by this landing
+
+	// Held is what the developer has to see before the work lands. One with nothing to see in it is no nil.
+	Held *Change
+	Note string // kiln's word on why
+	Said string // the session's, where that tells why
+	// Tell is what the session has to do before its work can land. "" lets its turn end.
+	Tell string
+	// Read holds the specs and reports that Tell has the session read, as in the job's Read.
+	Read map[string]string
+}
+
+// same is whether two changes are the same to the developer. It leaves out Withdrawn, which says nothing of the change:
+// main can lose the spec while the work stays as it is. [Facts.MayLand] looks at that first, before work lands by this.
+func (c Change) same(other Change) bool {
+	return c.Sum == other.Sum && slices.Equal(c.Gone, other.Gone)
+}
+
+// AcceptCovers is what the developer's accept covers from now on, or nil where there is none: the same work with c in
+// it, as it is once kiln put it on a newer main. If main moves again before the work lands, it is compared with c. The
+// caller has asked [Facts.MayLand] about c. This is for kiln's own copy while it lands the work, and the job keeps the
+// accept as the developer gave it.
+func (f Facts) AcceptCovers(c Change) *Change {
+	if f.Accepted == nil {
+		return nil
+	}
+
+	return clone(&c)
+}
+
+// Accepts is whether the developer accepted the job's work, and with just c in it. c may be nothing.
+func (f Facts) Accepts(c Change) bool { return f.Accepted != nil && c.same(*f.Accepted) }
+
+// Kind is "spec" for the build of a spec, "bug" for the fix of a reported bug, and "" for other work of a monitor.
+func (f Facts) Kind() string {
+	switch {
+	case f.Spec:
+		return "spec"
+	case f.Source != "":
+		return "bug"
+	}
+
+	return ""
+}
+
+// Landing is whether work of the job is on its way to main.
+func (f Facts) Landing() bool { return f.Lands != "" }
+
+// LandsNow is whether the work up to a commit is on its way to main.
+func (f Facts) LandsNow(work string) bool { return f.Landing() && f.Lands == work }
+
+// MayLand is whether work with c in it may land. It may with just what the developer accepted, which is nothing where
+// they accepted none. workAccepted is whether they accepted this very work, before kiln put it on a newer main. The
+// change may then look different, but may hold no other file that they want to see. Once main lost the job's Source,
+// the developer has to accept the work anew, knowing that.
+func (f Facts) MayLand(c Change, workAccepted bool) bool {
+	var was Change
+	if f.Accepted != nil {
+		was = *f.Accepted
+	}
+
+	if c.Withdrawn != "" && c.Withdrawn != was.Withdrawn {
+		return false
+	}
+
+	unseen := func(file string) bool { return !slices.Contains(was.Files, file) }
+
+	return c.same(was) || workAccepted && !slices.ContainsFunc(c.Files, unseen)
+}
+
+// MayReopen is whether kiln may go on with the job once more after its tab closed. Else the job waits for the
+// developer. The caller tells [Job.Reopened] either way.
+func (f Facts) MayReopen() bool { return f.Reopened < reopens }
+
+// Needs is what the job needs the developer for: [Asks], [Stuck], [Ready], [Permission] or [Stopped]. It is "" for a
+// job that waits for nobody. tab is what the job's tab says of that: [Asks] where the session asks a question,
+// [Permission], [Stopped], or "".
+func (f Facts) Needs(tab string) string {
+	switch {
+	case f.Landing() && tab == Stopped:
+		return "" // a landing takes no session
+	case f.Landing() || f.State == Working:
+		return tab
+	case f.Over():
+		return ""
+	}
+
+	return string(f.State)
+}
+
+// NeedsSession is whether the job goes on only by what its session does.
+func (f Facts) NeedsSession() bool { return f.State == Working && !f.Landing() }
+
+// Over is whether nothing more happens to the job.
+func (f Facts) Over() bool { return f.State == Done || f.State == Landed }
+
+// OwesReview is whether what the session commits next needs a review before it can land. asked is whether the project
+// asks for one of such work.
+func (f Facts) OwesReview(asked bool) bool { return asked && !f.Reviewed.open() }
+
+// Report is why the job stands where it does, for the board and the log. What kiln writes in the session's own tab is
+// only Note, since the tab shows what the session said.
+func (f Facts) Report() string { return strings.TrimSpace(f.Note + "\n\n" + f.Said) }
+
+// clone copies all that the facts point to.
+func (f Facts) clone() Facts {
+	f.Commits, f.Had, f.Read = slices.Clone(f.Commits), slices.Clone(f.Had), maps.Clone(f.Read)
+	f.Reviewed, f.Held, f.Accepted = clone(f.Reviewed), clone(f.Held), clone(f.Accepted)
+
+	f.Unheard = maps.Clone(f.Unheard)
+	for task, review := range f.Unheard {
+		f.Unheard[task] = clone(review)
+	}
+
+	return f
+}
+
+// close has a review cover the work up to a commit and nothing after, unless it closed before.
+func (v *Review) close(work string) {
+	if v.open() {
+		v.Until = work
+	}
+}
+
+// open is whether there is a review, and it covers all that the session does.
+func (v *Review) open() bool { return v != nil && v.Until == "" }
+
+// state is where the job goes by the verdict.
+func (v Verdict) state() State {
+	switch {
+	case v.Landed != "":
+		return Landed
+	case v.Held != nil:
+		return Ready
+	case v.Note != "":
+		return Stuck
+	}
+
+	return Asks
+}
+
+// clone copies what p points to, with the lists in it.
+func clone[T Change | Review](p *T) *T {
+	if p == nil {
+		return nil
+	}
+
+	is := *p
+	if c, ok := any(&is).(*Change); ok {
+		c.Files, c.Gone = slices.Clone(c.Files), slices.Clone(c.Gone)
+	}
+
+	return &is
+}
