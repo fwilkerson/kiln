@@ -22,7 +22,7 @@ const wholeModules = "--ignore-submodules=none"
 
 // guarded is the part of a job's work that the developer wants to see before it lands.
 type guarded struct {
-	// named are the files that the project names, or that lie in rulesDirs.
+	// named are the files that the project names, or that lie in rulesDirs, also through a symlink.
 	named []string
 	// sum stands for the change to those files, or to all where the monitor asks for that. It is "" for none. Two
 	// changes with the same sum differ at most in where their lines stand.
@@ -71,6 +71,55 @@ func (r *Repo) Source(ctx context.Context, j Job) (string, error) {
 	return git(ctx, r.Top, "show", j.Base+":"+j.Source())
 }
 
+// behind returns all that some names stand for in a commit: where each leads, where the symlinks in there lead, and
+// each symlink on the way. What is outside the repository is not among them.
+func (r *Repo) behind(ctx context.Context, commit string, names []string) ([]string, error) {
+	held, err := r.versions(ctx, commit)
+	if err != nil {
+		return nil, err
+	}
+
+	top := strings.ToLower(r.Top)
+	links := map[string]string{} // where each leads, in lower case as in [under]
+
+	for file, version := range held {
+		if id, link := strings.CutPrefix(version, "120000 blob "); link {
+			_, target, err := r.object(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+
+			links[path.Join(top, strings.ToLower(file))] = strings.ToLower(string(target))
+		}
+	}
+
+	var todo, all []string
+	for _, name := range names {
+		todo = append(todo, path.Join(top, strings.ToLower(inTop(name))))
+	}
+
+	for i := 0; i < len(todo); i++ {
+		passed, end := follow(links, todo[i])
+		for _, place := range append(passed, end) {
+			if place == top || strings.HasPrefix(place, top+"/") {
+				all = append(all, strings.TrimPrefix(place[len(top):], "/"))
+			}
+		}
+
+		if end != top && !strings.HasPrefix(end, top+"/") {
+			continue
+		}
+
+		for link := range links {
+			if strings.HasPrefix(link, end+"/") && !slices.Contains(todo, link) {
+				todo = append(todo, link)
+			}
+		}
+	}
+
+	return all, nil
+}
+
 // covered is whether the developer accepted the very work that is on its way to main. Then it lands once it passes, and
 // need not look the same: on a newer main, other lines may stand around the change.
 func (r *Repo) covered(ctx context.Context, c Config, m Monitor, j *Job) (bool, error) {
@@ -90,9 +139,21 @@ func (r *Repo) guard(ctx context.Context, c Config, m Monitor, j *Job) (g guarde
 		return g, err
 	}
 
+	var sensitive []string
+
+	for _, commit := range []string{j.Base, j.Moved} { // the work may lay a symlink, and change what is behind it
+		names, err := r.behind(ctx, commit, slices.Concat(rulesDirs, c.Ask))
+		if err != nil {
+			return g, err
+		}
+
+		sensitive = append(sensitive, names...)
+	}
+
 	for _, file := range files {
-		in := func(name string) bool { return under(file, name) }
-		if !(j.Spec && file == j.Source()) && slices.ContainsFunc(slices.Concat(rulesDirs, c.Ask), in) {
+		// A name can also lie below what changed, such as in a submodule.
+		in := func(name string) bool { return under(file, name) || under(name, file) }
+		if !(j.Spec && file == j.Source()) && slices.ContainsFunc(sensitive, in) {
 			g.named = append(g.named, file)
 		}
 	}
@@ -182,6 +243,37 @@ func (g guarded) why(accepted bool) string {
 // the project's files and the developer's settings can have git leave out lines or whole submodules.
 func changes(from, to string, how ...string) []string {
 	return slices.Concat([]string{"diff-tree", "-r", "--text", wholeModules}, how, []string{from, to})
+}
+
+// follow goes along an absolute path as the system does. It returns the symlinks that it passed, and where it ended,
+// which is "" where symlinks lead in a circle.
+func follow(links map[string]string, name string) (passed []string, end string) {
+	const most = 40 // as Linux has it, and macOS stops before that
+
+	end = "/"
+
+	for left := strings.Split(name, "/"); len(left) > 0; {
+		next := path.Join(end, left[0])
+		left = left[1:]
+
+		target, link := links[next]
+		if !link {
+			end = next
+			continue
+		}
+
+		if passed = append(passed, next); len(passed) > most {
+			return passed, ""
+		}
+
+		if path.IsAbs(target) {
+			end = "/"
+		}
+
+		left = slices.Concat(strings.Split(target, "/"), left)
+	}
+
+	return passed, end
 }
 
 // inTop writes a name from the setting "ask" as git writes a path. It is "" for the whole repository.

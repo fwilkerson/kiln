@@ -87,8 +87,8 @@ var hookVars = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMO
 type Config struct {
 	// Gate holds the commands that must pass before work lands, each run as a [script].
 	Gate []string `json:"gate"`
-	// Ask names folders and files, from the top of the repository. Work that changes any of them waits for the
-	// developer.
+	// Ask names folders and files, from the top of the repository. Work that changes any of them, or what a symlink
+	// there leads to, waits for the developer.
 	Ask []string `json:"ask"`
 	// Review is the command that must have run on the work, such as "/code-review medium". It is a skill, and gets the
 	// commits to review after its own arguments. "" asks for none. It has no default, since kiln tells each session
@@ -248,10 +248,14 @@ func (r *Repo) list(ctx context.Context, dir string) ([]string, error) {
 	return files, nil
 }
 
-// object returns the ID of an object that git knows by a name, and what it holds.
+// object returns the ID of an object that git knows by a name, and what it holds. A path in a commit goes through the
+// symlinks there. One that leads out of the repository, or nowhere, is missing.
 func (r *Repo) object(ctx context.Context, name string) (id string, body []byte, err error) {
 	head, body, err := r.objects.Ask(ctx, name)
-	id, _, _ = strings.Cut(head, " ")
+	id, _, found := strings.Cut(head, " ")
+	if err == nil && !found { // git says in one word why the path leads to nothing
+		return "", nil, fmt.Errorf("%s is %s: %w", name, head, ask.ErrMissing)
+	}
 
 	return id, body, err
 }
@@ -313,7 +317,7 @@ func Find(ctx context.Context, dir string) (*Repo, error) {
 	r := &Repo{Top: filepath.Dir(common), dir: filepath.Join(common, "kiln"), self: Version(),
 		rex: rex.NewServer()}
 	r.objects = ask.New(func() *exec.Cmd {
-		cmd := exec.Command("git", "cat-file", "--batch")
+		cmd := exec.Command("git", "cat-file", "--batch", "--follow-symlinks")
 		cmd.Dir, cmd.Env = r.Top, gitEnv()
 
 		return cmd

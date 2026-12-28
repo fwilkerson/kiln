@@ -130,11 +130,17 @@ func TestABuildThatBuiltNothingWaits(t *testing.T) {
 func TestANameThatGuardsNothingIsTrouble(t *testing.T) {
 	t.Parallel()
 	s := build(t)
-	s.change("chore: ask", map[string]string{".kiln/kiln.json": settings("biling/", "billing", "billing/tax.go")})
+
+	if err := os.Symlink("billing", filepath.Join(s.repo.Top, "taxes")); err != nil {
+		t.Fatal(err)
+	}
+
+	s.change("chore: ask", map[string]string{
+		".kiln/kiln.json": settings("biling/", "billing", "billing/tax.go", "taxes/", "taxes/tax.go")})
 	s.look()
 
 	const want = `biling/ in "ask" matches nothing on main`
-	if text := s.text(); !strings.Contains(text, want) || strings.Contains(text, "billing/tax.go") {
+	if text := s.text(); !strings.Contains(text, want) || strings.Contains(text, "/tax.go") {
 		t.Errorf("the board does not show %q alone:\n%s", want, text)
 	}
 
@@ -964,6 +970,90 @@ func TestSensitiveWorkWaits(t *testing.T) {
 	}
 }
 
+// TestSensitiveWorkWaitsBehindASymlink checks that work waits where it changes what a sensitive name leads to, and that
+// one accept lands it. Other work lands, also beside a symlink that leads out of the repository or to itself.
+func TestSensitiveWorkWaitsBehindASymlink(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		ask     string
+		links   map[string]string
+		changes string
+		lands   bool
+	}{
+		"a folder that is one":             {"taxes/", map[string]string{"taxes": "rates"}, "rates/tax.go", false},
+		"a file behind one":                {"taxes/tax.go", map[string]string{"taxes": "rates"}, "rates/tax.go", false},
+		"another file behind it":           {"taxes/tax.go", map[string]string{"taxes": "rates"}, "rates/cart.go", true},
+		"one in another case":              {"Taxes/", map[string]string{"taxes": "Rates"}, "rates/tax.go", false},
+		"one in .claude":                   {"", map[string]string{".claude/skills/ours": "../../skills/ours"}, "skills/ours/SKILL.md", false},
+		"one in .kiln":                     {"", map[string]string{".kiln/monitors/todos.md": "../../todos.md"}, "todos.md", false},
+		"one behind another":               {"a/", map[string]string{"a": "b", "b": "rates"}, "rates/tax.go", false},
+		"one in a folder behind one":       {"a/", map[string]string{"a": "b", "b/c": "../rates"}, "rates/tax.go", false},
+		"one with .. behind another":       {"a/", map[string]string{"a": "deep/../tax.go", "deep": "rates/eu"}, "rates/tax.go", false},
+		"one on the way":                   {"a/tax.go", map[string]string{"a": "rates"}, "a", false},
+		"one out and back in":              {"a/", map[string]string{"a": "../$SHOP/rates"}, "rates/tax.go", false},
+		"one that leads out":               {"a/", map[string]string{"a": "../../rates", ".claude/b": "/rates"}, "rates/tax.go", true},
+		"one to what holds the repository": {"a/", map[string]string{"a": "../..", "b": "rates"}, "rates/tax.go", true},
+		"one that leads to itself":         {"a/x", map[string]string{"a": "a/b", ".claude/b": "c", ".claude/c": "b"}, "rates/tax.go", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newShop(t)
+
+			for link, to := range c.links {
+				link = filepath.Join(s.repo.Top, link)
+				if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+					t.Fatal(err)
+				}
+
+				to = strings.ReplaceAll(to, "$SHOP", filepath.Base(s.repo.Top))
+				if err := os.Symlink(to, link); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			var ask []string
+			if c.ask != "" {
+				ask = []string{c.ask}
+			}
+
+			s.change("chore: link", map[string]string{".kiln/kiln.json": settings(ask...), "rates/tax.go": tax("5"),
+				"rates/eu/tax.go": tax("5"), "todos.md": "---\ncheck: \"true\"\n---\nDo them.\n"})
+
+			if _, err := s.repo.Build(t.Context(), "checkout"); err != nil {
+				t.Fatal(err)
+			}
+
+			s.job = "checkout"
+			changed := filepath.Join(s.tree(), c.changes)
+
+			if _, link := c.links[c.changes]; link {
+				if err := os.Remove(changed); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			s.commit("feat: change it", map[string]string{c.changes: "new\n"})
+			s.turn()
+
+			if landed := s.holds("main", c.changes, "new"); landed != c.lands {
+				t.Fatalf("the work landed: %t, want %t", landed, c.lands)
+			}
+
+			if c.lands {
+				return
+			}
+
+			s.look()
+			s.shows(waiting, "Changes "+c.changes)
+
+			if err := s.accept(); err != nil || !s.holds("main", c.changes, "new") {
+				t.Errorf("the accept does not land the work: %v", err)
+			}
+		})
+	}
+}
+
 // TestWordsSendReadyWorkBack checks that the developer can have work changed that waits. What comes of it waits for
 // them only where it still touches something sensitive.
 func TestWordsSendReadyWorkBack(t *testing.T) {
@@ -1003,6 +1093,34 @@ func TestWordsSendReadyWorkBack(t *testing.T) {
 				t.Errorf("the new version waits: %t, want %t:\n%s", got, waits, s.text())
 			}
 		})
+	}
+}
+
+// TestWorkBehindANewSymlinkIsNamed checks that the developer hears of all that sensitive work changes: also of what is
+// behind a symlink that the work itself lays, and of a submodule that a symlink leads into.
+func TestWorkBehindANewSymlinkIsNamed(t *testing.T) {
+	t.Parallel()
+	s := build(t)
+	skills := filepath.Join(s.tree(), ".claude/skills")
+
+	for link, to := range map[string]string{"ours": "../../ours", "theirs": "../../lib/theirs"} {
+		if err := os.Symlink(to, filepath.Join(skills, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := os.Mkdir(filepath.Join(s.tree(), "lib"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	s.commit("feat: add skills", map[string]string{"ours/SKILL.md": "Sell.\n"})
+	s.in(s.tree(), "update-index", "--add", "--cacheinfo", "160000,"+s.git("rev-parse", "main")+",lib")
+	s.in(s.tree(), "commit", "--quiet", "-m", "chore: lib")
+	s.turn()
+
+	j, err := s.repo.Job(s.job)
+	if err != nil || !strings.Contains(j.Note, "theirs`, `lib`, `ours/SKILL.md`") {
+		t.Errorf("the job says %q, want each file that it waits for (%v)", j.Note, err)
 	}
 }
 
