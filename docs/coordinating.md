@@ -20,6 +20,8 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
   repositories that you look after. (2026-12-27)
 - **No sleeps in a fix.** kiln gives events to wait for instead. (2026-12-27)
 - **A long function is fine if one can read it once and understand it.** Many small ones break the flow. (2026-12-27)
+- **Two to four words are a decent start for the name of a function.** That of a test typically has more, and that of
+  code that runs fewer. (2026-12-28)
 - **Refused:** a command that starts a private Rex server with `HOME` set to a scratch folder. The journeys start
   servers of their own, and those are approved. (2026-12-27)
 - **On hold:** a skill for coordinators. First see whether what kiln prints is enough. (2026-12-27)
@@ -41,11 +43,12 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
 
 ## Open
 
-- jig tries out a second review, `/legible`, for code that is hard to read. Its spec waits for the developer. If they
-  approve it, jig's `CLAUDE.md` asks for the look in a few jobs first. If it earns its place there, kiln takes a list of
-  reviews in `kiln.json`: each gets the range as the first word of its args, and work waits until each has run. The same
-  text as a `REVIEW.md` for `/code-review` found too little. (2026-12-28)
-- Names in kiln have two to four words, which is the coordinator's guess. The developer is asked. (2026-12-28)
+- jig builds a second review, `/legible`, for code that is hard to read. Its `CLAUDE.md` asks for the look in a few jobs
+  first, and jig's coordinator tells what these raised, refused and cost. If it earns its place there, ask the developer
+  whether kiln takes a list of reviews in `kiln.json`: each gets the range as the first word of its args, and work waits
+  until each has run. The same text as a `REVIEW.md` for `/code-review` found too little. (2026-12-28)
+- v0.8.0 does not hear the answers to a session's questions, so work asked for that way still lands without a review.
+  Release and install the next kiln once jig's job `code-smells` is over. (2026-12-28)
 - The architect now asks before it files bugs. See whether its next run does, around 2027-01-02. (2026-12-27)
 - An early hunt found bugs that nobody filed. `severe.md` with the trial notes names those that still hold and are rare.
   Of the others in `reports59.md`, many are fixed. (2026-12-27)
