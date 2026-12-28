@@ -14,13 +14,16 @@
 
 - **Given**: a session at work, and a message to it that the developer has begun on the board with `m`.
 - **When**: the session asks a question, and they press return before they could see it.
-- **Then**: nothing goes to the session. The board keeps the words, and says that the session asks something now.
+- **Then**: nothing goes to the session. The board keeps the words, and says that the session asks something now. That
+  holds too where the question came up since the board last looked. Once it was on the screen for half a second, return
+  answers it.
 
 ### 2. Words that are meant for a question still arrive
 
 - **Given**: a session whose question is on the screen.
 - **When**: the developer answers it in words, or presses a key on it and writes words for its next part right away.
-- **Then**: the words arrive, as today. `TestWordsFollowTheKeyBeforeThem` holds the second case.
+- **Then**: the words arrive, as today. `TestWordsFollowTheKeyBeforeThem` holds the second case, and
+  `TestWordsGoByWhatTheirWriterSaw` holds that they go at once.
 
 ### 3. Someone reads the rule, or breaks it
 

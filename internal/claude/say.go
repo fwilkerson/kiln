@@ -123,7 +123,7 @@ func say(ctx context.Context, server *rex.Server, block, words string,
 	}
 
 	if p.State == rex.Blocked && p.Kind == rex.Question && !seen(p, screen) {
-		return errors.New("the session asks something now that was not on the screen as you wrote: read that first")
+		return errors.New("it asks something now that was not on the screen yet: read that first")
 	}
 
 	if key := step(p, screen, words); key != "" {
