@@ -4,7 +4,8 @@
 // [Find] returns the repository of a folder. Its methods, by what one looks for:
 //
 //	main        MainTip, MainFile, MainFiles, MainHolds and MainLacks read it. CommitFile commits to it what its
-//	            checkout holds, and MoveMain has it take commits that stand on it.
+//	            checkout holds, and Uncommitted names what that would be. MoveMain has it take commits that
+//	            stand on it.
 //	merges      Merge merges two commits, and Rebase puts commits on a newer main. Neither takes a checkout.
 //	commits     Commits, Fork, Within, BranchTip, Authorship, Removal, Subject and Describe tell of them. Keep has git
 //	            keep one, and Forget lets go of it, or of a branch. [ValidateName] is for the name of a new branch.

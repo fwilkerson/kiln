@@ -71,7 +71,7 @@ func (r *Repo) CommitFile(ctx context.Context, file, message string) error {
 			return err
 		}
 
-		if on, err := gitNow(ctx, r.Top, "symbolic-ref", "--quiet", "HEAD"); err != nil || on != Main {
+		if !r.onMain(ctx) {
 			return ErrOffMain
 		}
 
@@ -168,6 +168,21 @@ func (r *Repo) MoveMain(ctx context.Context, head string) (moved bool, refused *
 	}
 
 	return false, &Refusal{Dir: dir, Why: failed}, nil
+}
+
+// Uncommitted names the files at or below a folder of which [Repo.CommitFile] has something to commit, also those that
+// are deleted. [ErrOffMain] beside them is what it would fail with.
+func (r *Repo) Uncommitted(ctx context.Context, dir string) ([]string, error) {
+	files, err := list(ctx, r.Top, []string{"status", "--porcelain", "--no-renames", "--untracked-files=all"}, dir)
+	for i, entry := range files {
+		files[i] = entry[len("?? "):]
+	}
+
+	if err == nil && !r.onMain(ctx) {
+		err = ErrOffMain
+	}
+
+	return files, err
 }
 
 // lacks holds the last answer of [Repo.MainLacks], and the state of the checkout that it was for.
@@ -288,4 +303,10 @@ func (r *Repo) findLacking(ctx context.Context, counts func(file string) bool, p
 	return slices.DeleteFunc(slices.Concat(left, ahead), func(file string) bool {
 		return blob(here[file]) == blob(held[file]) // main has the change too
 	}), nil
+}
+
+// onMain is whether the main checkout is on main.
+func (r *Repo) onMain(ctx context.Context) bool {
+	on, err := gitNow(ctx, r.Top, "symbolic-ref", "--quiet", "HEAD")
+	return err == nil && on == Main
 }

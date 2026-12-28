@@ -188,6 +188,9 @@ func (f Facts) Landing() bool { return f.Lands != "" }
 // LandsNow is whether the work up to a commit is on its way to main.
 func (f Facts) LandsNow(work string) bool { return f.Landing() && f.Lands == work }
 
+// MayAccept is whether the job has work that waits for the developer to accept it.
+func (f Facts) MayAccept() bool { return f.State == Ready }
+
 // MayLand is whether work with c in it may land. It may with just what the developer accepted, which is nothing where
 // they accepted none. workAccepted is whether they accepted this very work, before kiln put it on a newer main. The
 // change may then look different, but may hold no other file that they want to see. Once main lost the job's Source,

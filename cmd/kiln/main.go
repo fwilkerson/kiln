@@ -86,6 +86,10 @@ A session and launchd run these:
   kiln hook               take an event of a session from Claude Code, on standard input
   kiln land <job>         go on with the landing of a job, unless another kiln is at it
   kiln tick [<monitor>]   do what is due, once; or what follows as a job of a monitor ends
+
+zsh runs this:
+
+  kiln zsh [<word>...]    print what has the tab key complete kiln's commands; or what may follow the words typed so far
 `
 
 var errUsage = errors.New("run kiln help for what each command takes")
@@ -97,10 +101,10 @@ const followFormat = "An agent that has to know what becomes of it runs kiln wai
 	"over. Claude Code's Monitor tool hears each line as it comes. Start it again where it stops before that.\n"
 
 var commands = map[string]command{
-	"": {0, 0, func(ctx context.Context, r *kiln.Repo, _ []string) error {
+	"": {0, 0, nil, func(ctx context.Context, r *kiln.Repo, _ []string) error {
 		return board.Show(ctx, r)
 	}},
-	"status": {0, 0, func(ctx context.Context, r *kiln.Repo, _ []string) error {
+	"status": {0, 0, nil, func(ctx context.Context, r *kiln.Repo, _ []string) error {
 		now, err := r.Now(ctx)
 		if err == nil {
 			board.Print(os.Stdout, now)
@@ -108,7 +112,7 @@ var commands = map[string]command{
 
 		return err
 	}},
-	"build": {1, 1, func(ctx context.Context, r *kiln.Repo, args []string) error {
+	"build": {1, 1, (*kiln.Repo).CanBuild, func(ctx context.Context, r *kiln.Repo, args []string) error {
 		j, err := r.Build(ctx, args[0])
 		if err == nil {
 			fmt.Printf("%s: a session builds it, in the tab %s. The board shows the developer how it goes. "+
@@ -117,7 +121,7 @@ var commands = map[string]command{
 
 		return err
 	}},
-	"run": {1, 1, func(ctx context.Context, r *kiln.Repo, args []string) error {
+	"run": {1, 1, (*kiln.Repo).CanRun, func(ctx context.Context, r *kiln.Repo, args []string) error {
 		w, err := r.Run(ctx, args[0])
 		if err == nil {
 			fmt.Printf("%s: %s %s\n", args[0], w.What, w.Note)
@@ -129,33 +133,34 @@ var commands = map[string]command{
 
 		return err
 	}},
-	"accept": {1, 1, onJob((*kiln.Repo).Accept)},
-	"drop":   {1, 1, onJob((*kiln.Repo).Drop)},
-	"say": {2, -1, func(ctx context.Context, r *kiln.Repo, args []string) error {
+	"accept": {1, 1, (*kiln.Repo).CanAccept, onJob((*kiln.Repo).Accept)},
+	"drop":   {1, 1, (*kiln.Repo).CanDrop, onJob((*kiln.Repo).Drop)},
+	"say": {2, -1, (*kiln.Repo).CanSay, func(ctx context.Context, r *kiln.Repo, args []string) error {
 		return r.Say(ctx, args[0], strings.Join(args[1:], " "))
 	}},
-	"wait":   {1, 1, wait},
-	"events": {0, 4, events},
-	"on":     {0, 1, turn((*kiln.Repo).On, "is on, and looks by itself whenever it is due")},
-	"off":    {0, 1, turn((*kiln.Repo).Off, "is off, and looks only with kiln run")},
-	"add":    {0, 1, add},
-	"init":   {0, 0, initRepo},
-	"done": {1, -1, func(ctx context.Context, r *kiln.Repo, args []string) error {
+	"wait":   {1, 1, (*kiln.Repo).CanWait, wait},
+	"events": {0, 4, nil, events},
+	"on":     {0, 1, (*kiln.Repo).CanTurnOn, turn((*kiln.Repo).On, "is on, and looks by itself whenever it is due")},
+	"off":    {0, 1, (*kiln.Repo).CanTurnOff, turn((*kiln.Repo).Off, "is off, and looks only with kiln run")},
+	"add":    {0, 1, (*kiln.Repo).CanAdd, add},
+	"init":   {0, 0, nil, initRepo},
+	"done": {1, -1, nil, func(ctx context.Context, r *kiln.Repo, args []string) error {
 		return r.Done(ctx, os.Getenv("KILN_JOB"), strings.Join(args, " "))
 	}},
-	"hook": {0, 0, func(ctx context.Context, r *kiln.Repo, _ []string) error {
+	"hook": {0, 0, nil, func(ctx context.Context, r *kiln.Repo, _ []string) error {
 		return r.Hook(ctx, os.Getenv("KILN_JOB"), os.Stdin, os.Stdout)
 	}},
-	"land": {1, 1, func(ctx context.Context, r *kiln.Repo, args []string) error {
+	"land": {1, 1, nil, func(ctx context.Context, r *kiln.Repo, args []string) error {
 		return r.Land(ctx, args[0])
 	}},
-	"tick": {0, 1, func(ctx context.Context, r *kiln.Repo, args []string) error {
+	"tick": {0, 1, nil, func(ctx context.Context, r *kiln.Repo, args []string) error {
 		if len(args) > 0 {
 			return r.Follow(ctx, args[0])
 		}
 
 		return r.Tick(ctx)
 	}},
+	"zsh": {0, -1, nil, nil}, // which run does by itself, since it works outside of a repository too
 }
 
 // exitStatus is an error that has kiln exit with this status and print nothing more, since the command has said all
@@ -165,9 +170,11 @@ type exitStatus int
 // landedNothing is what kiln wait ends with where the work did not land.
 const landedNothing exitStatus = 4
 
-// command runs with the words after its name. least and most bound how many it takes, and most < 0 is no bound.
+// command runs with the words after its name. least and most bound how many it takes, and most < 0 is no bound. names
+// lists what the first of them can be now, or is nil for a command that takes no name from a person.
 type command struct {
 	least, most int
+	names       func(r *kiln.Repo, ctx context.Context) ([]kiln.Choice, error)
 	run         func(ctx context.Context, r *kiln.Repo, args []string) error
 }
 
@@ -278,6 +285,15 @@ func onJob(do func(*kiln.Repo, context.Context, job.Facts) error) func(context.C
 	}
 }
 
+// open opens the repository that holds a folder, for a command.
+func open(ctx context.Context, dir, command string) (*kiln.Repo, error) {
+	if command == "off" {
+		return kiln.Find(ctx, dir) // launchd may still run kiln tick where kiln can no longer work
+	}
+
+	return kiln.Open(ctx, dir)
+}
+
 // parse finds the command that a command line names, and the words that it runs with.
 func parse(args []string) (c command, rest []string, err error) {
 	name := first(args)
@@ -310,12 +326,11 @@ func run(ctx context.Context, dir string, args []string, out io.Writer) error {
 		dir = cmp.Or(os.Getenv("KILN_REPO"), dir)
 	}
 
-	open := kiln.Open
-	if first(args) == "off" {
-		open = kiln.Find // launchd may still run kiln tick where kiln can no longer work
+	if first(args) == "zsh" {
+		return complete(ctx, dir, rest, out)
 	}
 
-	r, err := open(ctx, dir)
+	r, err := open(ctx, dir, first(args))
 	if err != nil {
 		return err
 	}

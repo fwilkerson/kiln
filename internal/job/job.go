@@ -90,7 +90,7 @@ func New(t Task, read map[string]string) *Job {
 // Accept has the work of a job that is [Ready] land. The accept lasts until the job comes to another state, or a person
 // says more.
 func (j *Job) Accept() error {
-	if j.is.State != Ready {
+	if !j.is.MayAccept() {
 		return fmt.Errorf("%s is %s, so there is nothing to accept", j.is.ID, j.is.State)
 	}
 

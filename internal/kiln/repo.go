@@ -24,6 +24,7 @@
 //	                   Init and Add write what a project needs, and ToCommit is the command that takes it to main
 //	the board          Now is all there is to know at a moment. Screen, Diff, Source, Spec and Commits show one
 //	                   thing in full
+//	who types a name   CanBuild, CanAccept and the like say which ones a command can take now
 //	who follows a job  Wait and Events tell what becomes of it, and Job and Tree where it is
 //	a session          Hook hears what it does, and Done ends a job that has nothing to land
 //	kiln by itself     Tick does what is due. Follow, Land and Settle go on with a job, also after a kill

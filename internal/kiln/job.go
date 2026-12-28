@@ -108,7 +108,7 @@ func (r *Repo) Build(ctx context.Context, spec string) (*job.Facts, error) {
 		return nil, err
 	}
 
-	if j, _ := b.Facts(spec); j != nil && j.Spec && j.Read[file] != now {
+	if j, _ := b.Facts(spec); j != nil && isNews(j, file, now) {
 		tell, err := r.landing.Reread(ctx, spec, file)
 		if err == nil {
 			err = r.Say(ctx, spec, tell)

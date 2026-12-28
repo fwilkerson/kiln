@@ -49,6 +49,13 @@ zsh -lc 'command -v claude rex git'
 
 If one is missing, add its directory to the PATH in `~/.zprofile`, as above for Go.
 
+In zsh, the tab key can complete kiln's commands, and the names of specs, jobs and monitors that each can take now. Add
+this line at the end of `~/.zshrc`, and open a new tab:
+
+```sh
+source <(kiln zsh)
+```
+
 To upgrade, install kiln again. A project holds the plugin of the kiln that set it up. Where that is older than yours,
 the board says to run `kiln init` there, and to commit what it writes. Where it is newer, as after a teammate upgraded,
 the board says to upgrade yours. `kiln help` ends with your version.

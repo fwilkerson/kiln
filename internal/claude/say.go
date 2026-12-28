@@ -51,6 +51,10 @@ func Say(ctx context.Context, server *rex.Server, block, words string) error {
 	return say(ctx, server, block, words, func(rex.Program, string) bool { return true })
 }
 
+// TakesWords is whether [Say] may get words to a session, by what that says of itself. One that asks for a permission
+// takes none.
+func TakesWords(s rex.Status) bool { return s.State != rex.Blocked || s.Kind == rex.Question }
+
 // maxDraw is the most that Claude Code may take to show what a key or a paste did. A test shortens it.
 var maxDraw = time.Second
 
@@ -109,7 +113,7 @@ func look(ctx context.Context, server *rex.Server, block string) (rex.Program, s
 func openField(p rex.Program, screen string) (f field, ok bool) {
 	f, ok = fieldOf(suggested.ReplaceAllString(screen, ""))
 	if p.State == rex.Blocked {
-		return f, ok && p.Kind == rex.Question && !f.input
+		return f, ok && TakesWords(p.Status) && !f.input
 	}
 
 	return f, ok && f.input

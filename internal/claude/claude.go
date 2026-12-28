@@ -10,7 +10,7 @@
 //	how a session starts      Session is the command, InTab puts it in a tab, and ExportTab tells the session which
 //	                          one. LacksAgent is why one did not start. Effort reads the file of an agent
 //	what it tells             Hear reads an Event, and an Answer goes back
-//	what one says to it       Say, Reply and Press
+//	what one says to it       Say, Reply and Press, and TakesWords is whether it would hear
 //	what its tab shows        Part is the question there, and Topic, SameQuestion and Submits tell one from another.
 //	                          Asked reads its status. Mark and Rule are signs that Claude Code draws
 //
