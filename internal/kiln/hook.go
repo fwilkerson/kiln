@@ -206,11 +206,6 @@ func applySessionEvent(j *job.Job, e claude.Event, tab string) {
 	}
 }
 
-// fromKiln is whether each of the words that a session got is kiln's own.
-func fromKiln(words []string) bool {
-	return len(words) > 0 && !slices.ContainsFunc(words, func(w string) bool { return !strings.HasPrefix(w, voice) })
-}
-
 // hears is whether an event is of a job's own session. A session may start another Claude Code in its tab, such as to
 // try a plugin. That one gives kiln its events for the same job, and so does each agent of the session.
 func hears(j *job.Facts, e claude.Event) bool {
