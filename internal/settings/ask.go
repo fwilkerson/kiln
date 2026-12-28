@@ -59,19 +59,21 @@ func (c Config) Sensitive(ctx context.Context, repo *git.Repo, commit string) ([
 
 	// A name may lead to a folder that holds more symlinks. Each goes on the list too, so the list grows on the way.
 	for i := 0; i < len(todo); i++ {
-		passed, end := at.follow(todo[i])
+		passed, ends := at.follow(todo[i])
 		all = append(all, passed...)
 
-		folder, inside := at.relative(end)
-		if !inside {
-			continue
-		}
+		for _, end := range ends {
+			folder, inside := at.relative(end)
+			if !inside {
+				continue
+			}
 
-		all = append(all, folder)
+			all = append(all, folder)
 
-		for link := range at.links {
-			if link := string(link); Under(link, folder) && !slices.Contains(todo, link) {
-				todo = append(todo, link)
+			for link := range at.links {
+				if link := string(link); Under(link, folder) && !slices.Contains(todo, link) {
+					todo = append(todo, link)
+				}
 			}
 		}
 	}
@@ -95,8 +97,8 @@ type checkout struct {
 	top     string
 	topInfo fs.FileInfo // to know the top by whatever path a symlink takes there
 
-	holds map[foldedPath]bool   // each file, symlink and folder in the commit
-	links map[foldedPath]string // where each symlink leads that is in the commit, or that git does not track
+	holds map[foldedPath]bool     // each file, symlink and folder in the commit
+	links map[foldedPath][]string // where the symlinks lead that are in the commit, or that git does not track
 }
 
 // foldedPath is a path in the one spelling that stands for all those which a Mac's disk takes for the same: in any
@@ -105,25 +107,39 @@ type checkout struct {
 type foldedPath string
 
 // follow goes along a path in the repository as the system does. It returns the symlinks in the repository that it
-// passed, and the place on the disk where it ended, which is "" where symlinks lead in a circle.
-func (c checkout) follow(name string) (passed []string, end string) {
+// passed, and the places on the disk where it ended. Those are several where the commit holds symlinks in several
+// spellings of a path, and none where symlinks lead in a circle.
+func (c checkout) follow(name string) (passed, ends []string) {
 	const most = 40 // as Linux has it, and macOS stops before that
 
-	end = c.top
-	links := 0
+	type way struct {
+		end  string   // how far it went
+		left []string // what is still to go
+	}
 
-	for left := strings.Split(name, "/"); len(left) > 0; {
-		next := filepath.Join(end, left[0])
-		left = left[1:]
+	ways := []way{{c.top, strings.Split(name, "/")}}
 
-		target := c.readlink(next)
-		if target == "" {
-			end = next
+	for links := 0; len(ways) > 0; {
+		w := ways[0]
+		ways = ways[1:]
+
+		if len(w.left) == 0 {
+			ends = append(ends, w.end)
+			continue
+		}
+
+		next := filepath.Join(w.end, w.left[0])
+		left := w.left[1:]
+
+		targets := c.readlinks(next)
+		if len(targets) == 0 {
 			// The disk may know the repository by other paths too, such as one in another case. Where it has a symlink
 			// here, the commit has none, so this must not follow it.
 			if is, err := os.Lstat(next); err == nil && os.SameFile(is, c.topInfo) {
-				end = c.top
+				next = c.top
 			}
+
+			ways = append(ways, way{next, left})
 
 			continue
 		}
@@ -133,29 +149,35 @@ func (c checkout) follow(name string) (passed []string, end string) {
 		}
 
 		if links++; links > most {
-			return passed, ""
+			break
 		}
 
-		if filepath.IsAbs(target) {
-			end = "/"
-		}
+		for _, target := range targets {
+			from := w.end
+			if filepath.IsAbs(target) {
+				from = "/"
+			}
 
-		left = slices.Concat(strings.Split(target, "/"), left)
+			ways = append(ways, way{from, slices.Concat(strings.Split(target, "/"), left)})
+		}
 	}
 
-	return passed, end
+	return passed, ends
 }
 
-// readlink is where the symlink at a place leads, or "" where there is none.
-func (c checkout) readlink(place string) string {
+// readlinks is where the symlinks at a place lead. There is more than one only where the commit holds several spellings
+// of it.
+func (c checkout) readlinks(place string) []string {
 	file, inside := c.relative(place)
-	if at := fold(file); inside && (c.holds[at] || c.links[at] != "") {
+	if at := fold(file); inside && (c.holds[at] || len(c.links[at]) > 0) {
 		return c.links[at] // the disk may have another commit there, or know the link in one spelling alone
 	}
 
-	target, _ := os.Readlink(place) // which fails where no symlink is
+	if target, err := os.Readlink(place); err == nil {
+		return []string{target}
+	}
 
-	return target
+	return nil
 }
 
 // relative is the path in the repository of a place on the disk, and whether the place is in there.
@@ -172,7 +194,8 @@ func (c checkout) relative(place string) (string, bool) {
 func fold(file string) foldedPath {
 	// This is what Unicode calls a canonical caseless match. A letter in another case can have other accents, and the
 	// order of accents can depend on their case, so they are taken apart both before and after.
-	return foldedPath(norm.NFD.String(cases.Fold().String(norm.NFD.String(file))))
+	// Fold alone swaps the two cases of a Cherokee letter, so it gets them all in lower case.
+	return foldedPath(norm.NFD.String(cases.Fold().String(strings.ToLower(norm.NFD.String(file)))))
 }
 
 // gitPath writes a name from the setting "ask" as git writes a path. It is "" for the whole repository.
@@ -181,7 +204,7 @@ func gitPath(name string) string { return path.Clean("/" + name)[1:] }
 // newCheckout reads what a checkout of the commit would hold, for its paths to be followed. It changes nothing on the
 // disk.
 func newCheckout(ctx context.Context, repo *git.Repo, commit string) (checkout, error) {
-	c := checkout{top: repo.Top, holds: map[foldedPath]bool{}, links: map[foldedPath]string{}}
+	c := checkout{top: repo.Top, holds: map[foldedPath]bool{}, links: map[foldedPath][]string{}}
 
 	files, err := repo.Versions(ctx, commit)
 	if err != nil {
@@ -200,7 +223,7 @@ func newCheckout(ctx context.Context, repo *git.Repo, commit string) (checkout, 
 	}
 
 	for link, target := range links {
-		c.links[fold(link)] = target
+		c.links[fold(link)] = append(c.links[fold(link)], target)
 	}
 
 	untracked, err := repo.Untracked(ctx)
@@ -211,7 +234,7 @@ func newCheckout(ctx context.Context, repo *git.Repo, commit string) (checkout, 
 	for _, file := range untracked {
 		at := fold(file)
 		if target, err := os.Readlink(filepath.Join(repo.Top, file)); err == nil && !c.holds[at] {
-			c.links[at] = target
+			c.links[at] = append(c.links[at], target)
 		}
 	}
 
