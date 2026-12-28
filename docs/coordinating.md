@@ -29,7 +29,8 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
 
 - Answer a session in the developer's place only where they have decided. It cannot tell your words from theirs, so say
   who you are. (2026-12-27)
-- Run `mise run journeys` a few times before you install a new kiln. (2026-12-27)
+- Before you install a new kiln, run `mise run journeys` a few times, and see that no project has a job open. What kiln
+  notes of a job may change its form before 1.0, and the new kiln then cannot read it. (2026-12-27)
 - `kiln events` never ends by itself, so a script that waits for it hangs. Claude Code's Monitor tool runs it, for 30
   minutes at most, and then has to be started again. (2026-12-27)
 - Notes on our trials of specs, prompts and hunters are in `~/Library/Caches/kiln-trial`. (2026-12-27)
