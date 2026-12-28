@@ -54,9 +54,9 @@ func (w *Way) hasChangedSince(ctx context.Context, work, earlier string) (bool, 
 	return w.differs(ctx, tree, work)
 }
 
-// news is whether main lacks some of the work up to a commit of the session. Once some of it landed, that is where the
-// session changed something since. Its own commits are then still not the ones that main got.
-func (w *Way) news(ctx context.Context, j *job.Facts, work string) (bool, error) {
+// mainLacks is whether main lacks some of the work up to a commit of the session. Once some of it landed, that is where
+// the session changed something since. Its own commits are then still not the ones that main got.
+func (w *Way) mainLacks(ctx context.Context, j *job.Facts, work string) (bool, error) {
 	if j.Took == "" {
 		ahead, err := w.git.Commits(ctx, git.Main, work)
 		return len(ahead) > 0, err
@@ -66,7 +66,7 @@ func (w *Way) news(ctx context.Context, j *job.Facts, work string) (bool, error)
 		return false, nil
 	}
 
-	from, err := w.since(ctx, j, work, git.Main)
+	from, err := w.startOfWork(ctx, j, work, git.Main)
 	if err != nil {
 		return false, err
 	}
@@ -76,8 +76,8 @@ func (w *Way) news(ctx context.Context, j *job.Facts, work string) (bool, error)
 	return err == nil && !same, err
 }
 
-// rebase is the command by which a session puts its work on main. What landed of it already stays out of that.
-func (w *Way) rebase(ctx context.Context, j *job.Facts, work string) string {
+// rebaseCommand is the command by which a session puts its work on main. What landed of it already stays out of that.
+func (w *Way) rebaseCommand(ctx context.Context, j *job.Facts, work string) string {
 	if j.Took != "" && w.git.Within(ctx, j.Took, work) && !w.git.Within(ctx, j.Landed, work) {
 		return fmt.Sprintf("git rebase --onto main %.12s", j.Took)
 	}
@@ -141,17 +141,6 @@ func (w *Way) root(ctx context.Context, j *job.Facts, work, base string) string 
 	return fork
 }
 
-// settled names the files that go from main with a job's work: each report that the session deleted, and the spec that
-// it built. from is what the work started from.
-func (w *Way) settled(ctx context.Context, j *job.Facts, from, work string) ([]string, error) {
-	files, err := w.git.Deleted(ctx, from, work, settings.Reports)
-	if j.Spec {
-		files = append(files, j.Source)
-	}
-
-	return files, err
-}
-
 // settledBy is the job's Settled once main got its work up to a commit. It is "" where that work took no
 // Source from main, or where main holds one now.
 func (w *Way) settledBy(ctx context.Context, j *job.Facts, work string) (string, error) {
@@ -168,12 +157,24 @@ func (w *Way) settledBy(ctx context.Context, j *job.Facts, work string) (string,
 	return w.git.Removal(ctx, git.Main, j.Source)
 }
 
-// since is what a session's work up to a commit started from, as a commit or a tree. All that changed from there is
-// what main, or a commit of it, has yet to get. For a job of which nothing landed, that is where its branch left main.
+// settledFiles names the files that go from main with a job's work: each report that the session deleted, and the spec
+// that it built. from is what the work started from.
+func (w *Way) settledFiles(ctx context.Context, j *job.Facts, from, work string) ([]string, error) {
+	files, err := w.git.Deleted(ctx, from, work, settings.Reports)
+	if j.Spec {
+		files = append(files, j.Source)
+	}
+
+	return files, err
+}
+
+// startOfWork is what a session's work up to a commit started from, as a commit or a tree. All that changed from there
+// is what main, or a commit of it, has yet to get. For a job of which nothing landed, that is where its branch left
+// main.
 //
 // A landing leaves the session's branch as it is. So what landed stands there in the session's own commits, and main
 // may have lost it again since. It is no part of what is new.
-func (w *Way) since(ctx context.Context, j *job.Facts, work, main string) (string, error) {
+func (w *Way) startOfWork(ctx context.Context, j *job.Facts, work, main string) (string, error) {
 	fork, err := w.git.Fork(ctx, work, main)
 	if err != nil || j.Took == "" {
 		return fork, err

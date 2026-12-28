@@ -25,7 +25,7 @@ func (w *Way) Reread(ctx context.Context, id string, files ...string) (tell stri
 		return "", err
 	}
 
-	return reread(w.rebase(ctx, &j, job.Branch(id)), files...), nil
+	return reread(w.rebaseCommand(ctx, &j, job.Branch(id)), files...), nil
 }
 
 // gateID names the checkout in which kiln has work pass, as an ID names the worktree of a job. Only the kiln that holds
@@ -44,54 +44,91 @@ var errUnread = errors.New("its session has not read what main holds")
 // errMoved is why work has to pass once more: main moved while it did.
 var errMoved = errors.New("main moved")
 
-// bring takes the work in a job's Lands to main, if there is any, or finds what keeps it from there. It goes by the
-// book, so it goes on where a kiln was killed. It returns what the session has to do, or "". The caller holds the lock
-// for [book.Landing].
-func (w *Way) bring(ctx context.Context, id string) (tell string, err error) {
-	j, err := w.book.Job(id)
-	if err != nil || !j.Landing() {
+// checkOutWithoutSpec checks out a commit in kiln's checkout, and deletes the spec there that the job built. So main
+// never holds that beside the finished work. It returns the commit that main is to get.
+func (w *Way) checkOutWithoutSpec(ctx context.Context, j *job.Facts, head string) (string, error) {
+	tree := w.worktree(gateID)
+	if err := shell.Clean(ctx, tree, head); err != nil || !j.Spec {
+		return head, err
+	}
+
+	if there, err := w.git.Version(ctx, head, j.Source); err != nil || there == "" {
+		return head, err
+	}
+
+	why := "docs(" + j.From + "): delete the spec, whose work is done"
+
+	return tree.DeleteFile(ctx, j.Source, why)
+}
+
+// deleteBuiltSpec has a spec go from main whose build the developer merged themselves, unless the spec changed since. v
+// is the verdict on that merge. The caller holds the lock for [book.MovingMain].
+func (w *Way) deleteBuiltSpec(ctx context.Context, j *job.Facts, v job.Verdict) (job.Verdict, error) {
+	var is []string
+
+	for _, commit := range []string{git.Main, j.Base, j.Work} {
+		version, err := w.git.Version(ctx, commit, j.Source)
+		if err != nil {
+			return job.Verdict{}, err
+		}
+
+		is = append(is, version)
+	}
+
+	if is[0] == "" || !slices.Contains(is[1:], is[0]) {
+		return v, nil
+	}
+
+	_, err := w.deleteSource(ctx, j, is[0], "docs: delete what is done")
+	if errors.Is(err, errUnread) {
+		return v, nil
+	}
+
+	if err != nil {
+		return job.Verdict{}, err
+	}
+
+	merge := v.Landed
+	if v.Landed, err = w.git.MainTip(ctx); err == nil && v.Landed != merge {
+		v.Commits = append(v.Commits, v.Landed)
+	}
+
+	return v, err
+}
+
+// deleteReport deletes from main the report that a job is for, where it needs no fix. tell is what the session has to
+// do first, or "".
+func (w *Way) deleteReport(ctx context.Context, j *job.Facts, why string) (tell string, err error) {
+	unlock, err := w.book.Lock(ctx, book.MovingMain(j.ID))
+	if err != nil {
 		return "", err
 	}
 
-	work, said := j.Lands, j.Said
+	defer unlock()
 
-	during, stop := context.WithCancel(ctx)
-	defer stop()
-
-	go func() {
-		// The gate may take an hour, and nobody waits for it once the developer said more.
-		for during.Err() == nil {
-			if now, err := w.book.Read(); err == nil {
-				if j, _ := now.Facts(id); j == nil || !j.LandsNow(work) {
-					stop()
-				}
-			}
-
-			select {
-			case <-during.Done():
-			case <-time.After(300 * time.Millisecond):
-			}
-		}
-	}()
-
-	v, err := w.land(during, &j)
-	switch {
-	case ctx.Err() != nil && v.Landed == "":
-		return "", ctx.Err() // the job's Lands stays, and another kiln goes on
-	case errors.Is(err, errEnded), during.Err() != nil && v.Landed == "":
-		return "", nil
-	case err != nil:
-		v = job.Verdict{Note: plain.ErrorNote("kiln could not go on with its work", err)}
-	default:
-		v.Said = said
+	now, err := w.deleteSource(ctx, j, j.Read[j.Source], "docs(bugs): delete a report that needs no fix\n\n"+why)
+	if !errors.Is(err, errUnread) {
+		return "", err
 	}
 
-	return w.decide(context.WithoutCancel(ctx), id, v, work, j.Prompts, true)
+	head, err := w.worktree(j.ID).Head(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	return reread("git rebase main", j.Source), w.book.Update(ctx, func(b *book.Book) error {
+		kept, err := b.Job(j.ID)
+		if err == nil {
+			kept.MustRead(map[string]string{j.Source: now}, head)
+		}
+
+		return err
+	})
 }
 
-// discard deletes a job's Source from main, in a commit of its own that says why. Where main holds another
+// deleteSource deletes a job's Source from main, in a commit of its own that says why. Where main holds another
 // version than read, it fails with errUnread, and returns that one. The caller holds the lock for [book.MovingMain].
-func (w *Way) discard(ctx context.Context, j *job.Facts, read, why string) (now string, err error) {
+func (w *Way) deleteSource(ctx context.Context, j *job.Facts, read, why string) (now string, err error) {
 	for {
 		tree := w.worktree(gateID)
 		if err := shell.Clean(ctx, tree, git.Main); err != nil {
@@ -148,69 +185,49 @@ func (w *Way) discard(ctx context.Context, j *job.Facts, read, why string) (now 
 	}
 }
 
-// discardBuilt has a spec go from main whose build the developer merged themselves, unless the spec changed since. v is
-// the verdict on that merge. The caller holds the lock for [book.MovingMain].
-func (w *Way) discardBuilt(ctx context.Context, j *job.Facts, v job.Verdict) (job.Verdict, error) {
-	var is []string
+// finishLanding takes the work in a job's Lands to main, if there is any, or finds what keeps it from there. It goes by
+// the book, so it goes on where a kiln was killed. It returns what the session has to do, or "". The caller holds the
+// lock for [book.Landing].
+func (w *Way) finishLanding(ctx context.Context, id string) (tell string, err error) {
+	j, err := w.book.Job(id)
+	if err != nil || !j.Landing() {
+		return "", err
+	}
 
-	for _, commit := range []string{git.Main, j.Base, j.Work} {
-		version, err := w.git.Version(ctx, commit, j.Source)
-		if err != nil {
-			return job.Verdict{}, err
+	work, said := j.Lands, j.Said
+
+	during, stop := context.WithCancel(ctx)
+	defer stop()
+
+	go func() {
+		// The gate may take an hour, and nobody waits for it once the developer said more.
+		for during.Err() == nil {
+			if now, err := w.book.Read(); err == nil {
+				if j, _ := now.Facts(id); j == nil || !j.LandsNow(work) {
+					stop()
+				}
+			}
+
+			select {
+			case <-during.Done():
+			case <-time.After(300 * time.Millisecond):
+			}
 		}
+	}()
 
-		is = append(is, version)
+	v, err := w.landInTurn(during, &j)
+	switch {
+	case ctx.Err() != nil && v.Landed == "":
+		return "", ctx.Err() // the job's Lands stays, and another kiln goes on
+	case errors.Is(err, errEnded), during.Err() != nil && v.Landed == "":
+		return "", nil
+	case err != nil:
+		v = job.Verdict{Note: plain.ErrorNote("kiln could not go on with its work", err)}
+	default:
+		v.Said = said
 	}
 
-	if is[0] == "" || !slices.Contains(is[1:], is[0]) {
-		return v, nil
-	}
-
-	_, err := w.discard(ctx, j, is[0], "docs: delete what is done")
-	if errors.Is(err, errUnread) {
-		return v, nil
-	}
-
-	if err != nil {
-		return job.Verdict{}, err
-	}
-
-	merge := v.Landed
-	if v.Landed, err = w.git.MainTip(ctx); err == nil && v.Landed != merge {
-		v.Commits = append(v.Commits, v.Landed)
-	}
-
-	return v, err
-}
-
-// discardReport deletes from main the report that a job is for, where it needs no fix. tell is what the session has to
-// do first, or "".
-func (w *Way) discardReport(ctx context.Context, j *job.Facts, why string) (tell string, err error) {
-	unlock, err := w.book.Lock(ctx, book.MovingMain(j.ID))
-	if err != nil {
-		return "", err
-	}
-
-	defer unlock()
-
-	now, err := w.discard(ctx, j, j.Read[j.Source], "docs(bugs): delete a report that needs no fix\n\n"+why)
-	if !errors.Is(err, errUnread) {
-		return "", err
-	}
-
-	head, err := w.worktree(j.ID).Head(ctx)
-	if err != nil {
-		return "", err
-	}
-
-	return reread("git rebase main", j.Source), w.book.Update(ctx, func(b *book.Book) error {
-		kept, err := b.Job(j.ID)
-		if err == nil {
-			kept.MustRead(map[string]string{j.Source: now}, head)
-		}
-
-		return err
-	})
+	return w.decide(context.WithoutCancel(ctx), id, v, work, j.Prompts, true)
 }
 
 // gate runs the project's commands in kiln's checkout. It returns what the first one to fail printed, or "".
@@ -254,8 +271,8 @@ func (w *Way) gate(ctx context.Context, c settings.Config, j *job.Facts) (failur
 	})
 }
 
-// land takes the work in a job's Lands as far towards main as it gets, one job at a time.
-func (w *Way) land(ctx context.Context, j *job.Facts) (job.Verdict, error) {
+// landInTurn takes the work in a job's Lands as far towards main as it gets, one job at a time.
+func (w *Way) landInTurn(ctx context.Context, j *job.Facts) (job.Verdict, error) {
 	unlock, err := w.book.Lock(ctx, book.MovingMain(j.ID))
 	if err != nil {
 		return job.Verdict{}, err
@@ -271,8 +288,8 @@ func (w *Way) land(ctx context.Context, j *job.Facts) (job.Verdict, error) {
 	}
 }
 
-// landed is the verdict on a job's work that came to main as it passed.
-func (w *Way) landed(ctx context.Context, j *job.Facts) (v job.Verdict, err error) {
+// landedVerdict is the verdict on a job's work that came to main as it passed.
+func (w *Way) landedVerdict(ctx context.Context, j *job.Facts) (v job.Verdict, err error) {
 	v = job.Verdict{Landed: j.Passed, Took: j.Work, Root: w.root(ctx, j, j.Work, j.Base)}
 	if v.Commits, err = w.git.Commits(ctx, j.Base, j.Passed); err == nil {
 		v.Settled, err = w.settledBy(ctx, j, j.Passed)
@@ -281,8 +298,8 @@ func (w *Way) landed(ctx context.Context, j *job.Facts) (v job.Verdict, err erro
 	return v, err
 }
 
-// merged is the verdict on a job's work that passed, and that the developer merged themselves.
-func (w *Way) merged(ctx context.Context, j *job.Facts) (v job.Verdict, err error) {
+// mergedVerdict is the verdict on a job's work that passed, and that the developer merged themselves.
+func (w *Way) mergedVerdict(ctx context.Context, j *job.Facts) (v job.Verdict, err error) {
 	v = job.Verdict{Took: j.Work, Root: w.root(ctx, j, j.Work, j.Base)}
 	if v.Landed, err = w.git.MainTip(ctx); err != nil {
 		return job.Verdict{}, err
@@ -306,14 +323,14 @@ func (w *Way) move(ctx context.Context, head string) (moved bool, refused string
 	return moved, refused, err
 }
 
-// noteUnrecordedLanding notes work of a job that is on main already, as [Way.unrecorded] finds it. The session has
-// work after that by now, since a person told it more.
+// noteUnrecordedLanding notes work of a job that is on main already, as [Way.unrecordedLanding] finds it. The session
+// has work after that by now, since a person told it more.
 func (w *Way) noteUnrecordedLanding(ctx context.Context, j *job.Facts) error {
 	if j.Work == j.Took {
 		return nil
 	}
 
-	v, err := w.unrecorded(ctx, j)
+	v, err := w.unrecordedLanding(ctx, j)
 	if err != nil || v.Landed == "" {
 		return err
 	}
@@ -330,9 +347,11 @@ func (w *Way) noteUnrecordedLanding(ctx context.Context, j *job.Facts) error {
 	})
 }
 
-// pass runs the gate and the monitor's check in kiln's checkout, which holds the work. It returns what the session has
-// to do, or "".
-func (w *Way) pass(ctx context.Context, c settings.Config, m settings.Monitor, j *job.Facts) (tell string, err error) {
+// runChecks runs the gate and the monitor's check in kiln's checkout, which holds the work. It returns what the session
+// has to do, or "".
+func (w *Way) runChecks(
+	ctx context.Context, c settings.Config, m settings.Monitor, j *job.Facts,
+) (tell string, err error) {
 	failure, err := w.gate(ctx, c, j)
 	if err != nil {
 		return "", err
@@ -361,31 +380,14 @@ func (w *Way) pass(ctx context.Context, c settings.Config, m settings.Monitor, j
 	return failure, nil
 }
 
-// strike checks out a commit in kiln's checkout, and deletes the spec there that the job built. So main never holds
-// that beside the finished work. It returns the commit that main is to get.
-func (w *Way) strike(ctx context.Context, j *job.Facts, head string) (string, error) {
-	tree := w.worktree(gateID)
-	if err := shell.Clean(ctx, tree, head); err != nil || !j.Spec {
-		return head, err
-	}
-
-	if there, err := w.git.Version(ctx, head, j.Source); err != nil || there == "" {
-		return head, err
-	}
-
-	why := "docs(" + j.From + "): delete the spec, whose work is done"
-
-	return tree.DeleteFile(ctx, j.Source, why)
-}
-
 // try has a job's work pass on main as it is now, and lands it. It fails with errMoved where main moved
 // meanwhile.
 func (w *Way) try(ctx context.Context, j *job.Facts) (v job.Verdict, err error) {
 	work := j.Lands
 	if work == j.Work {
-		v, err := w.unrecorded(ctx, j)
+		v, err := w.unrecordedLanding(ctx, j)
 		if err == nil && j.Spec && v.Landed != "" && v.Landed != j.Passed {
-			return w.discardBuilt(ctx, j, v) // no kiln deleted the spec with that work
+			return w.deleteBuiltSpec(ctx, j, v) // no kiln deleted the spec with that work
 		}
 
 		if err != nil || v.Landed != "" {
@@ -411,12 +413,12 @@ func (w *Way) try(ctx context.Context, j *job.Facts) (v job.Verdict, err error) 
 		return v, err
 	}
 
-	from, err := w.since(ctx, j, work, base)
+	from, err := w.startOfWork(ctx, j, work, base)
 	if err != nil {
 		return v, err
 	}
 
-	files, err := w.settled(ctx, j, from, work)
+	files, err := w.settledFiles(ctx, j, from, work)
 	if err != nil {
 		return v, err
 	}
@@ -435,8 +437,9 @@ func (w *Way) try(ctx context.Context, j *job.Facts) (v job.Verdict, err error) 
 		}
 
 		if len(conflicts) > 0 {
-			tell := "Main moved, and your work conflicts with it. Run `" + w.rebase(ctx, j, work) + "`, and resolve " +
-				"the conflicts so that both changes keep their purpose. The files: " + strings.Join(conflicts, ", ")
+			tell := "Main moved, and your work conflicts with it. Run `" + w.rebaseCommand(ctx, j, work) + "`, and " +
+				"resolve the conflicts so that both changes keep their purpose. The files: " +
+				strings.Join(conflicts, ", ")
 
 			withdrawn, err := w.withdrawn(ctx, j, base)
 			if withdrawn != "" {
@@ -447,19 +450,19 @@ func (w *Way) try(ctx context.Context, j *job.Facts) (v job.Verdict, err error) 
 			return job.Verdict{Note: "its work conflicts with main", Tell: tell}, err
 		}
 
-		head, err := w.strike(ctx, j, moved)
+		head, err := w.checkOutWithoutSpec(ctx, j, moved)
 		if err != nil {
 			return v, err
 		}
 
-		if tell, err := w.pass(ctx, c, m, j); err != nil || tell != "" {
+		if tell, err := w.runChecks(ctx, c, m, j); err != nil || tell != "" {
 			note, _, _ := strings.Cut(tell, "\n")
 			return job.Verdict{Note: note, Tell: tell}, err
 		}
 
 		j.Pass = job.Pass{Work: work, Base: base, Moved: moved, Passed: head}
 		// Nothing else leads to that commit, and the work may wait for weeks.
-		if err := w.git.Keep(ctx, kept(j.ID), head); err != nil {
+		if err := w.git.Keep(ctx, passedRef(j.ID), head); err != nil {
 			return v, err
 		}
 	}
@@ -475,7 +478,7 @@ func (w *Way) try(ctx context.Context, j *job.Facts) (v job.Verdict, err error) 
 		return v, err
 	}
 
-	g, err := w.guard(ctx, c, m, j)
+	g, err := w.changeToAccept(ctx, c, m, j)
 	if err != nil {
 		return v, err
 	}
@@ -495,7 +498,7 @@ func (w *Way) try(ctx context.Context, j *job.Facts) (v job.Verdict, err error) 
 		return v, errMoved
 	}
 
-	return w.landed(context.WithoutCancel(ctx), j)
+	return w.landedVerdict(context.WithoutCancel(ctx), j)
 }
 
 // unread has the session read each of the files that main holds in another version than it read, or than its branch
@@ -524,25 +527,25 @@ func (w *Way) unread(ctx context.Context, j *job.Facts, tip string, files []stri
 	names := slices.Sorted(maps.Keys(now))
 
 	return job.Verdict{Note: "it has not read what main holds of " + strings.Join(names, ", "), Read: now,
-		Tell: reread(w.rebase(ctx, j, j.Lands), names...)}, nil
+		Tell: reread(w.rebaseCommand(ctx, j, j.Lands), names...)}, nil
 }
 
-// unrecorded is the verdict on a job's work that passed, and that main holds though the book may not say so. A kiln may
-// have been killed right after it moved main, or the developer merged the work. It is the zero value where main lacks
-// that work.
-func (w *Way) unrecorded(ctx context.Context, j *job.Facts) (job.Verdict, error) {
+// unrecordedLanding is the verdict on a job's work that passed, and that main holds though the book may not say so. A
+// kiln may have been killed right after it moved main, or the developer merged the work. It is the zero value where
+// main lacks that work.
+func (w *Way) unrecordedLanding(ctx context.Context, j *job.Facts) (job.Verdict, error) {
 	switch {
 	case w.git.Within(ctx, j.Passed, git.Main):
-		return w.landed(ctx, j)
+		return w.landedVerdict(ctx, j)
 	case w.git.Within(ctx, j.Work, git.Main):
-		return w.merged(ctx, j)
+		return w.mergedVerdict(ctx, j)
 	}
 
 	return job.Verdict{}, nil
 }
 
-// kept is the ref that keeps the commit of a job that last passed. git would take kiln/<id> for one in refs/kiln.
-func kept(id string) string { return "refs/kiln-passed/" + id }
+// passedRef is the ref that keeps the commit of a job that last passed. git would take kiln/<id> for one in refs/kiln.
+func passedRef(id string) string { return "refs/kiln-passed/" + id }
 
 // reread tells a session of specs and reports that main holds in a version it has not read. The session may have
 // deleted them in its worktree. rebase is the command by which it puts its work on main.

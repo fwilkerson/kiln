@@ -18,7 +18,7 @@ func (w *Way) Diff(ctx context.Context, j job.Facts) (string, error) {
 		return "", err
 	}
 
-	g, err := w.guard(ctx, c, m, &j)
+	g, err := w.changeToAccept(ctx, c, m, &j)
 	if err != nil {
 		return "", err
 	}
@@ -26,9 +26,9 @@ func (w *Way) Diff(ctx context.Context, j job.Facts) (string, error) {
 	return w.git.Diff(ctx, j.Base, j.Moved, g.Files...)
 }
 
-// guard finds what waits for the developer in the work of a job that last passed. A build may change its own spec. What
-// they accepted stays in it, also where the project or the monitor no longer asks for that.
-func (w *Way) guard(
+// changeToAccept finds what waits for the developer in the work of a job that last passed. A build may change its own
+// spec. What they accepted stays in it, also where the project or the monitor no longer asks for that.
+func (w *Way) changeToAccept(
 	ctx context.Context, c settings.Config, m settings.Monitor, j *job.Facts,
 ) (g job.Change, err error) {
 	files, err := w.git.Changed(ctx, j.Base, j.Moved)
@@ -112,7 +112,7 @@ func (w *Way) workAccepted(ctx context.Context, c settings.Config, m settings.Mo
 		return false, nil
 	}
 
-	g, err := w.guard(ctx, c, m, j)
+	g, err := w.changeToAccept(ctx, c, m, j)
 
 	return j.Accepts(g), err
 }

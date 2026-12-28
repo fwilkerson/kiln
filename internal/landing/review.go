@@ -19,7 +19,7 @@ func (w *Way) RanSkill(ctx context.Context, id, skill, task string) error {
 		return err
 	}
 
-	review, err := w.review(ctx, &j, skill)
+	review, err := w.reviewCoverage(ctx, &j, skill)
 	if err != nil {
 		return err
 	}
@@ -94,18 +94,19 @@ func (w *Way) TooEarly(ctx context.Context, id, skill string) (why string, err e
 	return v.Tell, nil
 }
 
-// review is what a run of a skill covers of a job's work, or nil where it is no review of that. Once the work landed,
-// the session may review it again, which says nothing of the work that follows.
+// reviewCoverage is what a run of a skill covers of a job's work, or nil where it is no review of that, or where main
+// lacks none of the work. For a review, it first notes the versions of specs and reports that the session found, in the
+// book and in j, since those call for a new one.
 //
-// One that finds only what another covers already has yet to see what the session was asked for since, so that still
-// needs a review.
-func (w *Way) review(ctx context.Context, j *job.Facts, skill string) (*job.Review, error) {
+// Where the session was asked for more since the last review, and has changed nothing for that yet, this review covers
+// only the work so far. What follows needs another.
+func (w *Way) reviewCoverage(ctx context.Context, j *job.Facts, skill string) (*job.Review, error) {
 	c, err := settings.ReadConfig(ctx, w.git)
 	if err != nil || !c.IsReview(skill) {
 		return nil, err
 	}
 
-	if news, err := w.news(ctx, j, job.Branch(j.ID)); err != nil || !news {
+	if lacks, err := w.mainLacks(ctx, j, job.Branch(j.ID)); err != nil || !lacks {
 		return nil, err
 	}
 

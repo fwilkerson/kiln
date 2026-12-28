@@ -98,7 +98,7 @@ func (w *Way) EndTurn(ctx context.Context, id, said string) (tell string, err er
 
 	defer unlock()
 
-	if tell, err := w.bring(ctx, id); err != nil || tell != "" {
+	if tell, err := w.finishLanding(ctx, id); err != nil || tell != "" {
 		return tell, err
 	}
 
@@ -171,11 +171,11 @@ func (w *Way) EndTurn(ctx context.Context, id, said string) (tell string, err er
 		return "", err
 	}
 
-	return w.bring(ctx, id)
+	return w.finishLanding(ctx, id)
 }
 
 // Forget lets go of what git keeps for the landing of a job that ends.
-func (w *Way) Forget(ctx context.Context, id string) error { return w.git.Forget(ctx, kept(id)) }
+func (w *Way) Forget(ctx context.Context, id string) error { return w.git.Forget(ctx, passedRef(id)) }
 
 // HasWork is whether a job's worktree or branch holds work that main lacks, which would go with them.
 func (w *Way) HasWork(ctx context.Context, id string) (bool, error) {
@@ -200,7 +200,7 @@ func (w *Way) Land(ctx context.Context, id string) (tell string, err error) {
 
 	defer unlock()
 
-	if tell, err := w.bring(ctx, id); err != nil || tell != "" {
+	if tell, err := w.finishLanding(ctx, id); err != nil || tell != "" {
 		return tell, err
 	}
 
@@ -228,11 +228,11 @@ func (w *Way) NothingToLand(ctx context.Context, id, why string) (tell string, e
 	if left, ahead, err := w.unlanded(ctx, &j); err != nil {
 		return "", err
 	} else if left+ahead != "" || j.Landing() {
-		return toLand, nil
+		return hasWorkToLand, nil
 	}
 
 	if j.Source != "" && !j.Spec {
-		if tell, err := w.discardReport(ctx, &j, why); err != nil || tell != "" {
+		if tell, err := w.deleteReport(ctx, &j, why); err != nil || tell != "" {
 			return tell, err
 		}
 	}
@@ -244,7 +244,7 @@ func (w *Way) NothingToLand(ctx context.Context, id, why string) (tell string, e
 		}
 
 		if !j.NothingToLand(why) {
-			tell = toLand
+			tell = hasWorkToLand
 			return nil
 		}
 
@@ -256,15 +256,15 @@ func (w *Way) NothingToLand(ctx context.Context, id, why string) (tell string, e
 	return tell, err
 }
 
-// tells is how long a kiln may take to tell a session why its work was refused.
-const tells = time.Minute
+// tellTime is how long a kiln may take to tell a session why its work was refused.
+const tellTime = time.Minute
 
-// toLand is what a session has to do that says there is nothing to land.
-const toLand = "this worktree holds work to land. Commit it, and end your turn"
+// hasWorkToLand is the answer to a session that says there is nothing to land, while there is.
+const hasWorkToLand = "this worktree holds work to land. Commit it, and end your turn"
 
 // worktree is what git does in a job's worktree, or in a checkout of kiln's own.
 func (w *Way) worktree(id string) git.Worktree { return w.git.Worktree(job.Worktree(id)) }
 
 // leftUnsaid is whether a session has yet to hear why its work was refused, though the kiln that refused it had the
 // time to say so. That one holds no lock as it does.
-func leftUnsaid(j *job.Facts) bool { return j.Unsaid != nil && time.Since(j.Changed) > tells }
+func leftUnsaid(j *job.Facts) bool { return j.Unsaid != nil && time.Since(j.Changed) > tellTime }

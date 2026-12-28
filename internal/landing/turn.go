@@ -15,39 +15,11 @@ import (
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
-// astray says what the session has to do where its worktree is not on the job's branch, or "". Only that branch lands.
-func (w *Way) astray(ctx context.Context, id string) (tell string, err error) {
-	tree := w.worktree(id)
-	if tree.Branch(ctx) == job.Branch(id) {
-		return "", nil
-	}
-
-	if rebasing, err := tree.Rebasing(ctx); err != nil {
-		return "", err
-	} else if rebasing {
-		return "A rebase is under way in your worktree. Finish it with `git rebase --continue`.", nil
-	}
-
-	return fmt.Sprintf("Your worktree is not on the branch `kiln/%s`, and only that one lands. Check out a commit "+
-		"that holds all of your work, and run `git checkout -B kiln/%s`.", id, id), nil
-}
-
-// built is whether a build's work changes more than specs and reports. No check tells whether a spec is built, as a
-// monitor's does for a fix, and the spec goes from main with whatever lands.
-func (w *Way) built(ctx context.Context, j *job.Facts, work string) (bool, error) {
-	from, err := w.since(ctx, j, work, git.Main)
-	if err != nil {
-		return false, err
-	}
-
-	return w.differs(ctx, from, work)
-}
-
 // committed is the first step of the way to main, and a review waits for it too. work is the last commit of the
 // session, or "" where main lacks nothing of it. The verdict tells the session what to do where that is not all of its
 // work.
 func (w *Way) committed(ctx context.Context, j *job.Facts) (work string, v job.Verdict, err error) {
-	if tell, err := w.astray(ctx, j.ID); err != nil || tell != "" {
+	if tell, err := w.offBranch(ctx, j.ID); err != nil || tell != "" {
 		return "", job.Verdict{Note: "its worktree is not on its branch", Tell: tell}, err
 	}
 
@@ -85,21 +57,22 @@ func (w *Way) decide(ctx context.Context, id string, v job.Verdict, at string, p
 	return tell, err
 }
 
-// foundVersions are the versions of the specs and reports that a job's work settles, where the session's branch got
-// them from main and kiln did not have it read them. before is the session's last commit without them. Where git no
-// longer knows that, it is what the work started from, so all of the work counts as new.
+// foundVersions are the versions of specs and reports that the session got by itself, as by a rebase on main, before
+// kiln told it to read them. It may have built what is new there, so that work needs a review. It looks only at the
+// files that go from main with the job's work, and at the job's Source. before is the session's last commit without
+// them. Where git no longer knows that, it is what the work started from, so all of the work counts as new.
 func (w *Way) foundVersions(ctx context.Context, j *job.Facts) (found map[string]string, before string, err error) {
 	work, err := w.worktree(j.ID).Head(ctx)
 	if err != nil {
 		return nil, "", err
 	}
 
-	from, err := w.since(ctx, j, work, git.Main)
+	from, err := w.startOfWork(ctx, j, work, git.Main)
 	if err != nil {
 		return nil, "", err
 	}
 
-	files, err := w.settled(ctx, j, from, work)
+	files, err := w.settledFiles(ctx, j, from, work)
 	if err != nil {
 		return nil, "", err
 	}
@@ -162,7 +135,14 @@ func (w *Way) judge(ctx context.Context, j *job.Facts) (work string, v job.Verdi
 	}
 
 	if j.Spec {
-		if built, err := w.built(ctx, j, work); err != nil || !built {
+		// No check tells whether a spec is built, as a monitor's does for a fix. So a build has to change more than
+		// specs and reports, since the spec goes from main with whatever lands.
+		from, err := w.startOfWork(ctx, j, work, git.Main)
+		if err != nil {
+			return "", job.Verdict{}, err
+		}
+
+		if built, err := w.differs(ctx, from, work); err != nil || !built {
 			return "", job.Verdict{}, err
 		}
 	}
@@ -202,6 +182,24 @@ func (w *Way) noteFoundVersions(ctx context.Context, j *job.Facts) error {
 
 		return err
 	})
+}
+
+// offBranch says what the session has to do where its worktree is not on the job's branch, or "". Only that branch
+// lands.
+func (w *Way) offBranch(ctx context.Context, id string) (tell string, err error) {
+	tree := w.worktree(id)
+	if tree.Branch(ctx) == job.Branch(id) {
+		return "", nil
+	}
+
+	if rebasing, err := tree.Rebasing(ctx); err != nil {
+		return "", err
+	} else if rebasing {
+		return "A rebase is under way in your worktree. Finish it with `git rebase --continue`.", nil
+	}
+
+	return fmt.Sprintf("Your worktree is not on the branch `kiln/%s`, and only that one lands. Check out a commit "+
+		"that holds all of your work, and run `git checkout -B kiln/%s`.", id, id), nil
 }
 
 // recheck says what the monitor's check still finds in a job's work, or "".
@@ -252,9 +250,9 @@ func (w *Way) unlanded(ctx context.Context, j *job.Facts) (left, ahead string, e
 	}
 
 	for _, head := range []string{head, tip} {
-		if news, err := w.news(ctx, j, head); err != nil {
+		if lacks, err := w.mainLacks(ctx, j, head); err != nil {
 			return "", "", err
-		} else if news {
+		} else if lacks {
 			return left, head, nil
 		}
 	}
