@@ -5,6 +5,15 @@
 //	err = claude.Say(ctx, server, block, "Round half up.")
 //	asks := claude.Part(screen)
 //
+// By what one looks for:
+//
+//	how a session starts      Session is the command, InTab puts it in a tab, and NameTab tells the session which tab.
+//	                          LacksAgent is why one did not start. Effort reads the file of an agent
+//	what it tells             Hear reads an Event, and an Answer goes back
+//	what one says to it       Say, Reply and Press
+//	what its tab shows        Part is the question there, and Topic, SameQuestion and Submits tell one from another.
+//	                          Asked reads its status. Mark and Rule are signs that Claude Code draws
+//
 // Its folder claudetest plays Claude Code, so the tests of other packages know nothing of it either. The plugin names
 // the events and the tools that Claude Code tells kiln of, in plugin/hooks/hooks.json.
 package claude

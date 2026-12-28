@@ -16,9 +16,23 @@
 //	job, err := repo.Build(ctx, "checkout") // a session starts on .kiln/specs/checkout.md
 //	err = repo.Tick(ctx)                    // each monitor that is due looks for work, and sessions start on it
 //
-// An agent or a script hears what becomes of the jobs from [Repo.Wait] and [Repo.Events]. They and the board go by
-// [JobNow.Needs] and [book.Ends], so all tell the same. A job that needs the developer takes none of its monitor's
-// sessions.
+// The methods of [Repo], by who has a use for them:
+//
+//	the developer      Build, Accept, Drop and Say, for a job. Focus shows its tab. Press and Reply answer what the
+//	                   board shows of it
+//	                   Run has a monitor look now, and On and Off say which ones look by themselves
+//	                   Init and Add write what a project needs, and ToCommit is the command that takes it to main
+//	the board          Now is all there is to know at a moment. Screen, Diff, Source, Spec and Commits show one
+//	                   thing in full
+//	who follows a job  Wait and Events tell what becomes of it, and Job and Tree where it is
+//	a session          Hook hears what it does, and Done ends a job that has nothing to land
+//	kiln by itself     Tick does what is due. Follow, Land and Settle go on with a job, also after a kill
+//
+// This package also decides which monitor is due, and which of its finds get a session. It writes the first message of
+// each session. What a session hears later of its work, landing writes.
+//
+// [Repo.Wait], [Repo.Events] and the board go by [JobNow.Needs] and [book.Ends], so all tell the same. A job that needs
+// the developer takes none of its monitor's sessions.
 //
 // What becomes of a job's accept, its landing and its review as something happens to it, the package job decides. All
 // other code only says what happened.
