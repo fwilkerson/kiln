@@ -47,7 +47,9 @@ more.
 
 - **Given**: a change that has `internal/landing` import `rex`, `claude` or `internal/kiln`.
 - **When**: the checks of a commit run, and those of the gate.
-- **Then**: they fail, and say which import is not allowed, and why, as for `internal/git` in `.golangci.yml`.
+- **Then**: they fail, and say which import is not allowed. For `rex` and `claude` they say why, as for `internal/git`
+  in `.golangci.yml`. `internal/kiln` imports `landing`, so Go itself refuses that one, as an import cycle, before a
+  rule of ours is read.
 
 ## Constraints
 
