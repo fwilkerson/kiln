@@ -14,6 +14,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/plain"
+	"github.com/fwilkerson/kiln/internal/rex"
 	"github.com/fwilkerson/kiln/internal/settings"
 	"github.com/fwilkerson/kiln/internal/shell"
 )
@@ -344,12 +345,27 @@ func (r *Repo) rebase(ctx context.Context, j *job.Facts, work string) string {
 }
 
 // resume has each landing go on that no kiln is at, such as where one was killed, and has each session hear what a
-// killed kiln left unsaid. A process of its own does that.
-func (r *Repo) resume(b *book.Book) error {
+// killed kiln left unsaid. A process of its own does that. A session that asks something would take kiln's words for
+// the answer, so it hears them later. So does each while Rex does not answer.
+func (r *Repo) resume(ctx context.Context, b *book.Book) error {
 	var failed []error
 
-	for _, j := range b.Jobs() {
-		if !j.Landing() && !leftUnsaid(&j) {
+	jobs := b.Jobs()
+	asks := map[string]bool{}
+
+	unheard := slices.ContainsFunc(jobs, func(j job.Facts) bool { return leftUnsaid(&j) })
+	if unheard {
+		programs, err := r.rex.All(ctx)
+		for _, p := range programs {
+			asks[p.Block] = p.State == rex.Blocked
+		}
+
+		unheard = err == nil
+		failed = append(failed, err)
+	}
+
+	for _, j := range jobs {
+		if !j.Landing() && (!unheard || !leftUnsaid(&j) || asks[j.Block]) {
 			continue
 		}
 

@@ -13,6 +13,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
+	"github.com/fwilkerson/kiln/internal/rex"
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
@@ -36,14 +37,14 @@ func TestASessionHearsAfterAKill(t *testing.T) {
 			change(t, r, id, func(j *job.Facts) { j.Block, j.Session, j.Lands = "block:1", "mine", work })
 
 			// The first call to Rex is the one that tells the session.
-			killed := filepath.Join(t.TempDir(), "killed")
+			killed, busy := filepath.Join(t.TempDir(), "killed"), filepath.Join(t.TempDir(), "busy")
 			log := rextest.Fake(t, `[ -e '`+killed+`' ] || {
 	: >'`+killed+`'; kill -9 $PPID
 	while kill -0 $PPID 2>/dev/null; do :; done
 	exit
 }
 case "$1" in
-all) echo '`+tab.all+`' ;;
+all) if [ -e '`+busy+`' ]; then . '`+busy+`'; else echo '`+tab.all+`'; fi ;;
 session) `+tab.inspect+` ;;
 screen) printf '`+claudetest.Input("%s")+`' "$(cat "$0.typed" 2>/dev/null)" ;;
 send) printf %s "$6" | tr -d '\033' | sed 's/\[20[01]~//g' >"$0.typed" ;;
@@ -84,6 +85,25 @@ esac`)
 
 			if jobs, _, err := r.jobs(t.Context()); err != nil || jobs[0].Waits() {
 				t.Errorf("the job needs the developer for %q (%v), want kiln to go on with it", jobs[0].Needs(), err)
+			}
+
+			// Kiln's words would be the answer to a question, and Rex may take a while after a restart.
+			for _, all := range []string{"echo '" + tabThat(`"state":"`+rex.Blocked+`"`) + "'", "exit 1"} {
+				if err := os.WriteFile(busy, []byte(all), 0o600); err != nil {
+					t.Fatal(err)
+				}
+
+				_ = r.Settle(t.Context()) // which says that Rex fails
+
+				r.AwaitDetached()
+
+				if j, err := r.Job(id); err != nil || j.State != job.Working || heard() != 0 {
+					t.Errorf("where Rex runs %s, the job is %s (%v), or its session heard kiln", all, j.State, err)
+				}
+			}
+
+			if err := os.Remove(busy); err != nil {
+				t.Fatal(err)
 			}
 
 			tick(t, r)

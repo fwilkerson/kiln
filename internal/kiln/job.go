@@ -104,7 +104,7 @@ func (r *Repo) Accept(ctx context.Context, seen job.Facts) error {
 		if time.Since(tried) > time.Second {
 			tried = time.Now()
 
-			if err := r.resume(b); err != nil {
+			if err := r.resume(ctx, b); err != nil {
 				return err
 			}
 		}
@@ -354,7 +354,7 @@ func (r *Repo) Settle(ctx context.Context) error {
 		}
 	}
 
-	failed = append(failed, r.resume(b))
+	failed = append(failed, r.resume(ctx, b))
 	if b.Place != "" {
 		// The board settles before each look, and must not wait here while a job opens.
 		unlock, err := r.book.TryLock(ctx, book.MovingTabs())
