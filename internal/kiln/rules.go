@@ -71,14 +71,25 @@ const (
 )
 
 // accepted is whether the developer accepted the job's work, and that still counts.
-func (j *Job) accepted() bool { return j.Accepted != "" }
+func (j *Job) accepted() bool { return j.Accepted != nil }
 
-// cleared notes on a kiln's own copy of a job that its work may go to main. Main may move before it gets there. The
-// developer has then said enough, also where the same work changes other lines on the newer main.
-func (j *Job) cleared(sum string) { j.Accepted = sum }
+// cleared notes on a kiln's own copy of a job that its work may go to main with g in it. Main may move before it gets
+// there. What the developer accepted then still counts, also where the same work changes other lines on the newer main.
+func (j *Job) cleared(g guarded) {
+	if j.accepted() {
+		j.Accepted = &g
+	}
+}
 
-// covers is whether what the developer accepted is the change with this sum. See guarded.
-func (j *Job) covers(sum string) bool { return j.accepted() && j.Accepted == sum }
+// covers is whether the developer accepted the job's work, and with just g in it. g may be nothing.
+func (j *Job) covers(g guarded) bool { return j.accepted() && j.Accepted.Sum == g.Sum }
+
+// frees is whether work with g in it may land. It may with just what the developer accepted, no more and no less, or
+// with nothing where they accepted none. covered is whether they accepted this very work, before kiln put it on a newer
+// main. There it need only bring no other file that they want to see.
+func (j *Job) frees(g guarded, covered bool) bool {
+	return j.covers(g) || !j.accepted() && g.Sum == "" || covered && len(g.beyond(*j.Accepted)) == 0
+}
 
 // heardFrom notes that the session heard how an agent or a workflow of its own ended.
 func (j *Job) heardFrom(task string, completed bool) {
@@ -95,21 +106,12 @@ func (j *Job) landing() bool { return j.Lands != "" }
 // lands is whether the work up to a commit is on its way to main.
 func (j *Job) lands(work string) bool { return j.landing() && j.Lands == work }
 
-// meets has each part of the job meet its fate. work is the commit with which a landing begins, and sum the change with
-// which the job begins to wait.
-func (j *Job) meets(f fate, work, sum string) {
-	text := func(p part, is *string, first string) {
-		switch p {
-		case ends:
-			*is = ""
-		case begins:
-			*is = first
-		}
-	}
-
-	text(f.accept, &j.Accepted, j.Held)
-	text(f.landing, &j.Lands, work)
-	text(f.held, &j.Held, sum)
+// meets has each part of the job meet its fate. work is the commit with which a landing begins, and held the change
+// with which the job begins to wait.
+func (j *Job) meets(f fate, work string, held *guarded) {
+	meet(f.accept, &j.Accepted, j.Held)
+	meet(f.landing, &j.Lands, work)
+	meet(f.held, &j.Held, held)
 
 	if f.review == ends {
 		j.Reviewed = false
@@ -173,7 +175,7 @@ func (b *book) accept(j *Job) error {
 		return fmt.Errorf("%s is %s, so there is nothing to accept", j.ID, j.State)
 	}
 
-	j.meets(onAccept, j.Work, "")
+	j.meets(onAccept, j.Work, nil)
 	b.to(j, Working, "", j.Said)
 
 	return nil
@@ -202,7 +204,7 @@ func (b *book) decided(j *Job, v verdict, at string, prompts int, lands bool, ro
 
 	if late {
 		// The job goes on, and is judged as that turn ends.
-		j.meets(onLateLanding, "", "")
+		j.meets(onLateLanding, "", nil)
 		j.Note = ""
 		e := j.event(string(Landed), v.said)
 		e.Commits = j.Commits
@@ -214,7 +216,7 @@ func (b *book) decided(j *Job, v verdict, at string, prompts int, lands bool, ro
 	// A session that heard this before, and committed nothing since, will not do it. The developer has to step in.
 	told := fmt.Sprintf("%s %v at %s", v.note, v.read, at)
 	if v.tell != "" && j.Rounds < rounds && j.Told != told {
-		j.meets(onRefusal, "", "")
+		j.meets(onRefusal, "", nil)
 		b.wake(j)
 
 		j.Told = told
@@ -257,7 +259,7 @@ func (b *book) done(j *Job, why string) error {
 		return errToLand
 	}
 
-	j.meets(onVerdict[Done], "", "")
+	j.meets(onVerdict[Done], "", nil)
 	b.leave(j)
 	b.to(j, Done, "", why)
 
@@ -266,7 +268,7 @@ func (b *book) done(j *Job, why string) error {
 
 // lose has a job wait for the developer, since it cannot go on by itself.
 func (b *book) lose(j *Job, note string) {
-	j.meets(onLoss, "", "")
+	j.meets(onLoss, "", nil)
 	b.to(j, Stuck, note, "")
 }
 
@@ -303,7 +305,7 @@ func (b *book) spoke(j *Job, person bool) {
 	// Work that they did not have to accept does not land either: they may have stopped its session to say so.
 	tookBack := person && j.landing() && j.accepted()
 	if person {
-		j.meets(onWords, "", "")
+		j.meets(onWords, "", nil)
 	}
 
 	b.wake(j)
@@ -335,9 +337,9 @@ func (b *book) to(j *Job, s State, note, said string) {
 func (b *book) turned(j *Job, work, said string, prompts int) {
 	j.Said = said
 	if j.Prompts == prompts {
-		j.meets(onTurn, work, "")
+		j.meets(onTurn, work, nil)
 	} else {
-		j.meets(onOvertakenTurn, "", "")
+		j.meets(onOvertakenTurn, "", nil)
 	}
 }
 
@@ -353,7 +355,17 @@ func (b *book) untold(j *Job, read map[string]string, note string) {
 // wake puts a job back to work, unless it is at work.
 func (b *book) wake(j *Job) {
 	if j.State != Working {
-		j.meets(onWake, "", "")
+		j.meets(onWake, "", nil)
 		b.to(j, Working, "", "")
+	}
+}
+
+// meet has one part of a job meet its fate. first is what the part begins with.
+func meet[T any](p part, is *T, first T) {
+	switch p {
+	case ends:
+		*is = *new(T)
+	case begins:
+		*is = first
 	}
 }

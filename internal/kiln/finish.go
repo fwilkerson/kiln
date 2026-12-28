@@ -25,7 +25,7 @@ type verdict struct {
 	landed  string
 	commits []string
 	// held is the job's Held from now on.
-	held string
+	held *guarded
 	// root is the job's Root from now on, where its work came to main.
 	root string
 }

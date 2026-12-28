@@ -20,13 +20,15 @@ var rulesDirs = []string{".kiln", claude.Folder}
 // wholeModules has git tell of each submodule that moved, also where .gitmodules has it ignore that.
 const wholeModules = "--ignore-submodules=none"
 
-// guarded is the part of a job's work that the developer wants to see before it lands.
+// guarded is the part of a job's work that the developer wants to see before it lands. It is the zero value for none.
 type guarded struct {
-	// named are the files that the project names, or that lie in rulesDirs, also through a symlink.
-	named []string
-	// sum stands for the change to those files, or to all where the monitor asks for that. It is "" for none. Two
-	// changes with the same sum differ at most in where their lines stand.
-	sum string
+	// Files are those that the project names, or that lie in rulesDirs, also through a symlink.
+	Files []string `json:"files,omitempty"`
+	// All is whether the developer wants to see the other files too, since the job's monitor asks for that.
+	All bool `json:"all,omitempty"`
+	// Sum stands for the change to all that they want to see. It is "" for none. Two changes with the same sum differ
+	// at most in where their lines stand.
+	Sum string `json:"sum,omitempty"`
 }
 
 // Diff is what the work of a job that is [Ready] changes, with the files first that it waits for. It holds what the
@@ -43,7 +45,7 @@ func (r *Repo) Diff(ctx context.Context, j Job) (string, error) {
 	}
 
 	var first, rest []string
-	for _, file := range g.named {
+	for _, file := range g.Files {
 		first, rest = append(first, ":(top,literal)"+file), append(rest, ":(top,literal,exclude)"+file)
 	}
 
@@ -129,10 +131,11 @@ func (r *Repo) covered(ctx context.Context, c Config, m Monitor, j *Job) (bool, 
 
 	g, err := r.guard(ctx, c, m, j)
 
-	return j.covers(g.sum), err
+	return j.covers(g), err
 }
 
-// guard finds what waits for the developer in the work of a job that last passed. A build may change its own spec.
+// guard finds what waits for the developer in the work of a job that last passed. A build may change its own spec. What
+// they accepted stays in it, also where the project or the monitor no longer asks for that.
 func (r *Repo) guard(ctx context.Context, c Config, m Monitor, j *Job) (g guarded, err error) {
 	files, err := gitList(ctx, r.Top, changes(j.Base, j.Moved, "--name-only", "--no-renames"))
 	if err != nil || len(files) == 0 {
@@ -150,22 +153,28 @@ func (r *Repo) guard(ctx context.Context, c Config, m Monitor, j *Job) (g guarde
 		sensitive = append(sensitive, names...)
 	}
 
+	var was guarded
+	if j.accepted() {
+		was = *j.Accepted
+	}
+
 	for _, file := range files {
 		// A name can also lie below what changed, such as in a submodule.
 		in := func(name string) bool { return under(file, name) || under(name, file) }
-		if !(j.Spec && file == j.Source()) && slices.ContainsFunc(sensitive, in) {
-			g.named = append(g.named, file)
+		if !(j.Spec && file == j.Source()) && slices.ContainsFunc(sensitive, in) || slices.Contains(was.Files, file) {
+			g.Files = append(g.Files, file)
 		}
 	}
 
-	if len(g.named) == 0 && !m.Ask {
+	g.All = m.Ask || was.All
+	if len(g.Files) == 0 && !g.All {
 		return g, nil
 	}
 
 	diff := append([]string{"--literal-pathspecs"}, changes(j.Base, j.Moved, "-p", "-U3", "--no-renames")...)
 	diff = append(diff, "--")
-	if !m.Ask {
-		diff = append(diff, g.named...)
+	if !g.All {
+		diff = append(diff, g.Files...)
 	}
 
 	text, err := git(ctx, r.Top, diff...)
@@ -187,7 +196,7 @@ func (r *Repo) guard(ctx context.Context, c Config, m Monitor, j *Job) (g guarde
 		}
 	}
 
-	g.sum = fmt.Sprintf("%x", sum.Sum(nil))
+	g.Sum = fmt.Sprintf("%x", sum.Sum(nil))
 
 	return g, nil
 }
@@ -219,24 +228,44 @@ func (r *Repo) idle(ctx context.Context, c Config) error {
 	return errors.Join(idle...)
 }
 
-// why says what a job's work waits for.
-func (g guarded) why(accepted bool) string {
-	var files []string
-	for _, file := range g.named {
-		files = append(files, span(file))
+// beyond are the files in it that are not in another.
+func (g guarded) beyond(other guarded) []string {
+	return slices.DeleteFunc(slices.Clone(g.Files), func(file string) bool {
+		return slices.Contains(other.Files, file)
+	})
+}
+
+// why says what a job's work waits for. accepted is what the developer accepted of it before, or nil.
+func (g guarded) why(accepted *guarded) string {
+	spans := func(files []string) string {
+		var list []string
+		for _, file := range files {
+			list = append(list, span(file))
+		}
+
+		return strings.Join(list, ", ")
 	}
 
-	list := strings.Join(files, ", ")
+	list := spans(g.Files)
+	if accepted == nil {
+		if list != "" {
+			return "Changes " + list + ", which you want to see first."
+		}
+
+		return "Its monitor has you see all of its work first."
+	}
+
+	gone := spans(accepted.beyond(g))
 	switch {
-	case accepted && list != "":
-		return "Changes " + list + ", and this change is another by now than the one you accepted."
-	case accepted:
-		return "This change is another by now than the one you accepted."
+	case gone != "" && list != "":
+		return "No longer changes " + gone + ", as the work that you accepted did. It changes " + list + "."
+	case gone != "":
+		return "No longer changes " + gone + ", as the work that you accepted did."
 	case list != "":
-		return "Changes " + list + ", which you want to see first."
+		return "Changes " + list + ", and this change is another by now than the one you accepted."
 	}
 
-	return "Its monitor has you see all of its work first."
+	return "This change is another by now than the one you accepted."
 }
 
 // changes is the git command that tells what changed from one commit to another. It is the one way to ask that, since

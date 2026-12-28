@@ -106,10 +106,11 @@ type Job struct {
 	// Lands is the session's last commit in the work that is on its way to main now, or "". What the session does after
 	// that does not land with it. The next kiln that looks goes on with it where one was killed.
 	Lands string `json:"lands,omitempty"`
-	// Held is the sum of the change that the developer is to see before it lands. Accepted is that of the one which
-	// they accepted, while kiln or the session is at work to land it. See guarded and [Repo.Accept].
-	Held     string `json:"held,omitempty"`
-	Accepted string `json:"accepted,omitempty"`
+	// Held is the change that the developer is to see before it lands, while the job is [Ready]. Accepted is the one
+	// which they accepted, while kiln or the session is at work to land it. Either is nil where there is none. It is
+	// the zero value where nothing in the work is to be seen, as where only main refused it. See [Repo.Accept].
+	Held     *guarded `json:"held,omitempty"`
+	Accepted *guarded `json:"accepted,omitempty"`
 	// Landed is the commit of main by which it last got work of the job, or "" where it got none. Took is the session's
 	// last commit in that work, and Root the commit of main from which the session's own commits up to there started.
 	// Commits are all that main got by the job, the oldest first. There may be none, as where the work was only a merge

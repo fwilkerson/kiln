@@ -23,7 +23,7 @@ func TestALandingNeedsNoSession(t *testing.T) {
 
 	err := r.update(t.Context(), func(b *book) error {
 		j := b.Jobs[id]
-		j.Starts, j.Lands, j.Accepted = true, "its commit", "its change"
+		j.Starts, j.Lands, j.Accepted = true, "its commit", new(guarded)
 
 		return nil
 	})
@@ -35,8 +35,8 @@ func TestALandingNeedsNoSession(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if j, err := r.Job(id); err != nil || j.State != Working || j.Accepted == "" {
-		t.Errorf("the job is %s, with the accept %q (%v), want it at work and still accepted", j.State, j.Accepted, err)
+	if j, err := r.Job(id); err != nil || j.State != Working || j.Accepted == nil {
+		t.Errorf("the job is %s, with the accept %v (%v), want it at work and still accepted", j.State, j.Accepted, err)
 	}
 }
 

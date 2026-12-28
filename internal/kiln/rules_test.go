@@ -13,10 +13,11 @@ import (
 func TestRules(t *testing.T) {
 	t.Parallel()
 
+	change := func(sum string) *guarded { return &guarded{Files: []string{sum}, Sum: sum} }
 	refusal := verdict{state: Stuck, note: "it conflicts", tell: "rebase", read: map[string]string{"a.md": "2"}}
 	landed := verdict{state: Landed, landed: "main1", commits: []string{"m1"}, root: "r1", said: "built"}
 	told := "it conflicts map[a.md:2] at c1"
-	landing := func(j *Job) { j.Accepted, j.Lands = "sum", "c1" }
+	landing := func(j *Job) { j.Accepted, j.Lands = change("sum"), "c1" }
 	waits := func(j *Job) { j.State = Ready }
 	stuck := func(j *Job) { j.State = Stuck }
 	decided := func(v verdict, prompts int, lands bool, tell string) func(*testing.T, *book, *Job) {
@@ -33,8 +34,8 @@ func TestRules(t *testing.T) {
 
 	anew := func(j *Job) { j.Rounds, j.Told, j.Reopened = 0, "", 0 }
 
-	ended := func(j *Job) { j.Accepted, j.Lands = "", "" }
-	moved := func(j *Job, s State, note, said string) { j.State, j.Note, j.Said, j.Accepted = s, note, said, "" }
+	ended := func(j *Job) { j.Accepted, j.Lands = nil, "" }
+	moved := func(j *Job, s State, note, said string) { j.State, j.Note, j.Said, j.Accepted = s, note, said, nil }
 	for name, c := range map[string]struct {
 		is   func(*Job) // what sets the job apart from one at work, with a review, a held change and an accept
 		does func(*testing.T, *book, *Job)
@@ -48,7 +49,7 @@ func TestRules(t *testing.T) {
 					t.Error(err)
 				}
 			},
-			func(j *Job) { moved(j, Working, "", "said"); anew(j); j.Accepted, j.Lands = "held", "c1" }, "working",
+			func(j *Job) { moved(j, Working, "", "said"); anew(j); j.Accepted, j.Lands = change("held"), "c1" }, "working",
 		},
 		"only work that waits can be accepted": {
 			nil,
@@ -112,14 +113,14 @@ func TestRules(t *testing.T) {
 			landing, decided(landed, 1, true, ""),
 			func(j *Job) {
 				moved(j, Landed, "", "built")
-				j.Lands, j.Held, j.Reviewed = "", "", false
+				j.Lands, j.Held, j.Reviewed = "", nil, false
 				j.Landed, j.Took, j.Root, j.Commits = "main1", "c1", "r1", []string{"m1"}
 			}, "landed",
 		},
 		"work that lands just as a person speaks leaves the job at work, and owes a review": {
 			ended, decided(landed, 1, true, ""),
 			func(j *Job) {
-				j.Note, j.Held, j.Reviewed = "", "", false
+				j.Note, j.Held, j.Reviewed = "", nil, false
 				j.Landed, j.Took, j.Root, j.Commits = "main1", "c1", "r1", []string{"m1"}
 			}, "landed",
 		},
@@ -127,14 +128,14 @@ func TestRules(t *testing.T) {
 			landing, decided(landed, 0, true, ""),
 			func(j *Job) {
 				ended(j)
-				j.Held, j.Reviewed = "", false
+				j.Held, j.Reviewed = nil, false
 				j.Landed, j.Took, j.Root, j.Commits = "main1", "c1", "r1", []string{"m1"}
 			}, "",
 		},
 		"work that lands late leaves alone what the developer accepted since": {
 			func(j *Job) { j.Lands = "c2" }, decided(landed, 1, true, ""),
 			func(j *Job) {
-				j.Note, j.Held, j.Reviewed = "", "", false
+				j.Note, j.Held, j.Reviewed = "", nil, false
 				j.Landed, j.Took, j.Root, j.Commits = "main1", "c1", "r1", []string{"m1"}
 			}, "landed",
 		},
@@ -156,23 +157,23 @@ func TestRules(t *testing.T) {
 		},
 		"a session is told the same of the same work once": {
 			func(j *Job) { landing(j); j.Told = told }, decided(refusal, 1, true, ""),
-			func(j *Job) { ended(j); moved(j, Stuck, "it conflicts", ""); j.Held = "" }, "stuck",
+			func(j *Job) { ended(j); moved(j, Stuck, "it conflicts", ""); j.Held = nil }, "stuck",
 		},
 		"a job that was refused too often gets stuck, and its accept ends": {
 			func(j *Job) { landing(j); j.Rounds = 3 }, decided(refusal, 1, true, ""),
-			func(j *Job) { ended(j); moved(j, Stuck, "it conflicts", ""); j.Held = "" }, "stuck",
+			func(j *Job) { ended(j); moved(j, Stuck, "it conflicts", ""); j.Held = nil }, "stuck",
 		},
 		"work that the developer has to see waits for another accept, with its review": {
-			landing, decided(verdict{state: Ready, note: "see it", held: "new"}, 1, true, ""),
-			func(j *Job) { ended(j); moved(j, Ready, "see it", ""); j.Held = "new" }, "ready",
+			landing, decided(verdict{state: Ready, note: "see it", held: change("new")}, 1, true, ""),
+			func(j *Job) { ended(j); moved(j, Ready, "see it", ""); j.Held = change("new") }, "ready",
 		},
 		"a turn with nothing to land ends the accept and the review": {
 			landing, decided(verdict{state: Asks, said: "which?"}, 1, false, ""),
-			func(j *Job) { ended(j); moved(j, Asks, "", "which?"); j.Held, j.Reviewed = "", false }, "asks",
+			func(j *Job) { ended(j); moved(j, Asks, "", "which?"); j.Held, j.Reviewed = nil, false }, "asks",
 		},
 		"a verdict ends the accept also where the session was told more": {
 			nil, decided(verdict{state: Asks}, 0, false, ""),
-			func(j *Job) { ended(j); j.Held, j.Reviewed = "", false }, "",
+			func(j *Job) { ended(j); j.Held, j.Reviewed = nil, false }, "",
 		},
 
 		"a session that cannot be told leaves its job stuck, with no accept": {
@@ -229,7 +230,7 @@ func TestRules(t *testing.T) {
 			},
 			func(j *Job) {
 				moved(j, Done, "", "no bug")
-				j.Held, j.Reviewed, j.Unheard = "", false, map[string]bool{"a1": false}
+				j.Held, j.Reviewed, j.Unheard = nil, false, map[string]bool{"a1": false}
 			}, "done",
 		},
 		"a job whose work is landing is not done": {
@@ -241,16 +242,42 @@ func TestRules(t *testing.T) {
 			}, nil, "",
 		},
 
-		"an accept covers one change, and none where there is no accept": {
+		"an accept frees just the change that was accepted": {
 			nil,
 			func(t *testing.T, _ *book, j *Job) {
-				if !j.covers("sum") || j.covers("new") || new(Job).covers("") {
-					t.Error("the accept covers another change than the one accepted")
+				if !j.frees(*change("sum"), false) || j.frees(*change("new"), false) || j.frees(guarded{}, false) {
+					t.Error("another change lands than the one accepted, or not that one")
 				}
 			}, nil, "",
 		},
+		"with no accept, only work with nothing to see lands": {
+			func(j *Job) { j.Accepted = nil },
+			func(t *testing.T, _ *book, j *Job) {
+				if !j.frees(guarded{}, false) || j.frees(*change("new"), false) {
+					t.Error("work lands that the developer wants to see, or other work does not")
+				}
+			}, nil, "",
+		},
+		"accepted work that main moved under brings no other file to see": {
+			nil,
+			func(t *testing.T, _ *book, j *Job) {
+				if !j.frees(guarded{Files: []string{"sum"}, Sum: "new"}, true) || !j.frees(guarded{}, true) ||
+					j.frees(*change("new"), true) {
+					t.Error("the accept ends with a rebase, or covers a file that the developer never saw")
+				}
+			}, nil, "",
+		},
+		"an accept of work with nothing to see is one too": {
+			func(j *Job) { waits(j); j.Held = &guarded{} },
+			func(t *testing.T, b *book, j *Job) {
+				if err := b.accept(j); err != nil || !j.accepted() || j.frees(*change("new"), false) {
+					t.Errorf("the accept does not count, or covers more than it did (%v)", err)
+				}
+			},
+			func(j *Job) { moved(j, Working, "", "said"); anew(j); j.Accepted, j.Lands = &guarded{}, "c1" }, "working",
+		},
 		"an accept covers the change as it is once it was cleared": {
-			landing, func(_ *testing.T, _ *book, j *Job) { j.cleared("new") }, func(j *Job) { j.Accepted = "new" }, "",
+			landing, func(_ *testing.T, _ *book, j *Job) { j.cleared(*change("new")) }, func(j *Job) { j.Accepted = change("new") }, "",
 		},
 		"the word that an accept was taken back goes with the note": {
 			func(j *Job) { j.Note = saidMore },
@@ -312,7 +339,7 @@ func TestRules(t *testing.T) {
 			// Reviewed and with an accept, as while the session repairs what the developer accepted.
 			made := func() *Job {
 				j := &Job{ID: "tax", State: Working, Note: "note", Said: "said", Prompts: 1, Reviewed: true, Rounds: 2,
-					Told: "told", Reopened: 1, Work: "c1", Held: "held", Accepted: "sum"}
+					Told: "told", Reopened: 1, Work: "c1", Held: change("held"), Accepted: change("sum")}
 				if c.is != nil {
 					c.is(j)
 				}

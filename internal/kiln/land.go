@@ -703,16 +703,16 @@ func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
 		return v, err
 	}
 
-	if g.sum != "" && !covered && !j.covers(g.sum) {
-		return verdict{state: Ready, note: g.why(j.accepted()), held: g.sum}, nil
+	if !j.frees(g, covered) {
+		return verdict{state: Ready, note: g.why(j.Accepted), held: &g}, nil
 	}
 
-	j.cleared(g.sum)
+	j.cleared(g)
 	root := r.root(ctx, j, work, base)
 
 	moved, refused, err := r.move(ctx, j.Passed)
 	if err != nil || refused != "" {
-		return verdict{state: Ready, note: refused, held: g.sum}, err
+		return verdict{state: Ready, note: refused, held: &g}, err
 	}
 
 	if !moved {

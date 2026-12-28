@@ -422,18 +422,25 @@ func TestAnAcceptOutlivesARebase(t *testing.T) {
 }
 
 // TestAnAcceptOutlivesARepair checks that the developer accepts a change once, though main moved and the session had to
-// repair the work. It has them look again once their change became another by that.
+// repair the work. It has them look again once their change became another by that, or is gone. Their next accept lands
+// what is left.
 func TestAnAcceptOutlivesARepair(t *testing.T) {
 	t.Parallel()
 
-	for name, again := range map[string]bool{"the same change": false, "another change": true} {
+	const mains = "// Package billing taxes.\n"
+
+	for name, c := range map[string]struct{ repaired, says string }{
+		"the same change": {"", ""},
+		"another change":  {tax("8"), "is another by now"},
+		"no change":       {mains + tax("5"), "No longer changes billing/tax.go"},
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := build(t)
 			s.commit("feat: tax a cart", map[string]string{"billing/tax.go": tax("7"), "cart.go": "package cart\n"})
 			s.turn()
 			s.change("feat: list carts", map[string]string{"cart.go": "package carts\n",
-				"billing/tax.go": "// Package billing taxes.\n" + tax("5")})
+				"billing/tax.go": mains + tax("5")})
 			before := s.git("rev-parse", "main")
 			s.look()
 			s.press("a")
@@ -453,8 +460,8 @@ func TestAnAcceptOutlivesARepair(t *testing.T) {
 			}
 
 			files := map[string]string{"cart.go": "package carts // with tax\n"}
-			if again {
-				files["billing/tax.go"] = tax("8")
+			if c.repaired != "" {
+				files["billing/tax.go"] = c.repaired
 			}
 
 			s.put(s.tree(), files)
@@ -463,13 +470,19 @@ func TestAnAcceptOutlivesARepair(t *testing.T) {
 			s.turn()
 			s.look()
 
-			if landed := s.holds("main", "cart.go", "with tax"); landed == again {
-				t.Errorf("the work landed: %t, want %t", landed, !again)
+			if landed := s.holds("main", "cart.go", "with tax"); landed != (c.says == "") {
+				t.Fatalf("the work landed: %t, want %t", landed, !landed)
 			}
 
-			text := s.text()
-			if again && (!strings.Contains(text, waiting) || !strings.Contains(text, "is another by now")) {
-				t.Errorf("the board does not say that the change is another by now:\n%s", text)
+			if c.says == "" {
+				return
+			}
+
+			s.shows(waiting, c.says)
+			s.press("a")
+
+			if !s.holds("main", "cart.go", "with tax") {
+				t.Errorf("the next accept does not land what is left:\n%s", s.text())
 			}
 		})
 	}
