@@ -54,12 +54,15 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
   first, and jig's coordinator tells what these raised, refused and cost. If it earns its place there, ask the developer
   whether kiln takes a list of reviews in `kiln.json`: each gets the range as the first word of its args, and work waits
   until each has run. The same text as a `REVIEW.md` for `/code-review` found too little. (2026-12-28)
-- `internal/kiln` is taken apart into the packages that `ARCHITECTURE.md` names. `git` has moved. `git-rebase`,
-  `shell-package` and `launchd-package` go side by side, and `settings` follows, since it renames things everywhere. The
-  developer left these four to the coordinator. The interface of `job` goes to them before anything of it is built. Then
-  come `book` and `landing`. Start nothing else in `internal/kiln` meanwhile. Before each move, look for calls that
-  would go the wrong way. Once all have moved, one more run looks at every package anew: who calls each exported name,
-  and whether it is in the right place. (2026-12-28)
+- `internal/kiln` is taken apart into the packages that `ARCHITECTURE.md` names. `git`, `shell` and `launchd` have
+  moved, and `settings` is at work. The developer approved the shape of `job`, which is next: private fields, a copy to
+  read, and a method for each thing that happens to it. A fresh agent vets the draft first, as they suggested. Then come
+  `book` and `landing`. Start nothing else in `internal/kiln` meanwhile. Before each move, look for calls that would go
+  the wrong way. Once all have moved, one more run looks at every package anew: who calls each exported name, and
+  whether it is in the right place. It also sees to `internal/launchd/internal/limit`, a package only for a test's sake,
+  though we wanted no folder `internal` within another. (2026-12-28)
+- Ask the developer, once all have moved: a server that a gate leaves behind as it ends by itself runs on, and may hold
+  a port that the next gate needs. I would have kiln end it. (2026-12-28)
 - After that, try `/legible` on kiln's old code, with the latest jig. The developer asked for it. jig-c names the tag
   once its current work is done. First raise jig and run `go tool jig init`. If that reorders the Go files, commit it by
   itself. Then copy `.claude/skills/legible/SKILL.md` from jig at that tag, since `jig init` does not bring it. The spec
