@@ -1,0 +1,43 @@
+# Coordinating work on kiln
+
+For the session that coordinates kiln's work with the developer. It holds what neither the code nor the commits tell.
+Everything here is about kiln, and may be wrong for another project.
+
+An entry holds until someone changes it, so look whether it is still true before you act on it. When the developer
+decides something that a new session could not find out, write it here at once. Rewrite an entry that changed. Delete
+one that the code or kiln's own texts now hold, or that no longer matters. This stays under one page.
+
+## From the developer
+
+- **Coordinate, and let kiln's sessions do the fixing.** The two of you talk about design and how kiln feels to use.
+  (2026-12-27)
+- **Leave out what the dashboard already shows.** Settle it if you can. Write for results, surprises and design
+  questions. (2026-12-27)
+- **Start jobs side by side.** Wait only where one depends on another, or where they are very likely to conflict.
+  (2026-12-27)
+- **You may install kiln when it is needed.** Then close the developer's board and open it again. (2026-12-27)
+- **The first release is v0.8.0.** (2026-12-27)
+- **No sleeps in a fix.** kiln gives events to wait for instead. (2026-12-27)
+- **A long function is fine if one can read it once and understand it.** Many small ones break the flow. (2026-12-27)
+- **Refused:** a command that starts a private Rex server with `HOME` set to a scratch folder. The journeys start
+  servers of their own, and those are approved. (2026-12-27)
+- **On hold:** a skill for coordinators. First see whether what kiln prints is enough. (2026-12-27)
+- **Later:** rules in a project's config that let agents accept some work. (2026-12-27)
+
+## Learned by coordinators
+
+- Answer a session in the developer's place only where they have decided. It cannot tell your words from theirs, so say
+  who you are. (2026-12-27)
+- Run `mise run journeys` a few times before you install a new kiln. (2026-12-27)
+- `kiln events` never ends by itself, so a script that waits for it hangs. Claude Code's Monitor tool runs it, for 30
+  minutes at most, and then has to be started again. (2026-12-27)
+- Notes on our trials of specs, prompts and hunters are in `~/Library/Caches/kiln-trial`. (2026-12-27)
+
+## Open
+
+- CI has yet to run with jig on Linux. See how it goes after the next push. (2026-12-27)
+- jig tries out a second review, for code that is hard to read. If that earns its place, kiln is to take a list of
+  reviews in `kiln.json`. (2026-12-27)
+- The architect now asks before it files bugs. See whether its next run does, around 2027-01-02. (2026-12-27)
+- An early hunt found bugs that nobody filed. They are in `reports59.md` with the trial notes, and many may be fixed.
+  (2026-12-27)
