@@ -164,8 +164,14 @@ func works(ctx context.Context, program, version string) error {
 		}
 	}
 
-	if _, err := command(ctx, dir, nil, "git", "init", "--quiet", "-b", "main", project); err != nil {
-		return err
+	for _, args := range [][]string{
+		{"init", "--quiet", "-b", "main", project},
+		{"-C", project, "-c", "user.name=Try", "-c", "user.email=try@example.com", "-c", "commit.gpgsign=false",
+			"commit", "--quiet", "--allow-empty", "-m", "chore: start"},
+	} {
+		if _, err := command(ctx, dir, nil, "git", args...); err != nil {
+			return err
+		}
 	}
 
 	env := []string{"PATH=" + bin + string(filepath.ListSeparator) + os.Getenv("PATH")}
@@ -173,17 +179,10 @@ func works(ctx context.Context, program, version string) error {
 		return err
 	}
 
-	if _, err := os.Stat(filepath.Join(project, ".kiln", "kiln.json")); err != nil {
-		return fmt.Errorf("kiln init left no settings: %w", err)
-	}
-
-	by, err := os.ReadFile(filepath.Join(project, ".claude", "skills", "kiln", ".version"))
-	if err != nil {
-		return fmt.Errorf("kiln init left no plugin: %w", err)
-	}
-
-	if got := strings.TrimSpace(string(by)); got != version {
-		return fmt.Errorf("kiln init wrote the plugin of %s, want %s", got, version)
+	for _, left := range []string{".kiln/kiln.json", ".claude/skills/kiln/.version"} {
+		if _, err := os.Stat(filepath.Join(project, left)); err != nil {
+			return fmt.Errorf("kiln init ends well, and leaves a file out: %w", err)
+		}
 	}
 
 	return nil

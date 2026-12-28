@@ -97,9 +97,8 @@ func TestWorksFindsABrokenKiln(t *testing.T) {
 		"works":           {help + "init) " + settings + plugin + ";;", ""},
 		"another version": {"help) echo 'This is kiln v0.1.0.' ;;\ninit) " + settings + plugin + ";;", "v0.1.0"},
 		"init fails":      {help + "init) echo no room; exit 1 ;;", "no room"},
-		"no settings":     {help + "init) " + plugin + ";;", "no settings"},
-		"no plugin":       {help + "init) " + settings + ";;", "no plugin"},
-		"starts rex":      {help + "init) rex new || exit 1\n" + settings + plugin + ";;", "init: exit status 1"},
+		"no settings":     {help + "init) " + plugin + ";;", "kiln.json"},
+		"no plugin":       {help + "init) " + settings + ";;", ".version"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

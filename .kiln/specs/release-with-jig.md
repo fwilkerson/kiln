@@ -30,10 +30,10 @@ jig v0.6.0 has a project build the files of its release, with the mise task `bui
 
 ### 2. The published kiln works
 
-- **Given**: a published release.
+- **Given**: a published release, which is the latest one.
 - **When**: jig runs the task `try-release` with its version.
-- **Then**: the task gets kiln the way the README says, checks its sum, and passes only if that kiln names this version
-  and sets up a new project.
+- **Then**: the task gets kiln in both ways that the README has: the archive, whose sum it checks, and `go install`,
+  where Go checks it. It passes only if each kiln names this version and sets up a new project.
 
 ## Constraints
 
