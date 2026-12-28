@@ -8,7 +8,7 @@ paths:
 
 # What we know about writing for agents
 
-For whoever changes what an agent reads. Claude Code loads this only in a session that opens one of the files above.
+For whoever changes what an agent reads. Claude Code loads it only for the files above.
 
 Each entry says what to do, and what that rests on:
 
@@ -27,12 +27,17 @@ too.
 *Tried:* on four features, builds from a short intent missed 9 approved behaviors, and builds from a spec missed none.
 
 **Settle what a wrong guess would cost, and leave the rest to the builder.** *Tried:* of 17 points that one spec left
-open, a build got 11 right alone. Of the 6 others, one lost work, one could let half a feature land, and four were
-details of the board. Without its Constraints, another spec gave as good a build at the same cost: it found each outside
-fact by trying, and missed part of one decision.
+open, a build got 11 right alone. Of the 6 others, two would have done harm, and four were details. Another spec gave as
+good a build without its Constraints, but for part of one decision.
 
 **Tell whoever looks for problems what one has to be worth.**
 *Tried:* our hunter filed 59 reports, and 16 for the same finds once its text said what earns one.
+
+**Have a reviewer try each proposal before it gives it.** *Tried:* told so, `/legible` went from 18 wrong proposals of
+282 to none of 253.
+
+**Run a review of code at effort xhigh.** *Tried:* at medium, the same `/legible` got 8 of 195 wrong, and found a
+quarter less.
 
 **Cut what the agent does or knows unasked.** Length is not the measure: we have not shown that shorter is better.
 *Tried:* general Go guidance made no difference that we could measure. *Published:* Anthropic asks of each paragraph
@@ -48,7 +53,7 @@ project's limit to get past its gate.
 
 **Ask for proof in the real program, and for few lasting tests.**
 *Tried:* 255 runs of lasting acceptance tests caught no accident, while the median gate went from 12 to 403 seconds.
-*Published:* in one app that agents built, people who ran it found [44 of 95 defects][defects], and its tests found 6.
+*Published:* in an app that agents built, people who ran it found [44 of 95 defects][defects], and tests 6.
 
 **Give a builder or a judge under trial a session of its own.** A subagent gets its caller's effort and the developer's
 messages. *Tried:* one of our judges had read what the developer hoped for.
@@ -70,9 +75,8 @@ on them.
 
 ## Keep this short
 
-- An entry changes what someone writes. If it does not, leave it out.
-- The numbers behind an entry go in the message of the commit that brings it, so `git log -p` on this file is the
-  archive.
+- Leave out an entry that changes nothing in what someone writes.
+- The numbers behind an entry go in the message of the commit that brings it.
 - Delete an entry when a trial contradicts it, or once code holds it.
 - Link to Anthropic's pages, and copy nothing from them.
 - Past 700 words, something leaves before anything comes in.
