@@ -1,4 +1,3 @@
-// Package checks tests what this repository checks beside jig: the tasks of mise.toml, and the hooks of lefthook.yml.
 package checks
 
 import (
