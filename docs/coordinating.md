@@ -75,9 +75,9 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
   those are about how code reads where it stands. (2026-12-28)
 - Ask the developer, once all have moved: a server that a gate leaves behind as it ends by itself runs on, and may hold
   a port that the next gate needs. I would have kiln end it. (2026-12-28)
-- After that, try `/legible` on kiln's old code, with the release of jig that follows v0.3.0. The developer asked for
-  it. (2026-12-28)
-  1. `go run github.com/fwilkerson/jig@<that release> init`, and commit what it wrote.
+- After that, try `/legible` on kiln's old code, with jig v0.4.0, which is out. The developer asked for it. (2026-12-28)
+  1. Take the setting of the output out of `lefthook.yml`, run `go run github.com/fwilkerson/jig@v0.4.0 init`, and
+     commit what it wrote. jig leaves that line out of its own file for as long as kiln's sets it.
   2. `go tool jig sort`, in a commit of its own, which moves about 44 files. Name it in `.git-blame-ignore-revs`.
   3. Copy `.claude/skills/legible/SKILL.md` from jig at that tag, since `jig init` does not bring it.
   4. One job over all packages. Its spec says that the developer chose to have the finds fixed, that a find is an
@@ -94,8 +94,8 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
 
   In kiln this is for `kiln status`, and for what `kiln build <spec>` and `kiln run <monitor>` say, which tell a person
   how an agent should wait. Write a spec once `landing` has moved, and show the developer the look before the build.
-  With the next jig, take the setting of the output out of `lefthook.yml`, since jig's own file has it then, and have
-  the tasks of `mise.toml` print nothing to agents on a pass. A gate that passed printed 37 lines.
+  With the new jig, have the tasks of `mise.toml` print nothing to agents on a pass. A gate that passed printed 37
+  lines.
 - Most of the time of `jig check` with nothing changed is `go test` looking whether its results still hold. jig-c puts
   it at 2.4 of 3.1 seconds, and blames the many files that the tests of `internal/kiln` and `internal/board` touch.
   Measure that once the packages have moved. (2026-12-28)
