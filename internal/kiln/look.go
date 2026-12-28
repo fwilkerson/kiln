@@ -81,7 +81,7 @@ type TabNow struct {
 	Live rex.Status
 }
 
-// lacked is what [Repo.kilnFilesChangedButNotOnMain] found last, and what [Repo.stands] was then.
+// lacked is what [Repo.filesMainLacks] found last, and what [Repo.stands] was then.
 type lacked struct {
 	sync.Mutex
 
@@ -204,7 +204,7 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 	}
 
 	all, err := r.Monitors(ctx)
-	lacking, unseen := r.kilnFilesChangedButNotOnMain(ctx)
+	lacking, unseen := r.filesMainLacks(ctx)
 	now.Lacking, now.Wrong = lacking, errors.Join(wrong, err, unseen, old, r.idle(ctx, c))
 
 	for _, m := range all {
@@ -270,12 +270,9 @@ func (r *Repo) changed(ctx context.Context) (left, ahead []string, err error) {
 	return left, ahead, err
 }
 
-// computeKilnFilesChangedButNotOnMain names the files that kiln reads from the branch main, such as its settings and
-// specs, and that the developer's checkout changed to something else. Such a change does not count yet. It may be
-// uncommitted, or committed on the branch that is checked out. A change to the plugin gives only the plugin's folder.
-// Each call runs several processes of git, so call [Repo.kilnFilesChangedButNotOnMain], which gives the last answer
-// again while nothing changed.
-func (r *Repo) computeKilnFilesChangedButNotOnMain(ctx context.Context) ([]string, error) {
+// computeFilesMainLacks asks git for what [Repo.filesMainLacks] returns. Such a change may be uncommitted, or committed
+// on another branch that is checked out, or in a file that git ignores.
+func (r *Repo) computeFilesMainLacks(ctx context.Context) ([]string, error) {
 	left, ahead, err := r.changed(ctx)
 	if err != nil || len(left)+len(ahead) == 0 {
 		return nil, err
@@ -321,6 +318,27 @@ func (r *Repo) computeKilnFilesChangedButNotOnMain(ctx context.Context) ([]strin
 	return slices.Compact(files), nil
 }
 
+// filesMainLacks names each file of kiln's that the main checkout changed, where main does not have that change. The
+// plugin counts as one file. kiln goes by main alone, so without this list nothing would say why a change does not
+// count. The answer is the last one while nothing changed, since [Repo.computeFilesMainLacks] takes several processes.
+func (r *Repo) filesMainLacks(ctx context.Context) ([]string, error) {
+	last := &r.lacked
+	last.Lock()
+	defer last.Unlock()
+
+	at, err := r.stands(ctx)
+	if err != nil || at == last.at {
+		return last.files, err
+	}
+
+	files, err := r.computeFilesMainLacks(ctx)
+	if err == nil {
+		last.at, last.files = at, files
+	}
+
+	return files, err
+}
+
 // held maps each file of kiln's to git's ID of what a commit holds of it.
 func (r *Repo) held(ctx context.Context, commit string) (map[string]string, error) {
 	entries, err := gitList(ctx, r.Top, []string{"ls-tree", "-r", commit}, kilns...)
@@ -363,32 +381,8 @@ func (r *Repo) jobs(ctx context.Context) (jobs []JobNow, blind, err error) {
 	return jobs, blind, nil
 }
 
-// kilnFilesChangedButNotOnMain names each file that kiln reads from main, and that the main checkout changed to
-// something else. The change may not be committed, or be on another branch, or git may ignore the file. The plugin
-// counts as one file. kiln goes by main alone, so without this list nothing would say why a change does not count.
-//
-// git takes several processes to tell, so it does only where something changed since it last did.
-func (r *Repo) kilnFilesChangedButNotOnMain(ctx context.Context) ([]string, error) {
-	last := &r.lacked
-	last.Lock()
-	defer last.Unlock()
-
-	at, err := r.stands(ctx)
-	if err != nil || at == last.at {
-		return last.files, err
-	}
-
-	files, err := r.computeKilnFilesChangedButNotOnMain(ctx)
-	if err == nil {
-		last.at, last.files = at, files
-	}
-
-	return files, err
-}
-
-// stands sums up all that [Repo.computeKilnFilesChangedButNotOnMain] goes by: what main and the checkout's branch hold,
-// git's index, and each file of kiln's in the checkout. The size of a file and the time of its last change stand for
-// what it holds.
+// stands sums up all that [Repo.computeFilesMainLacks] goes by: what main and the checkout's branch hold, git's index,
+// and each file of kiln's in the checkout. The size of a file and the time of its last change stand for what it holds.
 func (r *Repo) stands(ctx context.Context) (string, error) {
 	var at strings.Builder
 

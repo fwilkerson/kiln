@@ -28,7 +28,8 @@ var (
 	onWake = fate{ends, stays, stays, stays, stays}
 
 	// a turn ends with work to land. What the developer accepted lasts, as the session may have repaired just
-	// that. Its work needs no other review, so what follows is repairs again, whatever was asked for before
+	// that. Its work needs no other review, so what follows is repairs again, whatever was asked for before.
+	// Here, begins starts no review: it opens again the one that closed
 	onTurn = fate{stays, begins, stays, begins, stays}
 	// a turn ends with work to land, and the session was told more since. That turn ends too, and is the one to judge
 	onOvertakenTurn = fate{stays, ends, stays, stays, stays}
@@ -60,7 +61,7 @@ type fate struct {
 	accept  part // Accepted. It begins with the change in Held.
 	landing part // Lands
 	held    part // Held, the change that the job waits with
-	review  part // Reviewed, and each review that still runs, as [vetted] has it. Once it ends, neither counts.
+	review  part // Reviewed, and each review that still runs, as [reviewScope] has it. Once it ends, neither counts.
 	tries   part // Rounds, Told and Reopened. Once they end, kiln counts from 0 again.
 }
 
@@ -77,48 +78,15 @@ const (
 // accepted is whether the developer accepted the job's work, and that still counts.
 func (j *Job) accepted() bool { return j.Accepted != nil }
 
-// carryDeveloperAcceptToRebasedChange has the developer's accept of a job's work count for g. g is what they are to see
-// of that work after kiln put it on a newer main, where the same work may change other lines. The caller has made sure
-// that the accept allows g to land. If main moves again before it does, the work is compared with g, and not with what
-// they saw on an older main. Without an accept, this does nothing. It is for kiln's own copy of the job while it lands
-// the work, and not for the one in the book.
-func (j *Job) carryDeveloperAcceptToRebasedChange(g guarded) {
-	if j.accepted() {
-		j.Accepted = &g
-	}
-}
+// acceptedExactly is whether the developer accepted the job's work, and with just g in it. g may be nothing.
+func (j *Job) acceptedExactly(g guarded) bool { return j.accepted() && g.same(*j.Accepted) }
 
-// covers is whether the developer accepted the job's work, and with just g in it. g may be nothing.
-func (j *Job) covers(g guarded) bool { return j.accepted() && g.same(*j.Accepted) }
-
-// frees is whether work with g in it may land. It may with just what the developer accepted, which is nothing where
-// they accepted none. covered is whether they accepted this very work, before kiln put it on a newer main. There it
-// need only bring no other file that they want to see. No accept from before main lost the job's spec or report counts.
-func (j *Job) frees(g guarded, covered bool) bool {
-	var was guarded
-	if j.accepted() {
-		was = *j.Accepted
-	}
-
-	if g.Withdrawn != "" && g.Withdrawn != was.Withdrawn {
-		return false
-	}
-
-	return g.same(was) || covered && len(without(g.Files, was.Files)) == 0
-}
-
-// landing is whether work of the job is on its way to main.
-func (j *Job) landing() bool { return j.Lands != "" }
-
-// lands is whether the work up to a commit is on its way to main.
-func (j *Job) lands(work string) bool { return j.landing() && j.Lands == work }
-
-// meets has each part of the job meet its fate. work is the commit with which a landing begins, or the last that a
-// review covers as it closes. held is the change with which the job begins to wait.
-func (j *Job) meets(f fate, work string, held *guarded) {
-	meet(f.accept, &j.Accepted, j.Held)
-	meet(f.landing, &j.Lands, work)
-	meet(f.held, &j.Held, held)
+// applyFate changes each part of the job as its fate says. work is the commit with which a landing begins, or the last
+// that a review covers as it closes. held is the change with which the job begins to wait.
+func (j *Job) applyFate(f fate, work string, held *guarded) {
+	applyPart(f.accept, &j.Accepted, j.Held)
+	applyPart(f.landing, &j.Lands, work)
+	applyPart(f.held, &j.Held, held)
 
 	switch f.review {
 	case ends:
@@ -144,15 +112,47 @@ func (j *Job) meets(f fate, work string, held *guarded) {
 	}
 }
 
+// carryAcceptTo has the developer's accept count for g from now on: the same work, as it is once kiln put it on a newer
+// main. If main moves again before the work lands, it is compared with g. The caller has asked [Job.mayLand] about g.
+// This is for kiln's own copy of a job while it lands the work, and not for the one in the book.
+func (j *Job) carryAcceptTo(g guarded) {
+	if j.accepted() {
+		j.Accepted = &g
+	}
+}
+
+// landing is whether work of the job is on its way to main.
+func (j *Job) landing() bool { return j.Lands != "" }
+
+// lands is whether the work up to a commit is on its way to main.
+func (j *Job) lands(work string) bool { return j.landing() && j.Lands == work }
+
+// mayLand is whether work with g in it may land. It may with just what the developer accepted, which is nothing where
+// they accepted none. workAccepted is whether they accepted this very work, before kiln put it on a newer main. The
+// change may then look different, but may hold no other file that they want to see. Once main lost the job's spec or
+// report, the developer has to accept the work anew, knowing that.
+func (j *Job) mayLand(g guarded, workAccepted bool) bool {
+	var was guarded
+	if j.accepted() {
+		was = *j.Accepted
+	}
+
+	if g.Withdrawn != "" && g.Withdrawn != was.Withdrawn {
+		return false
+	}
+
+	return g.same(was) || workAccepted && len(without(g.Files, was.Files)) == 0
+}
+
 // needsSession is whether the job goes on only by what its session does.
 func (j *Job) needsSession() bool { return j.State == Working && !j.landing() }
 
 // ranSkill notes that the session ran a skill, in the background where it names a task. review is whether that was a
 // review of the job's work. One in the background counts only once the session hears that it completed.
 func (j *Job) ranSkill(task string, review bool) {
-	var v *vetted
+	var v *reviewScope
 	if review {
-		v = &vetted{}
+		v = &reviewScope{}
 	}
 
 	if task == "" {
@@ -161,7 +161,7 @@ func (j *Job) ranSkill(task string, review bool) {
 	}
 
 	if j.Unheard == nil {
-		j.Unheard = map[string]*vetted{}
+		j.Unheard = map[string]*reviewScope{}
 	}
 
 	j.Unheard[task] = cmp.Or(v, j.Unheard[task])
@@ -196,7 +196,7 @@ func (b *book) accept(j *Job) error {
 		return fmt.Errorf("%s is %s, so there is nothing to accept", j.ID, j.State)
 	}
 
-	j.meets(onAccept, j.Work, nil)
+	j.applyFate(onAccept, j.Work, nil)
 	b.to(j, Working, "", j.Said)
 
 	return nil
@@ -225,7 +225,7 @@ func (b *book) decided(j *Job, v verdict, at string, prompts int, lands bool, ro
 
 	if late {
 		// The job goes on, and is judged as that turn ends.
-		j.meets(onLateLanding, "", nil)
+		j.applyFate(onLateLanding, "", nil)
 		j.Note = ""
 		e := j.event(string(Landed), v.said)
 		e.Commits = j.Commits
@@ -238,9 +238,9 @@ func (b *book) decided(j *Job, v verdict, at string, prompts int, lands bool, ro
 	told := fmt.Sprintf("%s %v at %s", v.note, v.read, at)
 	if v.tell != "" && j.Rounds < rounds && j.Told != told {
 		if len(v.read) > 0 {
-			j.meets(onNewVersion, at, nil)
+			j.applyFate(onNewVersion, at, nil)
 		} else {
-			j.meets(onRefusal, "", nil)
+			j.applyFate(onRefusal, "", nil)
 		}
 
 		b.wake(j)
@@ -259,7 +259,7 @@ func (b *book) decided(j *Job, v verdict, at string, prompts int, lands bool, ro
 	}
 
 	// The accept was for this landing, also where the job goes on below.
-	j.meets(onVerdict[v.state], "", v.held)
+	j.applyFate(onVerdict[v.state], "", v.held)
 
 	if j.Prompts == prompts { // else the session was told more, and the job goes on
 		b.to(j, v.state, v.note, v.said)
@@ -285,7 +285,7 @@ func (b *book) done(j *Job, why string) error {
 		return errToLand
 	}
 
-	j.meets(onVerdict[Done], "", nil)
+	j.applyFate(onVerdict[Done], "", nil)
 	b.leave(j)
 	b.to(j, Done, "", why)
 
@@ -294,8 +294,17 @@ func (b *book) done(j *Job, why string) error {
 
 // lose has a job wait for the developer, since it cannot go on by itself.
 func (b *book) lose(j *Job, note string) {
-	j.meets(onLoss, "", nil)
+	j.applyFate(onLoss, "", nil)
 	b.to(j, Stuck, note, "")
+}
+
+// noteSessionNotTold notes that the session could not be told what to do, so kiln has to say it anew. The job then
+// waits for the developer, unless its work is landing. read is the job's Read from before, and note why.
+func (b *book) noteSessionNotTold(j *Job, read map[string]string, note string) {
+	j.Read, j.Told = read, ""
+	if j.needsSession() {
+		b.lose(j, note)
+	}
 }
 
 // passed notes that a job's work passed the gate, as j holds it. It fails with errEnded where that work is no longer on
@@ -309,15 +318,6 @@ func (b *book) passed(j *Job, work string) error {
 	is.Base, is.Work, is.Moved, is.Passed = j.Base, j.Work, j.Moved, j.Passed
 
 	return nil
-}
-
-// recordSessionCouldNotBeTold notes that the session could not be told what to do, so kiln has to say it anew. The job
-// then waits for the developer, unless its work is landing. read is the job's Read from before, and note why.
-func (b *book) recordSessionCouldNotBeTold(j *Job, read map[string]string, note string) {
-	j.Read, j.Told = read, ""
-	if j.needsSession() {
-		b.lose(j, note)
-	}
 }
 
 // reopened notes that kiln went on with a job whose tab was gone, or would have, had it not done so too often.
@@ -340,7 +340,7 @@ func (b *book) spoke(j *Job, person bool, work string) {
 	// Work that they did not have to accept does not land either: they may have stopped its session to say so.
 	tookBack := person && j.landing() && j.accepted()
 	if person {
-		j.meets(onWords, work, nil)
+		j.applyFate(onWords, work, nil)
 	}
 
 	b.wake(j)
@@ -359,7 +359,7 @@ func (b *book) started(j *Job) {
 }
 
 // to moves a job to a state, and logs it. note is kiln's word on why, and said the session's. Only the methods of this
-// file call it, each once the job met its fate.
+// file call it, each once the job's fate was applied.
 func (b *book) to(j *Job, s State, note, said string) {
 	j.State, j.Note, j.Said, j.Changed = s, note, said, time.Now()
 	e := j.event(string(s), j.Report())
@@ -372,32 +372,32 @@ func (b *book) to(j *Job, s State, note, said string) {
 func (b *book) turned(j *Job, work, said string, prompts int) {
 	j.Said = said
 	if j.Prompts == prompts {
-		j.meets(onTurn, work, nil)
+		j.applyFate(onTurn, work, nil)
 	} else {
-		j.meets(onOvertakenTurn, "", nil)
+		j.applyFate(onOvertakenTurn, "", nil)
 	}
 }
 
 // wake puts a job back to work, unless it is at work.
 func (b *book) wake(j *Job) {
 	if j.State != Working {
-		j.meets(onWake, "", nil)
+		j.applyFate(onWake, "", nil)
 		b.to(j, Working, "", "")
 	}
 }
 
 // close has a review cover the work up to a commit and nothing after, unless it closed before.
-func (v *vetted) close(work string) {
+func (v *reviewScope) close(work string) {
 	if v.open() {
 		v.Until = work
 	}
 }
 
 // open is whether there is a review, and it covers all that the session does.
-func (v *vetted) open() bool { return v != nil && v.Until == "" }
+func (v *reviewScope) open() bool { return v != nil && v.Until == "" }
 
-// meet has one part of a job meet its fate. first is what the part begins with.
-func meet[T any](p part, is *T, first T) {
+// applyPart changes one part of a job as its fate says. first is what the part begins with.
+func applyPart[T any](p part, is *T, first T) {
 	switch p {
 	case ends:
 		*is = *new(T)

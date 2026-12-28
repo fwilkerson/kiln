@@ -54,27 +54,6 @@ func (r *Repo) Land(ctx context.Context, id string) error {
 	return r.soon(&j)
 }
 
-// adds is whether a session's work up to a commit differs from its work up to an earlier one, in more than specs and
-// reports. It does not where the session only put that on a newer main.
-func (r *Repo) adds(ctx context.Context, work, earlier string) (bool, error) {
-	if work == earlier {
-		return false, nil
-	}
-
-	fork, err := git(ctx, r.Top, "merge-base", work, trunkRef)
-	if err != nil {
-		return false, err
-	}
-
-	// A file in which the two conflict holds git's marks in that tree, so it differs from what the session made of it.
-	tree, _, err := r.merge(ctx, "", earlier, fork)
-	if err != nil {
-		return false, err
-	}
-
-	return r.differs(ctx, tree, work)
-}
-
 // bring takes the work in a job's Lands to main, if there is any, or finds what keeps it from there. It goes by the
 // book, so it goes on where a kiln was killed. It returns what the session has to do, or "". The caller holds the lock
 // that [landing] names.
@@ -133,33 +112,6 @@ func (r *Repo) busy(id string) (bool, error) {
 	}
 
 	return false, err
-}
-
-// catchUp notes work of a job that a kiln brought to main, and was killed before it could say so. The session has work
-// after that by now, since a person told it more.
-func (r *Repo) catchUp(ctx context.Context, j *Job) error {
-	if j.Work == j.Took || !r.within(ctx, j.Passed, trunkRef) {
-		return nil
-	}
-
-	commits, err := r.between(ctx, j.Base, j.Passed)
-	if err != nil {
-		return err
-	}
-
-	root := r.root(ctx, j, j.Work, j.Base)
-
-	return r.update(ctx, func(b *book) error {
-		is := b.Jobs[j.ID]
-		if is == nil || !is.lands(j.Lands) {
-			return errEnded
-		}
-
-		is.Landed, is.Took, is.Root, is.Commits = j.Passed, j.Work, root, append(is.Commits, commits...)
-		*j = *is
-
-		return nil
-	})
 }
 
 // commit makes a commit of a tree on a parent, with no checkout. It takes its author and its message from others, the
@@ -264,6 +216,27 @@ func (r *Repo) gate(ctx context.Context, c Config, j *Job) (failure string, err 
 
 		return nil
 	})
+}
+
+// hasChangedSince is whether a session's work up to a commit differs from its work up to an earlier one, in more than
+// specs and reports. It does not where the session only put that on a newer main.
+func (r *Repo) hasChangedSince(ctx context.Context, work, earlier string) (bool, error) {
+	if work == earlier {
+		return false, nil
+	}
+
+	fork, err := git(ctx, r.Top, "merge-base", work, trunkRef)
+	if err != nil {
+		return false, err
+	}
+
+	// A file in which the two conflict holds git's marks in that tree, so it differs from what the session made of it.
+	tree, _, err := r.merge(ctx, "", earlier, fork)
+	if err != nil {
+		return false, err
+	}
+
+	return r.differs(ctx, tree, work)
 }
 
 // land takes the work in a job's Lands as far towards main as it gets, one job at a time.
@@ -397,6 +370,33 @@ func (r *Repo) news(ctx context.Context, j *Job, work string) (bool, error) {
 	was, is, _ := strings.Cut(trees, "\n")
 
 	return was != is, err
+}
+
+// noteUnrecordedLanding notes work of a job that a kiln brought to main, and was killed before it could say so.
+// The session has work after that by now, since a person told it more.
+func (r *Repo) noteUnrecordedLanding(ctx context.Context, j *Job) error {
+	if j.Work == j.Took || !r.within(ctx, j.Passed, trunkRef) {
+		return nil
+	}
+
+	commits, err := r.between(ctx, j.Base, j.Passed)
+	if err != nil {
+		return err
+	}
+
+	root := r.root(ctx, j, j.Work, j.Base)
+
+	return r.update(ctx, func(b *book) error {
+		is := b.Jobs[j.ID]
+		if is == nil || !is.lands(j.Lands) {
+			return errEnded
+		}
+
+		is.Landed, is.Took, is.Root, is.Commits = j.Passed, j.Work, root, append(is.Commits, commits...)
+		*j = *is
+
+		return nil
+	})
 }
 
 // onto puts what a job's work changed since from on a commit of main. It returns the last commit there, or the files
@@ -681,7 +681,7 @@ func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
 
 			return v, err
 		}
-	} else if err := r.catchUp(ctx, j); err != nil {
+	} else if err := r.noteUnrecordedLanding(ctx, j); err != nil {
 		return v, err
 	}
 
@@ -691,7 +691,7 @@ func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
 		return v, err
 	}
 
-	covered, err := r.covered(ctx, c, m, j)
+	workAccepted, err := r.workAccepted(ctx, c, m, j)
 	if err != nil {
 		return v, err
 	}
@@ -761,11 +761,11 @@ func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
 		return v, err
 	}
 
-	if !j.frees(g, covered) {
+	if !j.mayLand(g, workAccepted) {
 		return verdict{state: Ready, note: g.why(j.accepted()), held: &g}, nil
 	}
 
-	j.carryDeveloperAcceptToRebasedChange(g)
+	j.carryAcceptTo(g)
 	root := r.root(ctx, j, work, base)
 
 	moved, refused, err := r.move(ctx, j.Passed)

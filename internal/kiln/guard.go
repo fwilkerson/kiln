@@ -86,67 +86,6 @@ func (r *Repo) Source(ctx context.Context, j Job) (string, error) {
 	return git(ctx, r.Top, "show", commit+":"+j.Source())
 }
 
-// behind returns all that some names stand for in a commit: where each leads, where the symlinks in there lead, and
-// each symlink on the way. What is outside the repository is not among them.
-func (r *Repo) behind(ctx context.Context, commit string, names []string) ([]string, error) {
-	held, err := r.versions(ctx, commit)
-	if err != nil {
-		return nil, err
-	}
-
-	top := strings.ToLower(r.Top)
-	links := map[string]string{} // where each leads, in lower case as in [under]
-
-	for file, version := range held {
-		if id, link := strings.CutPrefix(version, "120000 blob "); link {
-			_, target, err := r.object(ctx, id)
-			if err != nil {
-				return nil, err
-			}
-
-			links[path.Join(top, strings.ToLower(file))] = strings.ToLower(string(target))
-		}
-	}
-
-	var todo, all []string
-	for _, name := range names {
-		todo = append(todo, path.Join(top, strings.ToLower(inTop(name))))
-	}
-
-	for i := 0; i < len(todo); i++ {
-		passed, end := follow(links, todo[i])
-		for _, place := range append(passed, end) {
-			if place == top || strings.HasPrefix(place, top+"/") {
-				all = append(all, strings.TrimPrefix(place[len(top):], "/"))
-			}
-		}
-
-		if end != top && !strings.HasPrefix(end, top+"/") {
-			continue
-		}
-
-		for link := range links {
-			if strings.HasPrefix(link, end+"/") && !slices.Contains(todo, link) {
-				todo = append(todo, link)
-			}
-		}
-	}
-
-	return all, nil
-}
-
-// covered is whether the developer accepted the very work that is on its way to main. Then it lands once it passes, and
-// need not look the same: on a newer main, other lines may stand around the change.
-func (r *Repo) covered(ctx context.Context, c Config, m Monitor, j *Job) (bool, error) {
-	if !j.accepted() || !j.lands(j.Work) {
-		return false, nil
-	}
-
-	g, err := r.guard(ctx, c, m, j)
-
-	return j.covers(g), err
-}
-
 // deletion is the commit that took a file from main, up to a commit of main. It is "" where that one holds the file, or
 // where main never did.
 func (r *Repo) deletion(ctx context.Context, commit, file string) (string, error) {
@@ -174,7 +113,7 @@ func (r *Repo) guard(ctx context.Context, c Config, m Monitor, j *Job) (g guarde
 	var sensitive []string
 
 	for _, commit := range []string{j.Base, j.Moved} { // the work may lay a symlink, and change what is behind it
-		names, err := r.behind(ctx, commit, slices.Concat(rulesDirs, c.Ask))
+		names, err := r.resolveSymlinks(ctx, commit, slices.Concat(rulesDirs, c.Ask))
 		if err != nil {
 			return g, err
 		}
@@ -268,6 +207,58 @@ func (r *Repo) idle(ctx context.Context, c Config) error {
 	return errors.Join(idle...)
 }
 
+// resolveSymlinks returns all that some names stand for in a commit: where each leads, where the symlinks in there
+// lead, and each symlink on the way. What is outside the repository is not among them.
+func (r *Repo) resolveSymlinks(ctx context.Context, commit string, names []string) ([]string, error) {
+	held, err := r.versions(ctx, commit)
+	if err != nil {
+		return nil, err
+	}
+
+	top := strings.ToLower(r.Top)
+	links := map[string]string{} // where each leads, in lower case as in [under]
+
+	for file, version := range held {
+		if id, link := strings.CutPrefix(version, "120000 blob "); link {
+			_, target, err := r.object(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+
+			links[path.Join(top, strings.ToLower(file))] = strings.ToLower(string(target))
+		}
+	}
+
+	inside := func(place string) bool { return place == top || strings.HasPrefix(place, top+"/") }
+
+	var todo, all []string
+	for _, name := range names {
+		todo = append(todo, path.Join(top, strings.ToLower(inTop(name))))
+	}
+
+	// A name may lead to a folder that holds more symlinks. Each goes on the list too, so the list grows on the way.
+	for i := 0; i < len(todo); i++ {
+		passed, end := follow(links, todo[i])
+		for _, place := range append(passed, end) {
+			if inside(place) {
+				all = append(all, strings.TrimPrefix(place[len(top):], "/"))
+			}
+		}
+
+		if !inside(end) {
+			continue
+		}
+
+		for link := range links {
+			if strings.HasPrefix(link, end+"/") && !slices.Contains(todo, link) {
+				todo = append(todo, link)
+			}
+		}
+	}
+
+	return all, nil
+}
+
 // withdrawn names the spec or the report that a job is for, where a commit of main lacks it, and no work of the job
 // took it from there. Else it is "".
 func (r *Repo) withdrawn(ctx context.Context, j *Job, commit string) (string, error) {
@@ -279,7 +270,20 @@ func (r *Repo) withdrawn(ctx context.Context, j *Job, commit string) (string, er
 	return j.Source(), nil
 }
 
-// same is whether two changes are the same to the developer.
+// workAccepted is whether the developer accepted the very work that is on its way to main. Then it lands once it
+// passes, and need not look the same: on a newer main, other lines may stand around the change.
+func (r *Repo) workAccepted(ctx context.Context, c Config, m Monitor, j *Job) (bool, error) {
+	if !j.accepted() || !j.lands(j.Work) {
+		return false, nil
+	}
+
+	g, err := r.guard(ctx, c, m, j)
+
+	return j.acceptedExactly(g), err
+}
+
+// same is whether two changes are the same to the developer. It leaves out Withdrawn, which says nothing of the change:
+// main can lose the spec while the work stays as it is. [Job.mayLand] looks at that first, before work lands by this.
 func (g guarded) same(other guarded) bool {
 	return g.Sum == other.Sum && slices.Equal(g.Gone, other.Gone)
 }
@@ -291,6 +295,8 @@ func (g guarded) why(accepted bool) string {
 		note := "Main no longer holds " + span(g.Withdrawn) + ", which this work is for. Drop the job, or accept the " +
 			"work as it is."
 		if list+gone != "" {
+			// Also where they accepted the work, it waits for the lost file. The change may be the very one they
+			// accepted, so the note must not call it another.
 			note += " " + guarded{Files: g.Files, Gone: g.Gone}.why(false)
 		}
 

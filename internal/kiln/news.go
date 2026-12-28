@@ -203,6 +203,25 @@ func (l *eye) read(ctx context.Context, j JobNow) shown {
 	return last
 }
 
+// justBroke is whether an event says that a monitor broke, and not for the same reason as its last check. A number in
+// the reason may differ, such as a time. It notes each monitor that is broken, so it has to get each event of the log
+// once, in order.
+func (n *news) justBroke(e Event) bool {
+	if e.Job != "" || e.From == "" {
+		return false
+	}
+
+	was, ok := n.broken[e.From]
+	if e.What != Broken {
+		delete(n.broken, e.From)
+		return false
+	}
+
+	n.broken[e.From] = e
+
+	return !ok || digits.ReplaceAllString(was.Note, "") != digits.ReplaceAllString(e.Note, "")
+}
+
 // take returns what there is to tell of a look. needs is [eye.needs].
 func (n *news) take(jobs []JobNow, log []Event, needs func(JobNow) (Event, bool)) []Event {
 	begins := !n.begun
@@ -210,7 +229,7 @@ func (n *news) take(jobs []JobNow, log []Event, needs func(JobNow) (Event, bool)
 	var tell []Event
 
 	for _, e := range log[n.read:] {
-		broke := n.trackMonitorAndReturnIfNewlyBroken(e)
+		broke := n.justBroke(e)
 		switch State(e.What) {
 		case Asks, Stuck, Ready: // which the jobs below tell, for as long as it is so
 			continue
@@ -265,27 +284,6 @@ func (n *news) take(jobs []JobNow, log []Event, needs func(JobNow) (Event, bool)
 	}
 
 	return tell
-}
-
-// trackMonitorAndReturnIfNewlyBroken takes an event of the log, and returns whether it says that a monitor just broke,
-// so that the developer hears of that once. A monitor is broken where its check could not run, or no session could
-// start on what it found. It is not newly so where its last check broke for the same reason, also if a number in the
-// reason differs, such as a time. The function keeps how each monitor's last check ended, so it has to get each event
-// once, in order.
-func (n *news) trackMonitorAndReturnIfNewlyBroken(e Event) bool {
-	if e.Job != "" || e.From == "" {
-		return false
-	}
-
-	was, ok := n.broken[e.From]
-	if e.What != Broken {
-		delete(n.broken, e.From)
-		return false
-	}
-
-	n.broken[e.From] = e
-
-	return !ok || digits.ReplaceAllString(was.Note, "") != digits.ReplaceAllString(e.Note, "")
 }
 
 // adds is whether what [eye.needs] returned is news. A job that needs nothing for a while may need the same again.

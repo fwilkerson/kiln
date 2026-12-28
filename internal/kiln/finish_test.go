@@ -581,7 +581,7 @@ func put(t *testing.T, dir, name, text string) {
 func review(t *testing.T, r *Repo, job string) {
 	t.Helper()
 
-	if err := r.update(t.Context(), func(b *book) error { b.Jobs[job].Reviewed = &vetted{}; return nil }); err != nil {
+	if err := r.update(t.Context(), func(b *book) error { b.Jobs[job].Reviewed = &reviewScope{}; return nil }); err != nil {
 		t.Fatal(err)
 	}
 }

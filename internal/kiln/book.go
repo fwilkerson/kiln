@@ -87,11 +87,11 @@ type Job struct {
 
 	// Reviewed is the last review whose findings the session has, or nil. Rounds counts how often kiln sent the work
 	// back since a person spoke.
-	Reviewed *vetted `json:"reviewed,omitempty"`
-	Rounds   int     `json:"rounds,omitempty"`
+	Reviewed *reviewScope `json:"reviewed,omitempty"`
+	Rounds   int          `json:"rounds,omitempty"`
 	// Unheard holds the ID of each agent and workflow that the session has in the background, until it hears that this
 	// one ended. The value is nil for all but a review that will count. Until it is empty, the work is not judged.
-	Unheard map[string]*vetted `json:"unheard,omitempty"`
+	Unheard map[string]*reviewScope `json:"unheard,omitempty"`
 	// Told is what kiln last sent back, with the versions to read, and the commit it was about.
 	Told string `json:"told,omitempty"`
 	// Read holds the version of each spec and report that the session last read, as [Repo.versions] gives them. It
@@ -107,8 +107,11 @@ type Job struct {
 	// that does not land with it. The next kiln that looks goes on with it where one was killed.
 	Lands string `json:"lands,omitempty"`
 	// Held is the change that the developer is to see before it lands, while the job is [Ready]. Accepted is the one
-	// which they accepted, while kiln or the session is at work to land it. Either is nil where there is none. It is
-	// the zero value where nothing in the work is to be seen, as where only main refused it. See [Repo.Accept].
+	// which they accepted, while kiln or the session is at work to land it. See [Repo.Accept].
+	//
+	// Nil and the zero value differ. Nil is no such change: nothing waits, or nobody accepted. The zero value is a
+	// change with nothing to see in it, as where only main refused the work, and an accept of that is an accept too.
+	// Work once landed without the developer's word because the two were one.
 	Held     *guarded `json:"held,omitempty"`
 	Accepted *guarded `json:"accepted,omitempty"`
 	// Landed is the commit of main by which it last got work of the job, or "" where it got none. Took is the session's
@@ -176,9 +179,9 @@ type journal struct {
 	read   int64 // bytes
 }
 
-// vetted is what a review of a job's work covers. At first, that is also all that the session does later, such as to
-// fix what the review found.
-type vetted struct {
+// reviewScope is what a review of a job's work covers, whether it ended or still runs. At first, that is also all that
+// the session does later, such as to fix what the review found.
+type reviewScope struct {
 	// Until is the session's last commit before it was asked for more, by a person or by a spec that changed. The
 	// review covers nothing after that. It is "" while nobody asked.
 	Until string `json:"until,omitempty"`

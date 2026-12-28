@@ -255,35 +255,18 @@ func (r *Repo) judge(ctx context.Context, j *Job) (work string, v verdict, err e
 		return "", v, err
 	}
 
-	lacks, err := r.lacksReview(ctx, c, m, j, work)
+	unreviewed, err := r.unreviewedPart(ctx, c, m, j, work)
 	if err != nil {
 		return "", v, err
 	}
 
-	if lacks != "" {
-		return "", verdict{state: Stuck, note: "it has no review of " + lacks, tell: "This work has not landed, " +
-			"since you have no findings of `" + c.Review + "` on " + lacks + ". The developer asks for that review " +
-			"in .kiln/kiln.json."}, nil
+	if unreviewed != "" {
+		return "", verdict{state: Stuck, note: "it has no review of " + unreviewed, tell: "This work has not landed, " +
+			"since you have no findings of `" + c.Review + "` on " + unreviewed + ". The developer asks for that " +
+			"review in .kiln/kiln.json."}, nil
 	}
 
 	return work, v, nil
-}
-
-// lacksReview names the part of a job's work up to a commit that still needs the project's review, or is "".
-func (r *Repo) lacksReview(ctx context.Context, c Config, m Monitor, j *Job, work string) (string, error) {
-	switch {
-	case !j.mayOweReview(c, m):
-		return "", nil
-	case j.Reviewed == nil:
-		return "the work", nil
-	}
-
-	adds, err := r.adds(ctx, work, j.Reviewed.Until)
-	if err != nil || !adds {
-		return "", err
-	}
-
-	return fmt.Sprintf("what was asked for and done after %.12s", j.Reviewed.Until), nil
 }
 
 // left lists what a job's worktree holds that is not committed. The developer's git may be set to hide new files.
@@ -342,4 +325,21 @@ func (r *Repo) unlanded(ctx context.Context, j *Job) (left, ahead string, err er
 	}
 
 	return left, "", nil
+}
+
+// unreviewedPart names the part of a job's work up to a commit that still needs the project's review, or is "".
+func (r *Repo) unreviewedPart(ctx context.Context, c Config, m Monitor, j *Job, work string) (string, error) {
+	switch {
+	case !j.mayOweReview(c, m):
+		return "", nil
+	case j.Reviewed == nil:
+		return "the work", nil
+	}
+
+	changed, err := r.hasChangedSince(ctx, work, j.Reviewed.Until)
+	if err != nil || !changed {
+		return "", err
+	}
+
+	return fmt.Sprintf("what was asked for and done after %.12s", j.Reviewed.Until), nil
 }

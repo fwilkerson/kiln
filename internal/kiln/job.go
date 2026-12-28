@@ -66,8 +66,8 @@ func (j *Job) first(words string) string {
 	return j.Prompt + "\n\n" + words
 }
 
-// Accept lands the work of a job that is [Ready], and ends the job. It covers the change as it was when the job began
-// to wait, also where the session first has to repair the work. It ends once the job comes to another state, or a
+// Accept lands the work of a job that is [Ready], and ends the job. The accept is for the change as it was when the job
+// began to wait, also where the session first has to repair the work. It ends once the job comes to another state, or a
 // person says more to the session. seen is the job as the developer saw it.
 //
 // A process of its own lands the work, so it lands also where Accept is cut off. Accept only waits for it, and says why
@@ -520,7 +520,7 @@ func (r *Repo) demand(ctx context.Context, was *Job, words string) error {
 			return err
 		}
 
-		b.recordSessionCouldNotBeTold(j, was.Read,
+		b.noteSessionNotTold(j, was.Read,
 			quoted("its session has to see to its work, and could not be told", failed)+
 				"\n\nWhat it has to do:\n\n"+strings.TrimPrefix(words, voice))
 

@@ -34,7 +34,7 @@ func TestRules(t *testing.T) {
 
 	anew := func(j *Job) { j.Rounds, j.Told, j.Reopened = 0, "", 0 }
 
-	asked := func(j *Job) { anew(j); j.Reviewed = &vetted{Until: "c3"} }
+	asked := func(j *Job) { anew(j); j.Reviewed = &reviewScope{Until: "c3"} }
 
 	ended := func(j *Job) { j.Accepted, j.Lands = nil, "" }
 	moved := func(j *Job, s State, note, said string) { j.State, j.Note, j.Said, j.Accepted = s, note, said, nil }
@@ -147,7 +147,7 @@ func TestRules(t *testing.T) {
 			landing, decided(refusal, 1, true, "rebase"),
 			func(j *Job) {
 				j.Lands, j.Rounds, j.Told, j.Note, j.Said = "", 3, told, "it conflicts", ""
-				j.Read, j.Reviewed = map[string]string{"a.md": "2"}, &vetted{Until: "c1"}
+				j.Read, j.Reviewed = map[string]string{"a.md": "2"}, &reviewScope{Until: "c1"}
 			}, "refused",
 		},
 		"a refusal puts a job back to work, with no accept": {
@@ -155,7 +155,7 @@ func TestRules(t *testing.T) {
 			func(j *Job) {
 				moved(j, Working, "it conflicts", "")
 				j.Rounds, j.Told, j.Read = 3, told, map[string]string{"a.md": "2"}
-				j.Reviewed = &vetted{Until: "c1"}
+				j.Reviewed = &reviewScope{Until: "c1"}
 			}, "working refused",
 		},
 		"a session is told the same of the same work once": {
@@ -181,7 +181,7 @@ func TestRules(t *testing.T) {
 
 		"a session that cannot be told leaves its job stuck, with no accept": {
 			nil, func(_ *testing.T, b *book, j *Job) {
-				b.recordSessionCouldNotBeTold(j, map[string]string{"a.md": "0"}, "rex fails")
+				b.noteSessionNotTold(j, map[string]string{"a.md": "0"}, "rex fails")
 			},
 			func(j *Job) {
 				moved(j, Stuck, "rex fails", "")
@@ -189,7 +189,7 @@ func TestRules(t *testing.T) {
 			}, "stuck",
 		},
 		"a landing goes on though the session could not be told": {
-			landing, func(_ *testing.T, b *book, j *Job) { b.recordSessionCouldNotBeTold(j, j.Read, "rex fails") },
+			landing, func(_ *testing.T, b *book, j *Job) { b.noteSessionNotTold(j, j.Read, "rex fails") },
 			func(j *Job) { j.Told = "" }, "",
 		},
 		"a job whose session is closed gets stuck, with no accept": {
@@ -227,7 +227,7 @@ func TestRules(t *testing.T) {
 			}, "stuck",
 		},
 		"a job with nothing to land is done, with no accept, and no review, also from one that still runs": {
-			func(j *Job) { j.Unheard = map[string]*vetted{"a1": {}} },
+			func(j *Job) { j.Unheard = map[string]*reviewScope{"a1": {}} },
 			func(t *testing.T, b *book, j *Job) {
 				if err := b.done(j, "no bug"); err != nil {
 					t.Error(err)
@@ -235,7 +235,7 @@ func TestRules(t *testing.T) {
 			},
 			func(j *Job) {
 				moved(j, Done, "", "no bug")
-				j.Held, j.Reviewed, j.Unheard = nil, nil, map[string]*vetted{"a1": nil}
+				j.Held, j.Reviewed, j.Unheard = nil, nil, map[string]*reviewScope{"a1": nil}
 			}, "done",
 		},
 		"a job whose work is landing is not done": {
@@ -250,8 +250,8 @@ func TestRules(t *testing.T) {
 		"an accept frees just the change that was accepted": {
 			nil,
 			func(t *testing.T, _ *book, j *Job) {
-				if !j.frees(*change("sum"), false) || j.frees(*change("new"), false) || j.frees(guarded{}, false) ||
-					j.frees(guarded{Files: []string{"sum"}, Sum: "sum", Gone: []string{"b.go"}}, false) {
+				if !j.mayLand(*change("sum"), false) || j.mayLand(*change("new"), false) || j.mayLand(guarded{}, false) ||
+					j.mayLand(guarded{Files: []string{"sum"}, Sum: "sum", Gone: []string{"b.go"}}, false) {
 					t.Error("another change lands than the one accepted, or not that one")
 				}
 			}, nil, "",
@@ -259,7 +259,7 @@ func TestRules(t *testing.T) {
 		"with no accept, only work with nothing to see lands": {
 			func(j *Job) { j.Accepted = nil },
 			func(t *testing.T, _ *book, j *Job) {
-				if !j.frees(guarded{}, false) || j.frees(*change("new"), false) {
+				if !j.mayLand(guarded{}, false) || j.mayLand(*change("new"), false) {
 					t.Error("work lands that the developer wants to see, or other work does not")
 				}
 			}, nil, "",
@@ -267,8 +267,8 @@ func TestRules(t *testing.T) {
 		"accepted work that main moved under brings no other file to see": {
 			nil,
 			func(t *testing.T, _ *book, j *Job) {
-				if !j.frees(guarded{Files: []string{"sum"}, Sum: "new"}, true) || !j.frees(guarded{}, true) ||
-					j.frees(*change("new"), true) {
+				if !j.mayLand(guarded{Files: []string{"sum"}, Sum: "new"}, true) || !j.mayLand(guarded{}, true) ||
+					j.mayLand(*change("new"), true) {
 					t.Error("the accept ends with a rebase, or covers a file that the developer never saw")
 				}
 			}, nil, "",
@@ -276,49 +276,50 @@ func TestRules(t *testing.T) {
 		"an accept of work with nothing to see is one too": {
 			func(j *Job) { waits(j); j.Held = &guarded{} },
 			func(t *testing.T, b *book, j *Job) {
-				if err := b.accept(j); err != nil || !j.accepted() || j.frees(*change("new"), false) {
+				if err := b.accept(j); err != nil || !j.accepted() || j.mayLand(*change("new"), false) {
 					t.Errorf("the accept does not count, or covers more than it did (%v)", err)
 				}
 			},
 			func(j *Job) { moved(j, Working, "", "said"); anew(j); j.Accepted, j.Lands = &guarded{}, "c1" }, "working",
 		},
 		"an accept covers the change as it is once it was cleared": {
-			landing, func(_ *testing.T, _ *book, j *Job) { j.carryDeveloperAcceptToRebasedChange(*change("new")) }, func(j *Job) { j.Accepted = change("new") }, "",
+			landing, func(_ *testing.T, _ *book, j *Job) { j.carryAcceptTo(*change("new")) },
+			func(j *Job) { j.Accepted = change("new") }, "",
 		},
 
 		"a review counts once the session ran it": {
 			func(j *Job) { j.Reviewed = nil }, func(_ *testing.T, _ *book, j *Job) { j.ranSkill("", true) },
-			func(j *Job) { j.Reviewed = &vetted{} }, "",
+			func(j *Job) { j.Reviewed = &reviewScope{} }, "",
 		},
 		"another skill is no review, and takes none back": {
 			nil, func(_ *testing.T, _ *book, j *Job) { j.ranSkill("", false) }, nil, "",
 		},
 		"a review in the background does not count yet": {
 			func(j *Job) { j.Reviewed = nil }, func(_ *testing.T, _ *book, j *Job) { j.ranSkill("a1", true) },
-			func(j *Job) { j.Unheard = map[string]*vetted{"a1": {}} }, "",
+			func(j *Job) { j.Unheard = map[string]*reviewScope{"a1": {}} }, "",
 		},
 		"a review in the background counts once the session hears that it completed": {
-			func(j *Job) { j.Reviewed, j.Unheard = nil, map[string]*vetted{"a1": {}, "a2": {}} },
+			func(j *Job) { j.Reviewed, j.Unheard = nil, map[string]*reviewScope{"a1": {}, "a2": {}} },
 			func(_ *testing.T, _ *book, j *Job) { j.recordBackgroundTaskEnded("a1", true) },
-			func(j *Job) { j.Reviewed, j.Unheard = &vetted{}, map[string]*vetted{"a2": {}} }, "",
+			func(j *Job) { j.Reviewed, j.Unheard = &reviewScope{}, map[string]*reviewScope{"a2": {}} }, "",
 		},
 		"an agent that completed is no review": {
-			func(j *Job) { j.Reviewed, j.Unheard = nil, map[string]*vetted{"a2": nil} },
+			func(j *Job) { j.Reviewed, j.Unheard = nil, map[string]*reviewScope{"a2": nil} },
 			func(_ *testing.T, _ *book, j *Job) { j.recordBackgroundTaskEnded("a2", true) },
-			func(j *Job) { j.Unheard = map[string]*vetted{} }, "",
+			func(j *Job) { j.Unheard = map[string]*reviewScope{} }, "",
 		},
 		"a review that was stopped does not count": {
-			func(j *Job) { j.Reviewed, j.Unheard = nil, map[string]*vetted{"a1": {}} },
+			func(j *Job) { j.Reviewed, j.Unheard = nil, map[string]*reviewScope{"a1": {}} },
 			func(_ *testing.T, _ *book, j *Job) { j.recordBackgroundTaskEnded("a1", false) },
-			func(j *Job) { j.Unheard = map[string]*vetted{} }, "",
+			func(j *Job) { j.Unheard = map[string]*reviewScope{} }, "",
 		},
 		"a session that starts hears of no review from before": {
-			func(j *Job) { j.Starts, j.Unheard = true, map[string]*vetted{"a1": {}} },
+			func(j *Job) { j.Starts, j.Unheard = true, map[string]*reviewScope{"a1": {}} },
 			func(_ *testing.T, _ *book, j *Job) { j.startsAnew("s2", false) },
 			func(j *Job) { j.Starts, j.Unheard, j.Session = false, nil, "s2" }, "",
 		},
 		"a session that is compacted still hears of its review": {
-			func(j *Job) { j.Unheard = map[string]*vetted{"a1": {}} },
+			func(j *Job) { j.Unheard = map[string]*reviewScope{"a1": {}} },
 			func(_ *testing.T, _ *book, j *Job) { j.startsAnew("s2", true) },
 			func(j *Job) { j.Session = "s2" }, "",
 		},
@@ -327,7 +328,7 @@ func TestRules(t *testing.T) {
 			t.Parallel()
 			// Reviewed and with an accept, as while the session repairs what the developer accepted.
 			made := func() *Job {
-				j := &Job{ID: "tax", State: Working, Note: "note", Said: "said", Prompts: 1, Reviewed: &vetted{}, Rounds: 2,
+				j := &Job{ID: "tax", State: Working, Note: "note", Said: "said", Prompts: 1, Reviewed: &reviewScope{}, Rounds: 2,
 					Told: "told", Reopened: 1, Work: "c1", Held: change("held"), Accepted: change("sum")}
 				if c.is != nil {
 					c.is(j)
