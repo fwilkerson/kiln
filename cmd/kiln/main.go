@@ -286,6 +286,7 @@ func start(ctx context.Context, r *kiln.Repo, _ []string) error {
 	fmt.Printf("Read what kiln init wrote, and commit it on main:\n  %s\n\nThen:\n", r.ToCommit(wrote...))
 	fmt.Println("  claude, once, to trust this folder. Claude Code uses no plugin of a folder before that")
 	fmt.Println("  /kiln:shape in Claude Code writes a spec with you, and /kiln:bug files a bug")
+	fmt.Println("  /kiln:task starts work where what should change is settled, such as a rename")
 	fmt.Println("  kiln on has the monitors look for work, and kiln add lists more of them")
 	fmt.Println("  kiln shows the board")
 	return nil

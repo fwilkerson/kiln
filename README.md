@@ -179,6 +179,10 @@ While it is at work, you can change the spec, and `kiln build <spec>` tells the 
 by itself, and the spec goes. The commit that deletes it says how to print it. Work that does not do
 what its spec said is a bug, for `/kiln:bug`. Another wish is a new spec, for `/kiln:shape`.
 
+Some work needs no questions, since what should change is settled and nothing is broken, such as a removal, a rename or
+an upgrade. Ask for it with `/kiln:task` and what should change. Claude Code then writes a spec of one page by itself,
+starts the session, and tells you what the page says.
+
 ## Monitors
 
 A monitor looks for work on a schedule, and starts a session on what it finds. kiln ships four. Each command below
