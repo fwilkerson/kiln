@@ -60,8 +60,12 @@ one that the code or kiln's own texts now hold, or that no longer matters. This 
   come `book` and `landing`. Start nothing else in `internal/kiln` meanwhile. Before each move, look for calls that
   would go the wrong way. Once all have moved, one more run looks at every package anew: who calls each exported name,
   and whether it is in the right place. (2026-12-28)
-- After that, and once jig-c is done with its current work, raise jig to its latest and try `/legible` on kiln's old
-  code. The developer asked for it. (2026-12-28)
+- After that, try `/legible` on kiln's old code, with the latest jig. The developer asked for it. jig-c names the tag
+  once its current work is done. First raise jig and run `go tool jig init`. If that reorders the Go files, commit it by
+  itself. Then copy `.claude/skills/legible/SKILL.md` from jig at that tag, since `jig init` does not bring it. The spec
+  has to say that the developer chose to have what it finds fixed, as
+  `git -C ../jig show 6840196:.kiln/specs/legible-pass.md` does. That job looked at 7 packages, cost about $2.20 and
+  found 12 places. (2026-12-28)
 - The architect now asks before it files bugs. See whether its next run does, around 2027-01-02. (2026-12-27)
 - An early hunt found bugs that nobody filed. `severe.md` with the trial notes names those that still hold and are rare.
   Of the others in `reports59.md`, many are fixed. (2026-12-27)
