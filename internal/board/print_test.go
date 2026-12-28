@@ -45,7 +45,7 @@ func TestStatusListsSessionsThatAreNoJob(t *testing.T) {
 
 	tabs := []string{
 		`{"block":"block:1","title":"Round a discount","dir":"` + shop + `","records":[{"state":"blocked",` +
-			`"kind":"question","msg":"` + claudetest.Asks("Half up? (Yes · No)") + `",` + app + `}]}`,
+			`"kind":"question","msg":"` + claudetest.AskingStatus("Half up? (Yes · No)") + `",` + app + `}]}`,
 		`{"block":"block:2","title":"` + claude.Untitled + `","window":"window:0a10febea7","label":"Window 10febea7",` +
 			`"session":"cart","dir":"` + tree + `","records":[{"state":"idle",` + app + `},` +
 			`{"id":"a","state":"working","title":"Run the tests",` + app + `},{"id":"b","state":"working"}]}`,

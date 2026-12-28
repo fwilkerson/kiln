@@ -16,7 +16,7 @@ const (
 	Compacted = "compact"
 )
 
-// How work in the background ends, for [Hears].
+// How work in the background ends, for [BackgroundEnded].
 const (
 	Completed = "completed"
 	Killed    = "killed"
@@ -44,7 +44,7 @@ func (e Event) Running(id, about string) Event {
 func (e Event) String() string {
 	text, err := json.Marshal(e)
 	if err != nil {
-		panic(err) // it holds nothing but text
+		panic(err) // an event holds only strings, booleans, and maps and lists of them
 	}
 
 	return string(text)
@@ -76,8 +76,15 @@ func Answers(texts ...string) string {
 	return all.String()
 }
 
-// Asks is the status of a session that asks something.
-func Asks(question string) string { return "answer: " + question }
+// AskingStatus is the text of a session's status while it asks a question, which claude.Asked takes apart.
+func AskingStatus(question string) string { return "answer: " + question }
+
+// BackgroundEnded is the event that tells a session how its work in the background ended.
+func BackgroundEnded(id, how string) Event {
+	// The result holds a <status> of its own, which must not be taken for how the work ended.
+	return Prompted("<task-notification>\n<task-id>" + id + "</task-id>\n<status>" + how +
+		"</status>\n<result>Two <status>completed</status> tasks.</result>\n</task-notification>")
+}
 
 // Choose moves the mark of a question from its first answer to another.
 func Choose(question string, n int) string {
@@ -92,12 +99,6 @@ func Dies() Event { return Event{"hook_event_name": "Died"} }
 
 // GoesOn is whether the answer to an event has the session go on.
 func GoesOn(answer string) bool { return strings.Contains(answer, `"decision":"block"`) }
-
-// Hears is the event of a session that hears how its work in the background ended.
-func Hears(id, how string) Event {
-	return Tells("<task-notification>\n<task-id>" + id + "</task-id>\n<status>" + how +
-		"</status>\n<result>Two <status>completed</status> tasks.</result>\n</task-notification>")
-}
 
 // Input draws the input of a session, with some text in it.
 func Input(text string) string { return Rule(80) + "\n❯ " + text + "\n" + Rule(80) + "\n" }
@@ -120,6 +121,11 @@ func LaunchesSkill(skill, agent string) Event {
 // Name draws the line below a question that holds the session's name.
 func Name(session string) string { return Rule(10) + " " + session + " ─\n" }
 
+// Prompted is the event of a session that is sent a prompt.
+func Prompted(words string) Event {
+	return Event{"hook_event_name": "UserPromptSubmit", "prompt": words}
+}
+
 // Question draws a question with its answers, and what stands below them.
 func Question(asks string, answers ...string) string {
 	return Rule(80) + "\n  " + asks + "\n" + Answers(answers...) + "\n  enter to select · esc to cancel\n"
@@ -133,7 +139,7 @@ func Resumes(agent string) Event {
 	return used("SendMessage", map[string]any{"success": true, "resumedAgentId": agent})
 }
 
-// Rule draws a rule.
+// Rule draws a horizontal line that is width columns long.
 func Rule(width int) string { return strings.Repeat("─", width) }
 
 // Starts is the event of a session that starts.
@@ -143,9 +149,6 @@ func Starts(from string) Event { return Event{"hook_event_name": "SessionStart",
 func Stops(said string) Event {
 	return Event{"hook_event_name": "Stop", "last_assistant_message": said}
 }
-
-// Tells is the event of a session that gets words.
-func Tells(words string) Event { return Event{"hook_event_name": "UserPromptSubmit", "prompt": words} }
 
 // Tries is the event of a session that is about to use a skill.
 func Tries(skill string) Event {

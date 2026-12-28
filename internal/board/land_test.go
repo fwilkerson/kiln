@@ -143,7 +143,7 @@ func TestAQuestionAfterALandingWaits(t *testing.T) {
 
 	for name, more := range map[string]func(*shop){
 		"words in its tab": func(s *shop) {
-			s.hook(claudetest.Tells("Also wrap gifts."))
+			s.hook(claudetest.Prompted("Also wrap gifts."))
 		},
 		"a changed spec": func(s *shop) {
 			s.change("docs: ask for gifts", map[string]string{theSpec: "# Checkout, with gifts\n"})
@@ -429,7 +429,7 @@ func TestAnAcceptOutlivesARepair(t *testing.T) {
 			}
 
 			s.shows(waiting, c.says)
-			s.hook(claudetest.Tells("Why is that?"))
+			s.hook(claudetest.Prompted("Why is that?"))
 			s.turn()
 			s.look()
 
@@ -595,7 +595,7 @@ func TestMoreWorkIsJudgedBesideAnEditedSpec(t *testing.T) {
 	s.turn()
 	s.git("merge", "--quiet", "--no-ff", "--no-edit", "kiln/"+s.job)
 	s.put(s.repo.Top, map[string]string{theSpec: "# Checkout, with gifts\n"})
-	s.hook(claudetest.Tells("Sort them too."))
+	s.hook(claudetest.Prompted("Sort them too."))
 	s.commit("feat: sort carts", map[string]string{"sort.go": "package cart\n"})
 	s.turn()
 
@@ -662,7 +662,7 @@ func TestMoreWorkLandsOnceTheReportWentWithTheJob(t *testing.T) {
 				t.Fatal("main still holds the report")
 			}
 
-			s.hook(claudetest.Tells("Sort them too."))
+			s.hook(claudetest.Prompted("Sort them too."))
 			s.commit("fix: sort carts", map[string]string{"sort.go": "package cart\n"})
 			s.turn()
 
@@ -707,7 +707,7 @@ func TestMoreWorkWaitsOnceTheDeveloperWithdrewTheSource(t *testing.T) {
 				t.Fatal("the first work did not land")
 			}
 
-			s.hook(claudetest.Tells("Sort them too."))
+			s.hook(claudetest.Prompted("Sort them too."))
 			c.then(s)
 			s.commit("feat: sort carts", map[string]string{"sort.go": "package cart\n"})
 			s.turn()
@@ -725,7 +725,7 @@ func TestNoAcceptOutlivesItsLanding(t *testing.T) {
 	t.Parallel()
 
 	wait := func(s *shop) {
-		s.hook(claudetest.Tells("kiln: do not land this"))
+		s.hook(claudetest.Prompted("kiln: do not land this"))
 	}
 
 	refused := func(s *shop) {
@@ -1439,8 +1439,8 @@ func TestWorkThatTheDeveloperMergedIsOver(t *testing.T) {
 }
 
 // TestWorkWhoseSourceIsGoneWaits checks that work waits for the developer once they took its spec or its report from
-// main, also just before their accept. The board names the file as it was, and still shows it. One more accept lands the
-// work. Where kiln itself deleted the spec with work that landed, what the session adds lands by itself.
+// main, also just before their accept. The board names the file as it was, and still shows it. One more accept lands
+// the work. Where kiln itself deleted the spec with work that landed, what the session adds lands by itself.
 func TestWorkWhoseSourceIsGoneWaits(t *testing.T) {
 	t.Parallel()
 
@@ -1540,7 +1540,7 @@ func TestWorkWhoseSourceIsGoneWaits(t *testing.T) {
 			t.Error("what the session added did not land, though kiln itself deleted the spec")
 		}
 
-		s.hook(claudetest.Tells("Gifts come next.")) // kiln build waits for no session that is at work
+		s.hook(claudetest.Prompted("Gifts come next.")) // kiln build waits for no session that is at work
 		s.change("docs: ask for gifts", map[string]string{theSpec: "# Checkout, with gifts\n"})
 
 		if _, err := s.repo.Build(s.Context(), s.job); err != nil {
@@ -1749,7 +1749,7 @@ func (s *shop) press(key string) {
 // prompt has the session take what it was told.
 func (s *shop) prompt() {
 	s.Helper()
-	s.hook(claudetest.Tells(s.told()))
+	s.hook(claudetest.Prompted(s.told()))
 }
 
 // put writes files in a checkout. It deletes those with no text.

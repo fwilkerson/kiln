@@ -49,8 +49,8 @@ func TestALandingNeedsNoSession(t *testing.T) {
 	}
 }
 
-// TestDoneHasNewWorkReviewed checks that what a session does after kiln done told it of a changed report needs a review,
-// also where one saw work that the session has thrown away since.
+// TestDoneHasNewWorkReviewed checks that what a session does after kiln done told it of a changed report needs a
+// review, also where one saw work that the session has thrown away since.
 func TestDoneHasNewWorkReviewed(t *testing.T) {
 	t.Parallel()
 
@@ -122,8 +122,8 @@ func TestHook(t *testing.T) {
 	}
 }
 
-// TestHookHasNewWorkReviewed checks that work which a session is asked for after its review lands only once a review has
-// seen it, and that all else goes on without another.
+// TestHookHasNewWorkReviewed checks that work which a session is asked for after its review lands only once a review
+// has seen it, and that all else goes on without another.
 func TestHookHasNewWorkReviewed(t *testing.T) {
 	t.Parallel()
 
@@ -132,7 +132,7 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 		hears      func(events ...claudetest.Event) (answer string)
 	}
 
-	stop, asked, reviewed := claudetest.Stops(""), claudetest.Tells("Add a menu."), claudetest.Uses("code-review")
+	stop, asked, reviewed := claudetest.Stops(""), claudetest.Prompted("Add a menu."), claudetest.Uses("code-review")
 	menu := map[string]string{"menu.go": "package shop\n"}
 	spec := settings.Specs + "/checkout.md"
 	changes := func(t *testing.T, s session) {
@@ -170,7 +170,8 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 			commit(t, s.tree, menu)
 		}, true},
 		"what they ask for after such a review in the background": {func(t *testing.T, s session) {
-			s.hears(asked, claudetest.LaunchesSkill("code-review", "a1"), claudetest.Hears("a1", claudetest.Completed))
+			s.hears(asked, claudetest.LaunchesSkill("code-review", "a1"),
+				claudetest.BackgroundEnded("a1", claudetest.Completed))
 			commit(t, s.tree, menu)
 		}, true},
 		"a fix, where an answer came just before the review of new work": {func(t *testing.T, s session) {
@@ -221,7 +222,7 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 		"what they ask for while the review runs": {func(t *testing.T, s session) {
 			s.hears(claudetest.LaunchesSkill("code-review", "a1"), asked)
 			commit(t, s.tree, menu)
-			s.hears(claudetest.Hears("a1", claudetest.Completed))
+			s.hears(claudetest.BackgroundEnded("a1", claudetest.Completed))
 		}, true},
 		"what they ask for while the branch has another name": {func(t *testing.T, s session) {
 			run(t, s.tree, "branch", "--move", "menu")
@@ -459,7 +460,7 @@ func TestHookWaitsUntilTheSessionHears(t *testing.T) {
 	review := claudetest.LaunchesSkill("code-review", "a1")
 
 	agent, more, flow := claudetest.Launches("a2"), claudetest.Resumes("a2"), claudetest.LaunchesFlow("w3")
-	ended := claudetest.Hears
+	ended := claudetest.BackgroundEnded
 	for _, c := range []struct {
 		name   string
 		events []claudetest.Event
@@ -615,7 +616,7 @@ func TestWordsCountWhereGitFails(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	stops := strings.NewReader(claudetest.Tells("Do not land this.").String())
+	stops := strings.NewReader(claudetest.Prompted("Do not land this.").String())
 	if err := r.Hook(t.Context(), id, stops, new(bytes.Buffer)); err == nil {
 		t.Error("nobody hears that git failed")
 	}

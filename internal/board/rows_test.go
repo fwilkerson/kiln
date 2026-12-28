@@ -107,7 +107,7 @@ func TestQuestionIsShownAsAsked(t *testing.T) {
 
 	m := newModel(t.Context(), nil)
 	j := kiln.JobNow{ID: "a", State: job.Working, Open: true,
-		Live: rex.Status{State: rex.Blocked, Says: claudetest.Asks(ask + "\nor\tnot")}}
+		Live: rex.Status{State: rex.Blocked, Says: claudetest.AskingStatus(ask + "\nor\tnot")}}
 	if got := ansi.Strip(m.row(row{job: &j}, 100)); !strings.Contains(got, ask+" or not") {
 		t.Errorf("the row reads %q, want %q in it", got, ask)
 	}

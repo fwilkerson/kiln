@@ -93,7 +93,7 @@ func TestEventsTellWhatIsNew(t *testing.T) {
 // TestNeedsAreCertain checks what a waiting agent hears of a session. That is the part of the question that its tab
 // shows, and nothing while the tab does not show it yet.
 func TestNeedsAreCertain(t *testing.T) {
-	asks := `"state":"blocked","kind":"question","msg":"` + claudetest.Asks("First?") + `",`
+	asks := `"state":"blocked","kind":"question","msg":"` + claudetest.AskingStatus("First?") + `",`
 	answers := claudetest.Answers("One", "Two")
 	for _, c := range []struct {
 		name, rex string
