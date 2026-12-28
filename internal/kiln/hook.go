@@ -143,7 +143,7 @@ func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answ
 	)
 
 	if reviews || e.Kind == claude.Told {
-		if work, err = r.head(ctx, id); err != nil {
+		if work, err = r.worktree(id).Head(ctx); err != nil {
 			return claude.Answer{}, err
 		}
 

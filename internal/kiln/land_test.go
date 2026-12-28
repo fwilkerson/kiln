@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/fwilkerson/kiln/internal/git"
 )
 
 // TestLandingGoesOnAfterAKill checks that work lands once where kiln was killed in its gate. Nothing that this gate
@@ -21,7 +23,7 @@ func TestLandingGoesOnAfterAKill(t *testing.T) {
 	r, job := shop(t, Config{Gate: []string{gate}}, "")
 	commit(t, r.Tree(job), fixed)
 
-	work, err := git(t.Context(), r.Tree(job), "rev-parse", "HEAD")
+	work, err := runGit(t.Context(), r.Tree(job), "rev-parse", "HEAD")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +66,7 @@ func TestLandingGoesOnAfterAKill(t *testing.T) {
 		t.Errorf("the job is %s with the commits %q (%v): %s", j.State, j.Commits, err, j.Note)
 	}
 
-	if now, err := git(t.Context(), r.Tree(job), "rev-parse", "HEAD"); err != nil || now != work {
+	if now, err := runGit(t.Context(), r.Tree(job), "rev-parse", "HEAD"); err != nil || now != work {
 		t.Errorf("the session's branch is at %s, and it left it at %s (%v)", now, work, err)
 	}
 }
@@ -137,7 +139,7 @@ func TestLandsWhatIsNew(t *testing.T) {
 			commit(t, r.Top, map[string]string{"a.go": "a of main\n"})
 			commit(t, tree, map[string]string{"a.go": "a of the session\n"})
 
-			if _, err := git(t.Context(), tree, "merge", "main"); err == nil {
+			if _, err := runGit(t.Context(), tree, "merge", "main"); err == nil {
 				t.Fatal("the merge met no conflict")
 			}
 
@@ -159,12 +161,12 @@ func TestLandsWhatIsNew(t *testing.T) {
 
 			c.more(t, r, tree)
 
-			before, err := r.tip(t.Context())
+			before, err := r.git.MainTip(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			head, err := git(t.Context(), tree, "rev-parse", "HEAD")
+			head, err := runGit(t.Context(), tree, "rev-parse", "HEAD")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -174,17 +176,17 @@ func TestLandsWhatIsNew(t *testing.T) {
 			}
 
 			for file, want := range c.holds {
-				got, err := r.show(t.Context(), file)
+				got, err := r.git.MainFile(t.Context(), file)
 				if want == "" && err == nil || strings.TrimSuffix(want, "\n") != got {
 					t.Errorf("main holds %s as %q, want %q", file, got, want)
 				}
 			}
 
-			if got, err := r.between(t.Context(), before, trunkRef); err != nil || len(got) != c.lands {
+			if got, err := r.git.Commits(t.Context(), before, git.Main); err != nil || len(got) != c.lands {
 				t.Errorf("main got %d commits, want %d (%v)", len(got), c.lands, err)
 			}
 
-			if now, err := git(t.Context(), tree, "rev-parse", "HEAD"); err != nil || now != head {
+			if now, err := runGit(t.Context(), tree, "rev-parse", "HEAD"); err != nil || now != head {
 				t.Errorf("the session's branch moved from %s to %s (%v)", head, now, err)
 			}
 
@@ -192,7 +194,7 @@ func TestLandsWhatIsNew(t *testing.T) {
 				t.Errorf("at the next turn, with nothing new, the job is %s", j.State)
 			}
 
-			if now, err := r.between(t.Context(), before, trunkRef); err != nil || len(now) != c.lands {
+			if now, err := r.git.Commits(t.Context(), before, git.Main); err != nil || len(now) != c.lands {
 				t.Errorf("the same work landed twice: %d commits (%v)", len(now), err)
 			}
 		})
@@ -216,11 +218,11 @@ func TestLandsWhatWasTakenBack(t *testing.T) {
 	run(t, tree, "reset", "--quiet", "--hard", "HEAD^")
 	finish(t, r, job, false)
 
-	if _, err := r.show(t.Context(), "extra.go"); err == nil {
+	if _, err := r.git.MainFile(t.Context(), "extra.go"); err == nil {
 		t.Error("main still holds what the session took back")
 	}
 
-	if _, err := r.show(t.Context(), "page.go"); err != nil {
+	if _, err := r.git.MainFile(t.Context(), "page.go"); err != nil {
 		t.Errorf("main lacks what the session kept: %v", err)
 	}
 }
@@ -236,7 +238,7 @@ func TestTheGateKeepsWhatHolds(t *testing.T) {
 	commit(t, r.Top, map[string]string{"same.go": "same\n"})
 
 	const other = "bugs-other"
-	run(t, r.Top, "worktree", "add", "--quiet", "-b", "kiln/"+other, r.Tree(other), trunk)
+	run(t, r.Top, "worktree", "add", "--quiet", "-b", "kiln/"+other, r.Tree(other), "main")
 
 	err := r.update(t.Context(), func(b *book) error {
 		b.Jobs[other] = &Job{ID: other, From: "bugs", Item: "other", State: Working}

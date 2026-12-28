@@ -33,7 +33,7 @@ job.
 |------------|------------------------------------------------------------------|------------------------------------|
 | `job`      | the rules: what a job is, whom it waits for, what may land       | `rules.go`, and parts of others    |
 | `landing`  | the way from the end of a turn to main                           | `finish.go`, `land.go`, `guard.go` |
-| `git`      | commits, merges and worktrees. It knows no job                   | most files of `internal/kiln`      |
+| `git`      | commits, merges and worktrees. It knows no job                   | `internal/git`                     |
 | `book`     | what kiln keeps on disk, and its locks                           | `book.go`, `repo.go`               |
 | `settings` | what the project tells kiln: `kiln.json` and its monitors        | `repo.go`, `monitor.go`            |
 | `shell`    | running the project's commands, and ending all that they started | `repo.go`, `over.go`               |

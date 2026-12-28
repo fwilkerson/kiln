@@ -1,0 +1,34 @@
+# This file holds the rules on the code that are this project's own. jig runs golangci-lint with it too, both on a commit
+# and in the gate. ARCHITECTURE.md says what each package is for.
+version: "2"
+
+run:
+  # The paths in reports start at the module's root, as with jig's own config.
+  relative-path-mode: gomod
+
+linters:
+  default: none
+  enable:
+    - depguard
+  settings:
+    depguard:
+      rules:
+        # Of two rules that match an import, the one with the longer path counts.
+        git:
+          files: ["**/internal/git/*.go"]
+          list-mode: lax
+          allow:
+            - github.com/fwilkerson/kiln/internal/ask
+          deny:
+            - pkg: github.com/fwilkerson/kiln
+              desc: internal/git knows git alone, and nothing of what kiln wants with it. Have the caller pass it in
+        apart:
+          files: ["**/internal/board/**", "**/internal/claude/**", "**/internal/rex/**"]
+          list-mode: lax
+          deny:
+            - pkg: github.com/fwilkerson/kiln/internal/git
+              desc: The board, Claude Code and Rex know nothing of git. Ask internal/kiln, which decides what git's answer means
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

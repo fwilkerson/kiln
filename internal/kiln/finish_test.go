@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
+	"github.com/fwilkerson/kiln/internal/git"
 )
 
 // fixed is what a session does that fixes the bug of [repoWithJob].
@@ -37,7 +38,7 @@ func TestFinishAsMainMoves(t *testing.T) {
 	}
 
 	for _, file := range []string{"page.go", "pay.go"} {
-		if _, err := r.show(t.Context(), file); err != nil {
+		if _, err := r.git.MainFile(t.Context(), file); err != nil {
 			t.Errorf("main lacks %s", file)
 		}
 	}
@@ -59,11 +60,11 @@ func TestFinishBesideAnotherBranch(t *testing.T) {
 		t.Fatalf("the job is %s (%s), and its session is told %q", j.State, j.Note, tell)
 	}
 
-	if _, err := r.show(t.Context(), "page.go"); err != nil {
+	if _, err := r.git.MainFile(t.Context(), "page.go"); err != nil {
 		t.Errorf("main lacks the work: %v", err)
 	}
 
-	if left, err := git(t.Context(), r.Top, "status", "--porcelain", "--untracked-files=no"); err != nil || left != "" {
+	if left, err := runGit(t.Context(), r.Top, "status", "--porcelain", "--untracked-files=no"); err != nil || left != "" {
 		t.Errorf("the checkout of the other branch has changed: %s (%v)", left, err)
 	}
 }
@@ -90,10 +91,10 @@ func TestFinishKeepsOtherReports(t *testing.T) {
 	t.Parallel()
 	r, job := shop(t, Config{Gate: []string{"true"}}, "")
 	commit(t, r.Top, map[string]string{"bugs/same.md": "# Same\n", "bugs/other.md": "# Other\n"})
-	run(t, r.Tree(job), "rebase", "--quiet", trunk)
+	run(t, r.Tree(job), "rebase", "--quiet", "main")
 
 	err := r.update(t.Context(), func(b *book) (err error) {
-		b.Jobs[job].Read, err = r.versions(t.Context(), trunkRef, reports)
+		b.Jobs[job].Read, err = r.git.Versions(t.Context(), git.Main, reports)
 		return err
 	})
 	if err != nil {
@@ -108,7 +109,7 @@ func TestFinishKeepsOtherReports(t *testing.T) {
 		t.Fatalf("the job is %s (%s), and its session is told %q", j.State, j.Note, tell)
 	}
 
-	if left, err := git(t.Context(), r.Top, "ls-files", "bugs"); err != nil || left != "bugs/other.md" {
+	if left, err := runGit(t.Context(), r.Top, "ls-files", "bugs"); err != nil || left != "bugs/other.md" {
 		t.Errorf("main holds the reports %q (%v), want only bugs/other.md", left, err)
 	}
 }
@@ -179,11 +180,11 @@ func TestFinishLands(t *testing.T) {
 		t.Fatalf("the job is %s and its session is told %q, want it landed", j.State, tell)
 	}
 
-	if tip, err := r.tip(t.Context()); err != nil || j.Commits[len(j.Commits)-1] != tip {
+	if tip, err := r.git.MainTip(t.Context()); err != nil || j.Commits[len(j.Commits)-1] != tip {
 		t.Errorf("the job landed as %q, but main is at %q (%v)", j.Commits, tip, err)
 	}
 
-	if text, err := r.show(t.Context(), "page.go"); err != nil || text+"\n" != fixed["page.go"] {
+	if text, err := r.git.MainFile(t.Context(), "page.go"); err != nil || text+"\n" != fixed["page.go"] {
 		t.Errorf("main holds page.go as %q (%v)", text, err)
 	}
 
@@ -228,16 +229,16 @@ func TestFinishLandsAfterAKill(t *testing.T) {
 	t.Parallel()
 	r, job := shop(t, Config{Gate: []string{"true"}}, "")
 
-	before, err := r.tip(t.Context())
+	before, err := r.git.MainTip(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	commit(t, r.Tree(job), fixed)
-	run(t, r.Tree(job), "rebase", "--quiet", trunk)
+	run(t, r.Tree(job), "rebase", "--quiet", "main")
 	run(t, r.Top, "merge", "--quiet", "--ff-only", "kiln/"+job)
 
-	tip, err := r.tip(t.Context())
+	tip, err := r.git.MainTip(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +300,7 @@ func TestFinishLandsOnlyWhatPassed(t *testing.T) {
 		t.Fatalf("the job is %s: %s", j.State, j.Note)
 	}
 
-	if _, err := r.show(t.Context(), "late.go"); err == nil {
+	if _, err := r.git.MainFile(t.Context(), "late.go"); err == nil {
 		t.Error("main holds a commit that never passed the gate")
 	}
 
@@ -348,7 +349,7 @@ func TestFinishSendsBack(t *testing.T) {
 			commit(t, tree, fixed)
 			commit(t, r.Top, map[string]string{"page.go": "package other\n"})
 
-			if _, err := git(t.Context(), tree, "rebase", trunk); err == nil {
+			if _, err := runGit(t.Context(), tree, "rebase", "main"); err == nil {
 				t.Fatal("the rebase met no conflict")
 			}
 		}, "git rebase --continue"},
@@ -361,12 +362,12 @@ func TestFinishSendsBack(t *testing.T) {
 			r, job := shop(t, c.config, "")
 			c.work(t, r, r.Tree(job))
 
-			before, err := r.tip(t.Context())
+			before, err := r.git.MainTip(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			left, err := git(t.Context(), r.Tree(job), "status")
+			left, err := runGit(t.Context(), r.Tree(job), "status")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -382,11 +383,11 @@ func TestFinishSendsBack(t *testing.T) {
 				t.Errorf("the job says that it last changed %s ago", ago)
 			}
 
-			if after, err := r.tip(t.Context()); err != nil || after != before {
+			if after, err := r.git.MainTip(t.Context()); err != nil || after != before {
 				t.Errorf("main moved from %s to %s (%v)", before, after, err)
 			}
 
-			if now, err := git(t.Context(), r.Tree(job), "status"); err != nil || now != left {
+			if now, err := runGit(t.Context(), r.Tree(job), "status"); err != nil || now != left {
 				t.Errorf("the session left its worktree so:\n%s\nNow it says:\n%s (%v)", left, now, err)
 			}
 
@@ -404,7 +405,7 @@ func TestFinishTogether(t *testing.T) {
 	ran := filepath.Join(t.TempDir(), "ran")
 	r, job := shop(t, Config{Gate: []string{"echo >> '" + ran + "'; sleep 0.1"}}, "")
 	other := "bugs-other"
-	run(t, r.Top, "worktree", "add", "--quiet", "-b", "kiln/"+other, r.Tree(other), trunk)
+	run(t, r.Top, "worktree", "add", "--quiet", "-b", "kiln/"+other, r.Tree(other), "main")
 
 	err := r.update(t.Context(), func(b *book) error {
 		b.Jobs[other] = &Job{ID: other, From: "bugs", Item: "other", State: Working}
@@ -435,7 +436,7 @@ func TestFinishTogether(t *testing.T) {
 	}
 
 	for _, file := range []string{"page.go", "other.go"} {
-		if _, err := r.show(t.Context(), file); err != nil {
+		if _, err := r.git.MainFile(t.Context(), file); err != nil {
 			t.Errorf("main lacks %s", file)
 		}
 	}
@@ -467,7 +468,7 @@ func TestFinishWaitsForAnotherGit(t *testing.T) {
 	}
 
 	for _, file := range []string{"page.go", "pay.go"} {
-		if _, err := r.show(t.Context(), file); err != nil {
+		if _, err := r.git.MainFile(t.Context(), file); err != nil {
 			t.Errorf("main lacks %s", file)
 		}
 	}
@@ -485,7 +486,7 @@ func TestFinishWaitsForTheDeveloper(t *testing.T) {
 		t.Fatalf("the job is %s and says %q, and its session is told %q", j.State, j.Said, tell)
 	}
 
-	if _, err := r.show(t.Context(), "page.go"); err == nil {
+	if _, err := r.git.MainFile(t.Context(), "page.go"); err == nil {
 		t.Fatal("the work is on main, and nobody accepted it")
 	}
 

@@ -12,6 +12,7 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
+	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/rex"
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
 )
@@ -138,7 +139,7 @@ esac`)
 		t.Errorf("main lacks %q, though the new monitor is gone", now.Lacking)
 	}
 
-	want, err := git(t.Context(), r.Top, "log", "-1", "--format=%s", trunkRef)
+	want, err := runGit(t.Context(), r.Top, "log", "-1", "--format=%s", git.Main)
 	if err != nil {
 		t.Fatal(err)
 	}

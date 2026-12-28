@@ -2,23 +2,18 @@ package kiln
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"path"
 	"slices"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/fwilkerson/kiln/internal/claude"
 )
 
 // rulesDirs hold the gate and what sessions are told. So a change there waits for the developer in each project.
 var rulesDirs = []string{".kiln", claude.Folder}
-
-// wholeModules has git tell of each submodule that moved, also where .gitmodules has it ignore that.
-const wholeModules = "--ignore-submodules=none"
 
 // guarded is the part of a job's work that the developer wants to see before it lands. It is the zero value for none.
 type guarded struct {
@@ -49,44 +44,25 @@ func (r *Repo) Diff(ctx context.Context, j Job) (string, error) {
 		return "", err
 	}
 
-	var first, rest []string
-	for _, file := range g.Files {
-		first, rest = append(first, ":(top,literal)"+file), append(rest, ":(top,literal,exclude)"+file)
-	}
+	text, err := r.git.Diff(ctx, j.Base, j.Moved, g.Files...)
 
-	diff := append(changes(j.Base, j.Moved, "-p", "-M"), "--")
-
-	text, err := git(ctx, r.Top, slices.Concat(diff, rest)...)
-	if err != nil {
-		return "", err
-	}
-
-	if len(first) > 0 {
-		head, err := git(ctx, r.Top, slices.Concat(diff, first)...)
-		if err != nil {
-			return "", err
-		}
-
-		text = strings.TrimSpace(head + "\n" + text)
-	}
-
-	return printable(legible(text)), nil
+	return printable(text), err
 }
 
 // Source returns the spec or the bug's report that a job is for, as its session last read it.
 func (r *Repo) Source(ctx context.Context, j Job) (string, error) {
-	fields := strings.Fields(j.Read[j.Source()]) // its mode, "blob" and its ID
-	if len(fields) != 3 {
+	version := j.Read[j.Source()]
+	if version == "" {
 		return "", fmt.Errorf("main did not hold %s as the session of %s began", j.Source(), j.ID)
 	}
 
-	return git(ctx, r.Top, "cat-file", "blob", fields[2])
+	return r.git.Text(ctx, version)
 }
 
 // guard finds what waits for the developer in the work of a job that last passed. A build may change its own spec. What
 // they accepted stays in it, also where the project or the monitor no longer asks for that.
 func (r *Repo) guard(ctx context.Context, c Config, m Monitor, j *Job) (g guarded, err error) {
-	files, err := gitList(ctx, r.Top, changes(j.Base, j.Moved, "--name-only", "--no-renames"))
+	files, err := r.git.Changed(ctx, j.Base, j.Moved)
 	if err != nil {
 		return g, err
 	}
@@ -131,34 +107,14 @@ func (r *Repo) guard(ctx context.Context, c Config, m Monitor, j *Job) (g guarde
 		return g, err
 	}
 
-	diff := append([]string{"--literal-pathspecs"}, changes(j.Base, j.Moved, "-p", "-U3", "--no-renames")...)
-	diff = append(diff, "--")
-	if !g.All {
-		diff = append(diff, g.Files...)
+	shown := g.Files
+	if g.All {
+		shown = nil // which is all of them
 	}
 
-	text, err := git(ctx, r.Top, diff...)
-	if err != nil {
-		return g, err
-	}
+	g.Sum, err = r.git.Sum(ctx, j.Base, j.Moved, shown...)
 
-	// The IDs of a file's versions tell of all its lines, and a hunk's head of where it stands. Each line of the files
-	// themselves has a sign before it.
-	sum := sha256.New()
-
-	for line := range strings.Lines(text) {
-		if strings.HasPrefix(line, "@@ ") {
-			line = "@@\n"
-		}
-
-		if !strings.HasPrefix(line, "index ") {
-			sum.Write([]byte(line))
-		}
-	}
-
-	g.Sum = fmt.Sprintf("%x", sum.Sum(nil))
-
-	return g, nil
+	return g, err
 }
 
 // idle says which names in the setting "ask" are of nothing that main holds, such as a misspelled one. The board asks
@@ -175,7 +131,7 @@ func (r *Repo) idle(ctx context.Context, c Config) error {
 		dir, _ := path.Split(in)
 		dir = strings.TrimSuffix(dir, "/")
 
-		there, err := r.list(ctx, dir)
+		there, err := r.git.MainFiles(ctx, dir)
 		if err != nil {
 			return err
 		}
@@ -188,18 +144,10 @@ func (r *Repo) idle(ctx context.Context, c Config) error {
 	return errors.Join(idle...)
 }
 
-// removal marks the commit that took a file from main, up to a commit of main that lacks it. It is "" where the history
-// there does not tell of the file. A merge counts for all that it brought. The mark stays the same where the developer
-// rebases main, which gives the commit another ID.
-func (r *Repo) removal(ctx context.Context, commit, file string) (string, error) {
-	return git(ctx, r.Top, "--literal-pathspecs", "rev-list", "-1", "--first-parent", "--no-commit-header",
-		"--format=%at %ae %s", commit, "--", file)
-}
-
 // resolveSymlinks returns all that some names stand for in a commit: where each leads, where the symlinks in there
 // lead, and each symlink on the way. What is outside the repository is not among them.
 func (r *Repo) resolveSymlinks(ctx context.Context, commit string, names []string) ([]string, error) {
-	held, err := r.versions(ctx, commit)
+	held, err := r.git.Symlinks(ctx, commit)
 	if err != nil {
 		return nil, err
 	}
@@ -207,15 +155,8 @@ func (r *Repo) resolveSymlinks(ctx context.Context, commit string, names []strin
 	top := strings.ToLower(r.Top)
 	links := map[string]string{} // where each leads, in lower case as in [under]
 
-	for file, version := range held {
-		if id, link := strings.CutPrefix(version, "120000 blob "); link {
-			_, target, err := r.object(ctx, id)
-			if err != nil {
-				return nil, err
-			}
-
-			links[path.Join(top, strings.ToLower(file))] = strings.ToLower(string(target))
-		}
+	for link, target := range held {
+		links[path.Join(top, strings.ToLower(link))] = strings.ToLower(target)
 	}
 
 	inside := func(place string) bool { return place == top || strings.HasPrefix(place, top+"/") }
@@ -255,11 +196,11 @@ func (r *Repo) withdrawn(ctx context.Context, j *Job, commit string) (string, er
 		return "", nil
 	}
 
-	if there, err := r.version(ctx, commit, j.Source()); err != nil || there != "" {
+	if there, err := r.git.Version(ctx, commit, j.Source()); err != nil || there != "" {
 		return "", err
 	}
 
-	by, err := r.removal(ctx, commit, j.Source())
+	by, err := r.git.Removal(ctx, commit, j.Source())
 	if err != nil || by != "" && by == j.Settled {
 		return "", err
 	}
@@ -316,12 +257,6 @@ func (g guarded) why(accepted bool) string {
 	return "Its monitor has you see all of its work first."
 }
 
-// changes is the git command that tells what changed from one commit to another. It is the one way to ask that, since
-// the project's files and the developer's settings can have git leave out lines or whole submodules.
-func changes(from, to string, how ...string) []string {
-	return slices.Concat([]string{"diff-tree", "-r", "--text", wholeModules}, how, []string{from, to})
-}
-
 // follow goes along an absolute path as the system does. It returns the symlinks that it passed, and where it ended,
 // which is "" where symlinks lead in a circle.
 func follow(links map[string]string, name string) (passed []string, end string) {
@@ -355,22 +290,6 @@ func follow(links map[string]string, name string) (passed []string, end string) 
 
 // inTop writes a name from the setting "ask" as git writes a path. It is "" for the whole repository.
 func inTop(name string) string { return path.Clean("/" + name)[1:] }
-
-// legible leaves out of a diff what a binary file holds, since [changes] has git print that too. A zero byte alone
-// makes no file binary, or one in a comment would hide the rest of the file from the developer.
-func legible(diff string) string {
-	const start = "\ndiff --git " // each line that a file holds has a sign before it
-
-	files := strings.Split("\n"+diff, start)
-	for i, file := range files {
-		if strings.Contains(file, "\x00") && !utf8.ValidString(file) {
-			head, _, _ := strings.Cut(file, "\n--- ")
-			files[i] = head + "\nBinary files differ"
-		}
-	}
-
-	return strings.TrimPrefix(strings.Join(files, start), "\n")
-}
 
 // printable shows each character that a terminal would act on, or not show, as a sign. A file could otherwise hide from
 // the developer what it holds.

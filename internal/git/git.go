@@ -1,0 +1,181 @@
+// Package git is all that kiln does with git. It speaks of commits, files, worktrees and main, and knows nothing of
+// what kiln wants with them. How git is started, what it prints, and how it waits for another git stay in here.
+//
+// [Find] returns the repository of a folder. Its methods, by what one looks for:
+//
+//	main        MainTip, MainFile, MainFiles, MainHolds and MainLacks read it. CommitFile commits to it what its
+//	            checkout holds, and MoveMain has it take commits that stand on it.
+//	merges      Merge merges two commits with no checkout. With none either, Pick makes commits anew on another one,
+//	            and Squash makes one commit of them. Straight is whether they stand there already.
+//	commits     Commits, Fork, Within, BranchTip, Stamps, Removal, Subject and Describe tell of them. Keep has git
+//	            keep one, and Forget lets go of it, or of a branch.
+//	files       Version and Versions name what a commit holds of files, and Text returns that. Changed, Deleted,
+//	            SameFiles, Diff and Sum compare two commits, and Symlinks tells where links lead.
+//	worktrees   Holds is whether a folder is in one, and [Repo.Worktree] has the methods to make, read, change and
+//	            remove one.
+//
+// A commit may be given by its ID or by a name such as [Main], and a branch by its full name, which no tag can stand in
+// for. Where only files count, the tree that Merge returns does for a commit. Files are named from the top of the
+// repository.
+//
+// The board looks each second. So the methods for main that only read, and Subject, start no process, but for MainLacks
+// after a change. All that may meet the lock of another git, such as a commit of the developer's, waits for that one,
+// but for what says that it does not. [Patiently] is for a caller of those.
+package git
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/fwilkerson/kiln/internal/ask"
+)
+
+// Main names the last commit of main.
+const Main = branches + "main"
+
+// branches starts the full name of each branch.
+const branches = "refs/heads/"
+
+// ErrMissing is the error for a file or a commit that is not there.
+var ErrMissing = errors.New("missing")
+
+// Repo is a git repository.
+type Repo struct {
+	// Top is the top folder of the main checkout, and Dir its .git, which all worktrees share.
+	Top, Dir string
+
+	// objects is a git that keeps running, and answers what an object holds.
+	objects *ask.Program
+	// homes holds for each folder in a repository whether it is in this one.
+	homes sync.Map
+	lacks lacks
+}
+
+// BranchTip is the ID of a branch's last commit.
+func (r *Repo) BranchTip(ctx context.Context, branch string) (string, error) {
+	return git(ctx, r.Top, "rev-parse", branch)
+}
+
+// Commits names the commits up to one that another lacks, the oldest first.
+func (r *Repo) Commits(ctx context.Context, lacks, to string) ([]string, error) {
+	out, err := git(ctx, r.Top, "rev-list", "--reverse", to, "^"+lacks)
+	return strings.Fields(out), err
+}
+
+// Describe describes commits: the message of each, and the files it changed.
+func (r *Repo) Describe(ctx context.Context, commits []string) (string, error) {
+	return git(ctx, r.Top, append([]string{"show", "--stat", wholeModules, "--format=%h %s%n%n%b"}, commits...)...)
+}
+
+// Forget deletes branches, and names that [Repo.Keep] gave. One that is gone already is no error. It does not wait for
+// another git.
+func (r *Repo) Forget(ctx context.Context, names ...string) error {
+	for _, name := range names {
+		if _, err := gitNow(ctx, r.Top, "update-ref", "-d", name); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// Fork is the last commit that two others both came from.
+func (r *Repo) Fork(ctx context.Context, a, b string) (string, error) {
+	return git(ctx, r.Top, "merge-base", a, b)
+}
+
+// HasCheckout is whether Top is a checkout that holds its .git. It is not in a submodule, or beside a bare repository.
+func (r *Repo) HasCheckout(ctx context.Context) bool {
+	about, err := git(ctx, r.Top, "rev-parse", "--path-format=absolute", "--git-common-dir", "--is-inside-work-tree")
+	return err == nil && about == r.Dir+"\ntrue"
+}
+
+// Keep gives a commit a name under refs/. git deletes a commit that nothing leads to.
+func (r *Repo) Keep(ctx context.Context, name, commit string) error {
+	_, err := git(ctx, r.Top, "update-ref", name, commit)
+	return err
+}
+
+// Removal marks the commit that took a file from the history up to a commit that lacks it. It is "" where the history
+// there does not tell of the file. A merge counts for all that it brought. The mark stays the same where a rebase gives
+// the commit another ID.
+func (r *Repo) Removal(ctx context.Context, commit, file string) (string, error) {
+	return git(ctx, r.Top, "--literal-pathspecs", "rev-list", "-1", "--first-parent", "--no-commit-header",
+		"--format=%at %ae %s", commit, "--", file)
+}
+
+// Stamps tell who wrote each commit up to one that another lacks, and when. git keeps that as it amends a commit or
+// puts it elsewhere.
+func (r *Repo) Stamps(ctx context.Context, lacks, to string) ([]string, error) {
+	out, err := git(ctx, r.Top, "log", "--format=%at %ae", lacks+".."+to)
+	if err != nil || out == "" {
+		return nil, err
+	}
+
+	return strings.Split(out, "\n"), nil
+}
+
+// Subject is the first paragraph of a commit's message, on one line.
+func (r *Repo) Subject(ctx context.Context, commit string) (string, error) {
+	_, body, err := r.object(ctx, commit)
+	// An empty line ends what git holds before the message.
+	_, message, _ := strings.Cut(string(body), "\n\n")
+	first, _, _ := strings.Cut(strings.TrimSpace(message), "\n\n")
+
+	return strings.ReplaceAll(first, "\n", " "), err
+}
+
+// Within is whether a commit is another, or one before it. It is not where git knows no such commit.
+func (r *Repo) Within(ctx context.Context, commit, of string) bool {
+	if commit == "" {
+		return false
+	}
+
+	_, err := git(ctx, r.Top, "merge-base", "--is-ancestor", commit, of)
+
+	return err == nil
+}
+
+// object returns the ID of an object that git knows by a name, and what it holds. A path in a commit goes through the
+// symlinks there. One that leads out of the repository, or nowhere, is missing.
+func (r *Repo) object(ctx context.Context, name string) (id string, body []byte, err error) {
+	head, body, err := r.objects.Ask(ctx, name)
+	if errors.Is(err, ask.ErrMissing) {
+		return "", nil, fmt.Errorf("%s: %w", name, ErrMissing)
+	}
+
+	id, _, found := strings.Cut(head, " ")
+	if err == nil && !found { // git says in one word where the path leads instead
+		return "", nil, fmt.Errorf("a symlink there leads out of the repository, or nowhere: %w", ErrMissing)
+	}
+
+	return id, body, err
+}
+
+// Find finds the repository that holds a folder, which may be in one of its worktrees.
+func Find(ctx context.Context, dir string) (*Repo, error) {
+	common, err := commonDir(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+
+	r := &Repo{Top: filepath.Dir(common), Dir: common}
+	r.objects = ask.New(func() *exec.Cmd {
+		cmd := exec.Command("git", "cat-file", "--batch", "--follow-symlinks")
+		cmd.Dir, cmd.Env = r.Top, environ()
+
+		return cmd
+	})
+
+	return r, nil
+}
+
+// commonDir is the .git directory of the repository that holds dir. All worktrees of a repository share it.
+func commonDir(ctx context.Context, dir string) (string, error) {
+	return git(ctx, dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+}

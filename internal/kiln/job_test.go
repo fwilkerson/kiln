@@ -2,14 +2,21 @@ package kiln
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
 )
+
+// aWait is less than the minute for which kiln waits for another git, and more than it needs without a lock.
+const aWait = 15 * time.Second
 
 // TestApprove checks that a spec gets to main as the project's commit hook leaves it, whichever way the hook fixes it.
 // A hook that goes on refusing the spec is the error, in its own words.
@@ -55,11 +62,11 @@ func TestApprove(t *testing.T) {
 				t.Errorf("it gives %v, want the error %q", err, c.fails)
 			}
 
-			if got, err := r.show(t.Context(), spec); err != nil || got != c.want {
+			if got, err := r.git.MainFile(t.Context(), spec); err != nil || got != c.want {
 				t.Errorf("main holds %q (%v), want %q", got, err, c.want)
 			}
 
-			left, err := git(t.Context(), r.Top, "status", "--porcelain", "--", spec)
+			left, err := runGit(t.Context(), r.Top, "status", "--porcelain", "--", spec)
 			if err != nil || c.fails == "" && left != "" {
 				t.Errorf("the main checkout is left with %q (%v)", left, err)
 			}
@@ -78,7 +85,7 @@ func TestApproveLeavesWhatMainHolds(t *testing.T) {
 	commit(t, r.Top, map[string]string{spec: "# Checkout\n"})
 	put(t, r.Top, ".git/index.lock", "")
 
-	ctx, cancel := context.WithTimeout(t.Context(), lockTime/4)
+	ctx, cancel := context.WithTimeout(t.Context(), aWait)
 	defer cancel()
 
 	if err := r.approve(ctx, "checkout", spec); err != nil {
@@ -111,7 +118,7 @@ func TestBuild(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if got, err := r.show(t.Context(), spec); err != nil || got != c.text {
+		if got, err := r.git.MainFile(t.Context(), spec); err != nil || got != c.text {
 			t.Errorf("main holds the spec as %q (%v), want %q", got, err, c.text)
 		}
 
@@ -120,7 +127,7 @@ func TestBuild(t *testing.T) {
 		}
 	}
 
-	if _, err := r.show(t.Context(), "mine.go"); err == nil {
+	if _, err := r.git.MainFile(t.Context(), "mine.go"); err == nil {
 		t.Error("main holds what the developer had only staged")
 	}
 
@@ -149,7 +156,7 @@ func TestDoneIsLeftAlone(t *testing.T) {
 		t.Errorf("the monitor leaves %q alone, want bugs/gone.md among them", left)
 	}
 
-	if _, err := r.show(t.Context(), "bugs/gone.md"); err == nil {
+	if _, err := r.git.MainFile(t.Context(), "bugs/gone.md"); err == nil {
 		t.Error("main still holds the report that needs no fix")
 	}
 }
@@ -172,7 +179,7 @@ func TestDoneKeepsTheSpec(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := r.show(t.Context(), specs+"/checkout.md"); err != nil {
+	if _, err := r.git.MainFile(t.Context(), specs+"/checkout.md"); err != nil {
 		t.Errorf("main lacks the spec: %v", err)
 	}
 }
@@ -262,7 +269,7 @@ func TestRevive(t *testing.T) {
 				t.Errorf("a tab was opened: %t, want %t", opened, c.opens)
 			}
 
-			if c.opens && !r.has(id) {
+			if c.opens && !r.worktree(id).Exists() {
 				t.Error("the session has no worktree")
 			}
 		})
@@ -292,8 +299,8 @@ func TestSettle(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if j := b.Jobs[id]; (j != nil) != work || work && j.State != Stuck || r.has(id) != work {
-			t.Errorf("with work left: %t, the job is %v, and its worktree is there: %t", work, j, r.has(id))
+		if j := b.Jobs[id]; (j != nil) != work || work && j.State != Stuck || r.worktree(id).Exists() != work {
+			t.Errorf("with work left: %t, the job is %v, and its worktree is there: %t", work, j, r.worktree(id).Exists())
 		}
 	}
 }
@@ -311,7 +318,7 @@ func TestSettleDoesNotWait(t *testing.T) {
 	lock := filepath.Join(r.Top, ".git", ref(id)+".lock")
 	put(t, r.Top, ".git/"+ref(id)+".lock", "")
 
-	ctx, cancel := context.WithTimeout(t.Context(), lockTime/4)
+	ctx, cancel := context.WithTimeout(t.Context(), aWait)
 	defer cancel()
 
 	if err := r.Settle(ctx); err == nil || ctx.Err() != nil {
@@ -335,7 +342,7 @@ func TestSettleDoesNotWait(t *testing.T) {
 func repoWithJob(t *testing.T) (r *Repo, job string) {
 	t.Helper()
 	top := t.TempDir()
-	run(t, top, "init", "--quiet", "-b", trunk)
+	run(t, top, "init", "--quiet", "-b", "main")
 	run(t, top, "config", "user.name", "Test")
 	run(t, top, "config", "user.email", "test@example.com")
 	run(t, top, "config", "commit.gpgsign", "false")
@@ -357,9 +364,9 @@ func repoWithJob(t *testing.T) (r *Repo, job string) {
 	}
 
 	job = "bugs-gone"
-	run(t, top, "worktree", "add", "--quiet", "-b", "kiln/"+job, r.Tree(job), trunk)
+	run(t, top, "worktree", "add", "--quiet", "-b", "kiln/"+job, r.Tree(job), "main")
 
-	read, err := r.versions(t.Context(), trunkRef, reports)
+	read, err := r.git.Versions(t.Context(), git.Main, reports)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +385,26 @@ func repoWithJob(t *testing.T) (r *Repo, job string) {
 func run(t *testing.T, dir string, args ...string) {
 	t.Helper()
 
-	if _, err := git(t.Context(), dir, args...); err != nil {
+	if _, err := runGit(t.Context(), dir, args...); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// runGit runs git as the developer or a session does.
+func runGit(ctx context.Context, dir string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	// A commit hook runs the tests with GIT_DIR set, and git would then change the repository of the commit.
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
+
+	var failed strings.Builder
+
+	cmd.Stderr = &failed
+
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("git %q: %w: %s%s", args, err, failed.String(), out)
+	}
+
+	return strings.TrimSuffix(string(out), "\n"), nil
 }

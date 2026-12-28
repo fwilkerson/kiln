@@ -13,6 +13,7 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
+	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
 	"github.com/fwilkerson/kiln/plugin"
 )
@@ -63,7 +64,7 @@ func TestDoneHasNewWorkReviewed(t *testing.T) {
 	commit(t, tree, fixed)
 	hears(claudetest.Uses("code-review"))
 	commit(t, r.Top, map[string]string{"bugs/gone.md": "# It is gone, and so is the menu\n"})
-	run(t, tree, "reset", "--quiet", "--hard", trunk)
+	run(t, tree, "reset", "--quiet", "--hard", "main")
 
 	if err := r.Done(t.Context(), id, "no bug"); err == nil || !strings.Contains(err.Error(), "have not read") {
 		t.Fatalf("kiln done says %v, want it to have the session read the report", err)
@@ -136,13 +137,13 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 			t.Fatalf("kiln answers %q, want it to have the session read %s", got, spec)
 		}
 
-		run(t, s.tree, "rebase", "--quiet", trunk)
+		run(t, s.tree, "rebase", "--quiet", "main")
 	}
 
 	// The session puts its work on the changed spec by itself, before kiln has it read that.
 	rebases := func(t *testing.T, s session) {
 		commit(t, s.main, map[string]string{spec: "# Checkout, with a menu\n"})
-		run(t, s.tree, "rebase", "--quiet", trunk)
+		run(t, s.tree, "rebase", "--quiet", "main")
 	}
 	cart := map[string]string{"cart.go": "package shop\n"}
 
@@ -176,7 +177,7 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 		"what is new in a spec, after a review that came before the session got it": {func(t *testing.T, s session) {
 			commit(t, s.main, map[string]string{spec: "# Checkout, with a menu\n"})
 			s.hears(stop, reviewed)
-			run(t, s.tree, "rebase", "--quiet", trunk)
+			run(t, s.tree, "rebase", "--quiet", "main")
 			commit(t, s.tree, menu)
 		}, true},
 		"what is new in a spec that the session found by itself": {func(t *testing.T, s session) {
@@ -235,7 +236,7 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 				t.Fatalf("kiln answers %q, want it to have the session read the report", got)
 			}
 
-			run(t, s.tree, "reset", "--quiet", "--hard", trunk)
+			run(t, s.tree, "reset", "--quiet", "--hard", "main")
 			commit(t, s.tree, fixed)
 		}, false},
 		"a fix of what the review found": {func(t *testing.T, s session) { commit(t, s.tree, menu) }, false},
@@ -243,7 +244,7 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 		"the same work on a newer main": {func(t *testing.T, s session) {
 			s.hears(asked)
 			commit(t, s.main, map[string]string{"pay.go": "package shop\n"})
-			run(t, s.tree, "rebase", "--quiet", trunk)
+			run(t, s.tree, "rebase", "--quiet", "main")
 		}, false},
 		"a repair after an answer": {func(t *testing.T, s session) {
 			s.hears(asked)
@@ -263,12 +264,12 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 			r, id := shop(t, Config{}, "")
 			config(t, r, Config{Gate: []string{"! test -e '" + r.Top + "/fails'"}, Review: "/code-review", Rounds: 5})
 			commit(t, r.Top, map[string]string{spec: "# Checkout\n"})
-			run(t, r.Tree(id), "rebase", "--quiet", trunk)
+			run(t, r.Tree(id), "rebase", "--quiet", "main")
 
 			err := r.update(t.Context(), func(b *book) (err error) {
 				j := b.Jobs[id]
 				j.From, j.Item, j.Spec = "checkout", "", true
-				j.Read, err = r.versions(t.Context(), trunkRef, specs, reports)
+				j.Read, err = r.git.Versions(t.Context(), git.Main, specs, reports)
 
 				return err
 			})
@@ -557,7 +558,7 @@ func TestReviewOfAChangedReportCounts(t *testing.T) {
 	commit(t, tree, map[string]string{"cart.go": "package shop\n"})
 	hears(claudetest.Uses("code-review"))
 	commit(t, r.Top, map[string]string{"bugs/gone.md": "# It is gone, and so is the menu\n"})
-	run(t, tree, "rebase", "--quiet", trunk)
+	run(t, tree, "rebase", "--quiet", "main")
 	commit(t, tree, map[string]string{"menu.go": "package shop\n"})
 	hears(claudetest.Uses("code-review"))
 	commit(t, tree, map[string]string{"bugs/gone.md": ""})

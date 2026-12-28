@@ -2,14 +2,13 @@ package kiln
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
+
+	"github.com/fwilkerson/kiln/internal/git"
 )
 
 // verdict is what kiln decides as a session ends its turn.
@@ -40,36 +39,25 @@ func (j *Job) mayOweReview(c Config, m Monitor) bool {
 
 // astray says what the session has to do where its worktree is not on the job's branch, or "". Only that branch lands.
 func (r *Repo) astray(ctx context.Context, id string) (tell string, err error) {
-	tree := r.Tree(id)
-	if on, err := git(ctx, tree, "symbolic-ref", "--quiet", "HEAD"); err == nil && on == ref(id) {
+	tree := r.worktree(id)
+	if tree.Branch(ctx) == ref(id) {
 		return "", nil
 	}
 
-	for _, state := range []string{"rebase-merge", "rebase-apply"} {
-		dir, err := git(ctx, tree, "rev-parse", "--path-format=absolute", "--git-path", state)
-		if err != nil {
-			return "", err
-		}
-
-		if _, err := os.Stat(dir); err == nil {
-			return "A rebase is under way in your worktree. Finish it with `git rebase --continue`.", nil
-		}
+	if rebasing, err := tree.Rebasing(ctx); err != nil {
+		return "", err
+	} else if rebasing {
+		return "A rebase is under way in your worktree. Finish it with `git rebase --continue`.", nil
 	}
 
 	return fmt.Sprintf("Your worktree is not on the branch `kiln/%s`, and only that one lands. Check out a commit "+
 		"that holds all of your work, and run `git checkout -B kiln/%s`.", id, id), nil
 }
 
-// between names the commits after one up to another, the oldest first.
-func (r *Repo) between(ctx context.Context, after, to string) ([]string, error) {
-	out, err := git(ctx, r.Top, "rev-list", "--reverse", after+".."+to)
-	return strings.Fields(out), err
-}
-
 // built is whether a build's work changes more than specs and reports. No check tells whether a spec is built, as a
 // monitor's does for a fix, and the spec goes from main with whatever lands.
 func (r *Repo) built(ctx context.Context, j *Job, work string) (bool, error) {
-	from, err := r.since(ctx, j, work, trunkRef)
+	from, err := r.since(ctx, j, work, git.Main)
 	if err != nil {
 		return false, err
 	}
@@ -119,33 +107,9 @@ func (r *Repo) decide(ctx context.Context, id string, v verdict, at string, prom
 	return tell, err
 }
 
-// deleteFileAndCommit deletes a file in a worktree, and commits that. why is the commit's message, to which it adds the
-// command that prints what the file held. Where the commit fails, the file is put back.
-func (r *Repo) deleteFileAndCommit(ctx context.Context, tree, file, why string) error {
-	tip, err := git(ctx, tree, "rev-parse", "HEAD")
-	if err != nil {
-		return err
-	}
-
-	if _, err = git(ctx, tree, "--literal-pathspecs", "rm", "--quiet", "--", file); err != nil {
-		return err
-	}
-
-	why += fmt.Sprintf("\n\nTo print what it held:\n\ngit show %.12s:%s", tip, file)
-	// --no-verify, since the project's hooks check code, and this only deletes Markdown.
-	if _, err = git(ctx, tree, "commit", "--quiet", "--no-verify", "-m", why); err != nil {
-		_, back := git(context.WithoutCancel(ctx), tree,
-			"--literal-pathspecs", "checkout", "--quiet", "HEAD", "--", file)
-
-		return errors.Join(err, back)
-	}
-
-	return nil
-}
-
 // differs is whether two commits or trees differ in more than specs and reports, where a session only says something.
 func (r *Repo) differs(ctx context.Context, a, b string) (bool, error) {
-	files, err := gitList(ctx, r.Top, changes(a, b, "--name-only", "--no-renames"))
+	files, err := r.git.Changed(ctx, a, b)
 	says := func(file string) bool { return under(file, specs) || under(file, reports) }
 
 	return slices.ContainsFunc(files, func(file string) bool { return !says(file) }), err
@@ -211,7 +175,7 @@ func (r *Repo) finish(ctx context.Context, id, said string) (tell string, err er
 	}
 
 	if err != nil || work == "" {
-		head, err := r.head(ctx, id)
+		head, err := r.worktree(id).Head(ctx)
 		if err != nil {
 			return "", err
 		}
@@ -242,11 +206,11 @@ func (r *Repo) finish(ctx context.Context, id, said string) (tell string, err er
 func (r *Repo) forkVersions(ctx context.Context, work, main string, files []string) (fork string,
 	was map[string]string, err error,
 ) {
-	if fork, err = git(ctx, r.Top, "merge-base", work, main); err != nil {
+	if fork, err = r.git.Fork(ctx, work, main); err != nil {
 		return "", nil, err
 	}
 
-	was, err = r.versions(ctx, fork, files...)
+	was, err = r.git.Versions(ctx, fork, files...)
 
 	return fork, was, err
 }
@@ -255,12 +219,12 @@ func (r *Repo) forkVersions(ctx context.Context, work, main string, files []stri
 // them from main and kiln did not have it read them. before is the session's last commit without them. Where git no
 // longer knows that, it is what the work started from, so all of the work counts as new.
 func (r *Repo) foundVersions(ctx context.Context, j *Job) (found map[string]string, before string, err error) {
-	work, err := r.head(ctx, j.ID)
+	work, err := r.worktree(j.ID).Head(ctx)
 	if err != nil {
 		return nil, "", err
 	}
 
-	from, err := r.since(ctx, j, work, trunkRef)
+	from, err := r.since(ctx, j, work, git.Main)
 	if err != nil {
 		return nil, "", err
 	}
@@ -279,7 +243,7 @@ func (r *Repo) foundVersions(ctx context.Context, j *Job) (found map[string]stri
 		return nil, "", nil
 	}
 
-	fork, found, err := r.forkVersions(ctx, work, trunkRef, files)
+	fork, found, err := r.forkVersions(ctx, work, git.Main, files)
 	if err != nil {
 		return nil, "", err
 	}
@@ -290,14 +254,13 @@ func (r *Repo) foundVersions(ctx context.Context, j *Job) (found map[string]stri
 		return nil, "", nil
 	}
 
-	// The log of the worktree, and not of the branch, which the session may have renamed.
-	tips, err := git(ctx, r.Tree(j.ID), "log", "--walk-reflogs", "--format=%H", "HEAD")
+	tips, err := r.worktree(j.ID).Heads(ctx)
 	if err != nil {
 		return nil, "", err
 	}
 
-	for tip := range strings.FieldsSeq(tips) {
-		_, had, err := r.forkVersions(ctx, tip, trunkRef, slices.Collect(maps.Keys(found)))
+	for _, tip := range tips {
+		_, had, err := r.forkVersions(ctx, tip, git.Main, slices.Collect(maps.Keys(found)))
 		if err != nil {
 			continue // it shares nothing with main
 		}
@@ -312,11 +275,6 @@ func (r *Repo) foundVersions(ctx context.Context, j *Job) (found map[string]stri
 	return found, fork, nil
 }
 
-// head is the last commit in a job's worktree. The session may have left its branch, or renamed it.
-func (r *Repo) head(ctx context.Context, id string) (string, error) {
-	return git(ctx, r.Tree(id), "rev-parse", "HEAD")
-}
-
 // judge looks at what a session left in its worktree, and changes nothing there. work is the commit that is to land.
 // Where it is "", the verdict says why none is.
 func (r *Repo) judge(ctx context.Context, j *Job) (work string, v verdict, err error) {
@@ -326,7 +284,7 @@ func (r *Repo) judge(ctx context.Context, j *Job) (work string, v verdict, err e
 	}
 
 	if work == "" {
-		if j.Work != j.Took && r.within(ctx, j.Work, trunkRef) {
+		if j.Work != j.Took && r.git.Within(ctx, j.Work, git.Main) {
 			return j.Work, v, nil // the developer merged it, which kiln has yet to note
 		}
 
@@ -356,11 +314,6 @@ func (r *Repo) judge(ctx context.Context, j *Job) (work string, v verdict, err e
 	}
 
 	return work, v, nil
-}
-
-// left lists what a job's worktree holds that is not committed. The developer's git may be set to hide new files.
-func (r *Repo) left(ctx context.Context, id string) (string, error) {
-	return git(ctx, r.Tree(id), "status", "--porcelain", "--untracked-files=normal")
 }
 
 // noteFoundVersions notes what [Repo.foundVersions] returns, in the book and in j.
@@ -413,17 +366,22 @@ func (r *Repo) rules(ctx context.Context, j *Job) (c Config, m Monitor, err erro
 // unlanded is what would go with a job's worktree and its branch. left are changes that are not committed, and ahead is
 // the last commit where main lacks some of the work up to it.
 func (r *Repo) unlanded(ctx context.Context, j *Job) (left, ahead string, err error) {
-	if left, err = r.left(ctx, j.ID); err != nil {
+	if left, err = r.worktree(j.ID).Uncommitted(ctx); err != nil {
 		return "", "", err
 	}
 
 	// The session may have left its branch.
-	heads, err := git(ctx, r.Tree(j.ID), "rev-parse", "HEAD", ref(j.ID))
+	head, err := r.worktree(j.ID).Head(ctx)
 	if err != nil {
 		return "", "", err
 	}
 
-	for head := range strings.FieldsSeq(heads) {
+	tip, err := r.git.BranchTip(ctx, ref(j.ID))
+	if err != nil {
+		return "", "", err
+	}
+
+	for _, head := range []string{head, tip} {
 		if news, err := r.news(ctx, j, head); err != nil {
 			return "", "", err
 		} else if news {

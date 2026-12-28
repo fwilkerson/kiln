@@ -5,16 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/fwilkerson/kiln/internal/ask"
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
@@ -79,14 +75,6 @@ type TabNow struct {
 	// Name says what the session is about.
 	Name string
 	Live rex.Status
-}
-
-// lacked is what [Repo.filesMainLacks] found last, and what [Repo.stands] was then.
-type lacked struct {
-	sync.Mutex
-
-	at    string
-	files []string
 }
 
 // Needs is what the job needs the developer for: [Asks], [Stuck], [Ready], [Permission] or [Stopped]. It is "" for a
@@ -168,7 +156,7 @@ func (j JobNow) still(alone func() bool) bool {
 
 // Commits describes commits: the message of each, and the files it changed.
 func (r *Repo) Commits(ctx context.Context, commits []string) (string, error) {
-	return git(ctx, r.Top, append([]string{"show", "--stat", wholeModules, "--format=%h %s%n%n%b"}, commits...)...)
+	return r.git.Describe(ctx, commits)
 }
 
 // Now looks at everything once. The jobs that wait for the developer come first, then the newest.
@@ -217,12 +205,17 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 		return now, err
 	}
 
-	id, commit, err := r.object(ctx, trunkRef)
+	tip, err := r.git.MainTip(ctx)
 	if err != nil {
 		return now, err
 	}
 
-	now.Tip = fmt.Sprintf("%.8s %s", id, subject(string(commit)))
+	subject, err := r.git.Subject(ctx, tip)
+	if err != nil {
+		return now, err
+	}
+
+	now.Tip = fmt.Sprintf("%.8s %s", tip, subject)
 
 	now.Log, err = r.Log()
 
@@ -237,76 +230,22 @@ func (r *Repo) Screen(ctx context.Context, block string, columns, rows int) (str
 
 // Spec returns a spec as main holds it.
 func (r *Repo) Spec(ctx context.Context, name string) (string, error) {
-	return r.show(ctx, path.Join(specs, name+".md"))
+	return r.git.MainFile(ctx, path.Join(specs, name+".md"))
 }
 
-// changed names the files of kiln's that the main checkout changed, whether main took the change or not. left are those
-// that are not committed, and ahead those that its branch committed since it left main.
-func (r *Repo) changed(ctx context.Context) (left, ahead []string, err error) {
-	entries, err := gitList(ctx, r.Top, []string{"status", "--porcelain", "--no-renames", "--untracked-files=all",
-		"--ignored"}, kilns...)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	for _, entry := range entries {
-		if file := entry[len("?? "):]; reads(file) {
-			left = append(left, file)
-		}
-	}
-
-	base, err := git(ctx, r.Top, "merge-base", trunkRef, "HEAD")
-	if err != nil {
-		return left, nil, nil // the branch shares nothing with main, or has no commit yet
-	}
-
-	files, err := gitList(ctx, r.Top, changes(base, "HEAD", "--name-only", "--no-renames"), kilns...)
-	for _, file := range files {
-		if reads(file) && !slices.Contains(left, file) {
-			ahead = append(ahead, file)
-		}
-	}
-
-	return left, ahead, err
-}
-
-// computeFilesMainLacks asks git for what [Repo.filesMainLacks] returns. Such a change may be uncommitted, or committed
-// on another branch that is checked out, or in a file that git ignores.
-func (r *Repo) computeFilesMainLacks(ctx context.Context) ([]string, error) {
-	left, ahead, err := r.changed(ctx)
-	if err != nil || len(left)+len(ahead) == 0 {
-		return nil, err
-	}
-
-	held, err := r.held(ctx, trunkRef)
-	if err != nil {
-		return nil, err
-	}
-
-	here := map[string]string{}
-	if len(ahead) > 0 {
-		if here, err = r.held(ctx, "HEAD"); err != nil {
-			return nil, err
-		}
-	}
-
-	for _, file := range left {
-		here[file] = "" // it is deleted, unless it is there
-		if is, err := os.Stat(filepath.Join(r.Top, file)); err == nil && is.Mode().IsRegular() {
-			if here[file], err = git(ctx, r.Top, "hash-object", "--", file); err != nil {
-				return nil, err
-			}
-		}
-	}
+// filesMainLacks names each file of kiln's that the main checkout changed, where main does not have that change. The
+// plugin counts as one file. kiln goes by main alone, so without this list nothing would say why a change does not
+// count.
+func (r *Repo) filesMainLacks(ctx context.Context) ([]string, error) {
+	lacks, err := r.git.MainLacks(ctx, kilns...)
 
 	var files []string
 
-	for _, file := range slices.Concat(left, ahead) {
-		if here[file] == held[file] {
-			continue // main has the change too
-		}
-
-		if strings.HasPrefix(file, pluginDir+"/") {
+	for _, file := range lacks {
+		switch {
+		case !reads(file):
+			continue
+		case strings.HasPrefix(file, pluginDir+"/"):
 			file = pluginDir
 		}
 
@@ -315,43 +254,7 @@ func (r *Repo) computeFilesMainLacks(ctx context.Context) ([]string, error) {
 
 	slices.Sort(files)
 
-	return slices.Compact(files), nil
-}
-
-// filesMainLacks names each file of kiln's that the main checkout changed, where main does not have that change. The
-// plugin counts as one file. kiln goes by main alone, so without this list nothing would say why a change does not
-// count. The answer is the last one while nothing changed, since [Repo.computeFilesMainLacks] takes several processes.
-func (r *Repo) filesMainLacks(ctx context.Context) ([]string, error) {
-	last := &r.lacked
-	last.Lock()
-	defer last.Unlock()
-
-	at, err := r.stands(ctx)
-	if err != nil || at == last.at {
-		return last.files, err
-	}
-
-	files, err := r.computeFilesMainLacks(ctx)
-	if err == nil {
-		last.at, last.files = at, files
-	}
-
-	return files, err
-}
-
-// held maps each file of kiln's to git's ID of what a commit holds of it.
-func (r *Repo) held(ctx context.Context, commit string) (map[string]string, error) {
-	entries, err := gitList(ctx, r.Top, []string{"ls-tree", "-r", commit}, kilns...)
-	ids := map[string]string{}
-
-	for _, entry := range entries {
-		about, file, _ := strings.Cut(entry, "\t")
-		if fields := strings.Fields(about); len(fields) == 3 {
-			ids[file] = fields[2]
-		}
-	}
-
-	return ids, err
+	return slices.Compact(files), err
 }
 
 // jobs is each job as it is now, with what its tab says. It asks Rex only where a job is at work in a tab. Where Rex
@@ -381,36 +284,6 @@ func (r *Repo) jobs(ctx context.Context) (jobs []JobNow, blind, err error) {
 	return jobs, blind, nil
 }
 
-// stands sums up all that [Repo.computeFilesMainLacks] goes by: what main and the checkout's branch hold, git's index,
-// and each file of kiln's in the checkout. The size of a file and the time of its last change stand for what it holds.
-func (r *Repo) stands(ctx context.Context) (string, error) {
-	var at strings.Builder
-
-	for _, name := range []string{trunkRef, "HEAD"} {
-		id, _, err := r.object(ctx, name)
-		if err != nil && !errors.Is(err, ask.ErrMissing) { // a new branch has no commit yet
-			return "", err
-		}
-
-		fmt.Fprintln(&at, id)
-	}
-
-	add := func(file string, _ fs.DirEntry, _ error) error {
-		// A folder changes with what is in it. A file that is gone is no longer among those here.
-		if is, err := os.Stat(file); err == nil && !is.IsDir() {
-			fmt.Fprintln(&at, file, is.Mode(), is.Size(), is.ModTime().UnixNano())
-		}
-
-		return nil
-	}
-
-	for _, place := range append([]string{".git/index"}, kilns...) {
-		_ = filepath.WalkDir(filepath.Join(r.Top, place), add) // which add never ends
-	}
-
-	return at.String(), nil
-}
-
 // tabs picks the sessions of this repository that work or wait from the programs that are no job. Those that wait come
 // first.
 func (r *Repo) tabs(ctx context.Context, programs []rex.Program) []TabNow {
@@ -418,7 +291,7 @@ func (r *Repo) tabs(ctx context.Context, programs []rex.Program) []TabNow {
 
 	for _, p := range programs {
 		busy := p.State == rex.Blocked || p.State == rex.Working || len(p.Steps) > 0
-		if p.App != claude.App || !busy || !r.holds(ctx, p.Dir) {
+		if p.App != claude.App || !busy || !r.git.Holds(ctx, p.Dir) {
 			continue
 		}
 
@@ -440,7 +313,7 @@ func (r *Repo) tabs(ctx context.Context, programs []rex.Program) []TabNow {
 
 // waiting lists the specs in main that no job is for.
 func (r *Repo) waiting(ctx context.Context, b *book) ([]string, error) {
-	files, err := r.list(ctx, specs)
+	files, err := r.git.MainFiles(ctx, specs)
 
 	var names []string
 
@@ -517,12 +390,4 @@ func reads(file string) bool {
 	}
 
 	return file == settings
-}
-
-// subject is the first paragraph of a commit's message, on one line. An empty line ends what git holds before it.
-func subject(commit string) string {
-	_, message, _ := strings.Cut(commit, "\n\n")
-	first, _, _ := strings.Cut(strings.TrimSpace(message), "\n\n")
-
-	return strings.ReplaceAll(first, "\n", " ")
 }

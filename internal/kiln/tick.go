@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/fwilkerson/kiln/internal/git"
 )
 
 // job is the job that works on an item, and enters its ID in jobs.
@@ -160,41 +162,14 @@ func (r *Repo) Tick(ctx context.Context) error {
 }
 
 // clean returns a checkout of kiln's own that holds what a commit does. id names it as the ID of a job does a worktree.
-// A kiln or a command that was killed may have left it so that git no longer works there. It then makes a new one. What
-// a killed kiln had started there is over by then.
-func (r *Repo) clean(ctx context.Context, id, commit string) (dir string, err error) {
-	dir = r.Tree(id)
-	if err := over(ctx, dir); err != nil {
-		return "", err
+// Only one kiln at a time works there. What a killed kiln had started there is over by then.
+func (r *Repo) clean(ctx context.Context, id, commit string) (git.Worktree, error) {
+	tree := r.worktree(id)
+	if err := over(ctx, tree.Dir); err != nil {
+		return tree, err
 	}
 
-	if r.has(id) {
-		// Only one kiln at a time works there, so a lock is one that a killed git left. Without the first command, the
-		// second writes a file anew that only looks changed, and tools then take it for new.
-		_, _ = gitNow(ctx, dir, "update-index", "-q", "--refresh")
-
-		_, err := gitNow(ctx, dir, "checkout", "--quiet", "--force", "--detach", commit)
-		if err == nil {
-			// Files that git ignores stay, such as installed packages.
-			_, err = gitNow(ctx, dir, "clean", "-ffdq")
-		}
-
-		if err == nil || ctx.Err() != nil {
-			return dir, err
-		}
-	}
-
-	if err := r.clear(ctx, id); err != nil {
-		return "", err
-	}
-
-	if err := r.hideWork(); err != nil {
-		return "", err
-	}
-
-	_, err = git(ctx, r.Top, "worktree", "add", "--force", "--detach", dir, commit)
-
-	return dir, err
+	return tree, tree.Reset(ctx, commit)
 }
 
 // detach runs this kiln with other arguments, in a process that outlives this one and its terminal.
@@ -231,19 +206,19 @@ func (r *Repo) look(ctx context.Context, m Monitor) (Watch, error) {
 		return Watch{}, err
 	}
 
-	tip, err := r.tip(ctx)
+	tip, err := r.git.MainTip(ctx)
 	if err != nil {
 		return Watch{}, err
 	}
 
 	var items []string
 
-	dir, failed := r.clean(ctx, ".main", trunkRef)
+	tree, failed := r.clean(ctx, ".main", git.Main)
 	unchecked := failed != nil
 	if unchecked {
 		failed = fmt.Errorf("kiln could not check out main for the check: %w", failed)
 	} else {
-		items, failed = m.look(ctx, dir, b.watch(m.Name).Tip)
+		items, failed = m.look(ctx, tree.Dir, b.watch(m.Name).Tip)
 	}
 
 	if ctx.Err() != nil {

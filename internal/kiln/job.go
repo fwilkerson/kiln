@@ -1,7 +1,6 @@
 package kiln
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -11,11 +10,11 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/fwilkerson/kiln/internal/claude"
+	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
@@ -145,7 +144,7 @@ func (r *Repo) Build(ctx context.Context, spec string) (*Job, error) {
 		return nil, err
 	}
 
-	now, err := r.version(ctx, trunkRef, file)
+	now, err := r.git.Version(ctx, git.Main, file)
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +214,7 @@ func (r *Repo) Done(ctx context.Context, id, why string) error {
 		unlock()
 
 		if errors.Is(err, errUnread) {
-			head, err := r.head(ctx, id)
+			head, err := r.worktree(id).Head(ctx)
 			if err != nil {
 				return err
 			}
@@ -367,63 +366,18 @@ func (r *Repo) Settle(ctx context.Context) error {
 // Tree is the job's worktree.
 func (r *Repo) Tree(id string) string { return filepath.Join(r.Top, work, id) }
 
-// approve commits a spec as the main checkout holds it, unless main holds that. A commit hook may fix the spec, and
-// refuse the commit for that alone. What it fixed is then committed, in one more try: a hook could go on for ever.
+// approve commits a spec as the main checkout holds it, unless main holds that.
 func (r *Repo) approve(ctx context.Context, spec, file string) error {
-	full := filepath.Join(r.Top, file)
-	if _, err := os.Stat(full); err != nil {
+	if _, err := os.Stat(filepath.Join(r.Top, file)); err != nil {
 		return nil // main may hold it, while another branch is checked out
 	}
 
-	left := func() (string, error) {
-		return gitNow(ctx, r.Top, "status", "--porcelain", "--untracked-files=all", "--", file)
+	err := r.git.CommitFile(ctx, file, "docs("+spec+"): approve the spec")
+	if errors.Is(err, git.ErrOffMain) {
+		return fmt.Errorf("%s is not committed, and %s is not on main: commit the spec on main first", file, r.Top)
 	}
 
-	// commit is whether the file changed while the hook refused it.
-	commit := func() (fixed bool, err error) {
-		was, err := os.ReadFile(full)
-		if err != nil {
-			return false, err
-		}
-
-		if _, err := gitNow(ctx, r.Top, "add", "--", file); err != nil {
-			return false, err
-		}
-
-		// The status also told of a file whose staged version alone differed, and a hook may undo the change.
-		if left, err := left(); err != nil || left == "" {
-			return false, err
-		}
-
-		// The path leaves out what else the developer has staged.
-		_, err = gitNow(ctx, r.Top, "commit", "--quiet", "-m", "docs("+spec+"): approve the spec", "--", file)
-		if err != nil {
-			is, gone := os.ReadFile(full)
-			return gone == nil && !bytes.Equal(is, was), err
-		}
-
-		// A fix that the hook staged is in the commit, and not in the index that git goes back to.
-		_, err = gitNow(ctx, r.Top, "reset", "--quiet", "--", file)
-
-		return false, err
-	}
-
-	return patiently(ctx, func() error {
-		if left, err := left(); err != nil || left == "" {
-			return err
-		}
-
-		if on, err := gitNow(ctx, r.Top, "symbolic-ref", "--quiet", "HEAD"); err != nil || on != trunkRef {
-			return fmt.Errorf("%s is not committed, and %s is not on main: commit the spec on main first", file, r.Top)
-		}
-
-		fixed, err := commit()
-		if fixed {
-			_, err = commit()
-		}
-
-		return err
-	})
+	return err
 }
 
 // arrived is whether a job that the developer accepted has landed. now is the job at the moment, or nil. The error says
@@ -445,49 +399,6 @@ func (r *Repo) arrived(now, was *Job) (bool, error) {
 	}
 
 	return false, fmt.Errorf("the work no longer passes, so its session was told to see to it: %s", now.Note)
-}
-
-// checkout makes the worktree of a job on its branch, from main's tip, unless it is there.
-func (r *Repo) checkout(ctx context.Context, id string) error {
-	if r.has(id) {
-		return nil
-	}
-
-	if err := r.clear(ctx, id); err != nil {
-		return err
-	}
-
-	if err := r.hideWork(); err != nil {
-		return err
-	}
-
-	at := trunkRef
-	if _, err := git(ctx, r.Top, "rev-parse", "--verify", "--quiet", ref(id)); err == nil {
-		at = ref(id) // the worktree was deleted, and its branch was not
-	}
-
-	_, err := git(ctx, r.Top, "worktree", "add", "--force", "-B", "kiln/"+id, r.Tree(id), at)
-
-	return err
-}
-
-// clear deletes the worktree of a job, or what is left of it, and has git forget it.
-func (r *Repo) clear(ctx context.Context, id string) error {
-	if err := remove(r.Tree(id)); err != nil {
-		return err
-	}
-
-	list, err := git(ctx, r.Top, "worktree", "list", "--porcelain")
-	if err != nil {
-		return err
-	}
-
-	// git worktree prune would forget the developer's own worktrees too, where one is on a disk that is not there now.
-	if slices.Contains(strings.Split(list, "\n"), "worktree "+r.Tree(id)) {
-		_, err = git(ctx, r.Top, "worktree", "remove", "--force", "--force", r.Tree(id))
-	}
-
-	return err
 }
 
 // demand is [Repo.Say] for what a job has to do before its work can land. was is the job before kiln noted that. Where
@@ -516,18 +427,18 @@ func (r *Repo) demand(ctx context.Context, was *Job, words string) error {
 // version than read, it fails with errUnread, and returns that one. The caller holds land.lock.
 func (r *Repo) discard(ctx context.Context, j *Job, read, why string) (now string, err error) {
 	for {
-		tree, err := r.clean(ctx, gateID, trunkRef)
+		tree, err := r.clean(ctx, gateID, git.Main)
 		if err != nil {
 			return "", err
 		}
 
 		// The commit below stands on this one, so main cannot get another version meanwhile.
-		tip, err := git(ctx, tree, "rev-parse", "HEAD")
+		tip, err := tree.Head(ctx)
 		if err != nil {
 			return "", err
 		}
 
-		now, err := r.version(ctx, tip, j.Source())
+		now, err := r.git.Version(ctx, tip, j.Source())
 		if err != nil || now == "" {
 			return "", err // it is gone already, as where kiln was cut off here
 		}
@@ -536,16 +447,12 @@ func (r *Repo) discard(ctx context.Context, j *Job, read, why string) (now strin
 			return now, errUnread
 		}
 
-		if err := r.deleteFileAndCommit(ctx, tree, j.Source(), why); err != nil {
-			return "", err
-		}
-
-		head, err := git(ctx, tree, "rev-parse", "HEAD")
+		head, err := tree.DeleteFile(ctx, j.Source(), why)
 		if err != nil {
 			return "", err
 		}
 
-		by, err := r.removal(ctx, head, j.Source())
+		by, err := r.git.Removal(ctx, head, j.Source())
 		if err != nil {
 			return "", err
 		}
@@ -577,7 +484,7 @@ func (r *Repo) discard(ctx context.Context, j *Job, read, why string) (now strin
 
 // end closes a job's tab, deletes its worktree and its branch, and forgets the job.
 func (r *Repo) end(ctx context.Context, id, what string) error {
-	return patiently(ctx, func() error {
+	return git.Patiently(ctx, func() error {
 		unlock, err := lock(ctx, r.path("tabs.lock"))
 		if err != nil {
 			return err
@@ -610,15 +517,12 @@ func (r *Repo) endLocked(ctx context.Context, id, what string) error {
 		}
 	}
 
-	if err := r.clear(ctx, id); err != nil {
+	if err := r.worktree(id).Remove(ctx); err != nil {
 		return err
 	}
 
-	for _, name := range []string{ref(id), kept(id)} {
-		// update-ref takes a branch that is gone already for deleted.
-		if _, err := gitNow(ctx, r.Top, "update-ref", "-d", name); err != nil {
-			return err
-		}
+	if err := r.git.Forget(ctx, ref(id), kept(id)); err != nil {
+		return err
 	}
 
 	for _, name := range []string{landing(id), accepting(id)} {
@@ -650,23 +554,6 @@ func (r *Repo) endLocked(ctx context.Context, id, what string) error {
 
 	// What is left to do once this tab is closed takes a process that outlives it.
 	return errors.Join(r.soon(j), rex.Close(ctx, j.Block))
-}
-
-// has is whether the worktree of a job is there. A directory without .git is no worktree: git would take the checkout
-// around it for one, which is the developer's.
-func (r *Repo) has(id string) bool {
-	_, err := os.Stat(filepath.Join(r.Tree(id), ".git"))
-	return err == nil
-}
-
-// hideWork has git ignore the worktrees, with no change to the project's own .gitignore.
-func (r *Repo) hideWork() error {
-	dir := filepath.Join(r.Top, work)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-
-	return os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("*\n"), 0o644)
 }
 
 // open opens a tab for a job, and starts its session there or goes on with it. Another kiln may have opened it since
@@ -706,7 +593,7 @@ func (r *Repo) open(ctx context.Context, j *Job, words string) error {
 		return claude.Say(ctx, r.rex, j.Block, words)
 	}
 
-	if err := r.checkout(ctx, j.ID); err != nil {
+	if err := r.worktree(j.ID).CheckOut(ctx, ref(j.ID)); err != nil {
 		return err
 	}
 
@@ -784,7 +671,7 @@ func (r *Repo) place(ctx context.Context, b *book) (string, error) {
 		switch {
 		case ours[p.Block] || strings.HasPrefix(p.Dir, r.Tree("")+"/"): // a job may open more tabs in its worktree
 			holds[p.Place] |= jobs
-		case !r.holds(ctx, p.Dir):
+		case !r.git.Holds(ctx, p.Dir):
 		case p.App == App:
 			holds[p.Place] |= board
 		default:
@@ -918,7 +805,7 @@ func (r *Repo) settle(ctx context.Context, id string) error {
 		return nil
 	}
 
-	if r.has(id) {
+	if r.worktree(id).Exists() {
 		left, ahead, err := r.unlanded(ctx, j)
 		if err != nil {
 			return err
@@ -946,12 +833,12 @@ func (r *Repo) start(ctx context.Context, j Job, review bool) (*Job, error) {
 		return nil, err
 	}
 
-	tip, err := r.tip(ctx)
+	tip, err := r.git.MainTip(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	if j.Read, err = r.versions(ctx, tip, specs, reports); err != nil {
+	if j.Read, err = r.git.Versions(ctx, tip, specs, reports); err != nil {
 		return nil, err
 	}
 
@@ -997,6 +884,9 @@ func (r *Repo) vacate(ctx context.Context) error {
 
 	return r.update(ctx, func(b *book) error { b.Place = ""; return nil })
 }
+
+// worktree is what git does in a job's worktree, or in a checkout of kiln's own that has an ID like one.
+func (r *Repo) worktree(id string) git.Worktree { return r.git.Worktree(r.Tree(id)) }
 
 // accepting is the lock that a kiln holds while it waits for the accepted work of a job to land.
 func accepting(id string) string { return "accept-" + id + ".lock" }
@@ -1046,24 +936,6 @@ func howItLands(j Job) string {
 
 // ref is the full name of a job's branch, which no tag can stand in for.
 func ref(id string) string { return "refs/heads/kiln/" + id }
-
-// remove deletes a worktree, also where a program left a directory in it that cannot be written, such as Go's module
-// cache.
-func remove(dir string) error {
-	if os.RemoveAll(dir) == nil {
-		return nil
-	}
-
-	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, _ error) error {
-		if d != nil && d.IsDir() {
-			_ = os.Chmod(path, 0o700)
-		}
-
-		return nil
-	})
-
-	return os.RemoveAll(dir)
-}
 
 // reread tells a session of specs and reports that main holds in a version it has not read. The session may have
 // deleted them in its worktree. rebase is the command by which it puts its work on main.

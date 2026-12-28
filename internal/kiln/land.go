@@ -7,12 +7,13 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"slices"
 	"strings"
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/fwilkerson/kiln/internal/git"
 )
 
 // gateID names the checkout in which kiln has work pass, as an ID names the worktree of a job. Only the kiln that holds
@@ -114,53 +115,13 @@ func (r *Repo) busy(id string) (bool, error) {
 	return false, err
 }
 
-// commit makes a commit of a tree on a parent, with no checkout. It takes its author and its message from others, the
-// oldest first, or has the message why where there are none.
-func (r *Repo) commit(ctx context.Context, tree, parent, why string, of ...string) (string, error) {
-	var (
-		author   []string
-		messages []string
-	)
-
-	for _, commit := range of {
-		about, err := git(ctx, r.Top, "show", "--no-patch", "--no-show-signature", "--date=raw",
-			"--format=%an%n%ae%n%ad%n%B", commit)
-		if err != nil {
-			return "", err
-		}
-
-		lines := strings.SplitN(about, "\n", 4)
-		if len(lines) < 4 {
-			return "", fmt.Errorf("git shows the commit %s as %q", commit, about)
-		}
-
-		author = []string{"GIT_AUTHOR_NAME=" + lines[0], "GIT_AUTHOR_EMAIL=" + lines[1], "GIT_AUTHOR_DATE=" + lines[2]}
-		messages = append(messages, strings.TrimSpace(lines[3]))
-	}
-
-	if len(messages) > 0 {
-		why = strings.Join(messages, "\n\n")
-	}
-
-	args := []string{"commit-tree", tree, "-p", parent, "-F", "-"}
-	// Unlike git commit, this command goes by no setting.
-	if sign, err := git(ctx, r.Top, "config", "--type=bool", "--get", "commit.gpgsign"); err == nil && sign == "true" {
-		args = append(args, "-S")
-	}
-
-	cmd := gitCommand(ctx, r.Top, args...)
-	cmd.Env, cmd.Stdin = append(cmd.Env, author...), strings.NewReader(why+"\n")
-
-	return runGit(cmd)
-}
-
 // discardBuilt has a spec go from main whose build the developer merged themselves, unless the spec changed since. v is
 // the verdict on that merge. The caller holds land.lock.
 func (r *Repo) discardBuilt(ctx context.Context, j *Job, v verdict) (verdict, error) {
 	var is []string
 
-	for _, commit := range []string{trunkRef, j.Base, j.Work} {
-		version, err := r.version(ctx, commit, j.Source())
+	for _, commit := range []string{git.Main, j.Base, j.Work} {
+		version, err := r.git.Version(ctx, commit, j.Source())
 		if err != nil {
 			return verdict{}, err
 		}
@@ -182,36 +143,11 @@ func (r *Repo) discardBuilt(ctx context.Context, j *Job, v verdict) (verdict, er
 	}
 
 	merge := v.landed
-	if v.landed, err = r.tip(ctx); err == nil && v.landed != merge {
+	if v.landed, err = r.git.MainTip(ctx); err == nil && v.landed != merge {
 		v.commits = append(v.commits, v.landed)
 	}
 
 	return v, err
-}
-
-// forward moves main to the commit head once, in the checkout dir that holds main, or else in none. git refuses where
-// main holds a commit that head lacks.
-func (r *Repo) forward(ctx context.Context, head string) (dir string, err error) {
-	list, err := gitNow(ctx, r.Top, "worktree", "list", "--porcelain")
-	if err != nil {
-		return r.Top, err
-	}
-
-	args, dir := []string{"fetch", "--quiet", ".", head + ":" + trunkRef}, r.Top
-	for tree := range strings.SplitSeq(list, "\n\n") {
-		if lines := strings.Split(tree, "\n"); slices.Contains(lines, "branch "+trunkRef) {
-			dir = strings.TrimPrefix(lines[0], "worktree ")
-			// By default, git writes over a file that it ignores.
-			args = []string{"merge", "--quiet", "--ff-only", "--no-autostash", "--no-overwrite-ignore", head}
-		}
-	}
-
-	// A merge that is cut off leaves half of its files behind. In a group of its own, it outlives what ends kiln's.
-	cmd := gitCommand(context.WithoutCancel(ctx), dir, args...)
-	cmd.SysProcAttr = &unix.SysProcAttr{Setpgid: true}
-	_, err = runGit(cmd)
-
-	return dir, err
 }
 
 // gate runs the project's commands in kiln's checkout. It returns what the first one to fail printed, or "".
@@ -260,13 +196,13 @@ func (r *Repo) hasChangedSince(ctx context.Context, work, earlier string) (bool,
 		return false, nil
 	}
 
-	fork, err := git(ctx, r.Top, "merge-base", work, trunkRef)
+	fork, err := r.git.Fork(ctx, work, git.Main)
 	if err != nil {
 		return false, err
 	}
 
 	// A file in which the two conflict holds git's marks in that tree, so it differs from what the session made of it.
-	tree, _, err := r.merge(ctx, "", earlier, fork)
+	tree, _, err := r.git.Merge(ctx, "", earlier, fork)
 	if err != nil {
 		return false, err
 	}
@@ -294,49 +230,21 @@ func (r *Repo) land(ctx context.Context, j *Job) (verdict, error) {
 // landed is the verdict on a job's work that came to main as it passed.
 func (r *Repo) landed(ctx context.Context, j *Job) (v verdict, err error) {
 	v = verdict{state: Landed, landed: j.Passed, root: r.root(ctx, j, j.Work, j.Base)}
-	if v.commits, err = r.between(ctx, j.Base, j.Passed); err == nil {
+	if v.commits, err = r.git.Commits(ctx, j.Base, j.Passed); err == nil {
 		v.settled, err = r.settledBy(ctx, j, j.Passed)
 	}
 
 	return v, err
 }
 
-// merge is what git makes of two commits, with no checkout. from is what both came from, or "" where git is to find
-// that. It returns the files in which they conflict, and then the tree holds git's marks.
-func (r *Repo) merge(ctx context.Context, from, ours, theirs string) (tree string, conflicts []string, err error) {
-	args := []string{"merge-tree", "--write-tree", "-z", "--name-only", "--no-messages"}
-	if from != "" {
-		args = append(args, "--merge-base="+from)
-	}
-
-	var out, failed bytes.Buffer
-
-	cmd := gitCommand(ctx, r.Top, append(args, ours, theirs)...)
-	cmd.Stdout, cmd.Stderr = &out, &failed
-	err = cmd.Run()
-	tree, files, _ := strings.Cut(out.String(), "\x00")
-
-	exit := new(exec.ExitError)
-	switch {
-	case errors.As(err, &exit) && exit.ExitCode() == 1:
-		return tree, strings.FieldsFunc(files, func(c rune) bool { return c == 0 }), nil
-	case errors.As(err, &exit) && exit.ExitCode() == 129: // it does not know an option
-		return "", nil, errors.New("kiln needs git 2.45 or newer. This one is too old to merge without a checkout")
-	case err != nil:
-		return "", nil, fmt.Errorf("git merge-tree: %w: %s", err, strings.TrimSpace(failed.String()))
-	}
-
-	return tree, nil, nil
-}
-
 // merged is the verdict on a job's work that passed, and that the developer merged themselves.
 func (r *Repo) merged(ctx context.Context, j *Job) (v verdict, err error) {
 	v = verdict{state: Landed, root: r.root(ctx, j, j.Work, j.Base)}
-	if v.landed, err = r.tip(ctx); err != nil {
+	if v.landed, err = r.git.MainTip(ctx); err != nil {
 		return verdict{}, err
 	}
 
-	if v.commits, err = r.between(ctx, j.Base, j.Work); err == nil {
+	if v.commits, err = r.git.Commits(ctx, j.Base, j.Work); err == nil {
 		v.settled, err = r.settledBy(ctx, j, j.Work)
 	}
 
@@ -346,44 +254,34 @@ func (r *Repo) merged(ctx context.Context, j *Job) (v verdict, err error) {
 // move has main take the commit head. It does not where main holds a commit that head lacks. refused says why main
 // cannot move, such as for a change in its checkout that is not committed.
 func (r *Repo) move(ctx context.Context, head string) (moved bool, refused string, err error) {
-	var dir string
-
-	failed := patiently(ctx, func() (err error) {
-		dir, err = r.forward(ctx, head)
-		return err
-	})
-	if failed == nil {
-		return true, "", nil
+	moved, why, err := r.git.MoveMain(ctx, head)
+	if why != nil {
+		refused = quoted("Its work passed, and cannot land in "+span(why.Dir), why.Why)
 	}
 
-	if behind, err := git(ctx, r.Top, "rev-list", "-1", head+".."+trunkRef); err != nil || behind != "" {
-		return false, "", err
-	}
-
-	return false, quoted("Its work passed, and cannot land in "+span(dir), failed), nil
+	return moved, refused, err
 }
 
 // news is whether main lacks some of the work up to a commit of the session. Once some of it landed, that is where the
 // session changed something since. Its own commits are then still not the ones that main got.
 func (r *Repo) news(ctx context.Context, j *Job, work string) (bool, error) {
 	if j.Took == "" {
-		ahead, err := git(ctx, r.Top, "rev-list", "-1", work, "^"+trunkRef)
-		return ahead != "", err
+		ahead, err := r.git.Commits(ctx, git.Main, work)
+		return len(ahead) > 0, err
 	}
 
 	if work == j.Took {
 		return false, nil
 	}
 
-	from, err := r.since(ctx, j, work, trunkRef)
+	from, err := r.since(ctx, j, work, git.Main)
 	if err != nil {
 		return false, err
 	}
 
-	trees, err := git(ctx, r.Top, "rev-parse", from+"^{tree}", work+"^{tree}")
-	was, is, _ := strings.Cut(trees, "\n")
+	same, err := r.git.SameFiles(ctx, from, work)
 
-	return was != is, err
+	return err == nil && !same, err
 }
 
 // noteUnrecordedLanding notes work of a job that is on main already, as [Repo.unrecorded] finds it. The session has
@@ -417,44 +315,37 @@ func (r *Repo) noteUnrecordedLanding(ctx context.Context, j *Job) error {
 // The session's own commits go to main where they come to the same as one merge of all of its work. They do not where
 // it changed a commit that landed, or merged main and resolved a conflict there. Then all goes in one commit.
 func (r *Repo) onto(ctx context.Context, j *Job, from, work, base string) (head string, conflicts []string, err error) {
-	want, conflicts, err := r.merge(ctx, from, base, work)
+	want, conflicts, err := r.git.Merge(ctx, from, base, work)
 	if err != nil || len(conflicts) > 0 {
 		return "", conflicts, err
 	}
 
-	since := []string{work, "^" + base}
-
-	merges, err := git(ctx, r.Top, append([]string{"rev-list", "-1", "--merges"}, since...)...)
+	same, err := r.git.SameFiles(ctx, work, want)
 	if err != nil {
 		return "", nil, err
 	}
 
-	is, err := r.tree(ctx, work)
+	straight, err := r.git.Straight(ctx, base, work)
 	if err != nil {
 		return "", nil, err
 	}
 
-	if is == want && merges == "" && r.within(ctx, base, work) {
+	if same && straight {
 		return work, nil, nil // it stands there already
 	}
 
-	if j.Took != "" {
-		since = append(since, "^"+j.Took)
-	}
-
-	list, err := git(ctx, r.Top, append([]string{"rev-list", "--reverse", "--topo-order", "--no-merges"}, since...)...)
+	head, err = r.git.Pick(ctx, base, work, j.Took)
 	if err != nil {
 		return "", nil, err
 	}
 
-	commits := strings.Fields(list)
-
-	head, got, err := r.pick(ctx, base, commits)
-	if err != nil || got == want {
-		return head, nil, err
+	if head != "" {
+		if same, err := r.git.SameFiles(ctx, head, want); err != nil || same {
+			return head, nil, err
+		}
 	}
 
-	head, err = r.commit(ctx, want, base, "revert("+j.From+"): take back a part of what landed", commits...)
+	head, err = r.git.Squash(ctx, want, base, work, j.Took, "revert("+j.From+"): take back a part of what landed")
 
 	return head, nil, err
 }
@@ -467,7 +358,7 @@ func (r *Repo) pass(ctx context.Context, c Config, m Monitor, j *Job) (tell stri
 		return "", err
 	}
 
-	if left, err := r.left(ctx, gateID); err != nil {
+	if left, err := r.worktree(gateID).Uncommitted(ctx); err != nil {
 		return "", err
 	} else if failure == "" && left != "" {
 		failure = "The gate passed, and left changes that are not committed. Main would lack them. Commit those that " +
@@ -490,41 +381,9 @@ func (r *Repo) pass(ctx context.Context, c Config, m Monitor, j *Job) (tell stri
 	return failure, nil
 }
 
-// pick makes each of some commits anew, one on the other, and the first on base. It leaves out those that change
-// nothing there. It returns the last one, and its tree. That is "" where one of them conflicts.
-func (r *Repo) pick(ctx context.Context, base string, commits []string) (head, tree string, err error) {
-	if tree, err = r.tree(ctx, base); err != nil {
-		return "", "", err
-	}
-
-	head = base
-	for _, commit := range commits {
-		next, conflicts, err := r.merge(ctx, commit+"^", head, commit)
-		if err != nil {
-			return "", "", err
-		}
-
-		if len(conflicts) > 0 {
-			return "", "", nil
-		}
-
-		if next == tree {
-			continue
-		}
-
-		if head, err = r.commit(ctx, next, head, "", commit); err != nil {
-			return "", "", err
-		}
-
-		tree = next
-	}
-
-	return head, tree, nil
-}
-
 // rebase is the command by which a session puts its work on main. What landed of it already stays out of that.
 func (r *Repo) rebase(ctx context.Context, j *Job, work string) string {
-	if j.Took != "" && r.within(ctx, j.Took, work) && !r.within(ctx, j.Landed, work) {
+	if j.Took != "" && r.git.Within(ctx, j.Took, work) && !r.git.Within(ctx, j.Landed, work) {
 		return fmt.Sprintf("git rebase --onto main %.12s", j.Took)
 	}
 
@@ -554,48 +413,44 @@ func (r *Repo) resume(b *book) error {
 // rewrites is whether a session changed the commits themselves of which some landed, as by git commit --amend. It did
 // not where it started anew from an older main, and what landed must then stay there.
 func (r *Repo) rewrites(ctx context.Context, j *Job, work string) (bool, error) {
-	if !r.within(ctx, j.Root, work) {
+	if !r.git.Within(ctx, j.Root, work) {
 		return false, nil
 	}
 
-	if work != j.Root && r.within(ctx, work, j.Took) {
+	if work != j.Root && r.git.Within(ctx, work, j.Took) {
 		return true, nil // it dropped the last of them
 	}
 
-	fork, err := git(ctx, r.Top, "merge-base", j.Took, work)
+	fork, err := r.git.Fork(ctx, j.Took, work)
 	if err != nil {
 		return false, err
 	}
 
-	if !r.within(ctx, fork, trunkRef) {
+	if !r.git.Within(ctx, fork, git.Main) {
 		return true, nil // it still stands on a commit of its own that landed in another form
 	}
 
-	// git keeps who wrote a commit, and when, as it amends it or puts it elsewhere.
-	var wrote [2][]string
-
-	for i, tip := range []string{j.Took, work} {
-		out, err := git(ctx, r.Top, "log", "--format=%at %ae", fork+".."+tip)
-		if err != nil {
-			return false, err
-		}
-
-		wrote[i] = strings.Split(out, "\n")
-	}
-
-	for _, stamp := range wrote[1] {
-		if stamp != "" && slices.Contains(wrote[0], stamp) {
-			return true, nil
-		}
-	}
-
-	// All of it may be in a new commit. That holds some file as it landed.
-	landed, err := gitList(ctx, r.Top, changes(fork, j.Took, "--name-only", "--no-renames"))
+	was, err := r.git.Stamps(ctx, fork, j.Took)
 	if err != nil {
 		return false, err
 	}
 
-	differs, err := gitList(ctx, r.Top, changes(j.Took, work, "--name-only", "--no-renames"))
+	is, err := r.git.Stamps(ctx, fork, work)
+	if err != nil {
+		return false, err
+	}
+
+	if slices.ContainsFunc(is, func(stamp string) bool { return slices.Contains(was, stamp) }) {
+		return true, nil
+	}
+
+	// All of it may be in a new commit. That holds some file as it landed.
+	landed, err := r.git.Changed(ctx, fork, j.Took)
+	if err != nil {
+		return false, err
+	}
+
+	differs, err := r.git.Changed(ctx, j.Took, work)
 
 	return slices.ContainsFunc(landed, func(file string) bool { return !slices.Contains(differs, file) }), err
 }
@@ -603,8 +458,8 @@ func (r *Repo) rewrites(ctx context.Context, j *Job, work string) (bool, error) 
 // root is the job's Root once its work up to a commit landed on base. What the session adds to work that landed stands
 // where that did, though main may have got the very commits of it.
 func (r *Repo) root(ctx context.Context, j *Job, work, base string) string {
-	fork, err := git(ctx, r.Top, "merge-base", work, base)
-	if err != nil || j.Took != "" && r.within(ctx, fork, j.Took) {
+	fork, err := r.git.Fork(ctx, work, base)
+	if err != nil || j.Took != "" && r.git.Within(ctx, fork, j.Took) {
 		return j.Root
 	}
 
@@ -614,7 +469,7 @@ func (r *Repo) root(ctx context.Context, j *Job, work, base string) string {
 // settled names the files that go from main with a job's work: each report that the session deleted, and the spec that
 // it built. from is what the work started from.
 func (r *Repo) settled(ctx context.Context, j *Job, from, work string) ([]string, error) {
-	files, err := gitList(ctx, r.Top, changes(from, work, "--name-only", "--no-renames", "--diff-filter=D"), reports)
+	files, err := r.git.Deleted(ctx, from, work, reports)
 	if j.Spec {
 		files = append(files, j.Source())
 	}
@@ -629,13 +484,13 @@ func (r *Repo) settledBy(ctx context.Context, j *Job, work string) (string, erro
 		return "", nil
 	}
 
-	for commit, holds := range map[string]bool{j.Base: true, work: false, trunkRef: false} {
-		if version, err := r.version(ctx, commit, j.Source()); err != nil || (version != "") != holds {
+	for commit, holds := range map[string]bool{j.Base: true, work: false, git.Main: false} {
+		if version, err := r.git.Version(ctx, commit, j.Source()); err != nil || (version != "") != holds {
 			return "", err
 		}
 	}
 
-	return r.removal(ctx, trunkRef, j.Source())
+	return r.git.Removal(ctx, git.Main, j.Source())
 }
 
 // since is what a session's work up to a commit started from, as a commit or a tree. All that changed from there is
@@ -644,13 +499,13 @@ func (r *Repo) settledBy(ctx context.Context, j *Job, work string) (string, erro
 // A landing leaves the session's branch as it is. So what landed stands there in the session's own commits, and main
 // may have lost it again since. It is no part of what is new.
 func (r *Repo) since(ctx context.Context, j *Job, work, main string) (string, error) {
-	fork, err := git(ctx, r.Top, "merge-base", work, main)
+	fork, err := r.git.Fork(ctx, work, main)
 	if err != nil || j.Took == "" {
 		return fork, err
 	}
 
-	if !r.within(ctx, j.Took, work) {
-		if r.within(ctx, j.Landed, work) {
+	if !r.git.Within(ctx, j.Took, work) {
+		if r.git.Within(ctx, j.Landed, work) {
 			return fork, nil // the session put its work on what landed
 		}
 
@@ -660,7 +515,7 @@ func (r *Repo) since(ctx context.Context, j *Job, work, main string) (string, er
 	}
 
 	// The session may have merged main since.
-	tree, conflicts, err := r.merge(ctx, "", j.Took, fork)
+	tree, conflicts, err := r.git.Merge(ctx, "", j.Took, fork)
 	if err != nil || len(conflicts) > 0 {
 		return fork, err
 	}
@@ -676,21 +531,13 @@ func (r *Repo) strike(ctx context.Context, j *Job, head string) (string, error) 
 		return head, err
 	}
 
-	if there, err := r.version(ctx, head, j.Source()); err != nil || there == "" {
+	if there, err := r.git.Version(ctx, head, j.Source()); err != nil || there == "" {
 		return head, err
 	}
 
 	why := "docs(" + j.From + "): delete the spec, whose work is done"
-	if err := r.deleteFileAndCommit(ctx, tree, j.Source(), why); err != nil {
-		return "", err
-	}
 
-	return git(ctx, tree, "rev-parse", "HEAD")
-}
-
-// tree is the ID of what a commit holds.
-func (r *Repo) tree(ctx context.Context, commit string) (string, error) {
-	return git(ctx, r.Top, "rev-parse", commit+"^{tree}")
+	return tree.DeleteFile(ctx, j.Source(), why)
 }
 
 // try has a job's work pass on main as it is now, and lands it. The verdict has no state where main moved meanwhile.
@@ -720,7 +567,7 @@ func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
 		return v, err
 	}
 
-	base, err := r.tip(ctx)
+	base, err := r.git.MainTip(ctx)
 	if err != nil {
 		return v, err
 	}
@@ -770,8 +617,8 @@ func (r *Repo) try(ctx context.Context, j *Job) (v verdict, err error) {
 		}
 
 		j.Base, j.Work, j.Moved, j.Passed = base, work, moved, head
-		// git deletes a commit that nothing leads to, and the work may wait for weeks.
-		if _, err := git(ctx, r.Top, "update-ref", kept(j.ID), head); err != nil {
+		// Nothing else leads to that commit, and the work may wait for weeks.
+		if err := r.git.Keep(ctx, kept(j.ID), head); err != nil {
 			return v, err
 		}
 	}
@@ -810,7 +657,7 @@ func (r *Repo) unread(ctx context.Context, j *Job, tip string, files []string) (
 		return verdict{}, nil
 	}
 
-	now, err := r.versions(ctx, tip, files...)
+	now, err := r.git.Versions(ctx, tip, files...)
 	if err != nil {
 		return verdict{}, err
 	}
@@ -837,24 +684,13 @@ func (r *Repo) unread(ctx context.Context, j *Job, tip string, files []string) (
 // that work.
 func (r *Repo) unrecorded(ctx context.Context, j *Job) (verdict, error) {
 	switch {
-	case r.within(ctx, j.Passed, trunkRef):
+	case r.git.Within(ctx, j.Passed, git.Main):
 		return r.landed(ctx, j)
-	case r.within(ctx, j.Work, trunkRef):
+	case r.git.Within(ctx, j.Work, git.Main):
 		return r.merged(ctx, j)
 	}
 
 	return verdict{}, nil
-}
-
-// within is whether a commit is another, or one before it. It is not where git knows no such commit.
-func (r *Repo) within(ctx context.Context, commit, of string) bool {
-	if commit == "" {
-		return false
-	}
-
-	_, err := git(ctx, r.Top, "merge-base", "--is-ancestor", commit, of)
-
-	return err == nil
 }
 
 // kept is the ref that keeps the commit of a job that last passed. git would take kiln/<id> for one in refs/kiln.

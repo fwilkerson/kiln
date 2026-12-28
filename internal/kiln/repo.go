@@ -39,7 +39,6 @@
 package kiln
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -49,38 +48,23 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"golang.org/x/sys/unix"
 
-	"github.com/fwilkerson/kiln/internal/ask"
 	"github.com/fwilkerson/kiln/internal/claude"
+	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/rex"
 )
 
 const (
-	trunk    = "main"
-	trunkRef = "refs/heads/" + trunk
 	// agents holds the developer's own agents.
 	agents = claude.Agents
 	// settings holds the [Config].
 	settings = ".kiln/kiln.json"
-	// lockTime is how long kiln waits for another git. A commit may hold the lock while the project's hooks run.
-	lockTime = time.Minute
 )
-
-// locked finds what git says where another git holds the lock of the index, of a branch or of the settings.
-var locked = regexp.MustCompile(`(\.lock'|could not lock config file .+): File exists`)
-
-// hookVars name the repository of a git hook to all that the hook runs. A gate or a check that runs git would then act
-// on that repository, and not on the one it runs in.
-var hookVars = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
-	"GIT_PREFIX"}
 
 // Config is .kiln/kiln.json, which kiln reads from main's tip. So no session can change the gate its work must pass, or
 // what the developer wants to see first.
@@ -111,14 +95,11 @@ type Repo struct {
 
 	dir  string
 	self string // the version of this kiln
-	// objects is git, which answers what an object holds, and rex is Rex's server. The board looks each second for as
-	// long as it is open, so what a look reads comes from these two, and starts no process.
-	objects *ask.Program
-	rex     *rex.Server
-	// homes holds for each folder of a session that is in a repository whether it is in this one.
-	homes  sync.Map
+	// The board looks each second for as long as it is open, so what a look reads comes from git's objects and Rex's
+	// server, and starts no process.
+	git    *git.Repo
+	rex    *rex.Server
 	events journal
-	lacked lacked
 }
 
 // reviewer splits Review into the skill's name and its arguments.
@@ -133,15 +114,15 @@ func (r *Repo) Config(ctx context.Context) (Config, error) {
 	c := Config{Rounds: 5, Session: claude.Session}
 
 	for _, needed := range []string{settings, pluginDir} {
-		if _, _, err := r.object(ctx, trunkRef+":"+needed); errors.Is(err, ask.ErrMissing) {
+		if there, err := r.git.MainHolds(ctx, needed); err != nil {
+			return c, err
+		} else if !there {
 			return c, fmt.Errorf("main holds no %s. Run kiln init, and commit it on main: %s", needed,
 				r.ToCommit(needed))
-		} else if err != nil {
-			return c, err
 		}
 	}
 
-	text, err := r.show(ctx, settings)
+	text, err := r.git.MainFile(ctx, settings)
 	if err != nil {
 		return c, err
 	}
@@ -199,76 +180,9 @@ func (r *Repo) effort(ctx context.Context, agent string) string {
 		file = pluginDir + "/agents/" + name + ".md"
 	}
 
-	text, _ := r.show(ctx, file) // the agent may be the developer's own, or a plugin's
+	text, _ := r.git.MainFile(ctx, file) // the agent may be the developer's own, or a plugin's
 
 	return claude.Effort(text)
-}
-
-// holds is whether a folder is in one of the repository's worktrees. The folder may be gone, or in no repository. git
-// names the repository of a folder once, since a folder stays in it.
-func (r *Repo) holds(ctx context.Context, dir string) bool {
-	if dir == "" {
-		return false
-	}
-
-	if ours, ok := r.homes.Load(dir); ok {
-		return ours.(bool)
-	}
-
-	common, err := gitDir(ctx, dir)
-	if err != nil {
-		return false // for now, since the folder may become a worktree yet
-	}
-
-	ours := filepath.Join(common, "kiln") == r.dir
-	r.homes.Store(dir, ours)
-
-	return ours
-}
-
-// list names the files in a directory at main's tip.
-func (r *Repo) list(ctx context.Context, dir string) ([]string, error) {
-	id, tree, err := r.object(ctx, trunkRef+":"+dir)
-	if errors.Is(err, ask.ErrMissing) {
-		return nil, nil
-	} else if err != nil {
-		return nil, err
-	}
-
-	// An entry is a mode, a space, a name, a zero byte, and an ID in half as many bytes as it has digits.
-	var files []string
-
-	for len(tree) > 0 {
-		entry, rest, _ := bytes.Cut(tree, []byte{0})
-		_, name, _ := strings.Cut(string(entry), " ")
-		files = append(files, dir+"/"+name)
-		tree = rest[min(len(id)/2, len(rest)):]
-	}
-
-	return files, nil
-}
-
-// object returns the ID of an object that git knows by a name, and what it holds. A path in a commit goes through the
-// symlinks there. One that leads out of the repository, or nowhere, is missing.
-func (r *Repo) object(ctx context.Context, name string) (id string, body []byte, err error) {
-	head, body, err := r.objects.Ask(ctx, name)
-	id, _, found := strings.Cut(head, " ")
-	if err == nil && !found { // git says in one word where the path leads instead
-		return "", nil, fmt.Errorf("a symlink there leads out of the repository, or nowhere: %w", ask.ErrMissing)
-	}
-
-	return id, body, err
-}
-
-// show returns a file at main's tip, without its last line break.
-func (r *Repo) show(ctx context.Context, path string) (string, error) {
-	_, text, err := r.object(ctx, trunkRef+":"+path)
-	return strings.TrimSuffix(string(text), "\n"), err
-}
-
-func (r *Repo) tip(ctx context.Context) (string, error) {
-	id, _, err := r.object(ctx, trunkRef)
-	return id, err
 }
 
 // tryClaim is claim for a caller that does not wait. It returns no unlock where another kiln holds the lock.
@@ -286,44 +200,15 @@ func (r *Repo) tryClaim(ctx context.Context, name, what string) (unlock func(), 
 	return unlock, nil
 }
 
-// version names what a commit holds of a file, or is "" where it holds none.
-func (r *Repo) version(ctx context.Context, commit, file string) (string, error) {
-	is, err := r.versions(ctx, commit, file)
-	return is[file], err
-}
-
-// versions names what a commit holds of each file at or below some paths.
-func (r *Repo) versions(ctx context.Context, commit string, paths ...string) (map[string]string, error) {
-	entries, err := gitList(ctx, r.Top, []string{"ls-tree", "-r", commit}, paths...)
-	is := map[string]string{}
-
-	for _, entry := range entries {
-		if version, file, ok := strings.Cut(entry, "\t"); ok {
-			is[file] = version
-		}
-	}
-
-	return is, err
-}
-
 // Find finds the repository that holds dir, which may be in one of its worktrees. kiln may not be able to work there,
 // which only [Repo.Off] does without.
 func Find(ctx context.Context, dir string) (*Repo, error) {
-	common, err := gitDir(ctx, dir)
+	g, err := git.Find(ctx, dir)
 	if err != nil {
 		return nil, fmt.Errorf("kiln works in a git repository, and found none: %w", err)
 	}
 
-	r := &Repo{Top: filepath.Dir(common), dir: filepath.Join(common, "kiln"), self: Version(),
-		rex: rex.NewServer()}
-	r.objects = ask.New(func() *exec.Cmd {
-		cmd := exec.Command("git", "cat-file", "--batch", "--follow-symlinks")
-		cmd.Dir, cmd.Env = r.Top, gitEnv()
-
-		return cmd
-	})
-
-	return r, nil
+	return &Repo{Top: g.Top, dir: filepath.Join(g.Dir, "kiln"), self: Version(), git: g, rex: rex.NewServer()}, nil
 }
 
 // Open is [Find] for a repository that kiln can work in, and says what is missing in any other. It needs a main
@@ -334,14 +219,12 @@ func Open(ctx context.Context, dir string) (*Repo, error) {
 		return nil, err
 	}
 
-	common := filepath.Dir(r.dir)
-	about, err := git(ctx, r.Top, "rev-parse", "--path-format=absolute", "--git-common-dir", "--is-inside-work-tree")
-	if err != nil || about != common+"\ntrue" {
+	if !r.git.HasCheckout(ctx) {
 		return nil, fmt.Errorf("kiln works in a clone with a checkout of its own, and not in a submodule or beside a "+
-			"bare repository. This one is %s", common)
+			"bare repository. This one is %s", r.git.Dir)
 	}
 
-	if _, err := r.tip(ctx); errors.Is(err, ask.ErrMissing) {
+	if _, err := r.git.MainTip(ctx); errors.Is(err, git.ErrMissing) {
 		return nil, errors.New("kiln lands work on the branch main, and this repository has no commit there. Make a " +
 			"first commit, or give your main branch that name: git branch -m <its name> main")
 	} else if err != nil {
@@ -349,60 +232,6 @@ func Open(ctx context.Context, dir string) (*Repo, error) {
 	}
 
 	return r, os.MkdirAll(r.dir, 0o755)
-}
-
-// git runs git in dir, and returns what it prints without the last line break. It waits while another git holds a lock.
-func git(ctx context.Context, dir string, args ...string) (out string, err error) {
-	err = patiently(ctx, func() error {
-		out, err = gitNow(ctx, dir, args...)
-		return err
-	})
-
-	return out, err
-}
-
-// gitCommand is git with arguments, to run in dir. Once ctx ends, it is asked to end. A git that is killed leaves its
-// lock files behind, and no other git then works there.
-func gitCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir, cmd.Env = dir, gitEnv()
-	cmd.Cancel = func() error { return cmd.Process.Signal(unix.SIGTERM) }
-	cmd.WaitDelay = 5 * time.Second
-
-	return cmd
-}
-
-// gitDir is the .git directory of the repository that holds dir. All worktrees of a repository share it.
-func gitDir(ctx context.Context, dir string) (string, error) {
-	return git(ctx, dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
-}
-
-// gitEnv is the environment for git. A git hook that runs kiln sets GIT_DIR, which would win over the directory that
-// git starts in. The board looks all the time, and must not hold the index while the developer commits. What lands is
-// what a commit holds, and not what git replace shows for it.
-func gitEnv() []string {
-	env := slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
-	env = append(env, "GIT_OPTIONAL_LOCKS=0", "GIT_NO_REPLACE_OBJECTS=1", "LANGUAGE=en") // [locked] reads what git says
-
-	return append(env, unquoted(env)...)
-}
-
-// gitList runs a git command that lists files, and returns its entries. It is the one way to read paths from git, which
-// otherwise quotes some of them. of are the files and folders to look at, or none for all.
-func gitList(ctx context.Context, dir string, command []string, of ...string) ([]string, error) {
-	args := slices.Concat([]string{"--literal-pathspecs", command[0], "-z"}, command[1:], []string{"--"}, of)
-
-	out, err := git(ctx, dir, args...)
-	if err != nil || out == "" {
-		return nil, err
-	}
-
-	return strings.Split(strings.TrimSuffix(out, "\x00"), "\x00"), nil
-}
-
-// gitNow is git without the wait.
-func gitNow(ctx context.Context, dir string, args ...string) (string, error) {
-	return runGit(gitCommand(ctx, dir, args...))
 }
 
 // lock takes the lock file at path, and waits for it until ctx ends. The lock goes when the process does.
@@ -426,44 +255,6 @@ func lock(ctx context.Context, path string) (unlock func(), err error) {
 	}
 }
 
-// patiently does what needs git, and does all of it again while another git holds a lock, such as a commit of the
-// developer's. That git may move a branch or check out another, so what do relies on has to be read within it. A lock
-// that is still there after lockTime is the error.
-func patiently(ctx context.Context, do func() error) error {
-	var held error
-
-	for start := time.Now(); ; {
-		err := do()
-		if err != nil && held != nil && ctx.Err() != nil {
-			return held // the end of ctx cut this try off, and the lock is why it was still at it
-		}
-
-		if err == nil || !locked.MatchString(err.Error()) || time.Since(start) > lockTime {
-			return err
-		}
-
-		select {
-		case <-ctx.Done():
-			return err
-		case <-time.After(100 * time.Millisecond):
-			held = err
-		}
-	}
-}
-
-// runGit runs a [gitCommand], and returns what it prints without the last line break.
-func runGit(cmd *exec.Cmd) (string, error) {
-	var out, failed bytes.Buffer
-
-	cmd.Stdout, cmd.Stderr = &out, &failed
-	// A git that did well may leave a hook's program running, which holds on to the output.
-	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
-		return "", fmt.Errorf("git %s: %w: %s", cmd.Args[1], err, strings.TrimSpace(failed.String()+out.String()))
-	}
-
-	return strings.TrimSuffix(out.String(), "\n"), nil
-}
-
 // script runs a shell command in dir as it is written. The command is for sh, and runs with bash, whose pipefail has a
 // pipe fail with any of its commands. Once ctx ends, it kills all that the command started. Where kiln itself is
 // killed, [over] does that later. The command does not learn which job it runs for, since a kiln that it starts, as in
@@ -477,9 +268,9 @@ func script(ctx context.Context, dir, command string, out, failed io.Writer, env
 	defer os.Remove(dir + runs)
 
 	cmd.Dir = dir
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool {
+	cmd.Env = slices.DeleteFunc(git.OutsideHook(os.Environ()), func(v string) bool {
 		name, _, _ := strings.Cut(v, "=")
-		return slices.Contains(hookVars, name) || name == "KILN" || strings.HasPrefix(name, "KILN_")
+		return name == "KILN" || strings.HasPrefix(name, "KILN_")
 	})
 
 	cmd.Env = append(cmd.Env, env...)
@@ -544,19 +335,4 @@ func tryLock(ctx context.Context, path string) (unlock func(), err error) {
 	}
 
 	return unlock, err
-}
-
-// unquoted is what to add to env so that git prints letters such as ü in a path as they are. env may hold settings for
-// git already, and those stay.
-func unquoted(env []string) []string {
-	n := 0
-
-	for _, v := range env {
-		if count, ok := strings.CutPrefix(v, "GIT_CONFIG_COUNT="); ok {
-			n, _ = strconv.Atoi(count)
-		}
-	}
-
-	return []string{fmt.Sprintf("GIT_CONFIG_COUNT=%d", n+1), fmt.Sprintf("GIT_CONFIG_KEY_%d=core.quotePath", n),
-		fmt.Sprintf("GIT_CONFIG_VALUE_%d=false", n)}
 }

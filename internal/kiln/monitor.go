@@ -14,7 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/fwilkerson/kiln/internal/ask"
+	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/plain"
 )
 
@@ -138,7 +138,7 @@ func (m Monitor) look(ctx context.Context, dir, since string) ([]string, error) 
 
 	var out, failed bytes.Buffer
 
-	env := append(unquoted(os.Environ()), "KILN_SINCE="+since) // a line may be a path, as git ls-files prints it
+	env := append(git.PlainPaths(os.Environ()), "KILN_SINCE="+since) // a line may be a path, as git ls-files prints it
 	if err := script(ctx, dir, m.Check, &out, &failed, env...); err != nil {
 		return nil, fmt.Errorf("the check failed: %w\n%s", err, tail(out.String()+failed.String(), 20))
 	}
@@ -201,7 +201,7 @@ func (m *Monitor) set(key, value string) error {
 
 // Monitors reads each monitor at main's tip. It returns those it can read beside an error for the rest.
 func (r *Repo) Monitors(ctx context.Context) ([]Monitor, error) {
-	files, err := r.list(ctx, monitors)
+	files, err := r.git.MainFiles(ctx, monitors)
 	if err != nil {
 		return nil, err
 	}
@@ -217,8 +217,8 @@ func (r *Repo) Monitors(ctx context.Context) ([]Monitor, error) {
 			continue
 		}
 
-		text, err := r.show(ctx, file)
-		if errors.Is(err, ask.ErrMissing) { // a symlink that leads out of the repository, or nowhere
+		text, err := r.git.MainFile(ctx, file)
+		if errors.Is(err, git.ErrMissing) { // a symlink that leads out of the repository, or nowhere
 			bad = append(bad, fmt.Errorf("%s: %w", file, err))
 			continue
 		} else if err != nil {

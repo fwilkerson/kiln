@@ -88,7 +88,7 @@ func TestLookAfterAKill(t *testing.T) {
 		"a lock of git": func(t *testing.T, r *Repo) {
 			t.Helper()
 
-			dir, err := git(t.Context(), r.Tree(".main"), "rev-parse", "--absolute-git-dir")
+			dir, err := runGit(t.Context(), r.Tree(".main"), "rev-parse", "--absolute-git-dir")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -381,7 +381,7 @@ func TestSinceWaitsForASession(t *testing.T) {
 			config(t, r, Config{Gate: []string{"true"}})
 			run(t, r.Top, "branch", "kiln/bugs/taken") // git then has no place for the branch kiln/bugs of a session
 
-			since, err := r.tip(t.Context())
+			since, err := r.git.MainTip(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}

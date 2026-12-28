@@ -15,8 +15,8 @@ import (
 
 	"golang.org/x/mod/semver"
 
-	"github.com/fwilkerson/kiln/internal/ask"
 	"github.com/fwilkerson/kiln/internal/claude"
+	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/plugin"
 )
 
@@ -126,8 +126,8 @@ func (r *Repo) olderThan(by string) bool {
 // outdated says so where main holds another plugin than this kiln writes, and which of the two to upgrade. A project's
 // formatter may have changed its spaces, quotes and other signs.
 func (r *Repo) outdated(ctx context.Context) error {
-	by, err := r.show(ctx, stamp)
-	if err != nil && !errors.Is(err, ask.ErrMissing) {
+	by, err := r.git.MainFile(ctx, stamp)
+	if err != nil && !errors.Is(err, git.ErrMissing) {
 		return err
 	}
 
@@ -144,7 +144,7 @@ func (r *Repo) outdated(ctx context.Context) error {
 		}
 
 		if d.IsDir() {
-			held, err := r.list(ctx, path.Join(pluginDir, file))
+			held, err := r.git.MainFiles(ctx, path.Join(pluginDir, file))
 			for _, h := range held {
 				name := path.Base(h)
 				_, gone := fs.Stat(plugin.Files, path.Join(file, name))
@@ -161,8 +161,8 @@ func (r *Repo) outdated(ctx context.Context) error {
 			return err
 		}
 
-		held, err := r.show(ctx, path.Join(pluginDir, file))
-		if err != nil && !errors.Is(err, ask.ErrMissing) {
+		held, err := r.git.MainFile(ctx, path.Join(pluginDir, file))
+		if err != nil && !errors.Is(err, git.ErrMissing) {
 			return err
 		}
 
