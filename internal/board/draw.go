@@ -50,12 +50,13 @@ var helpKeys = [][2]string{
 	{"↑ ↓", "select"},
 	{"⏎", "go to the tab of the job or the session, or of a monitor's session, or build the spec"},
 	{"C", "go to the tab of the coordinator, whatever is selected. kiln coordinate starts one"},
-	{"space", "scroll the text, and b scrolls back"},
+	{"d u", "scroll the text by half a page, down or up. space or f, and b, do so by a page"},
 	{"m", "say something to the session, from here, or answer its question in words of your own. A question's last step takes none, and neither does a permission. esc keeps what you wrote, and m brings it back"},
 	{"1-9", "answer the question that the session asks, or let it do what it asks to do"},
 	{"← →", "go to another part of the question, such as on from one that takes several choices"},
 	{"c", "confirm what the question marks with " + claude.Mark + ", as ⏎ does in its tab"},
-	{"d s", "read the diff of work that waits for you to accept it, or its spec or bug. ↑ ↓ scroll there, and esc goes back"},
+	{"e", "read the diff of work that waits for you, or that landed. It opens with the list of its files: ↑ ↓ pick one, ⏎ reads on there, and e opens the list again. n and N go to the next and the previous change"},
+	{"s", "read the spec or the bug of work that waits for you. There and in the diff, ↑ ↓ and ⏎ scroll by a line, g and G go to the start and the end, and q or esc goes back. / searches the text: n and N then go from match to match, and esc ends the search. A capital has case count"},
 	{"a", "accept: land work that waits for you, and close its tab"},
 	{"x", "drop a job: close its tab, and delete its work"},
 	{"r", "have a monitor look for work now"},
@@ -90,11 +91,22 @@ func (m model) below() string {
 		wrong = m.now.Wrong.Error()
 	}
 
-	if wrong == "" {
-		return m.find.line(m.theme, m.w)
+	says := func(w int) string {
+		switch {
+		case m.search.on:
+			return m.search.line(m.theme, w)
+		case m.sheet == diffSheet:
+			return ""
+		}
+
+		return m.find.line(m.theme, w)
 	}
 
-	line := m.find.line(m.theme, m.w/2)
+	if wrong == "" {
+		return says(m.w)
+	}
+
+	line := says(m.w / 2)
 
 	return line + ansi.Truncate(m.trouble(wrong), m.w-ansi.StringWidth(line), "…")
 }
@@ -137,27 +149,67 @@ func (m model) details() []string {
 	to := min(len(all), from+room)
 
 	var out []string
-	if from > 0 {
+
+	inDiff := m.showsDiff() && !m.help // the foot has its keys, and the panel floats where the sign would be
+
+	if from > 0 && !inDiff {
 		out = append(out, fmt.Sprintf("↑ %d more: b", from))
 	}
 
-	if to < len(all) {
+	if to < len(all) && !inDiff {
 		out = append(out, fmt.Sprintf("↓ %d more: space", len(all)-to))
 	}
 
 	shown := slices.Clone(all[from:to])
+	if !m.help {
+		for i := range shown {
+			shown[i] = m.search.marked(from+i, shown[i])
+		}
+	}
+
 	if len(out) > 0 {
 		shown = append(shown, m.dim.Render(strings.Join(out, " · ")))
 	}
 
 	_, h := m.detailSize()
 
-	return padded(shown, h)
+	rows := padded(shown, h)
+	if m.showsPanel() {
+		rows = m.floatPanel(rows)
+	}
+
+	return rows
+}
+
+// diffHead says what the diff is of, and how much changed.
+func (m model) diffHead() string {
+	r, _ := m.selected()
+
+	state := "landed"
+	if r.ready() {
+		state = "waits"
+	}
+
+	d := m.shown.diff
+
+	head := " " + m.bold.Render(flat(r.name())) + "  " + m.dim.Render(state+" · ") + d.counts(m.theme)
+	if d.trouble != "" {
+		head += m.theme.bad.Render("  without your colors: " + d.trouble)
+	}
+
+	return ansi.Truncate(head, m.w, "…")
 }
 
 func (m model) draw() string {
 	if m.w < 40 || m.h < 12 {
 		return "The board needs 40 columns and 12 rows."
+	}
+
+	if m.sheet == diffSheet && !m.shows() && m.behind.shown.of.key == m.key { // the diff is on its way
+		m = m.close()
+		if m.line == "" {
+			m.line = "reads the diff …"
+		}
 	}
 
 	rule := m.frame.Render(strings.Repeat("─", m.w))
@@ -191,10 +243,18 @@ func (m model) foot() string {
 
 	r, _ := m.selected()
 	does := m.hints(r)
-	if m.find.typing {
+
+	switch {
+	case m.find.typing:
 		does = [][2]string{{"↑ ↓", "select"}, {"⏎", "use the keys on it"}, {"esc", "show all"}}
-	} else if m.help {
-		does = [][2]string{{"space", "scroll"}, {"b", "scroll back"}, {"any other key", "closes the help"}}
+	case m.help:
+		does = [][2]string{{"d u", "half a page"}, {"space b", "a page"}, {"any other key", "closes the help"}}
+	case m.search.typing:
+		does = [][2]string{{"⏎", "use the keys on the text"}, {"esc", "end the search"}}
+	case m.search.on:
+		does = [][2]string{{"n N", "next and previous match"}, {"esc", "end the search"}, {"q", "back"}}
+	case m.showsDiff():
+		does = m.diffHints(r)
 	}
 
 	var keys []string
@@ -205,8 +265,12 @@ func (m model) foot() string {
 	return ansi.Truncate(" "+strings.Join(keys, m.frame.Render(" · ")), m.w, "…")
 }
 
-// head says how the project does as a whole.
+// head says how the project does as a whole, or what a diff is of.
 func (m model) head() string {
+	if m.showsDiff() {
+		return m.diffHead()
+	}
+
 	left := " " + m.bold.Render(flat(m.now.Name)) + " " + m.dim.Render(flat(m.now.Tip))
 
 	var right []string
@@ -276,6 +340,8 @@ func (m model) lines(w int) []string {
 			"bug with `/kiln:bug`.", false, w-1)
 	case !m.shows():
 		return nil
+	case m.shown.diff != nil:
+		return m.shown.diff.lines
 	}
 
 	return m.page(m.shown.text, m.shown.screen, w-1)
@@ -457,11 +523,11 @@ func (m model) row(r row, w int) string {
 }
 
 // scrolled is all that the details hold, the first line of it on the screen, and how many lines are there. Where not
-// all fit, one row is left for the sign that says so.
+// all fit, one row is left for the sign that says so, but not in a diff.
 func (m model) scrolled() (all []string, from, room int) {
 	w, room := m.detailSize()
 	all = m.lines(w)
-	if len(all) > room {
+	if len(all) > room && (m.help || !m.showsDiff()) {
 		room = max(0, room-1)
 	}
 
@@ -474,6 +540,10 @@ func (m model) scrolled() (all []string, from, room int) {
 		from = most
 	default:
 		from = m.from
+	}
+
+	if m.sheet != reportSheet && !m.help {
+		most = max(0, len(all)-1) // a file or a match near the end can come to the top too
 	}
 
 	return all, min(from, most), room

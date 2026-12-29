@@ -113,6 +113,14 @@ linters:
           deny:
             - pkg: github.com/fwilkerson/kiln
               desc: internal/settings holds what the project wrote, and knows nothing of what kiln does with it. Have the caller do that
+        delta:
+          files: ["**/internal/delta/**"]
+          list-mode: lax
+          allow:
+            - github.com/fwilkerson/kiln/internal/git
+          deny:
+            - pkg: github.com/fwilkerson/kiln
+              desc: internal/delta draws lines, and knows nothing of what they are of. Have the caller pass it in
         apart:
           files: ["**/internal/board/**", "**/internal/claude/**", "**/internal/rex/**"]
           list-mode: lax

@@ -61,6 +61,17 @@ func (m model) clearFind() (tea.Model, tea.Cmd) {
 	return m.sift()
 }
 
+// findRows has the person type what they look for in the list. It goes on from what they looked for before.
+func (m model) findRows() (tea.Model, tea.Cmd) {
+	m = m.closeHelp()
+	m.sure, m.line, m.find.typing = nil, "", true
+
+	focus := m.find.input.Focus()
+	m, read := m.refresh()
+
+	return m, tea.Batch(focus, read)
+}
+
 // listed fills m.rows with what the list holds now, and counts what the search found. Three stay whatever the person
 // looks for: what waits on them, the row that they write to, and the one that is selected. The last may have waited
 // until they answered it.
@@ -92,20 +103,6 @@ func (m model) listed() model {
 	}
 
 	return m
-}
-
-// search has the person type what they look for. It goes on from what they looked for before.
-func (m model) search() (tea.Model, tea.Cmd) {
-	m = m.closeHelp()
-	m.sure, m.line, m.find.typing = nil, "", true
-	if m.sheet != reportSheet {
-		m = m.turn(reportSheet) // which leaves room for the list
-	}
-
-	focus := m.find.input.Focus()
-	m, read := m.refresh()
-
-	return m, tea.Batch(focus, read)
 }
 
 // sift lists what has what the person looks for. Where the selected row does not, the first that does is selected.
@@ -142,7 +139,7 @@ func (m model) typeFind(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "up":
 		return m.move(-1)
 	case "pgdown", "pgup":
-		return m.scrollPage(msg.String()), nil
+		return m.scrollPages(msg.String()), nil
 	}
 
 	return m.updateFind(msg)

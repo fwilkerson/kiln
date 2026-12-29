@@ -20,6 +20,14 @@ func (m model) click(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		return m.refused(why), nil
 	}
 
+	if file, over := m.overPanel(msg.X, msg.Y); over {
+		if file >= 0 {
+			m = m.pickFile(file)
+		}
+
+		return m, nil
+	}
+
 	_, h := m.listSize()
 	lines := m.list(h)
 	if y := msg.Y - headRows; m.overList(msg.X, msg.Y) && y < len(lines) && lines[y].row != nil {
@@ -31,6 +39,20 @@ func (m model) click(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	}
 
 	return m, nil
+}
+
+// diffHints are the keys for the diff, for the foot of the board.
+func (m model) diffHints(r row) [][2]string {
+	if m.panel.open {
+		return [][2]string{{"↑ ↓", "pick a file"}, {"⏎ e", "read it"}, {"q", "back to where you were"}}
+	}
+
+	keys := [][2]string{{"e", "files"}, {"d u", "half a page"}, {"n N", "next and previous change"}}
+	if r.ready() {
+		keys = append(keys, [2]string{"a", "accept"})
+	}
+
+	return append(keys, [2]string{"q", "back"})
 }
 
 // enter does what a person most likely wants of the selected row. Where the row leads to no tab, it says so.
@@ -86,8 +108,8 @@ func (m model) hints(r row) [][2]string {
 	switch kind, goes := r.asks(), "go to its tab"; {
 	case r.ready(): // all fits into 80 columns
 		if m.sheet != reportSheet {
-			add("↑ ↓", "scroll")
-			add("esc", "back")
+			add("d u", "half a page")
+			add("/", "search")
 		}
 
 		add("a", "accept")
@@ -164,11 +186,20 @@ func (m model) hints(r row) [][2]string {
 		add("⏎", "go to its tab")
 	}
 
+	if r.event != nil && r.noDiff() == "" {
+		add("e", "diff")
+	}
+
 	if r.job == nil && r.tab == nil { // else there may be no room for it in 80 columns
 		add("/", "find")
 	}
 
-	return append(keys, [2]string{"?", "help"}, [2]string{"q", "quit"})
+	leaves := "quit"
+	if m.sheet != reportSheet {
+		leaves = "back"
+	}
+
+	return append(keys, [2]string{"?", "help"}, [2]string{"q", leaves})
 }
 
 // lastStep is whether the selected row's session shows the last step of a question.
@@ -201,7 +232,7 @@ func (m model) leads(r row) *kiln.JobNow {
 func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
 
-	if m.to == nil && !m.find.typing && m.bad {
+	if m.to == nil && !m.find.typing && !m.search.typing && m.bad {
 		m.line, m.bad = "", false // the person had the time to read what went wrong
 	}
 
@@ -212,8 +243,13 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.typeMessage(msg)
 	case m.find.typing:
 		return m.typeFind(msg)
+	case m.search.typing:
+		return m.typeSearch(msg)
+	case key == "/" && m.sheet != reportSheet && !m.help:
+		m.sure, m.line = nil, ""
+		return m.searchText()
 	case key == "/": // what follows is words, whatever the board shows
-		return m.search()
+		return m.findRows()
 	case key == "m":
 		if gone := m.unnoticed(m.moved); gone != nil { // what follows is words all the same
 			return m.write(*gone)
@@ -241,12 +277,18 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 
 	switch key {
-	case "pgdown", "space", "pgup", "b":
-		return m.scrollPage(key), nil
+	case "pgdown", "space", "f", "pgup", "b", "d", "u":
+		return m.scrollPages(key), nil
 	}
 
 	if m.help {
 		return m.closeHelp(), nil
+	}
+
+	if m.showsPanel() {
+		if next, ok := m.pressPanel(msg); ok {
+			return next, nil
+		}
 	}
 
 	if m.sheet != reportSheet {
@@ -261,7 +303,7 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m.clearFind()
 		}
 
-		return m, tea.Quit
+		return m, nil
 	case "q":
 		return m, tea.Quit
 	case "?":
@@ -287,6 +329,10 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			if p.key == key {
 				return m.turn(p.is).refresh()
 			}
+		}
+
+		if key == "e" {
+			return m.refused(r.noDiff()), nil
 		}
 
 		if _, why := m.saw(judges, r); why != "" {
@@ -374,12 +420,33 @@ func (m model) pressSession(key string, r row) (tea.Model, tea.Cmd) {
 	}})
 }
 
-// pressSheet takes a key that scrolls the diff or the spec, or closes it. ok is false for any other key.
+// pressSheet takes a key that moves the person in the diff or the spec, or closes it. ok is false for any other key.
 func (m model) pressSheet(key string) (next model, ok bool) {
 	switch key {
 	case "esc":
-		return m.turn(reportSheet), true
-	case "down", "j":
+		if m.search.on {
+			return m.endSearch(), true
+		}
+
+		return m.close(), true
+	case "q":
+		return m.close(), true
+	case "e":
+		if m.sheet != diffSheet {
+			return m, false
+		}
+
+		if m.showsDiff() {
+			_, from, _ := m.scrolled()
+			m.panel = panel{open: true, pick: m.shown.diff.at(from), was: from}
+		}
+
+		return m, true
+	case "n":
+		return m.nextStop(1), true
+	case "N":
+		return m.nextStop(-1), true
+	case "down", "j", "enter":
 		return m.scroll(1), true
 	case "up", "k":
 		return m.scroll(-1), true
@@ -420,16 +487,20 @@ func (m model) refuses() string {
 	return why
 }
 
-// scrollPage scrolls the text by as much as is on the screen.
-func (m model) scrollPage(key string) model {
+// scrollPages scrolls the text by as much as is on the screen, or by half of that.
+func (m model) scrollPages(key string) model {
 	_, _, room := m.scrolled()
 
-	by := max(1, room)
-	if key == "pgup" || key == "b" {
-		by = -by
+	switch key {
+	case "d":
+		return m.scroll(max(1, room/2))
+	case "u":
+		return m.scroll(-max(1, room/2))
+	case "pgup", "b":
+		return m.scroll(-max(1, room))
 	}
 
-	return m.scroll(by)
+	return m.scroll(max(1, room))
 }
 
 // typeMessage edits the message that the person writes. Words stay on the line until they can be sent, or esc keeps

@@ -34,7 +34,8 @@ import (
 type Repo interface {
 	Now(ctx context.Context) (kiln.Now, error)
 	Commits(ctx context.Context, commits []string) (string, error)
-	Diff(ctx context.Context, j job.Facts) (string, error)
+	Diff(ctx context.Context, j job.Facts) (kiln.Diff, error)
+	DiffOnMain(ctx context.Context, landed book.Event) (kiln.Diff, error)
 	Screen(ctx context.Context, block string, columns, rows int) (string, error)
 	Source(ctx context.Context, j job.Facts) (string, error)
 	Spec(ctx context.Context, name string) (string, error)
@@ -74,6 +75,13 @@ const late = 5 * time.Second
 // and says so.
 const readTime = 30 * time.Second
 
+// behind is a text that something else is shown in front of, and how far it was scrolled.
+type behind struct {
+	shown detailed
+	from  int
+	held  bool
+}
+
 // draft holds words that were not sent to the session of a row.
 type draft struct {
 	to    row
@@ -94,8 +102,9 @@ type (
 		led    int
 		sheet  sheet
 		text   string
-		screen bool // whether text is what a tab shows, and no Markdown
-		failed bool // whether text is why the read failed
+		diff   *diff // or nil in any other sheet than the diff
+		screen bool  // whether text is what a tab shows, and no Markdown
+		failed bool  // whether text is why the read failed
 	}
 	did struct {
 		what string
@@ -186,6 +195,11 @@ type selection struct {
 	// instead, where the tab goes on, until the person scrolled up. Then held is true.
 	from int
 	held bool
+	// behind is what was beside the list as the person opened the diff or the spec, and goes back there. It is the zero
+	// value while none is open.
+	behind behind
+	panel  panel
+	search search
 	// left is the row that was selected until it left the board. moved is when the board selected another in its place,
 	// and came is when the text of that one was there. See unnoticed.
 	left        *row
@@ -210,6 +224,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
 		m = m.sizeInput()
+
+		if m.sheet != reportSheet {
+			m = m.findMatches()
+			return m.refresh() // a diff is drawn for one width
+		}
 	case tea.BackgroundColorMsg:
 		m.theme = newTheme(msg.IsDark())
 	case again:
@@ -234,7 +253,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case detailed:
 		m.reading = false
 		if msg.of.key == m.key && msg.sheet == m.sheet {
-			was := m.shown
+			if msg.failed && m.sheet == diffSheet {
+				return m.close().refused(msg.text).refresh()
+			}
+
+			was, wasFrom := m.shown, m.from
 			if msg.screen != was.screen || msg.screen && !claude.SameQuestion(msg.text, was.text) ||
 				!msg.of.changed().Equal(was.of.changed()) {
 				m.from, m.held = 0, false // the person has not seen this yet
@@ -252,6 +275,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 
 			m.shown, m.submits = msg, claude.Submits(ansi.Strip(msg.text))
+			if was.diff != nil && msg.diff != nil {
+				m = m.redrawn(was, wasFrom)
+			}
+
+			m = m.findMatches()
 		}
 
 		return m.refresh()
@@ -284,6 +312,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		case m.find.typing:
 			return m.updateFind(msg)
+		case m.search.typing:
+			return m.updateSearch(msg)
 		}
 	}
 
@@ -366,6 +396,18 @@ func (m model) clearEnded() (model, tea.Cmd) {
 		_ = m.repo.Settle(m.ctx) // an error comes back in a look, or did no harm
 		return cleared{}
 	}
+}
+
+// close closes the diff or the spec. What was beside the list before is there again.
+func (m model) close() model {
+	b := m.behind
+
+	m = m.turn(reportSheet)
+	if m.behind = (behind{}); b.shown.of.key == m.key {
+		m.shown, m.from, m.held = b.shown, b.from, b.held
+	}
+
+	return m
 }
 
 // currentRows is the rows of the last look but the past, and each that left the board while the person has words for
@@ -459,6 +501,17 @@ func (m model) readSelected() (model, tea.Cmd) {
 		ctx, cancel := context.WithTimeout(m.ctx, readTime)
 		defer cancel()
 
+		if m.sheet == diffSheet {
+			read := detailed{of: r, sent: m.sent[r.key], led: m.led[r.key], sheet: m.sheet}
+
+			var err error
+			if read.diff, err = r.diff(ctx, m.repo, m.w-1, m.theme); err != nil {
+				read.text, read.failed = err.Error(), true
+			}
+
+			return read
+		}
+
 		text, err := r.detail(ctx, m.repo, m.sheet, columns, rows)
 		screen := r.screen() != ""
 
@@ -478,6 +531,22 @@ func (m model) readSelected() (model, tea.Cmd) {
 	}
 }
 
+// redrawn puts a diff that was read again back to where it was, or to its top where the job changed since. was is what
+// the board showed before, from the line wasFrom on.
+func (m model) redrawn(was detailed, wasFrom int) model {
+	if !was.of.changed().Equal(m.shown.of.changed()) {
+		m.from, m.panel = 0, panel{open: m.panel.open}
+		return m
+	}
+
+	moved := func(line int) int {
+		return m.shown.diff.lineOf(was.diff.places[min(line, len(was.diff.places)-1)])
+	}
+	m.from, m.panel.was, m.search.was = moved(wasFrom), moved(m.panel.was), moved(m.search.was)
+
+	return m
+}
+
 // refresh reads the selected row where its text is of another moment. While something goes to its session, it waits for
 // the text that follows.
 func (m model) refresh() (model, tea.Cmd) {
@@ -489,16 +558,19 @@ func (m model) refresh() (model, tea.Cmd) {
 	return m.readSelected()
 }
 
-// scroll moves what stands below or beside the list by some lines.
+// scroll moves what stands below or beside the list by some lines. The file that is picked in the panel follows.
 func (m model) scroll(by int) model {
 	all, from, room := m.scrolled()
 	most := max(0, len(all)-room)
 
-	from = min(max(from+by, 0), most)
+	from = min(max(from+by, 0), max(from, most))
 	if m.help {
 		m.helpFrom = from
-	} else {
-		m.from, m.held = from, from < most
+		return m
+	}
+
+	if m.from, m.held = from, from < most; m.showsPanel() {
+		m.panel.pick = m.shown.diff.at(from)
 	}
 
 	return m
@@ -571,8 +643,8 @@ func (m model) showLook(msg looked) (tea.Model, tea.Cmd) {
 		m = m.sizeInput() // its session may ask something by now
 	}
 
-	if r, _ := m.selected(); m.sheet != reportSheet && !r.ready() {
-		m = m.turn(reportSheet) // its session went back to work
+	if r, _ := m.selected(); m.sheet != reportSheet && r.noDiff() != "" {
+		m = m.close() // its session went back to work
 	}
 
 	m, read := m.refresh()
@@ -626,9 +698,16 @@ func (m model) status() *tea.ProgramStatus {
 		Message: fmt.Sprintf("%d waiting: %s", len(waits), waits[0])}
 }
 
-// turn has the person read another sheet of the selected row, from its top.
+// turn has the person read another sheet of the selected row, from its top. The panel of files is open there.
 func (m model) turn(to sheet) model {
+	if m.sheet == reportSheet && m.shows() {
+		_, from, _ := m.scrolled()
+		m.behind = behind{shown: m.shown, from: from, held: m.held}
+	}
+
 	m.sheet, m.from, m.held = to, 0, false
+	m.panel, m.search = panel{open: to == diffSheet}, search{}
+
 	return m
 }
 
@@ -667,6 +746,10 @@ func (m model) wheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 
 	if m.overList(msg.X, msg.Y) {
 		return m.move(by)
+	}
+
+	if _, over := m.overPanel(msg.X, msg.Y); over {
+		return m.pickFile(m.panel.pick + by), nil
 	}
 
 	return m.scroll(by), nil

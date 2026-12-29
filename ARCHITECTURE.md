@@ -11,7 +11,7 @@ kiln takes work that a developer approved to main, and calls them only when it n
 A package has one subject, and earns its place in one of three ways:
 
 - **It guards rules.** Only its own code changes what they protect: `job`, `coordinator`, `cost`.
-- **It changes with someone else's releases**: `claude`, `rex`.
+- **It changes with someone else's releases**: `claude`, `delta`, `rex`.
 - **A reader looks for it there**: all others, such as `landing`, `git` and `settings`.
 
 Rules take facts and return decisions. They run nothing and read nothing. A package exports what callers need to report
@@ -40,6 +40,7 @@ has neither.
 | `report`      | the parts of what a session reports: what it left, changed, filed and fixed                          |
 | `launchd`     | when macOS runs kiln                                                                                 |
 | `claude`      | what Claude Code sends, draws and takes                                                              |
+| `delta`       | having delta draw changed lines, as the developer set it up for git                                  |
 | `rex`         | how tabs open, close and tell their state                                                            |
 | `kiln`        | what one can ask of kiln, with about a method per command: sessions, tabs, the look of a monitor     |
 | `board`       | the screen of `kiln`, and what `kiln status` prints                                                  |
@@ -65,6 +66,7 @@ They change when the developer changes their mind about kiln, and not when a too
 |-------------------------------------------|-----------------------------|-------------------------------------|
 | What Claude Code sends, draws and takes   | `internal/claude`           | each of its releases                |
 | How tabs open, close and tell their state | `internal/rex`              | each of its releases                |
+| What delta takes and prints               | `internal/delta`            | its releases                        |
 | What a session is told                    | `plugin/`                   | each model. A better one needs less |
 | What go, mise and GitHub say of versions  | `internal/deps`             | mise most of all                    |
 | When macOS runs kiln                      | `internal/launchd`          | hardly ever                         |

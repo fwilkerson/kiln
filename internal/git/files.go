@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 )
 
 // Lines counts the lines of a file that changed.
@@ -22,32 +21,6 @@ func (r *Repo) Changed(ctx context.Context, from, to string, paths ...string) ([
 // Deleted names the files at or below some paths that one commit holds, and a later one does not.
 func (r *Repo) Deleted(ctx context.Context, from, to string, paths ...string) ([]string, error) {
 	return list(ctx, r.Top, diffArgs(from, to, "--name-only", "--no-renames", "--diff-filter=D"), paths...)
-}
-
-// Diff is what changed from one commit to another, for a person to read. Some files may come first.
-func (r *Repo) Diff(ctx context.Context, from, to string, first ...string) (string, error) {
-	var these, rest []string
-	for _, file := range first {
-		these, rest = append(these, ":(top,literal)"+file), append(rest, ":(top,literal,exclude)"+file)
-	}
-
-	diff := append(diffArgs(from, to, "-p", "-M"), "--")
-
-	text, err := git(ctx, r.Top, slices.Concat(diff, rest)...)
-	if err != nil {
-		return "", err
-	}
-
-	if len(these) > 0 {
-		head, err := git(ctx, r.Top, slices.Concat(diff, these)...)
-		if err != nil {
-			return "", err
-		}
-
-		text = strings.TrimSpace(head + "\n" + text)
-	}
-
-	return withoutBinaries(text), nil
 }
 
 // Fingerprint stands for what changed from one commit to another in some files, or in all. Two changes with the same
@@ -165,20 +138,4 @@ func blob(version string) string { return version[strings.LastIndex(version, " "
 // project's files and the developer's settings can have other commands leave out lines or whole submodules.
 func diffArgs(from, to string, how ...string) []string {
 	return slices.Concat([]string{"diff-tree", "-r", "--text", wholeModules}, how, []string{from, to})
-}
-
-// withoutBinaries leaves out of a diff what a binary file holds, since [diffArgs] has git print that too. A zero byte
-// alone makes no file binary, or one in a comment would hide the rest of the file from the developer.
-func withoutBinaries(diff string) string {
-	const start = "\ndiff --git " // each line that a file holds has a sign before it
-
-	files := strings.Split("\n"+diff, start)
-	for i, file := range files {
-		if strings.Contains(file, "\x00") && !utf8.ValidString(file) {
-			head, _, _ := strings.Cut(file, "\n--- ")
-			files[i] = head + "\nBinary files differ"
-		}
-	}
-
-	return strings.TrimPrefix(strings.Join(files, start), "\n")
 }

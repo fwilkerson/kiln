@@ -29,7 +29,7 @@ const (
 // sheet is a text that belongs to a row.
 type sheet int
 
-// The sheets are what a person can read of work that is ready.
+// The sheets are what a person can read of work that is ready. The diff is there too once it landed.
 const (
 	reportSheet sheet = iota
 	diffSheet
@@ -91,13 +91,11 @@ func (r row) changed() time.Time {
 	return r.job.Changed
 }
 
-// detail is all there is to show of the row: what a tab of some columns and rows shows, and Markdown for anything else.
+// detail is all there is to show of the row but its diff: what a tab of some columns and rows shows, and Markdown for
+// anything else.
 func (r row) detail(ctx context.Context, repo Repo, on sheet, columns, rows int) (string, error) {
 	block := r.screen()
 	switch {
-	case r.ready() && on == diffSheet:
-		diff, err := repo.Diff(ctx, r.job.Facts)
-		return plain.Fence("diff", plain.Visible(diff)), err
 	case r.ready() && on == sourceSheet:
 		source, err := repo.Source(ctx, r.job.Facts)
 		return plain.Visible(source), err
@@ -200,13 +198,14 @@ func (r row) session() (id, name string) {
 
 // sheets are what a person can read of the row beside its report.
 func (r row) sheets() []leaf {
-	if !r.ready() {
+	if r.noDiff() != "" {
 		return nil
 	}
 
-	all := []leaf{{diffSheet, "d", "diff"}}
+	all := []leaf{{diffSheet, "e", "diff"}}
 
 	switch {
+	case !r.ready():
 	case r.job.Spec:
 		all = append(all, leaf{sourceSheet, "s", "spec"})
 	case r.job.Source != "":

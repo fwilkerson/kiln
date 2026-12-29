@@ -22,8 +22,8 @@
 //	                   board shows of it
 //	                   Run has a monitor look now, and On and Off say which ones look by themselves
 //	                   Init and Add write what a project needs, and ToCommit is the command that takes it to main
-//	the board          Now is all there is to know at a moment. Screen, Diff, Source, Spec and Commits show one
-//	                   thing in full
+//	the board          Now is all there is to know at a moment. Screen, Diff, DiffOnMain, Source, Spec and
+//	                   Commits show one thing in full
 //	who types a name   CanBuild, CanAccept and the like say which ones a command can take now
 //	                   Coordinate takes them to the session with which they decide what to build
 //	who follows a job  Wait and Events tell what becomes of it, and Job and Tree where it is

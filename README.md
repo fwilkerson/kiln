@@ -25,6 +25,12 @@ LATELY holds the last 25 jobs that are over. To find any other, press `/` and ty
 `spec`, `bug` or the name of a monitor. The whole list then shows only what has that, and what waits on you. Return has
 the keys act on what you found, and `esc` brings everything back.
 
+`e` shows the diff of work that waits for you, or that landed, however long ago. It opens with the list of its files
+over it: `↑` and `↓` go to one, `⏎` reads on there, and `e` opens the list again. Where git's settings name
+[delta](https://dandavison.github.io/delta/) as the pager, the diff looks as `git diff` has it look. In each text on the
+board, `d` and `u` scroll by half a page, and `space` and `b` by a page. In a diff or a spec, `/` searches, `n` and `N`
+go from match to match, and `q` goes back to the list. `?` lists all keys.
+
 ## Install
 
 With Go, install kiln and put Go's programs on your PATH:
@@ -139,7 +145,7 @@ Name the folders and files that you want to see before they change, in `.kiln/ki
 ```
 
 Work that touches one of them waits, also where it changes what a symlink there leads to. The board shows why, and what
-the session reports. There, `d` shows the diff, with the sensitive files first, `s` the spec or the bug, and `a`
+the session reports. There, `e` shows the diff, with the sensitive files first, `s` the spec or the bug, and `a`
 accepts. If something is wrong, `m` tells the session. One accept lands the work, also where its session first has to
 repair it because `main` moved. You are asked again only if the change to those files became another by that, or is
 gone, if `main` refused the work, if the spec or the bug's report went from `main` since, if the job had to wait for you

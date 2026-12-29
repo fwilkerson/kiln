@@ -317,15 +317,20 @@ func TestASpecThatChangedIsReadBeforeItGoes(t *testing.T) {
 func TestAnAcceptLandsOnlyWhatIsShown(t *testing.T) {
 	t.Parallel()
 
-	for name, sheet := range map[string]string{"the diff": "d", "the report": "esc"} {
+	for name, sheet := range map[string]string{"the diff": "enter", "the report": "esc"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := build(t)
 			s.commit("feat: tax", map[string]string{"billing/tax.go": tax("7")})
 			s.turn()
 			s.look()
-			s.press("d")
-			s.press(sheet)
+			s.press("e")
+			s.press(sheet) // which closes the list of files
+
+			if sheet == "esc" {
+				s.press("esc")
+			}
+
 			s.from = 1
 			s.commit("feat: tax more", map[string]string{"billing/tax.go": tax("99")})
 			s.turn()
@@ -342,7 +347,7 @@ func TestAnAcceptLandsOnlyWhatIsShown(t *testing.T) {
 			s.shows("nothing was done, since checkout changed")
 			s.look()
 
-			if s.from != 0 || sheet == "d" && !strings.Contains(s.shown.text, "Rate = 99") {
+			if s.from != 0 || sheet == "enter" && !strings.Contains(s.text(), "Rate = 99") {
 				t.Errorf("the board does not show the new version from its top:\n%s", s.text())
 			}
 
@@ -886,7 +891,7 @@ func TestNoSettingHidesAChange(t *testing.T) {
 				s.in(s.tree(), "add", "billing/tax.go", "billing/logo.png")
 				s.in(s.tree(), "commit", "--quiet", "-m", "feat: tax")
 
-				want = append(want, "const Rate = 7", "Binary files")
+				want = append(want, "const Rate = 7", "a binary file")
 			}
 
 			hide(s)
@@ -897,9 +902,17 @@ func TestNoSettingHidesAChange(t *testing.T) {
 				t.Fatalf("the job is %s, want it to wait: %s (%v)", j.State, j.Note, err)
 			}
 
-			diff, err := s.repo.Diff(t.Context(), j)
+			changed, err := s.repo.Diff(t.Context(), j)
 			if err != nil {
 				t.Fatal(err)
+			}
+
+			diff := ""
+
+			for _, f := range changed.Files {
+				if diff += f.Hunks; f.Binary {
+					diff += "a binary file"
+				}
 			}
 
 			for _, text := range want {
@@ -923,7 +936,7 @@ func TestNothingIsDoneToWorkThatIsNotShown(t *testing.T) {
 	s.turn()
 	s.look()
 
-	next, _ := s.Update(tea.KeyPressMsg{Text: "d"})
+	next, _ := s.Update(tea.KeyPressMsg{Text: "e"})
 	for _, key := range []string{"a", "x"} {
 		next, do := next.Update(tea.KeyPressMsg{Text: key})
 		if m := next.(model); do != nil || m.sure != nil || !strings.Contains(m.line, "not on the screen yet") {
@@ -1023,14 +1036,20 @@ func TestReadyWorkIsReadOnTheBoard(t *testing.T) {
 
 			report := text
 
-			s.press("d")
+			s.press("e")
 
 			if text = s.text(); strings.Contains(text, waiting) {
 				t.Errorf("the list still takes room from the diff:\n%s", text)
 			}
 
-			_, first, _ := strings.Cut(text, "diff --git ")
-			if !strings.HasPrefix(first, "a/billing/tax.go") {
+			if at := strings.Index(text, "◆   tax.go"); at < 0 || at > strings.Index(text, "a0.go") {
+				t.Errorf("the list of files does not start with the sensitive one, or does not mark it:\n%s", text)
+			}
+
+			s.press("enter")
+
+			if text = s.text(); !strings.HasPrefix(s.shown.diff.files[0].Name, "billing/tax.go") ||
+				!strings.Contains(text, "you want to see it first") {
 				t.Errorf("the diff does not start with the sensitive file:\n%s", text)
 			}
 
@@ -1039,7 +1058,7 @@ func TestReadyWorkIsReadOnTheBoard(t *testing.T) {
 				text += s.text()
 			}
 
-			for _, want := range []string{"␛[8mhidden ◌turned", "a0.go", "+++ b/a8.go"} {
+			for _, want := range []string{"␛[8mhidden ◌turned", "a0.go", "a8.go"} {
 				if !strings.Contains(text, want) {
 					t.Errorf("the arrows never show %q in the diff, and end at:\n%s", want, s.text())
 				}
@@ -1306,7 +1325,7 @@ func TestWordsSendReadyWorkBack(t *testing.T) {
 			s.commit("feat: tax a cart", map[string]string{"billing/tax.go": tax("7")})
 			s.turn()
 			s.look()
-			s.press("d")
+			s.press("e")
 
 			for _, key := range []string{"m", "n", "o", "enter"} {
 				s.press(key)
@@ -1961,7 +1980,7 @@ func newShop(t *testing.T) *shop {
 	s.git("init", "--quiet", "-b", "main")
 
 	for key, value := range map[string]string{"user.name": "Test", "user.email": "test@example.com",
-		"commit.gpgsign": "false"} {
+		"commit.gpgsign": "false", "core.pager": "less"} {
 		s.git("config", key, value)
 	}
 

@@ -26,7 +26,7 @@ func TestADiffIsReadOnce(t *testing.T) {
 	next, _ := m.showLook(looked{now: kiln.Now{Jobs: []kiln.JobNow{one}}})
 
 	m = next.(model).turn(diffSheet)
-	next, _ = m.Update(detailed{of: m.rows[0], sheet: diffSheet, text: "+tax"})
+	next, _ = m.Update(detailed{of: m.rows[0], sheet: diffSheet, diff: &diff{w: m.w - 1}})
 	if next, _ = next.Update(again{}); next.(model).reading {
 		t.Error("the board reads the same diff again")
 	}
@@ -309,6 +309,8 @@ func keyOf(name string) tea.Key {
 		return tea.Key{Code: tea.KeyEnter}
 	case "esc":
 		return tea.Key{Code: tea.KeyEscape}
+	case "space":
+		return tea.Key{Code: tea.KeySpace, Text: " "}
 	}
 
 	return tea.Key{Text: name}

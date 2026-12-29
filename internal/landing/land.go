@@ -35,6 +35,9 @@ const gateID = ".gate"
 // gateTime bounds one run of the gate.
 const gateTime = time.Hour
 
+// whyDeleteMerged is the subject of the commit that deletes a spec whose build the developer merged themselves.
+const whyDeleteMerged = "docs: delete what is done"
+
 // errEnded is why kiln stops on the way to main: the developer said more to the session, or dropped the job.
 var errEnded = errors.New("the work is no longer on its way to main")
 
@@ -56,9 +59,7 @@ func (w *Way) checkOutWithoutSpec(ctx context.Context, j *job.Facts, head string
 		return head, err
 	}
 
-	why := "docs(" + j.From + "): delete the spec, whose work is done"
-
-	return tree.DeleteFile(ctx, j.Source, why)
+	return tree.DeleteFile(ctx, j.Source, whyDeleteSpec(j.From))
 }
 
 // deleteBuiltSpec has a spec go from main whose build the developer merged themselves, unless the spec changed since. v
@@ -79,7 +80,7 @@ func (w *Way) deleteBuiltSpec(ctx context.Context, j *job.Facts, v job.Verdict) 
 		return v, nil
 	}
 
-	_, err := w.deleteSource(ctx, j, is[0], "docs: delete what is done")
+	_, err := w.deleteSource(ctx, j, is[0], whyDeleteMerged)
 	if errors.Is(err, errUnread) {
 		return v, nil
 	}
@@ -561,4 +562,9 @@ func reread(rebase string, files ...string) string {
 	return "Main holds a version of " + strings.Join(files, ", ") + " that you have not read, and it goes from " +
 		"main once you are done. Run `" + rebase + "`, read what `git show 'main:" +
 		strings.Join(files, "' 'main:") + "'` prints, and see to what is new."
+}
+
+// whyDeleteSpec is the subject of the commit that deletes a spec as its work lands.
+func whyDeleteSpec(spec string) string {
+	return "docs(" + spec + "): delete the spec, whose work is done"
 }

@@ -21,7 +21,7 @@
 //	                       from missing work. Reread is what it is told where a spec changed
 //	after a kill           CutOff names the jobs that a killed kiln left on the way, and Land goes on with one
 //	after an accept        Land lands the work
-//	someone looks at it    Diff is what the work changes
+//	someone looks at it    Diff is what the work changes, and DiffOnMain what it changed once it landed
 //	the job ends           HasWork is whether main lacks some of its work, and Forget lets go of what git keeps
 //
 // From read on, all goes by the session's last commit. The checkout where that has to pass is .kiln/work/.gate, and it

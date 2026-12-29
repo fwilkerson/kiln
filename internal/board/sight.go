@@ -82,6 +82,9 @@ func (m model) sawForWords(r row) (seen detailed, why string) {
 // shows is whether the text of the selected row is on the screen, be it as the row is now or as it was.
 func (m model) shows() bool { return m.shown.of.key == m.key && m.shown.sheet == m.sheet }
 
+// showsDiff is whether a diff is on the screen.
+func (m model) showsDiff() bool { return m.shows() && m.shown.diff != nil }
+
 // unnoticed is the row that left, where what took its place came up so lately that the person may not have seen it, or
 // nil. What they do is still meant for the row that left.
 func (m model) unnoticed(since time.Time) *row {
@@ -93,9 +96,14 @@ func (m model) unnoticed(since time.Time) *row {
 }
 
 // upToDate is whether the text on the screen is of the selected row as it is now. Since the read of the text began, the
-// row's job must not have changed. Its session has to say what it said then, and nothing may have gone there.
+// row's job must not have changed. Its session has to say what it said then, and nothing may have gone there. A diff is
+// drawn for the width of the board, and has to have that.
 func (m model) upToDate() bool {
 	r, ok := m.selected()
+
+	if d := m.shown.diff; d != nil && d.w != m.w-1 {
+		return false
+	}
 
 	return ok && m.shows() && m.shown.of.changed().Equal(r.changed()) && m.shown.of.live().Same(r.live()) &&
 		m.shown.sent == m.sent[r.key] && !m.busy(r.key)

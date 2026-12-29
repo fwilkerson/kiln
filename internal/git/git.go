@@ -11,8 +11,9 @@
 //	            them. Keep has git keep one, and Forget lets go of it, or of a branch. [ValidateName] is for the
 //	            name of a new branch.
 //	files       Version and Versions name what a commit holds of files, and Text returns that. Changed, Deleted,
-//	            Stat, SameFiles, Diff and Fingerprint compare two commits, and Symlinks tells where links lead.
-//	            Untracked names what the main checkout holds beside them.
+//	            Stat, SameFiles, Diff and Fingerprint compare two commits, and DiffOf tells what some commits
+//	            changed that need not stand on each other. Symlinks tells where links lead. Untracked names what
+//	            the main checkout holds beside them.
 //	worktrees   HasFolder is whether a folder is in one, and [Repo.Worktree] has the methods to make, read, change and
 //	            remove one.
 //
@@ -20,7 +21,7 @@
 // for. Where only files count, the tree that Merge returns does for a commit. Files are named from the top of the
 // repository.
 //
-// [Repo.ToCommit] is a command for a person to run.
+// [Repo.ToCommit] is a command for a person to run, and [Repo.Config] reads how they set up git.
 //
 // The board looks each second. So the methods for main that only read, and Subject, start no process, but for MainLacks
 // after a change. All that may meet the lock of another git, such as a commit of the developer's, waits for that one,
@@ -34,6 +35,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -79,6 +81,30 @@ func (r *Repo) BranchTip(ctx context.Context, branch string) (string, error) {
 func (r *Repo) Commits(ctx context.Context, lacks, to string) ([]string, error) {
 	out, err := git(ctx, r.Top, "rev-list", "--reverse", to, "^"+lacks)
 	return strings.Fields(out), err
+}
+
+// Config returns those settings of git that are there, by their names in small letters. dir is the checkout that they
+// are for.
+func (r *Repo) Config(ctx context.Context, dir string, names ...string) (map[string]string, error) {
+	out, err := git(ctx, dir, "config", "--null", "--list")
+	if err != nil {
+		return nil, err
+	}
+
+	is := map[string]string{}
+
+	for entry := range strings.SplitSeq(out, "\x00") {
+		name, value, ok := strings.Cut(entry, "\n")
+		if !ok {
+			value = "true" // as git takes a name that stands alone
+		}
+
+		if slices.Contains(names, name) {
+			is[name] = value // the last one counts
+		}
+	}
+
+	return is, nil
 }
 
 // CountAfter counts the commits in to that came after commit, and that base lacks. One that was only rebased since does

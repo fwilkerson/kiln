@@ -132,10 +132,6 @@ func (r *Repo) Build(ctx context.Context, spec string) (*job.Facts, error) {
 		Prompt: "Build the spec " + file + "."}, true)
 }
 
-// Diff is what the work of a job that is [job.Ready] changes, with the files first that it waits for. It holds what the
-// session did, and not what kiln deletes as it lands.
-func (r *Repo) Diff(ctx context.Context, j job.Facts) (string, error) { return r.landing.Diff(ctx, j) }
-
 // Done records that the job's session found nothing to land, and why. Where that is not so, or where the session has
 // not read the report that would go from main, the error is what it has to do first.
 func (r *Repo) Done(ctx context.Context, id, why string) error {

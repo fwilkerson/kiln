@@ -66,6 +66,11 @@ type theme struct {
 	code   lipgloss.Style
 	bold   lipgloss.Style
 	picked lipgloss.Style // the selected row
+	bar    lipgloss.Style // the title of a file in a diff
+	dark   bool           // whether the terminal is
+
+	// The lines of a diff that delta does not draw: added, deleted, and the same as before.
+	added, deleted, same lipgloss.Style
 
 	prose ansi.StyleConfig // Markdown
 	last  *page            // what page drew last, in these colors
@@ -227,7 +232,23 @@ func newTheme(dark bool) theme {
 		return lipgloss.NewStyle().Foreground(lipgloss.Color(pick(light, dim)))
 	}
 
+	plainStyle := styles.LightStyleConfig
+	if dark {
+		plainStyle = styles.DarkStyleConfig
+	}
+
+	code := plainStyle.CodeBlock.Chroma
+	of := func(p ansi.StylePrimitive) lipgloss.Style {
+		return lipgloss.NewStyle().Foreground(lipgloss.Color(*p.Color))
+	}
+
 	return theme{
+		dark:    dark,
+		bar:     lipgloss.NewStyle().Background(lipgloss.Color(pick("#e4e9f0", "#1f2a3a"))),
+		added:   of(code.GenericInserted),
+		deleted: of(code.GenericDeleted),
+		same:    of(code.Text),
+
 		you:    ink("#0667d8", "#58a6ff"),
 		agent:  ink("#7a48d6", "#bc8cff"),
 		good:   ink("#116329", "#3fb950"),

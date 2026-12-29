@@ -10,22 +10,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
-// Diff is what the work of a job that is [job.Ready] changes, with the files first that it waits for. It holds what the
-// session did, and not what kiln deletes as it lands.
-func (w *Way) Diff(ctx context.Context, j job.Facts) (string, error) {
-	c, m, err := w.rules(ctx, &j)
-	if err != nil {
-		return "", err
-	}
-
-	g, err := w.changeToAccept(ctx, c, m, &j)
-	if err != nil {
-		return "", err
-	}
-
-	return w.git.Diff(ctx, j.Base, j.Moved, g.Files...)
-}
-
 // changeToAccept finds what waits for the developer in the work of a job that last passed. A build may change its own
 // spec. What they accepted stays in it, also where the project or the monitor no longer asks for that.
 func (w *Way) changeToAccept(
