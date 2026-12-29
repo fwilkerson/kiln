@@ -1,4 +1,5 @@
-// Package fixture gives each test a folder of its own, of which one test made the first. Only tests use it.
+// Package fixture gives each test its own copy of a folder, which is made only once for all the tests of a package.
+// Only tests use it.
 package fixture
 
 import (
@@ -15,8 +16,10 @@ import (
 // one, so most of a test's time would go there.
 //
 // Nothing may still change the folder once build returns. So have git do no maintenance there, which a commit starts in
-// the background. A repository may hold worktrees below top. Git keeps their absolute paths in text files, where Copy
-// puts top.
+// the background.
+//
+// A repository may hold worktrees below top. Git keeps their absolute paths in text files. So in the text of each file,
+// Copy replaces the path of the folder that build filled with top.
 func Copy(t *testing.T, top, name string, build func(t *testing.T, top string)) {
 	t.Helper()
 
@@ -57,6 +60,7 @@ type folder struct {
 	files []entry // a folder comes before what is in it
 }
 
+// read fills files with what build made in f.top.
 func (f *folder) read(t *testing.T) {
 	t.Helper()
 
@@ -88,6 +92,7 @@ func (f *folder) read(t *testing.T) {
 	f.files = files
 }
 
+// write writes the files to another folder, top. In their text, it replaces the path f.top with top.
 func (f *folder) write(t *testing.T, top string) {
 	t.Helper()
 

@@ -38,7 +38,7 @@ import (
 var ErrGone = errors.New("its tab is closed")
 
 // EnvBlock is the variable that holds the tab in which a program runs. A hook of a session that kiln started lacks it,
-// as claude.InTab has it.
+// since claude.InTab unsets it, and finds its tab in KILN_BLOCK.
 const EnvBlock = "REX_BLOCK"
 
 // The states a program may report. A program that reported nothing has "".
@@ -290,16 +290,16 @@ func (s *Server) Paste(ctx context.Context, block, text string) error {
 	return err
 }
 
-// Runs is whether a tab is open, and still runs what [Open] started there. A Rex that does not answer is an error, and
-// no closed tab.
+// Runs is whether a tab is open, and still runs what [Server.Open] started there. A Rex that does not answer is an
+// error, and no closed tab.
 func (s *Server) Runs(ctx context.Context, block string) (bool, error) {
 	programs, err := s.All(ctx)
 
 	return slices.ContainsFunc(programs, func(p Program) bool { return p.Block == block && !p.Restored }), err
 }
 
-// Screen returns all that the tab shows and showed, with its colors as escape sequences. [Text] is the same without
-// colors.
+// Screen returns all that the tab shows and showed, with its colors as escape sequences. [Server.Text] is the
+// same without colors.
 func (s *Server) Screen(ctx context.Context, block string) (string, error) {
 	out, err := s.ask(ctx, "screen "+block)
 	if errors.Is(err, coprocess.ErrMissing) {
@@ -320,8 +320,8 @@ func (s Status) Same(as Status) bool {
 	return s.State == as.State && s.Kind == as.Kind && s.Says == as.Says
 }
 
-// CommandHere returns a command that does in the terminal of this process what [Open] would do in a new tab. It uses
-// neither Place nor Label, and adds Env to env.
+// CommandHere returns a command that does in the terminal of this process what [Server.Open] would do in a new tab. It
+// uses neither Place nor Label, and adds Env to env.
 func (t Tab) CommandHere(env []string) *exec.Cmd {
 	cmd := exec.Command("sh", "-c", t.Command)
 	cmd.Dir, cmd.Env = t.Dir, slices.Clone(env)

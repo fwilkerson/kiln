@@ -84,7 +84,8 @@ type Repo struct {
 	rex *rex.Server
 	// landing is the way of a job's work to main.
 	landing *landing.Way
-	// endTime is how long a program and the server of Rex may end one after the other. A test shortens it.
+	// endTime is how long [Repo.closedByHand] waits before each of its looks at Rex, whose server may end a moment
+	// after the tab. A test shortens it.
 	endTime time.Duration
 	// detached counts the processes of [Repo.detach] that still run.
 	detached sync.WaitGroup
