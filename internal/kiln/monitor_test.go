@@ -381,6 +381,7 @@ func TestSinceWaitsForASession(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			r, id := repoWithJob(t)
+			playRex(t, r, "") // which has no tab
 			config(t, r, settings.Config{Gate: []string{"true"}})
 			mustGit(t, r.Top, "branch", "kiln/bugs/taken") // git then has no place for the branch kiln/bugs of a session
 

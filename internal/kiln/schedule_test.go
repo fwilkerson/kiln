@@ -25,6 +25,7 @@ func TestOnMakesItLook(t *testing.T) {
 	r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	commit(t, r.Top, map[string]string{settings.Monitors + "/lint.md": "---\ncheck: true\n---\nFix it.\n"})
 	playRex(t, r, "echo '[]'")
+	t.Setenv("PATH", r.env.get("PATH")) // from which the kiln that launchd starts takes its rex
 	home := launchdtest.Fake(t)
 	loaded := filepath.Join(home, "loaded")
 	put(t, home, "refuse", "")

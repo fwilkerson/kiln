@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/job"
+	"github.com/fwilkerson/kiln/internal/rex/rextest"
 )
 
 // TestADropEndsTheWait checks that whoever waits for a job at work hears that the developer dropped it. The job leaves
@@ -60,6 +62,8 @@ func TestHelpIsNeverAName(t *testing.T) {
 		}
 	}
 }
+
+func TestMain(m *testing.M) { os.Exit(rextest.Main(m.Run)) }
 
 // TestNothingOutlivesAProject checks that a kiln which a test left running ends with that test, though what started it is
 // gone.

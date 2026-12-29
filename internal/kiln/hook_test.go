@@ -18,6 +18,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
+	"github.com/fwilkerson/kiln/internal/rex/rextest"
 	"github.com/fwilkerson/kiln/internal/settings"
 	"github.com/fwilkerson/kiln/plugin"
 )
@@ -657,7 +658,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 
-	os.Exit(m.Run())
+	os.Exit(rextest.Main(m.Run))
 }
 
 // TestReviewMissesLaterCommits checks that kiln tells of a commit which the session made while a review already ran.
