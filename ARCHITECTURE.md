@@ -46,6 +46,7 @@ has neither.
 | `board`       | the screen of `kiln`, and what `kiln status` prints                                                  |
 | `plain`       | text that is safe to show: no colors, no hidden characters, quoted in Markdown                       |
 | `coprocess`   | one program that keeps running and answers many requests, for `git` and `rex`                        |
+| `fixture`     | folders that tests share, so that git does not make a repository for each. Nothing of it is in kiln  |
 | `githooks`    | what git's hooks run in this repository, and its tests. Nothing of it is in kiln                     |
 | `journeys`    | the program that takes kiln through its main journeys in the real Rex and Claude Code                |
 | `release`     | the program that builds the files of a release, and tries one that is out                            |

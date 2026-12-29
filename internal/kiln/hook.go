@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"strings"
 
@@ -14,7 +13,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/plain"
 	"github.com/fwilkerson/kiln/internal/report"
-	"github.com/fwilkerson/kiln/internal/rex"
 )
 
 // Hook takes an event of the session of a job, in the JSON that Claude Code gives a hook, and writes the answer to out.
@@ -35,7 +33,7 @@ func (r *Repo) Hook(ctx context.Context, id string, in io.Reader, out io.Writer)
 // closeDeadTab sees to a job whose tab outlived its session, and closes that tab. The job keeps what Claude Code said
 // last.
 func (r *Repo) closeDeadTab(ctx context.Context, id, block string) error {
-	said, err := rex.Text(ctx, block)
+	said, err := r.rex.Text(ctx, block)
 	if err != nil {
 		return err
 	}
@@ -53,12 +51,12 @@ func (r *Repo) closeDeadTab(ctx context.Context, id, block string) error {
 		return err
 	}
 
-	return rex.Close(ctx, block) // this process runs in it, so nothing may follow
+	return r.rex.Close(ctx, block) // this process runs in it, so nothing may follow
 }
 
 // hear sees to an event of a job's session, and returns what the session or the developer is to hear.
 func (r *Repo) hear(ctx context.Context, id string, e claude.Event) (claude.Answer, error) {
-	block := os.Getenv("KILN_BLOCK")
+	block := r.env.get("KILN_BLOCK")
 	if e.Kind == claude.Died {
 		return claude.Answer{}, r.closeDeadTab(ctx, id, block)
 	}
@@ -182,7 +180,7 @@ func (r *Repo) sessionStarted(ctx context.Context, id string, e claude.Event, bl
 		return err
 	}
 
-	return claude.ExportTab(os.Getenv(claude.EnvFile), block)
+	return claude.ExportTab(r.env.get(claude.EnvFile), block)
 }
 
 // turnEnded answers the end of a session's turn: it lands the work, or says what is missing.

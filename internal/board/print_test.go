@@ -15,9 +15,9 @@ import (
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/cost"
+	"github.com/fwilkerson/kiln/internal/fixture"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
-	"github.com/fwilkerson/kiln/plugin"
 )
 
 // TestCostIsShown checks that each place which tells of a job says what it cost, and what it ran with where there is
@@ -175,15 +175,9 @@ func TestTheCoordinatorGetsTheReport(t *testing.T) {
 }
 
 // TestWhatMainLacksIsShown checks that the board and kiln status name each file of kiln's that main does not hold as
-// the checkout does. A script stands in for rex.
+// the checkout does.
 func TestWhatMainLacksIsShown(t *testing.T) {
-	bin := t.TempDir()
-	noTabs := "#!/bin/sh\nread -r all && printf 'all 0\\n\\n'\n"
-	if err := os.WriteFile(filepath.Join(bin, "rex"), []byte(noTabs), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Parallel()
 
 	const own = "cp .kiln/monitors/bugs.md .kiln/monitors/own.md; "
 	for _, c := range []struct{ name, script, want string }{
@@ -194,7 +188,7 @@ func TestWhatMainLacksIsShown(t *testing.T) {
 		{"a monitor that is deleted", "rm .kiln/monitors/bugs.md", ".kiln/monitors/bugs.md"},
 		{"a monitor with another name", "git mv .kiln/monitors/bugs.md .kiln/monitors/z.md",
 			".kiln/monitors/bugs.md .kiln/monitors/z.md"},
-		{"a name with a space", "mkdir .kiln/specs; echo new > '.kiln/specs/gift cards.md'", ".kiln/specs/gift cards.md"},
+		{"a name with a space", "echo new > '.kiln/specs/gift cards.md'", ".kiln/specs/gift cards.md"},
 		{"an agent", "mkdir .claude/agents; echo new > .claude/agents/own.md", ".claude/agents/own.md"},
 		{"another version of the plugin", "echo >> .claude/skills/kiln/agents/fixer.md; echo new > .claude/skills/kiln/b",
 			".claude/skills/kiln"},
@@ -220,24 +214,16 @@ func TestWhatMainLacksIsShown(t *testing.T) {
 			"git commit -q --allow-empty -m b; git checkout -q other; git merge -q --no-commit main; " +
 			"echo >> .kiln/kiln.json; git commit -q -a -m merge", ".kiln/kiln.json"},
 		{"a branch that shares nothing with main", "git checkout -q --orphan pages; git rm -q -r -f .", ""},
-		{"a monitor that git ignores", "echo .kiln/ > .git/info/exclude; " + own, ".kiln/monitors/own.md"},
+		{"a monitor that git ignores", "mkdir .git/info; echo .kiln/ > .git/info/exclude; " + own, ".kiln/monitors/own.md"},
 		{"a branch that is behind main", own + "git add .; git commit -q -m own; git checkout -q -b other HEAD^", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 
 			top := t.TempDir()
-			if err := os.CopyFS(filepath.Join(top, ".claude/skills/kiln"), plugin.Files); err != nil {
-				t.Fatal(err)
-			}
+			fixture.Copy(t, top, "shop", makeShop)
 
-			cmd := exec.CommandContext(t.Context(), "sh", "-ec", `git init -q -b main
-git config user.name a; git config user.email a@b; git config commit.gpgsign false
-mkdir -p .kiln/monitors
-echo '{"gate": ["true"]}' > .kiln/kiln.json
-printf -- '---\ncheck: ls\n---\nFix it.\n' > .kiln/monitors/bugs.md
-git add .; git commit -q -m first
-`+c.script)
+			cmd := exec.CommandContext(t.Context(), "sh", "-ec", c.script)
 
 			cmd.Dir = top
 			cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") })

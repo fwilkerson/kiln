@@ -14,18 +14,20 @@ import (
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
 	"github.com/fwilkerson/kiln/internal/rex"
-	"github.com/fwilkerson/kiln/internal/rex/rextest"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
 // TestASessionHearsAfterAKill checks that a session hears once why its work was refused where kiln was killed as it was
 // about to say so, and that the developer is not asked for anything until the session had its chance.
 func TestASessionHearsAfterAKill(t *testing.T) {
+	t.Parallel()
+
 	for name, tab := range map[string]string{
 		"an open tab":  tabThat(`"state":"idle",` + stamped(time.Hour)),
 		"a closed tab": "[]",
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			r, id := shop(t, settings.Config{Gate: []string{"echo page.go:7 is wrong; exit 1"}, Rounds: 5}, "")
 			commit(t, r.Tree(id), fixed)
 
@@ -38,7 +40,7 @@ func TestASessionHearsAfterAKill(t *testing.T) {
 
 			// The first call to Rex is the one that tells the session.
 			killed, busy := filepath.Join(t.TempDir(), "killed"), filepath.Join(t.TempDir(), "busy")
-			log := rextest.Fake(t, `[ -e '`+killed+`' ] || {
+			log := playRex(t, r, `[ -e '`+killed+`' ] || {
 	: >'`+killed+`'; kill -9 $PPID
 	while kill -0 $PPID 2>/dev/null; do :; done
 	exit
@@ -68,7 +70,7 @@ esac`)
 			}
 
 			land := exec.CommandContext(t.Context(), self, "land", id)
-			land.Dir = r.Top
+			land.Dir, land.Env = r.Top, r.env
 
 			if err := land.Run(); err == nil || land.ProcessState.Exited() {
 				t.Fatalf("kiln ended by itself (%v), want it killed", err)
@@ -126,13 +128,14 @@ esac`)
 // TestOneKilnTellsTheSession checks that a session hears once why its work was refused, however long Rex takes to open
 // its tab. Meanwhile the board looks each second for what a killed kiln left unsaid.
 func TestOneKilnTellsTheSession(t *testing.T) {
+	t.Parallel()
 	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	change(t, r, id, func(j *job.Facts) {
 		j.Session, j.Unsaid, j.Changed = "mine", &job.Unsaid{Tell: "Mend it."}, time.Now().Add(-2*lingerTime)
 	})
 
 	slow, goOn := filepath.Join(t.TempDir(), "slow"), filepath.Join(t.TempDir(), "go")
-	log := rextest.Fake(t, `if mkdir '`+slow+`' 2>/dev/null; then until [ -e '`+goOn+`' ]; do sleep 0.01; done; fi
+	log := playRex(t, r, `if mkdir '`+slow+`' 2>/dev/null; then until [ -e '`+goOn+`' ]; do sleep 0.01; done; fi
 case "$1" in
 all) echo '[]' ;;
 run|new) echo '{"block_ids":["block:2"]}' ;;
@@ -144,6 +147,7 @@ esac`)
 	until(t, "the first kiln calls Rex", func() bool { _, err := os.Stat(slow); return err == nil })
 
 	board := opened(t, r.Top)
+	board.env, board.rex = r.env, rex.NewServerOf(filepath.Join(filepath.Dir(log), "rex"))
 	if err := board.Settle(t.Context()); err != nil {
 		t.Error(err)
 	}

@@ -115,7 +115,7 @@ func (r *Repo) detach(args ...string) error {
 	cmd := exec.Command(self, args...)
 	cmd.Dir = r.Top
 	// It does not end with the tab that this one may run in.
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "KILN_BLOCK=") })
+	cmd.Env = slices.DeleteFunc(slices.Clone(r.env), func(v string) bool { return strings.HasPrefix(v, "KILN_BLOCK=") })
 	cmd.SysProcAttr = &unix.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		return err

@@ -18,7 +18,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
-	"github.com/fwilkerson/kiln/internal/rex/rextest"
 	"github.com/fwilkerson/kiln/internal/settings"
 	"github.com/fwilkerson/kiln/plugin"
 )
@@ -26,9 +25,10 @@ import (
 // TestALandingNeedsNoSession checks that a landing goes on, and its accept lasts, where a tab opens meanwhile and no
 // session starts there.
 func TestALandingNeedsNoSession(t *testing.T) {
+	t.Parallel()
 	r, id := repoWithJob(t)
-	rextest.Fake(t, "")
-	t.Setenv("KILN_BLOCK", "block:7")
+	playRex(t, r, "")
+	r.setenv("KILN_BLOCK", "block:7")
 
 	err := r.book.Update(t.Context(), func(b *book.Book) error {
 		jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) {
@@ -54,12 +54,13 @@ func TestALandingNeedsNoSession(t *testing.T) {
 // this one runs. That one gives kiln its events too, for the same job. The job's own goes on under another ID once it is
 // cleared.
 func TestATrialSessionLeavesTheJobAlone(t *testing.T) {
-	t.Setenv("KILN_BLOCK", "block:7")
-
-	env := filepath.Join(t.TempDir(), "env")
-	t.Setenv(claude.EnvFile, env)
+	t.Parallel()
 
 	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
+	env := filepath.Join(t.TempDir(), "env")
+	r.setenv(claude.EnvFile, env)
+	r.setenv("KILN_BLOCK", "block:7")
+
 	hears := func(session string, events ...claudetest.Event) {
 		for _, e := range events {
 			if err := r.Hook(t.Context(), id, strings.NewReader(e.In(session).String()), new(bytes.Buffer)); err != nil {
@@ -76,7 +77,7 @@ func TestATrialSessionLeavesTheJobAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Setenv("KILN_BLOCK", "block:8")
+	r.setenv("KILN_BLOCK", "block:8")
 
 	for _, from := range []string{claudetest.New, claudetest.Resumed, claudetest.Compacted, claudetest.Cleared} {
 		hears("trial", claudetest.Starts(from), claudetest.Prompted("Try it."), claudetest.Launches("a1"),
@@ -462,12 +463,13 @@ func TestHookLeavesTheReportToTheSession(t *testing.T) {
 // TestHookNamesTheTab checks that the commands of a session know its tab. Without that, rex acts on a tab of the
 // developer's.
 func TestHookNamesTheTab(t *testing.T) {
+	t.Parallel()
 	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	change(t, r, id, func(j *job.Facts) { j.Starts = true })
 
 	env := filepath.Join(t.TempDir(), "env")
-	t.Setenv(claude.EnvFile, env)
-	t.Setenv("KILN_BLOCK", "block:7")
+	r.setenv(claude.EnvFile, env)
+	r.setenv("KILN_BLOCK", "block:7")
 
 	event := strings.NewReader(claudetest.Starts(claudetest.New).In("mine").String())
 	if err := r.Hook(t.Context(), id, event, new(bytes.Buffer)); err != nil {

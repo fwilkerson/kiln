@@ -1,7 +1,6 @@
 package board
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -21,6 +21,7 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
+	"github.com/fwilkerson/kiln/internal/fixture"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/settings"
@@ -577,6 +578,19 @@ func TestFinishedWorkIsOver(t *testing.T) {
 func TestMain(m *testing.M) {
 	switch {
 	case len(os.Args) > 1 && os.Args[1] == "tick":
+		return
+	case len(os.Args) == 3 && os.Args[1] == "hook":
+		repo, err := kiln.Open(context.Background(), ".")
+		if err == nil {
+			err = repo.Hook(context.Background(), os.Args[2], os.Stdin, os.Stdout)
+			repo.AwaitDetached()
+		}
+
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+
 		return
 	case len(os.Args) == 3 && os.Args[1] == "land":
 		repo, err := kiln.Open(context.Background(), ".")
@@ -1185,73 +1199,32 @@ func TestSensitiveWorkWaits(t *testing.T) {
 }
 
 // TestSensitiveWorkWaitsBehindASymlink checks that work waits where it changes what a sensitive name leads to, and that
-// one accept lands it. Other work lands, also beside a symlink that leads out of the repository or to itself.
+// one accept lands it. Other work lands. Which names a symlink leads to is for the tests of package settings.
 func TestSensitiveWorkWaitsBehindASymlink(t *testing.T) {
 	t.Parallel()
 
 	for name, c := range map[string]struct {
-		ask     string
-		links   map[string]string
-		changes string
-		lands   bool
+		ask, changes string
+		lands        bool
 	}{
-		"a folder that is one":             {"taxes/", map[string]string{"taxes": "rates"}, "rates/tax.go", false},
-		"a file behind one":                {"taxes/tax.go", map[string]string{"taxes": "rates"}, "rates/tax.go", false},
-		"another file behind it":           {"taxes/tax.go", map[string]string{"taxes": "rates"}, "rates/cart.go", true},
-		"one in another case":              {"Taxes/", map[string]string{"taxes": "Rates"}, "rates/tax.go", false},
-		"one in another Unicode form":      {"a/", map[string]string{"a": "cafe\xcc\x81"}, "caf\xc3\xa9/tax.go", false},
-		"one in .claude":                   {"", map[string]string{".claude/skills/ours": "../../skills/ours"}, "skills/ours/SKILL.md", false},
-		"one in .kiln":                     {"", map[string]string{".kiln/monitors/todos.md": "../../todos.md"}, "todos.md", false},
-		"one behind another":               {"a/", map[string]string{"a": "b", "b": "rates"}, "rates/tax.go", false},
-		"one in a folder behind one":       {"a/", map[string]string{"a": "b", "b/c": "../rates"}, "rates/tax.go", false},
-		"one with .. behind another":       {"a/", map[string]string{"a": "deep/../tax.go", "deep": "rates/eu"}, "rates/tax.go", false},
-		"one on the way":                   {"a/tax.go", map[string]string{"a": "rates"}, "a", false},
-		"one out and back in":              {"a/", map[string]string{"a": "../$SHOP/rates"}, "rates/tax.go", false},
-		"one back in by another path":      {"a/", map[string]string{"a": "../alias/$SHOP/rates", "../alias": "."}, "rates/tax.go", false},
-		"one in .claude by another path":   {"", map[string]string{".claude/skills/ours": "../../../alias/$SHOP/skills/ours", "../alias": "."}, "skills/ours/SKILL.md", false},
-		"one behind one that git ignores":  {"a/", map[string]string{"a": "node_modules/tax", "node_modules/tax": "../rates"}, "rates/tax.go", false},
-		"one that git ignores":             {"web/", map[string]string{"web/node_modules/tax": "../../rates"}, "rates/tax.go", false},
-		"one that leads out":               {"a/", map[string]string{"a": "../../rates", ".claude/b": "/rates"}, "rates/tax.go", true},
-		"one to what holds the repository": {"a/", map[string]string{"a": "../..", "b": "rates"}, "rates/tax.go", true},
-		"one that leads to itself":         {"a/x", map[string]string{"a": "a/b", ".claude/b": "c", ".claude/c": "b"}, "rates/tax.go", true},
+		"in the folder that it leads to":   {"taxes/", "rates/tax.go", false},
+		"beside the file that it leads to": {"taxes/tax.go", "rates/cart.go", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := newShop(t)
 
-			for link, to := range c.links {
-				link = filepath.Join(s.repo.Top, link)
-				if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
-					t.Fatal(err)
-				}
-
-				to = strings.ReplaceAll(to, "$SHOP", filepath.Base(s.repo.Top))
-				if err := os.Symlink(to, link); err != nil {
-					t.Fatal(err)
-				}
+			if err := os.Symlink("rates", filepath.Join(s.repo.Top, "taxes")); err != nil {
+				t.Fatal(err)
 			}
 
-			var ask []string
-			if c.ask != "" {
-				ask = []string{c.ask}
-			}
-
-			s.change("chore: link", map[string]string{".kiln/kiln.json": kilnJSON(ask...), "rates/tax.go": tax("5"),
-				".gitignore": "node_modules\n", "rates/eu/tax.go": tax("5"), "todos.md": "---\ncheck: \"true\"\n---\nDo them.\n"})
+			s.change("chore: link", map[string]string{".kiln/kiln.json": kilnJSON(c.ask), "rates/tax.go": tax("5")})
 
 			if _, err := s.repo.Build(t.Context(), "checkout"); err != nil {
 				t.Fatal(err)
 			}
 
 			s.job = "checkout"
-			changed := filepath.Join(s.tree(), c.changes)
-
-			if _, link := c.links[c.changes]; link {
-				if err := os.Remove(changed); err != nil {
-					t.Fatal(err)
-				}
-			}
-
 			s.commit("feat: change it", map[string]string{c.changes: "new\n"})
 			s.turn()
 
@@ -1679,7 +1652,8 @@ func TestWorkWhoseSourceIsGoneWaits(t *testing.T) {
 // playRex stands in for rex. Each tab has a folder, which holds open while the tab is. It holds works while the tab's
 // session does, what stands in its input, and what it was told last. Nothing can be sent there while it holds deaf.
 var playRex = `#!/bin/sh
-cd "$(dirname "$0")" || exit 1
+cd "${0%/*}" || exit 1
+LC_ALL=C # so that ${#text} counts bytes
 all() {
 	sep=[
 	for tab in block:*; do
@@ -1701,9 +1675,9 @@ block) rm -f "$5/open" ;;
 do)
 	while read -r what id; do
 		text=$("$what" "$id")
-		printf '%s %d\n%s\n' "$what" "$(printf %s "$text" | wc -c)" "$text"
+		printf '%s %d\n%s\n' "$what" ${#text} "$text"
 	done ;;
-send) [ ! -e "$3/deaf" ] || exit 1; printf %s "$6" | tr -d '\033' | sed 's/\[20[01]~//g' >"$3/input" ;;
+send) [ ! -e "$3/deaf" ] || exit 1; text=${6#?"[200~"}; printf %s "${text%?"[201~"}" >"$3/input" ;;
 send-key) mv "$3/input" "$3/told"; : >"$3/works" ;;
 esac
 `
@@ -1712,6 +1686,12 @@ esac
 const (
 	theBug  = "bugs/lost-page.md"
 	theSpec = ".kiln/specs/checkout.md"
+)
+
+// These find the times in what kiln keeps, and the tab of its one job.
+var (
+	moment = regexp.MustCompile(`"20\d\d-[^"]*T[^"]*"`)
+	aTab   = regexp.MustCompile(`"block:[^"]*"`)
 )
 
 // rexDir holds the stand-in for rex. One serves all tests, so that they run side by side.
@@ -1770,15 +1750,29 @@ func (s *shop) holds(commit, file, text string) bool {
 	return strings.Contains(s.git("show", commit+":"+file), text)
 }
 
+// hook gives kiln an event of the job's session, in a process of its own, as Claude Code does. So the tests beside this
+// one do not wait for it either: a process starts only one other at a time, and kiln starts many a git to land work.
 func (s *shop) hook(event claudetest.Event) string {
 	s.Helper()
 
-	var out bytes.Buffer
-	if err := s.repo.Hook(s.Context(), s.job, strings.NewReader(event.String()), &out); err != nil {
+	self, err := os.Executable()
+	if err != nil {
 		s.Fatal(err)
 	}
 
-	return out.String()
+	cmd := exec.CommandContext(s.Context(), self, "hook", s.job)
+	cmd.Dir, cmd.Stdin = s.repo.Top, strings.NewReader(event.String())
+
+	var failed strings.Builder
+
+	cmd.Stderr = &failed
+
+	out, err := cmd.Output()
+	if err != nil {
+		s.Fatalf("kiln hook: %v: %s", err, failed.String())
+	}
+
+	return string(out)
 }
 
 func (s *shop) in(dir string, args ...string) string {
@@ -1925,32 +1919,65 @@ func (s *shop) turn() string {
 	return s.hook(claudetest.Stops("Carts are listed."))
 }
 
+// begun is a shop with a job, which begin starts. The tests share what kiln did for that, and each has the job as if it
+// began now, in a tab of its own.
+func begun(t *testing.T, job string, begin func(*kiln.Repo) error) *shop {
+	t.Helper()
+
+	s := shopOf(t, job, func(t *testing.T, top string) {
+		t.Helper()
+		fixture.Copy(t, top, "shop", makeShop)
+
+		r, err := kiln.Open(t.Context(), top)
+		if err == nil {
+			err = begin(r)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		r.AwaitDetached()
+	})
+	s.job = job
+
+	for _, name := range []string{"open", "works"} {
+		write(t, filepath.Join(s.tab, name), "")
+	}
+
+	for _, name := range []string{"book.json", "log.jsonl"} {
+		file := filepath.Join(s.repo.Top, ".git/kiln", name)
+
+		text, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		now := moment.ReplaceAllLiteral(text, []byte(time.Now().Format(`"`+time.RFC3339Nano+`"`)))
+		write(t, file, string(aTab.ReplaceAllLiteral(now, []byte(`"`+filepath.Base(s.tab)+`"`))))
+	}
+
+	return s
+}
+
 // build is a shop where a session builds a spec.
 func build(t *testing.T) *shop {
 	t.Helper()
 
-	s := newShop(t)
-	if _, err := s.repo.Build(t.Context(), "checkout"); err != nil {
-		t.Fatal(err)
-	}
-
-	s.job = "checkout"
-
-	return s
+	return begun(t, "checkout", func(r *kiln.Repo) error {
+		_, err := r.Build(t.Context(), "checkout")
+		return err
+	})
 }
 
 // fix is a shop where a session fixes a bug.
 func fix(t *testing.T) *shop {
 	t.Helper()
 
-	s := newShop(t)
-	if _, err := s.repo.Run(t.Context(), "bugs"); err != nil {
-		t.Fatal(err)
-	}
-
-	s.job = "bugs-lost-page"
-
-	return s
+	return begun(t, "bugs-lost-page", func(r *kiln.Repo) error {
+		_, err := r.Run(t.Context(), "bugs")
+		return err
+	})
 }
 
 // kilnJSON is a kiln.json that names what is sensitive.
@@ -1959,28 +1986,15 @@ func kilnJSON(ask ...string) string {
 	return string(text) + "\n"
 }
 
-// newShop is a project that names billing/ and a file as sensitive.
-func newShop(t *testing.T) *shop {
+// makeShop makes the repository of a [shop], as its developer has it before any job.
+func makeShop(t *testing.T, top string) {
 	t.Helper()
 
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// kiln names the tab's session after the folder.
-	name := "shop-" + filepath.Base(filepath.Dir(dir))
-
-	top := filepath.Join(dir, name)
-	if err := os.Mkdir(top, 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	s := &shop{T: t, tab: filepath.Join(rexDir, "block:kiln-"+name), repo: &kiln.Repo{Top: top}}
-	s.git("init", "--quiet", "-b", "main")
+	s := &shop{T: t, repo: &kiln.Repo{Top: top}}
+	s.git("init", "--quiet", "--template=", "-b", "main")
 
 	for key, value := range map[string]string{"user.name": "Test", "user.email": "test@example.com",
-		"commit.gpgsign": "false", "core.pager": "less"} {
+		"commit.gpgsign": "false", "maintenance.auto": "false", "core.pager": "less"} {
 		s.git("config", key, value)
 	}
 
@@ -1997,17 +2011,12 @@ func newShop(t *testing.T) *shop {
 		"internal/auth/token.go":   "package auth\n",
 		"internal/auth/session.go": "package auth // old\n",
 	})
+}
 
-	if s.repo, err = kiln.Open(t.Context(), top); err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(s.repo.AwaitDetached)
-
-	s.model = newModel(t.Context(), s.repo)
-	s.w, s.h = 80, 24
-
-	return s
+// newShop is a project that names billing/ and a file as sensitive.
+func newShop(t *testing.T) *shop {
+	t.Helper()
+	return shopOf(t, "shop", makeShop)
 }
 
 func runGit(t *testing.T, dir string, args ...string) (string, error) {
@@ -2019,6 +2028,38 @@ func runGit(t *testing.T, dir string, args ...string) (string, error) {
 	out, err := cmd.CombinedOutput()
 
 	return strings.TrimSpace(string(out)), err
+}
+
+// shopOf is a shop with a copy of the repository that build makes, as [fixture.Copy] has it.
+func shopOf(t *testing.T, kind string, build func(t *testing.T, top string)) *shop {
+	t.Helper()
+
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// kiln names the tab's session after the folder.
+	name := "shop-" + filepath.Base(filepath.Dir(dir))
+
+	top := filepath.Join(dir, name)
+	if err := os.Mkdir(top, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	fixture.Copy(t, top, kind, build)
+
+	s := &shop{T: t, tab: filepath.Join(rexDir, "block:kiln-"+name)}
+	if s.repo, err = kiln.Open(t.Context(), top); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(s.repo.AwaitDetached)
+
+	s.model = newModel(t.Context(), s.repo)
+	s.w, s.h = 80, 24
+
+	return s
 }
 
 // tax is a file in which one line holds the rate, two lines below the comment on it.

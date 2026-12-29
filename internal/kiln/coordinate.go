@@ -45,9 +45,9 @@ func (r *Repo) Coordinate(ctx context.Context) (did string, err error) {
 	// The tab in whose shell the developer typed the command. An agent's commands know their tab too. A shell in tmux
 	// knows the one where tmux started, which need not show it.
 	shell := ""
-	if os.Getenv(claude.InSession) == "" && os.Getenv("TMUX") == "" &&
+	if r.env.get(claude.InSession) == "" && r.env.get("TMUX") == "" &&
 		term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stdout.Fd()) {
-		shell = rex.Here()
+		shell = r.env.get(rex.EnvBlock)
 	}
 
 	block, did, run, err := r.openCoordinator(ctx, c, shell)
@@ -59,7 +59,7 @@ func (r *Repo) Coordinate(ctx context.Context) (did string, err error) {
 		return "", run()
 	}
 
-	shown := rex.Focus(ctx, block)
+	shown := r.rex.Focus(ctx, block)
 	if err := r.awaitCoordinator(ctx); err != nil {
 		return "", err // which says more than that its tab could not be shown
 	}
@@ -74,7 +74,7 @@ func (r *Repo) HookCoordinator(ctx context.Context, in io.Reader, out io.Writer)
 		return fmt.Errorf("the hook's event: %w", err)
 	}
 
-	block := os.Getenv("KILN_BLOCK")
+	block := r.env.get("KILN_BLOCK")
 
 	switch {
 	case e.Agent:
@@ -87,9 +87,6 @@ func (r *Repo) HookCoordinator(ctx context.Context, in io.Reader, out io.Writer)
 
 	return errors.Join(err, answer.Write(out))
 }
-
-// endTime is how long a program and the server of Rex may end one after the other.
-var endTime = 500 * time.Millisecond
 
 // What kiln tells a coordinator. What holds for each of them stands in the plugin, in agents/coordinator.md.
 const (
@@ -134,9 +131,9 @@ func (r *Repo) closedByHand(ctx context.Context, block string) bool {
 	}
 
 	for range 2 {
-		time.Sleep(endTime)
+		time.Sleep(r.endTime)
 
-		if _, err := rex.Instance(ctx); err != nil {
+		if _, err := r.rex.Instance(ctx); err != nil {
 			return false
 		}
 
@@ -199,7 +196,7 @@ func (r *Repo) coordinates(b *book.Book, p rex.Program) bool {
 // coordinatorDied notes that Claude Code broke off in the coordinator's tab, or never started there. A tab that kiln
 // opened closes by itself, as this process is the last thing that runs in it.
 func (r *Repo) coordinatorDied(ctx context.Context, block string) error {
-	said, err := rex.Text(ctx, block)
+	said, err := r.rex.Text(ctx, block)
 	if err != nil {
 		return err
 	}
@@ -230,7 +227,7 @@ func (r *Repo) hearCoordinator(ctx context.Context, e claude.Event, block string
 
 	switch e.Kind {
 	case claude.Started:
-		server, _ = rex.Instance(ctx) // without it, the session goes on once more than it has to
+		server, _ = r.rex.Instance(ctx) // without it, the session goes on once more than it has to
 	case claude.Ended:
 		if !r.closedByHand(ctx, block) {
 			return claude.Answer{}, nil // the next kiln coordinate goes on with it
@@ -275,7 +272,7 @@ func (r *Repo) hearCoordinator(ctx context.Context, e claude.Event, block string
 
 			// First, since Claude Code may cut off the end of a long answer. The settings are those that auto mode got
 			// as this session started, and kiln.json may say something else by now.
-			answer.Knows = permissionsMessage(claude.Allowed(os.Getenv("KILN_SETTINGS"))) + "\n\n" + answer.Knows
+			answer.Knows = permissionsMessage(claude.Allowed(r.env.get("KILN_SETTINGS"))) + "\n\n" + answer.Knows
 
 			return nil
 		}
@@ -304,7 +301,7 @@ func (r *Repo) hearCoordinator(ctx context.Context, e claude.Event, block string
 	})
 
 	if err == nil && started {
-		err = claude.ExportTab(os.Getenv(claude.EnvFile), block)
+		err = claude.ExportTab(r.env.get(claude.EnvFile), block)
 	}
 
 	return answer, err
@@ -332,7 +329,7 @@ func (r *Repo) openCoordinator(ctx context.Context, c settings.Config, shell str
 		return "", "", nil, err
 	}
 
-	server, err := rex.Instance(ctx)
+	server, err := r.rex.Instance(ctx)
 	if err != nil {
 		return "", "", nil, err
 	}
@@ -362,8 +359,8 @@ func (r *Repo) openCoordinator(ctx context.Context, c settings.Config, shell str
 	}
 
 	// Rex brings the tab back after a restart, with only a shell in it. It closes first, as that of a job does.
-	if left := b.Coordinator.Leftover(); left != "" && left != rex.Here() {
-		if err := rex.Close(ctx, left); err != nil {
+	if left := b.Coordinator.Leftover(); left != "" && left != r.env.get(rex.EnvBlock) {
+		if err := r.rex.Close(ctx, left); err != nil {
 			return "", "", nil, err
 		}
 	}
@@ -396,7 +393,7 @@ func (r *Repo) openCoordinator(ctx context.Context, c settings.Config, shell str
 		return shell, "", func() error {
 			defer ended()
 
-			return r.coordinateHere(ctx, shell, tab.CommandHere())
+			return r.coordinateHere(ctx, shell, tab.CommandHere(r.env))
 		}, nil
 	}
 

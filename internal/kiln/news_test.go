@@ -13,7 +13,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
-	"github.com/fwilkerson/kiln/internal/rex/rextest"
 )
 
 // TestEventsTellWhatIsNew checks that a watch begins with what holds and what ended lately, and then tells of each
@@ -94,6 +93,8 @@ func TestEventsTellWhatIsNew(t *testing.T) {
 // TestNeedsAreCertain checks what a waiting agent hears of a session. That is the part of the question that its tab
 // shows, and nothing while the tab does not show it yet.
 func TestNeedsAreCertain(t *testing.T) {
+	t.Parallel()
+
 	asks := `"state":"blocked","kind":"question","msg":"` + claudetest.AskingStatus("First?") + `",`
 	answers := claudetest.Answers("One", "Two")
 	for _, c := range []struct {
@@ -115,6 +116,7 @@ func TestNeedsAreCertain(t *testing.T) {
 		{"a Rex that does not answer", "all) exit 1 ;;", false, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			r, id := repoWithJob(t)
 
 			err := r.book.Update(t.Context(), func(b *book.Book) error {
@@ -125,7 +127,7 @@ func TestNeedsAreCertain(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			rextest.Fake(t, "case \"$1\" in\n"+c.rex+"\nesac")
+			playRex(t, r, "case \"$1\" in\n"+c.rex+"\nesac")
 
 			eye := r.eye()
 
@@ -160,8 +162,11 @@ func TestNeedsAreCertain(t *testing.T) {
 // TestSayReturnsOnceTheJobGoesOn checks that whoever waits for a job right after they answered it does not get the old
 // question. The session's hook takes a moment to say that it goes on.
 func TestSayReturnsOnceTheJobGoesOn(t *testing.T) {
+	t.Parallel()
+
 	for _, was := range []job.State{job.Asks, job.Working} { // one whose session stopped is at work for the book
 		t.Run(string(was), func(t *testing.T) {
+			t.Parallel()
 			r, id := repoWithJob(t)
 
 			err := r.book.Update(t.Context(), func(b *book.Book) error {
@@ -172,7 +177,7 @@ func TestSayReturnsOnceTheJobGoesOn(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			log := rextest.Fake(t, `case "$1" in
+			log := playRex(t, r, `case "$1" in
 all) echo '`+tabThat(`"state":"idle"`)+`' ;;
 screen) printf '`+claudetest.Input("%s")+`' "$(cat "$0.typed" 2>/dev/null)" ;;
 send) echo euros > "$0.typed" ;;
@@ -229,8 +234,9 @@ func TestTheCoordinatorHearsOnlyWhatIsNew(t *testing.T) {
 // TestWaitGoesByWhatItWaitedFor checks that work which is dropped does not pass for landed, where the job had landed
 // something before its session got more to do.
 func TestWaitGoesByWhatItWaitedFor(t *testing.T) {
+	t.Parallel()
 	r, id := repoWithJob(t)
-	rextest.Fake(t, "exit 1")
+	playRex(t, r, "exit 1")
 	put(t, r.Top, ".git/kiln/log.jsonl", `{"at":"`+time.Now().Add(-time.Hour).Format(time.RFC3339Nano)+
 		`","what":"landed","job":"`+id+"\"}\n")
 

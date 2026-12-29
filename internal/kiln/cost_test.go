@@ -10,7 +10,6 @@ import (
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/job"
-	"github.com/fwilkerson/kiln/internal/rex/rextest"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
@@ -19,9 +18,9 @@ import (
 func TestTheLogTellsWhatWorkCost(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir()) // the developer's own status line may do anything
 
-	rextest.Fake(t, "exit 1")
-
 	r, id := shop(t, settings.Config{Gate: []string{"true"}, Review: []settings.Review{"/look", "/check"}, Rounds: 5}, "")
+	playRex(t, r, "exit 1")
+
 	hears := func(events ...claudetest.Event) {
 		for _, e := range events {
 			if err := r.Hook(t.Context(), id, strings.NewReader(e.In("s1").String()), new(bytes.Buffer)); err != nil {
@@ -31,7 +30,7 @@ func TestTheLogTellsWhatWorkCost(t *testing.T) {
 	}
 	costs := func(id, session string, totals ...float64) {
 		for _, usd := range totals {
-			in := strings.NewReader(claudetest.Status(session, usd))
+			in := strings.NewReader(claudetest.Status(r.Tree(id), session, usd))
 			if uncounted, err := StatusLine(t.Context(), r.Top, id, in, new(bytes.Buffer)); uncounted != nil || err != nil {
 				t.Fatal(uncounted, err)
 			}

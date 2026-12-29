@@ -76,6 +76,7 @@ linters:
           list-mode: lax
           allow:
             - github.com/fwilkerson/kiln/internal/book
+            - github.com/fwilkerson/kiln/internal/fixture # for its tests
             - github.com/fwilkerson/kiln/internal/git
             - github.com/fwilkerson/kiln/internal/job
             - github.com/fwilkerson/kiln/internal/landing

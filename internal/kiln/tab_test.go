@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/fwilkerson/kiln/internal/job"
-	"github.com/fwilkerson/kiln/internal/rex/rextest"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
@@ -15,6 +14,8 @@ import (
 // since Rex restarted, and in a worktree. A second session would work against the first, and one without a worktree
 // would change the developer's checkout.
 func TestRevive(t *testing.T) {
+	t.Parallel()
+
 	for _, c := range []struct {
 		name, all string
 		opens     bool
@@ -25,6 +26,7 @@ func TestRevive(t *testing.T) {
 		{"a tab that Rex brought back", `echo '[{"block":"block:1","restored":true}]'`, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
 			change(t, r, id, func(j *job.Facts) { j.Block, j.Session = "block:1", "mine" })
 
@@ -32,7 +34,7 @@ func TestRevive(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			log := rextest.Fake(t, `case "$1" in all) `+c.all+` ;; run|new) echo '{"block_ids":["block:2"]}' ;; esac`)
+			log := playRex(t, r, `case "$1" in all) `+c.all+` ;; run|new) echo '{"block_ids":["block:2"]}' ;; esac`)
 
 			if err := r.revive(t.Context()); (err != nil) != (c.all == "exit 1") {
 				t.Errorf("revive returns %v", err)
@@ -70,11 +72,12 @@ func TestRevive(t *testing.T) {
 // TestSayAfterARestart checks that words for a job go to its session, and not to the shell that Rex left in its tab.
 // The developer may say them from that very shell, and kiln would end with it.
 func TestSayAfterARestart(t *testing.T) {
-	t.Setenv("REX_BLOCK", "block:1")
+	t.Parallel()
 	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
+	r.setenv("REX_BLOCK", "block:1")
 	change(t, r, id, func(j *job.Facts) { j.Block, j.Session = "block:1", "mine" })
 
-	log := rextest.Fake(t, `case "$1" in
+	log := playRex(t, r, `case "$1" in
 all) echo '[{"block":"block:1","restored":true}]' ;;
 run|new) echo '{"block_ids":["block:2"]}' ;;
 esac`)

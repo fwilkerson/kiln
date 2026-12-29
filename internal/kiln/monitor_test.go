@@ -16,15 +16,15 @@ import (
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
 	"github.com/fwilkerson/kiln/internal/monitor"
 	"github.com/fwilkerson/kiln/internal/rex"
-	"github.com/fwilkerson/kiln/internal/rex/rextest"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
 // TestAlikeItemsEachGetAJob checks that a look starts on each item it finds, though two of them make the same name.
 func TestAlikeItemsEachGetAJob(t *testing.T) {
+	t.Parallel()
 	r, _ := repoWithJob(t)
 	config(t, r, settings.Config{Gate: []string{"true"}})
-	rextest.Fake(t, `case "$1" in new | run) echo '{"block_ids":["block:new"]}' ;; esac`)
+	playRex(t, r, `case "$1" in new | run) echo '{"block_ids":["block:new"]}' ;; esac`)
 
 	m := settings.Monitor{Name: "lint", Check: "echo a.go; echo a/go", Sessions: 2, Lines: true}
 	if now, err := r.look(t.Context(), m); err != nil {
@@ -45,8 +45,9 @@ func TestAlikeItemsEachGetAJob(t *testing.T) {
 
 // TestDoneDuringLook checks that a monitor leaves alone what a session found nothing to do for while its check ran.
 func TestDoneDuringLook(t *testing.T) {
+	t.Parallel()
 	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
-	rextest.Fake(t, "exit 1")
+	playRex(t, r, "exit 1")
 
 	wait, changed := during(t, func() error { return r.Done(t.Context(), id, "it works as meant") })
 	m := settings.Monitor{Name: "bugs", Check: wait + "echo bugs/gone.md", Sessions: 1, Lines: true}
@@ -88,8 +89,9 @@ func TestJobNames(t *testing.T) {
 // TestLandingDuringLook checks that a job whose work began to land while the monitor's check ran is not taken for one
 // that stopped. Its session is idle, and has more to do where the gate refuses the work.
 func TestLandingDuringLook(t *testing.T) {
+	t.Parallel()
 	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
-	rextest.Fake(t, "[ \"$1\" != all ] || echo '"+tabThat(`"state":"idle",`+stamped(time.Hour))+"'")
+	playRex(t, r, "[ \"$1\" != all ] || echo '"+tabThat(`"state":"idle",`+stamped(time.Hour))+"'")
 
 	err := r.book.Update(t.Context(), func(b *book.Book) error {
 		jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.Block = "block:1" })
@@ -187,10 +189,11 @@ func TestLookCutOff(t *testing.T) {
 // TestLookCutOffAtAStart checks that the book has a look which was cut off as it started a session. The next tick then
 // goes on with what is left.
 func TestLookCutOffAtAStart(t *testing.T) {
+	t.Parallel()
 	r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	ctx, cancel := context.WithCancel(t.Context())
 	wait, _ := during(t, func() error { cancel(); return nil })
-	rextest.Fake(t, wait+"exit 1")
+	playRex(t, r, wait+"exit 1")
 
 	if _, err := r.look(ctx, settings.Monitor{Name: "lint", Check: "echo a.go", Sessions: 1}); err == nil {
 		t.Error("the look that was cut off gives no error")
@@ -273,6 +276,8 @@ func TestNext(t *testing.T) {
 
 // TestNoCheckLooksAgain checks that a monitor with no check starts a session again after one that found nothing to do.
 func TestNoCheckLooksAgain(t *testing.T) {
+	t.Parallel()
+
 	for _, m := range []settings.Monitor{{Name: "tidy", Sessions: 1}, {Name: "tidy", Sessions: 1, Lines: true}} {
 		r, id := repoWithJob(t)
 
@@ -428,6 +433,8 @@ func TestSinceWaitsForASession(t *testing.T) {
 // TestWaitingHoldsUpNoOther checks that a monitor goes on with other work while a session of it waits for the
 // developer, which may take all night. Where Rex does not answer, the session may be at work.
 func TestWaitingHoldsUpNoOther(t *testing.T) {
+	t.Parallel()
+
 	m := settings.Monitor{Name: "bugs", Sessions: 1, Lines: true}
 	says := func(state string, ago time.Duration) string {
 		return "echo '" + tabThat(`"state":"`+state+`",`+stamped(ago)) + "'"
@@ -443,8 +450,8 @@ func TestWaitingHoldsUpNoOther(t *testing.T) {
 		{"is between two turns", says(rex.Idle, 0), 0},
 		{"Rex says nothing of", "exit 1", 0},
 	} {
-		rextest.Fake(t, c.rex)
-		r := &Repo{book: book.New(t.TempDir(), nil), rex: rex.NewServer()}
+		r := &Repo{book: book.New(t.TempDir(), nil)}
+		playRex(t, r, c.rex)
 
 		err := r.book.Update(t.Context(), func(b *book.Book) error {
 			b.Add(jobtest.New(t, job.Facts{ID: "bugs-a", From: "bugs", Item: "a.md", State: job.Working, Block: "block:1"}))

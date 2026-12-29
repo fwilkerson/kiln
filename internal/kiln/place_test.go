@@ -8,21 +8,23 @@ import (
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
-	"github.com/fwilkerson/kiln/internal/rex/rextest"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
 // TestNothingIsLeftInRex checks that kiln has the Rex session that it made end after the last tab in it closed, and
 // forgets it only then. Rex says whether another tab is left there.
 func TestNothingIsLeftInRex(t *testing.T) {
+	t.Parallel()
+
 	for _, c := range []struct{ name, made, gone, left string }{
 		{"the last tab", "session:made", "true", ""},
 		{"another tab beside it", "session:made", "false", "session:made"},
 		{"a session of the developer's", "", "true", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			r, id := repoWithJob(t)
-			log := rextest.Fake(t, `[ "$1" != clear ] || printf `+c.gone)
+			log := playRex(t, r, `[ "$1" != clear ] || printf `+c.gone)
 
 			err := r.book.Update(t.Context(), func(b *book.Book) error {
 				jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.Block = "block:1" })
@@ -63,6 +65,7 @@ func TestNothingIsLeftInRex(t *testing.T) {
 // TestPlace checks that a job's tab opens in the Rex session where the developer has the repository open, else where
 // its other jobs are. Sessions are told apart by ID, since anything may rename them.
 func TestPlace(t *testing.T) {
+	t.Parallel()
 	r, other := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	tab := func(place, block, dir string) string {
 		return `{"place":"session:` + place + `","block":"block:` + block + `","dir":"` + dir + `"}`
@@ -86,7 +89,7 @@ func TestPlace(t *testing.T) {
 		{"an empty session of kiln's", []string{far}, "session:made", "run -s session:made "},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			log := rextest.Fake(t, `case "$1 $3" in
+			log := playRex(t, r, `case "$1 $3" in
 "all "*) echo '[`+strings.Join(c.tabs, ",")+`]' ;;
 "session session:made") echo '{"session_id":"session:made"}' ;;
 session*) exit 3 ;;

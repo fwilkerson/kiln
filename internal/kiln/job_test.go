@@ -13,6 +13,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
 	"github.com/fwilkerson/kiln/internal/landing/landingtest"
+	"github.com/fwilkerson/kiln/internal/rex"
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
@@ -95,10 +96,11 @@ func TestApproveLeavesWhatMainHolds(t *testing.T) {
 // TestBuild checks that kiln build commits the spec, and nothing else that the developer has staged. The session runs
 // at the effort of its agent, and may do nothing that only the coordinator may. Once the developer changes the spec, the next build tells the same session of it.
 func TestBuild(t *testing.T) {
+	t.Parallel()
 	r, _ := shop(t, settings.Config{Gate: []string{"true"},
 		Coordinator: settings.Coordinator{Allow: []string{"Push main"}}}, "")
 	commit(t, r.Top, map[string]string{pluginDir + "/agents/builder.md": "---\neffort: high\n---\nBuild it.\n"})
-	log := rextest.Fake(t, `case "$1" in send) exit 3 ;; run|new) echo '{"block_ids":["block:2"]}' ;; esac`)
+	log := playRex(t, r, `case "$1" in send) exit 3 ;; run|new) echo '{"block_ids":["block:2"]}' ;; esac`)
 	spec := settings.Specs + "/checkout.md"
 
 	put(t, r.Top, "mine.go", "package mine\n")
@@ -144,6 +146,8 @@ func TestBuild(t *testing.T) {
 
 // TestDoneIsLeftAlone checks that a monitor does not start a session again on what a session found nothing to do for.
 func TestDoneIsLeftAlone(t *testing.T) {
+	t.Parallel()
+
 	r, id := repoWithJob(t)
 	if err := r.Done(t.Context(), id, "it works as meant"); err != nil {
 		t.Fatal(err)
@@ -196,6 +200,8 @@ func TestDoneKeepsTheSpec(t *testing.T) {
 // TestDoneKeepsWork checks that a session cannot end its job as done while its worktree holds work. A report that it
 // deleted would then stay on main, and the monitor would find it again.
 func TestDoneKeepsWork(t *testing.T) {
+	t.Parallel()
+
 	r, id := repoWithJob(t)
 	report := filepath.Join(r.Tree(id), "bugs", "gone.md")
 	if err := os.Remove(report); err != nil {
@@ -297,12 +303,18 @@ const said = "I fixed it."
 // aWait is less than the minute for which kiln waits for another git, and more than it needs without a lock.
 const aWait = 15 * time.Second
 
-// addPlugin commits a file of kiln's plugin to main, which stands for all of it, unless one is there.
+// aPlugin is a file of kiln's plugin, which stands for all of it.
+var aPlugin = map[string]string{pluginDir + "/a": "a\n"}
+
+// setenv sets a variable for r and for each kiln that it starts.
+func (r *Repo) setenv(name, value string) { r.env = append(slices.Clone(r.env), name+"="+value) }
+
+// addPlugin commits [aPlugin] to main, unless main has a plugin.
 func addPlugin(t *testing.T, top string) {
 	t.Helper()
 
 	if _, err := os.Stat(filepath.Join(top, pluginDir)); err != nil {
-		commit(t, top, map[string]string{pluginDir + "/a": "a\n"})
+		commit(t, top, aPlugin)
 	}
 }
 
@@ -327,6 +339,18 @@ func opened(t *testing.T, top string) *Repo {
 	return r
 }
 
+// playRex has a script stand in for rex, for r and for each kiln that it starts. The script and the log are as
+// [rextest.Fake] has them.
+func playRex(t *testing.T, r *Repo, script string) (log string) {
+	t.Helper()
+
+	dir, log := rextest.Fake(t, script)
+	r.rex = rex.NewServerOf(filepath.Join(dir, "rex"))
+	r.setenv("PATH", dir+string(os.PathListSeparator)+r.env.get("PATH"))
+
+	return log
+}
+
 // repoWithJob is [landingtest.Project], with the ID of its job.
 func repoWithJob(t *testing.T) (r *Repo, id string) {
 	t.Helper()
@@ -336,8 +360,7 @@ func repoWithJob(t *testing.T) (r *Repo, id string) {
 // shop is [landingtest.ConfiguredProject], where main holds kiln's plugin too.
 func shop(t *testing.T, c settings.Config, keys string) (r *Repo, id string) {
 	t.Helper()
-	top := landingtest.ConfiguredProject(t, c, keys)
-	addPlugin(t, top)
+	top := landingtest.ConfiguredProject(t, c, keys, aPlugin)
 
 	return opened(t, top), landingtest.Job
 }

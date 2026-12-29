@@ -166,7 +166,7 @@ func (r *Repo) Drop(ctx context.Context, seen job.Facts) error {
 		return err
 	}
 
-	if inOwnTab(&was) {
+	if r.inOwnTab(&was) {
 		return r.detach("drop", was.ID) // this process ends with that tab, and so before the work is gone
 	}
 
@@ -296,9 +296,9 @@ func (r *Repo) endLocked(ctx context.Context, id string) error {
 	}
 
 	// The developer may accept a job in its own tab. This process ends with that tab, so it closes last.
-	own := inOwnTab(j)
+	own := r.inOwnTab(j)
 	if j.Block != "" && !own {
-		if err := rex.Close(ctx, j.Block); err != nil {
+		if err := r.rex.Close(ctx, j.Block); err != nil {
 			return err
 		}
 	}
@@ -328,7 +328,7 @@ func (r *Repo) endLocked(ctx context.Context, id string) error {
 	}
 
 	// What is left to do once this tab is closed takes a process that outlives it.
-	return errors.Join(r.detachFollow(j), rex.Close(ctx, j.Block))
+	return errors.Join(r.detachFollow(j), r.rex.Close(ctx, j.Block))
 }
 
 // resume has each landing go on that no kiln is at, such as where one was killed, and has each session hear what a

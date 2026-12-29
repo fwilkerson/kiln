@@ -26,7 +26,7 @@ func Press(ctx context.Context, server *rex.Server, block, key string, asked rex
 		return errors.New("the session no longer asks what the board showed, so the key was not sent")
 	}
 
-	if err := rex.Key(ctx, block, key); err != nil {
+	if err := server.Key(ctx, block, key); err != nil {
 		return err
 	}
 
@@ -159,7 +159,7 @@ func say(ctx context.Context, server *rex.Server, block, words string,
 	}
 
 	if left != "" {
-		if err := rex.Paste(ctx, block, left); err != nil {
+		if err := server.Paste(ctx, block, left); err != nil {
 			return err
 		}
 
@@ -178,7 +178,7 @@ func say(ctx context.Context, server *rex.Server, block, words string,
 		}
 
 		if now, ok := openField(p, screen); ok && now.input == was.input && (left == "" || now.took(words, was)) {
-			if err := rex.Key(ctx, block, "enter"); err != nil || was.input {
+			if err := server.Key(ctx, block, "enter"); err != nil || was.input {
 				return err
 			}
 

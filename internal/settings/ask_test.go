@@ -1,13 +1,98 @@
 package settings
 
 import (
+	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/fwilkerson/kiln/internal/git"
 )
+
+// TestSensitiveBehindASymlink checks that work waits where it changes what a sensitive name leads to, and that other
+// work does not, also beside a symlink that leads out of the repository or to itself.
+func TestSensitiveBehindASymlink(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		ask     string
+		links   map[string]string
+		changes string
+		waits   bool
+	}{
+		"a folder that is one":             {"taxes/", map[string]string{"taxes": "rates"}, "rates/tax.go", true},
+		"a file behind one":                {"taxes/tax.go", map[string]string{"taxes": "rates"}, "rates/tax.go", true},
+		"another file behind it":           {"taxes/tax.go", map[string]string{"taxes": "rates"}, "rates/cart.go", false},
+		"one in another case":              {"Taxes/", map[string]string{"taxes": "Rates"}, "rates/tax.go", true},
+		"one in another Unicode form":      {"a/", map[string]string{"a": "cafe\xcc\x81"}, "caf\xc3\xa9/tax.go", true},
+		"one in .claude":                   {"", map[string]string{".claude/skills/ours": "../../skills/ours"}, "skills/ours/SKILL.md", true},
+		"one in .kiln":                     {"", map[string]string{".kiln/monitors/todos.md": "../../todos.md"}, "todos.md", true},
+		"one behind another":               {"a/", map[string]string{"a": "b", "b": "rates"}, "rates/tax.go", true},
+		"one in a folder behind one":       {"a/", map[string]string{"a": "b", "b/c": "../rates"}, "rates/tax.go", true},
+		"one with .. behind another":       {"a/", map[string]string{"a": "deep/../tax.go", "deep": "rates/eu"}, "rates/tax.go", true},
+		"one on the way":                   {"a/tax.go", map[string]string{"a": "rates"}, "a", true},
+		"one out and back in":              {"a/", map[string]string{"a": "../shop/rates"}, "rates/tax.go", true},
+		"one back in by another path":      {"a/", map[string]string{"a": "../alias/shop/rates", "../alias": "."}, "rates/tax.go", true},
+		"one in .claude by another path":   {"", map[string]string{".claude/skills/ours": "../../../alias/shop/skills/ours", "../alias": "."}, "skills/ours/SKILL.md", true},
+		"one behind one that git ignores":  {"a/", map[string]string{"a": "node_modules/tax", "node_modules/tax": "../rates"}, "rates/tax.go", true},
+		"one that git ignores":             {"web/", map[string]string{"web/node_modules/tax": "../../rates"}, "rates/tax.go", true},
+		"one that leads out":               {"a/", map[string]string{"a": "../../rates", ".claude/b": "/rates"}, "rates/tax.go", false},
+		"one to what holds the repository": {"a/", map[string]string{"a": "../..", "b": "rates"}, "rates/tax.go", false},
+		"one that leads to itself":         {"a/x", map[string]string{"a": "a/b", ".claude/b": "c", ".claude/c": "b"}, "rates/tax.go", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			top := filepath.Join(t.TempDir(), "shop")
+			for _, dir := range []string{"rates/eu", ".kiln/monitors"} {
+				if err := os.MkdirAll(filepath.Join(top, dir), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			for link, to := range c.links {
+				link = filepath.Join(top, link)
+				if err := errors.Join(os.MkdirAll(filepath.Dir(link), 0o755), os.Symlink(to, link)); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			for name, text := range map[string]string{".gitignore": "node_modules\n", "rates/tax.go": "5\n",
+				"rates/eu/tax.go": "5\n", "todos.md": "Do them.\n"} {
+				if err := os.WriteFile(filepath.Join(top, name), []byte(text), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			run := func(args ...string) { gitIn(t, top, "", args...) }
+			run("init", "--quiet", "-b", "main")
+			run("add", "--all")
+			run("-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false",
+				"commit", "--quiet", "-m", "chore: link")
+
+			repo, err := git.Find(t.Context(), top)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var ask []string
+			if c.ask != "" {
+				ask = []string{c.ask}
+			}
+
+			names, err := Config{Ask: ask}.Sensitive(t.Context(), repo, "main")
+			touches := func(name string) bool { return Under(c.changes, name) || Under(name, c.changes) }
+
+			if err != nil || slices.ContainsFunc(names, touches) != c.waits {
+				t.Errorf("work waits where it changes %q (%v). Want that it waits with a change of %s: %t",
+					names, err, c.changes, c.waits)
+			}
+		})
+	}
+}
 
 // TestSensitiveInAnySpelling checks that no file gets past the developer by the spelling of its name. A Mac's disk takes
 // .Claude/ for .claude/, and é for e with a combining accent.
@@ -42,17 +127,8 @@ func TestSymlinksInTwoSpellingsBothLead(t *testing.T) {
 	t.Parallel()
 
 	top := t.TempDir()
-	run := func(stdin string, args ...string) {
-		cmd := exec.CommandContext(t.Context(), "git", args...)
-		cmd.Dir, cmd.Stdin = top, strings.NewReader(stdin)
-
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %s: %v\n%s", args, err, out)
-		}
-	}
-
-	run("", "init", "--quiet", "-b", "main")
-	run("commit refs/heads/main\ncommitter Test <test@example.com> 0 +0000\ndata 0\n"+
+	gitIn(t, top, "", "init", "--quiet", "-b", "main")
+	gitIn(t, top, "commit refs/heads/main\ncommitter Test <test@example.com> 0 +0000\ndata 0\n"+
 		"M 120000 inline stra\xc3\x9fe\ndata 5\nrates\nM 120000 inline strasse\ndata 7\nbilling\n",
 		"fast-import", "--quiet")
 
@@ -64,5 +140,18 @@ func TestSymlinksInTwoSpellingsBothLead(t *testing.T) {
 	names, err := Config{Ask: []string{"strasse/tax.go"}}.Sensitive(t.Context(), repo, "main")
 	if err != nil || !slices.Contains(names, "rates/tax.go") || !slices.Contains(names, "billing/tax.go") {
 		t.Errorf("work waits where it changes %q (%v), want what both symlinks lead to", names, err)
+	}
+}
+
+// gitIn runs git in a folder.
+func gitIn(t *testing.T, dir, stdin string, args ...string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "git", args...)
+	cmd.Dir, cmd.Stdin = dir, strings.NewReader(stdin)
+	// A commit hook runs the tests with GIT_DIR set, and git would then change the repository of the commit.
+	cmd.Env = git.OutsideHook(os.Environ())
+
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %s: %v\n%s", args, err, out)
 	}
 }

@@ -33,9 +33,8 @@ func TestSayLosesNoWords(t *testing.T) {
 		`"state":"blocked","kind":"permission"`
 	// One stand-in serves all cases, so that they run side by side. Each tab has a folder with its status and its
 	// screen, and with those that a paste leads to.
-	server := rex.NewServer()
 	tabs := t.TempDir()
-	log := rextest.Fake(t, `cd '`+tabs+`'
+	dir, log := rextest.Fake(t, `cd '`+tabs+`'
 case "$1" in
 all)
 	sep=[
@@ -48,6 +47,7 @@ all)
 screen) cat "$2/screen" ;;
 send) mv "$3/status2" "$3/status"; mv "$3/screen2" "$3/screen" ;;
 esac`)
+	server := rex.NewServerOf(filepath.Join(dir, "rex"))
 
 	for i, c := range []struct {
 		name, words     string

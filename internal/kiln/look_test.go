@@ -17,13 +17,13 @@ import (
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
 	"github.com/fwilkerson/kiln/internal/rex"
-	"github.com/fwilkerson/kiln/internal/rex/rextest"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
 // TestAClosedSessionSaysWhy checks that a job tells the reason where its session is closed during a look. The session's
 // hook notes that just before the tab is gone.
 func TestAClosedSessionSaysWhy(t *testing.T) {
+	t.Parallel()
 	r, id := repoWithJob(t)
 	held := filepath.Join(r.Top, ".git/kiln/book.json")
 
@@ -45,7 +45,7 @@ func TestAClosedSessionSaysWhy(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			rextest.Fake(t, `[ "$1" != all ] || {
+			playRex(t, r, `[ "$1" != all ] || {
 sed 's/"state": "working"/"state": "stuck"/' '`+held+`' > '`+held+`.closed'
 mv '`+held+`.closed' '`+held+`'
 }`)
@@ -68,8 +68,9 @@ mv '`+held+`.closed' '`+held+`'
 
 // TestALostLookIsAnError checks that a call to rex that fails does not pass for a look at closed tabs.
 func TestALostLookIsAnError(t *testing.T) {
+	t.Parallel()
 	r, _ := repoWithJob(t)
-	rextest.Fake(t, "exit 1")
+	playRex(t, r, "exit 1")
 
 	if now, err := r.Now(t.Context()); err == nil {
 		t.Errorf("Now returns %d jobs and no error, though rex failed", len(now.Jobs))
@@ -92,7 +93,7 @@ func TestLooksStartNoProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rextest.Fake(t, `case "$1" in
+	playRex(t, r, `case "$1" in
 all) echo '[{"block":"block:2","dir":"`+r.Top+`","records":[{"app":"`+claude.App+`","state":"working"}]}]' ;;
 clear) printf false ;;
 screen) echo hello ;;
@@ -162,6 +163,8 @@ esac`)
 // TestOnlyAJobThatStoppedWaits checks that a job does not wait for the developer while its work goes on by itself. Its
 // session is idle for a moment between two turns, and has no tab before it starts.
 func TestOnlyAJobThatStoppedWaits(t *testing.T) {
+	t.Parallel()
+
 	const long = time.Hour
 	for _, c := range []struct {
 		name          string
@@ -181,6 +184,7 @@ func TestOnlyAJobThatStoppedWaits(t *testing.T) {
 		{"closed", "", 0, long, false, job.Stopped},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			r, id := repoWithJob(t)
 
 			err := r.book.Update(t.Context(), func(b *book.Book) error {
@@ -202,7 +206,7 @@ func TestOnlyAJobThatStoppedWaits(t *testing.T) {
 				tabs = tabThat(`"state":"` + c.state + `",` + stamped(c.says))
 			}
 
-			rextest.Fake(t, `[ "$1" != all ] || printf %s '`+tabs+`'`)
+			playRex(t, r, `[ "$1" != all ] || printf %s '`+tabs+`'`)
 
 			now, err := r.Now(t.Context())
 			if err != nil {
@@ -219,6 +223,7 @@ func TestOnlyAJobThatStoppedWaits(t *testing.T) {
 // TestPressAnswersOnlyWhatWasAsked checks that a key reaches a session only while its status and its screen ask what
 // the developer saw. The key would otherwise answer another question, or allow a command that nobody read.
 func TestPressAnswersOnlyWhatWasAsked(t *testing.T) {
+	t.Parallel()
 	r, _ := repoWithJob(t)
 	// The name stands there in each session that has one.
 	asking := claudetest.Question("How many?", "One", "Two") + claudetest.Name("bugs-gone")
@@ -251,7 +256,7 @@ func TestPressAnswersOnlyWhatWasAsked(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			log := rextest.Fake(t, `case "$1" in
+			log := playRex(t, r, `case "$1" in
 all) echo '[{"block":"block:1","records":[`+c.record+`]}]' ;;
 screen) cat '`+screen+`' ;;
 send-key) : > '`+screen+`' ;;
@@ -277,6 +282,7 @@ esac`)
 // TestReplyAnswersOnlyWhatWasRead checks that words from the board answer no question that came up after the board
 // looked. Where the developer led on from what they saw, only the status tells.
 func TestReplyAnswersOnlyWhatWasRead(t *testing.T) {
+	t.Parallel()
 	r, _ := repoWithJob(t)
 	asked := rex.Status{State: rex.Blocked, Kind: rex.Question, Says: "Which size?"}
 
@@ -297,7 +303,7 @@ func TestReplyAnswersOnlyWhatWasRead(t *testing.T) {
 		{"a question whose text was not there yet", asked, claudetest.Input(""), size, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			log := rextest.Fake(t, `case "$1" in
+			log := playRex(t, r, `case "$1" in
 all) echo '`+tabThat(`"state":"blocked","kind":"question","msg":"Which size?"`)+`' ;;
 screen) [ ! -e "$0.sent" ] && printf %s '`+c.screen+`' ;;
 send) : >"$0.sent" ;;

@@ -28,7 +28,7 @@ func TestARexThatHangsIsAnError(t *testing.T) {
 	server := NewServer()
 
 	_, all := server.All(t.Context())
-	_, here := Exists(t.Context(), "session:1")
+	_, here := server.Exists(t.Context(), "session:1")
 	for _, err := range []error{all, here} {
 		if err == nil || !strings.Contains(err.Error(), "no answer") {
 			t.Errorf("a rex that hangs fails with %v", err)
@@ -74,7 +74,7 @@ esac
 			t.Setenv("FAILS", c.fails)
 
 			got := ""
-			if err := Focus(t.Context(), "block:there"); err != nil {
+			if err := NewServer().Focus(t.Context(), "block:there"); err != nil {
 				got = err.Error()
 			}
 
@@ -107,7 +107,7 @@ func TestPaste(t *testing.T) {
 
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	if err := Paste(t.Context(), "block:1", "2"); err != nil {
+	if err := NewServer().Paste(t.Context(), "block:1", "2"); err != nil {
 		t.Fatal(err)
 	}
 

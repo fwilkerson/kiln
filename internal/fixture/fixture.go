@@ -1,0 +1,120 @@
+// Package fixture gives each test a folder of its own, of which one test made the first. Only tests use it.
+package fixture
+
+import (
+	"bytes"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+)
+
+// Copy fills the empty folder top as build fills a folder that it is given. build runs once for each name, and the
+// tests of a package share what it made. It takes ten processes and more to make a small repository, and none to copy
+// one, so most of a test's time would go there.
+//
+// Nothing may still change the folder once build returns. So have git do no maintenance there, which a commit starts in
+// the background. A repository may hold worktrees below top. Git keeps their absolute paths in text files, where Copy
+// puts top.
+func Copy(t *testing.T, top, name string, build func(t *testing.T, top string)) {
+	t.Helper()
+
+	kept, _ := folders.LoadOrStore(name, new(folder))
+
+	f, ok := kept.(*folder)
+	if !ok {
+		t.Fatalf("%T is no folder", kept)
+	}
+
+	f.once.Do(func() {
+		f.top = realPath(t, t.TempDir())
+		build(t, f.top)
+		f.read(t)
+	})
+
+	if len(f.files) == 0 {
+		t.Fatalf("the test that made the folder %q failed", name)
+	}
+
+	f.write(t, realPath(t, top))
+}
+
+// folders are those that [Copy] had made, by name.
+var folders sync.Map
+
+// entry is a file or a folder below a [folder].
+type entry struct {
+	path string // from the top
+	mode fs.FileMode
+	text []byte
+}
+
+// folder is what one build made. It is in memory, since a folder that outlives the test has nobody to delete it.
+type folder struct {
+	once  sync.Once
+	top   string  // where build made it
+	files []entry // a folder comes before what is in it
+}
+
+func (f *folder) read(t *testing.T) {
+	t.Helper()
+
+	var files []entry
+
+	err := filepath.WalkDir(f.top, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || path == f.top {
+			return err
+		}
+
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+
+		e := entry{path: path[len(f.top)+1:], mode: info.Mode()}
+		if !d.IsDir() {
+			e.text, err = os.ReadFile(path)
+		}
+
+		files = append(files, e)
+
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	f.files = files
+}
+
+func (f *folder) write(t *testing.T, top string) {
+	t.Helper()
+
+	for _, e := range f.files {
+		path := filepath.Join(top, e.path)
+
+		var err error
+		if e.mode.IsDir() {
+			err = os.Mkdir(path, 0o755)
+		} else {
+			err = os.WriteFile(path, bytes.ReplaceAll(e.text, []byte(f.top), []byte(top)), e.mode)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// realPath is a folder's path as git writes it, without symlinks.
+func realPath(t *testing.T, dir string) string {
+	t.Helper()
+
+	path, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return path
+}

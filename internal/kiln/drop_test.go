@@ -50,7 +50,7 @@ func TestADropGoesOnAfterAKill(t *testing.T) {
 	}
 }
 `, state, at)
-			dir, log := rextest.FakeDir(t, step+`case "$1" in
+			dir, log := rextest.Fake(t, step+`case "$1" in
 block) : >'`+state+`/closed' ;;
 all) [ -e '`+state+`/closed' ] || echo '`+tabThat(`"state":"working"`)+`' ;;
 run|new) echo '{"block_ids":["block:2"]}' ;;

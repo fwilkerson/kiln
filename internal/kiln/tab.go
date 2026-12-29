@@ -17,7 +17,7 @@ import (
 // Focus shows the tab of a job, and opens it again if it was closed or Rex restarted. id may be a session's tab too.
 func (r *Repo) Focus(ctx context.Context, id string) error {
 	if rex.IsBlock(id) {
-		return rex.Focus(ctx, id)
+		return r.rex.Focus(ctx, id)
 	}
 
 	b, err := r.book.Read()
@@ -46,7 +46,7 @@ func (r *Repo) Focus(ctx context.Context, id string) error {
 		}
 	}
 
-	return rex.Focus(ctx, j.Block)
+	return r.rex.Focus(ctx, j.Block)
 }
 
 // Press presses a key in a session's tab, as [claude.Press] does. saw is what [Repo.Screen] returned as the developer
@@ -68,7 +68,7 @@ func (r *Repo) Reply(ctx context.Context, id, words string, asked rex.Status, sa
 // something that takes no words, such as a permission to give. The coordinator hears it where another session says
 // them, or they would count as the developer's.
 func (r *Repo) Say(ctx context.Context, id, words string) error {
-	if os.Getenv(claude.InSession) != "" {
+	if r.env.get(claude.InSession) != "" {
 		b, err := r.book.Read()
 		if err != nil {
 			return err
@@ -94,6 +94,11 @@ const (
 	// startupTime is hearTime for a session that has to start first.
 	startupTime = 20 * time.Second
 )
+
+// inOwnTab is whether this process runs in the tab of a job, and ends as that closes.
+func (r *Repo) inOwnTab(j *job.Facts) bool {
+	return j.Block != "" && j.Block == r.env.get("KILN_BLOCK")
+}
 
 // open opens a tab for a job, and starts its session there or goes on with it. Another kiln may have opened it since
 // the caller looked. Then the session there gets the words.
@@ -152,8 +157,8 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 
 	// After a restart of Rex, the old tab is still there. Someone may have resumed the session by hand in its shell,
 	// and a second one in the same worktree would do harm. So it closes first, unless this kiln runs there.
-	if kept.Block != "" && kept.Block != rex.Here() {
-		if err := rex.Close(ctx, kept.Block); err != nil {
+	if kept.Block != "" && kept.Block != r.env.get(rex.EnvBlock) {
+		if err := r.rex.Close(ctx, kept.Block); err != nil {
 			return err
 		}
 	}
@@ -202,10 +207,10 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 // openTab opens a tab in the place that [Repo.place] gave. made is the Rex session that kiln made, now or before.
 func (r *Repo) openTab(ctx context.Context, b *book.Book, tab rex.Tab) (made, block string, err error) {
 	if tab.Place == "" {
-		return rex.OpenInNewSession(ctx, "kiln-"+r.name(), tab)
+		return r.rex.OpenInNewSession(ctx, "kiln-"+r.name(), tab)
 	}
 
-	block, err = rex.Open(ctx, tab)
+	block, err = r.rex.Open(ctx, tab)
 
 	return b.Place, block, err
 }
@@ -250,7 +255,7 @@ func (r *Repo) place(ctx context.Context, b *book.Book) (string, error) {
 		return best, nil
 	}
 
-	here, err := rex.Exists(ctx, b.Place)
+	here, err := r.rex.Exists(ctx, b.Place)
 	if err != nil || !here {
 		return "", err
 	}
@@ -372,6 +377,3 @@ func (r *Repo) vacate(ctx context.Context) error {
 
 	return r.book.Update(ctx, func(b *book.Book) error { b.Place = ""; return nil })
 }
-
-// inOwnTab is whether this process runs in the tab of a job, and ends as that closes.
-func inOwnTab(j *job.Facts) bool { return j.Block != "" && j.Block == os.Getenv("KILN_BLOCK") }

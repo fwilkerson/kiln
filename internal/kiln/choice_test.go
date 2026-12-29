@@ -2,7 +2,6 @@ package kiln
 
 import (
 	"context"
-	"runtime"
 	"slices"
 	"testing"
 
@@ -10,14 +9,14 @@ import (
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
-	"github.com/fwilkerson/kiln/internal/launchd/launchdtest"
-	"github.com/fwilkerson/kiln/internal/rex/rextest"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
 // TestChoicesAreWhatACommandTakes checks that the names offered for a command are those it would take now, and no
-// others.
+// others. For kiln on and kiln off, [TestOnMakesItLook] does.
 func TestChoicesAreWhatACommandTakes(t *testing.T) {
+	t.Parallel()
+
 	r, works := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	spec := func(name string) string { return settings.Specs + "/" + name + ".md" }
 	commit(t, r.Top, map[string]string{
@@ -61,7 +60,7 @@ func TestChoicesAreWhatACommandTakes(t *testing.T) {
 		return `{"block":"block:` + block + `","dir":"` + r.Top + `","title":"Mine","records":[{"app":"` + claude.App +
 			`","state":"` + state + `","kind":"` + kind + `"}]}`
 	}
-	rextest.Fake(t, "[ $1 != all ] || echo '["+tab("asks", "blocked", "question")+","+
+	playRex(t, r, "[ $1 != all ] || echo '["+tab("asks", "blocked", "question")+","+
 		tab("permits", "blocked", "permission")+","+tab("own", "working", "")+"]'")
 
 	check := func(command string, names func(context.Context) ([]Choice, error), want ...string) {
@@ -96,17 +95,4 @@ func TestChoicesAreWhatACommandTakes(t *testing.T) {
 	check("build on another branch", r.CanBuild, "changed", "free")
 	put(t, r.Top, spec("free"), "# Free since\n") // which kiln build cannot commit there
 	check("build of what only another branch has", r.CanBuild, "changed")
-
-	if runtime.GOOS != "darwin" {
-		return // only macOS has launchd
-	}
-
-	launchdtest.Fake(t)
-
-	if err := r.On(t.Context(), "lint"); err != nil {
-		t.Fatal(err)
-	}
-
-	check("on", r.CanTurnOn, "bugs")
-	check("off", r.CanTurnOff, "lint")
 }

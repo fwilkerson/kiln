@@ -162,10 +162,11 @@ func RunsSkill(skill string) Event {
 // Starts is the event of a session that starts.
 func Starts(from string) Event { return Event{"hook_event_name": "SessionStart", "source": from} }
 
-// Status is what the command of a session's status line gets, once the session cost that much.
-func Status(session string, usd float64) string {
-	return fmt.Sprintf(`{"session_id": %q, "model": {"id": "claude-opus-5-6"}, "effort": {"level": "high"}, `+
-		`"cost": {"total_cost_usd": %v}}`, session, usd)
+// Status is what the command of a session's status line gets, once the session cost that much. project is the folder in
+// which the session started.
+func Status(project, session string, usd float64) string {
+	return fmt.Sprintf(`{"workspace": {"project_dir": %q}, "session_id": %q, "model": {"id": "claude-opus-5-6"}, `+
+		`"effort": {"level": "high"}, "cost": {"total_cost_usd": %v}}`, project, session, usd)
 }
 
 // Stops is the event of a session that ends its turn with some words.

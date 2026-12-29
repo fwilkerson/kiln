@@ -52,9 +52,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude"
@@ -72,6 +75,8 @@ type Repo struct {
 	Waits func(what string)
 
 	self string // the version of this kiln
+	// env is the environment of this kiln and of those that it starts. Each test has its own, to run beside the others.
+	env  environ
 	book *book.Store
 	// The board looks each second for as long as it is open, so what a look reads comes from git's objects and Rex's
 	// server, and starts no process.
@@ -79,6 +84,8 @@ type Repo struct {
 	rex *rex.Server
 	// landing is the way of a job's work to main.
 	landing *landing.Way
+	// endTime is how long a program and the server of Rex may end one after the other. A test shortens it.
+	endTime time.Duration
 	// detached counts the processes of [Repo.detach] that still run.
 	detached sync.WaitGroup
 }
@@ -96,7 +103,8 @@ func Find(ctx context.Context, dir string) (*Repo, error) {
 		return nil, fmt.Errorf("kiln works in a git repository, and found none: %w", err)
 	}
 
-	r := &Repo{Top: g.Top, self: Version(), git: g, rex: rex.NewServer()}
+	r := &Repo{Top: g.Top, self: Version(), env: os.Environ(), endTime: 500 * time.Millisecond, git: g,
+		rex: rex.NewServer()}
 	r.book = book.New(filepath.Join(g.Dir, "kiln"), func(what string) {
 		if r.Waits != nil { // which a caller sets later
 			r.Waits(what)
@@ -133,6 +141,9 @@ func Open(ctx context.Context, dir string) (*Repo, error) {
 // agents holds the developer's own agents.
 const agents = claude.Agents
 
+// environ is an environment, as [os.Environ] returns it.
+type environ []string
+
 // configToWork is what .kiln/kiln.json holds at main's tip. Unlike [settings.ReadConfig], it fails too where main lacks
 // kiln's plugin, since a session's worktree holds only what main does, and no session works without the plugin.
 func (r *Repo) configToWork(ctx context.Context) (settings.Config, error) {
@@ -165,3 +176,14 @@ func (r *Repo) effort(ctx context.Context, agent string) string {
 
 // name is the repository's name.
 func (r *Repo) name() string { return filepath.Base(r.Top) }
+
+// get is what a variable holds, or "". Of two with one name, the last counts, as it does for a program that starts.
+func (e environ) get(name string) string {
+	for _, v := range slices.Backward(e) {
+		if value, ok := strings.CutPrefix(v, name+"="); ok {
+			return value
+		}
+	}
+
+	return ""
+}

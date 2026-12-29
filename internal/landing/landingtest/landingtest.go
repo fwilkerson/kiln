@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/fwilkerson/kiln/internal/book"
+	"github.com/fwilkerson/kiln/internal/fixture"
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
@@ -63,16 +65,23 @@ func CommitConfig(t *testing.T, top string, c settings.Config) {
 	Commit(t, top, map[string]string{settings.File: string(text)})
 }
 
-// ConfiguredProject makes a repository with a job at work on a bug report, as [Project] does. It then commits kiln.json
-// and the monitor bugs to main, so the job's branch is behind main. monitorKeys are more lines for the front matter of
-// that monitor.
-func ConfiguredProject(t *testing.T, c settings.Config, monitorKeys string) (top string) {
+// ConfiguredProject makes a repository with a job at work on a bug report, as [Project] does. It then commits
+// kiln.json, the monitor bugs and more files to main, so the job's branch is behind main. monitorKeys are more lines
+// for the front matter of that monitor.
+func ConfiguredProject(t *testing.T, c settings.Config, monitorKeys string, more map[string]string) (top string) {
 	t.Helper()
-	top = Project(t)
-	CommitConfig(t, top, c)
+	top = t.TempDir()
 
-	monitorKeys = "---\ncheck: git ls-files 'bugs/*.md'\neach: line\n" + monitorKeys
-	Commit(t, top, map[string]string{settings.Monitors + "/bugs.md": monitorKeys + "---\nFix {{found}}.\n"})
+	fixture.Copy(t, top, fmt.Sprintf("%+v %q %q", c, monitorKeys, more), func(t *testing.T, top string) {
+		t.Helper()
+		copyProject(t, top)
+		CommitConfig(t, top, c)
+
+		monitorKeys := "---\ncheck: git ls-files 'bugs/*.md'\neach: line\n" + monitorKeys
+		files := map[string]string{settings.Monitors + "/bugs.md": monitorKeys + "---\nFix {{found}}.\n"}
+		maps.Copy(files, more)
+		Commit(t, top, files)
+	})
 
 	return top
 }
@@ -122,10 +131,40 @@ func MustGit(t *testing.T, dir string, args ...string) {
 func Project(t *testing.T) (top string) {
 	t.Helper()
 	top = t.TempDir()
-	MustGit(t, top, "init", "--quiet", "-b", "main")
-	MustGit(t, top, "config", "user.name", "Test")
-	MustGit(t, top, "config", "user.email", "test@example.com")
-	MustGit(t, top, "config", "commit.gpgsign", "false")
+	copyProject(t, top)
+
+	return top
+}
+
+// Put writes a file.
+func Put(t *testing.T, dir, name, text string) {
+	t.Helper()
+
+	path := filepath.Join(dir, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// copyProject puts a [Project] in top.
+func copyProject(t *testing.T, top string) {
+	t.Helper()
+	fixture.Copy(t, top, "project", makeProject)
+}
+
+func makeProject(t *testing.T, top string) {
+	t.Helper()
+	MustGit(t, top, "init", "--quiet", "--template=", "-b", "main")
+
+	for key, value := range map[string]string{"user.name": "Test", "user.email": "test@example.com",
+		"commit.gpgsign": "false", "maintenance.auto": "false"} {
+		MustGit(t, top, "config", key, value)
+	}
+
 	Commit(t, top, map[string]string{"bugs/gone.md": "# Gone\n"})
 	MustGit(t, top, "worktree", "add", "--quiet", "-b", "kiln/"+Job, job.Worktree(Job), "main")
 
@@ -151,22 +190,6 @@ func Project(t *testing.T) (top string) {
 		return nil
 	})
 	if err != nil {
-		t.Fatal(err)
-	}
-
-	return top
-}
-
-// Put writes a file.
-func Put(t *testing.T, dir, name, text string) {
-	t.Helper()
-
-	path := filepath.Join(dir, name)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }

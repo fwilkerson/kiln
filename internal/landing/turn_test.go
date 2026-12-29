@@ -662,7 +662,7 @@ func review(t *testing.T, w *Way, id string) {
 // shop is a project with these settings, and with a job at work.
 func shop(t *testing.T, c settings.Config, keys string) (w *Way, id string) {
 	t.Helper()
-	top := landingtest.ConfiguredProject(t, c, keys)
+	top := landingtest.ConfiguredProject(t, c, keys, nil)
 
 	repo, err := git.Find(t.Context(), top)
 	if err != nil {

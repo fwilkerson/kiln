@@ -10,12 +10,15 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
 	files "github.com/fwilkerson/kiln"
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
+	"github.com/fwilkerson/kiln/internal/fixture"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/settings"
 	"github.com/fwilkerson/kiln/internal/shell"
@@ -233,6 +236,25 @@ var (
 	frontMatter = regexp.MustCompile(`^[a-z]+: .`)
 )
 
+// kilnProgram is kiln, built once for all tests, since go takes a second or more of each processor to link it.
+var kilnProgram = sync.OnceValues(func() ([]byte, error) {
+	dir, err := os.MkdirTemp("", "kiln-program-")
+	if err != nil {
+		return nil, err
+	}
+
+	defer os.RemoveAll(dir)
+
+	build := exec.Command("go", "build", "-o", filepath.Join(dir, "kiln"), ".")
+	build.Env = cleanEnv()
+
+	if text, err := build.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("go build: %w\n%s", err, text)
+	}
+
+	return os.ReadFile(filepath.Join(dir, "kiln"))
+})
+
 // snippet is code in a Markdown file.
 type snippet struct {
 	file string
@@ -299,6 +321,18 @@ func docs(t *testing.T) []string {
 	return found
 }
 
+// emptyShop is a folder with nothing in it, by the name of the project in the docs.
+func emptyShop(t *testing.T) string {
+	t.Helper()
+
+	top := filepath.Join(t.TempDir(), "shop")
+	if err := os.Mkdir(top, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	return top
+}
+
 // falsehoods asks kiln of each snippet whether it is real. seen counts what it asked, by kind.
 func falsehoods(t *testing.T, all []snippet) (seen map[string]int, wrong []string) {
 	t.Helper()
@@ -355,6 +389,13 @@ func falsehoods(t *testing.T, all []snippet) (seen map[string]int, wrong []strin
 	return seen, wrong
 }
 
+// initialize makes an empty repository.
+func initialize(t *testing.T, top string) {
+	t.Helper()
+	sh(t, top, cleanEnv(), "git init --quiet -b main; git config user.name Test; "+
+		"git config user.email test@example.com; git config commit.gpgsign false; git config maintenance.auto false")
+}
+
 // monitor has kiln read a monitor from a repository's main.
 func monitor(t *testing.T, text string) error {
 	t.Helper()
@@ -378,20 +419,26 @@ func out(env []string) string { return strings.TrimPrefix(env[len(env)-1], "OUT=
 // All that runs in that environment ends with the test.
 func project(t *testing.T, claude string) (top string, env []string) {
 	t.Helper()
-	top = repository(t)
-	put(t, filepath.Join(top, "go.mod"), "module example.com/shop\n\ngo 1.27\n", 0o644)
-	put(t, filepath.Join(top, "page.go"), "// Package shop lists items.\npackage shop\n\n", 0o644)
-	sh(t, top, cleanEnv(), "git add --all; git commit --quiet -m 'feat: list items'")
+	top = emptyShop(t)
+
+	fixture.Copy(t, top, "project", func(t *testing.T, top string) {
+		t.Helper()
+		initialize(t, top)
+		put(t, filepath.Join(top, "go.mod"), "module example.com/shop\n\ngo 1.27\n", 0o644)
+		put(t, filepath.Join(top, "page.go"), "// Package shop lists items.\npackage shop\n\n", 0o644)
+		sh(t, top, cleanEnv(), "git add --all; git commit --quiet -m 'feat: list items'")
+	})
 
 	bin := t.TempDir()
 	put(t, filepath.Join(bin, "rex"), fakeRex, 0o755)
 	put(t, filepath.Join(bin, "claude"), claude, 0o755)
 
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", filepath.Join(bin, "kiln"), ".")
-	build.Env = cleanEnv()
-	if text, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, text)
+	built, err := kilnProgram()
+	if err != nil {
+		t.Fatal(err)
 	}
+
+	put(t, filepath.Join(bin, "kiln"), string(built), 0o755)
 
 	mark := shell.NewMark()
 	// This runs before the folders are deleted, since they were made first.
@@ -406,6 +453,10 @@ func project(t *testing.T, claude string) (top string, env []string) {
 
 func put(t *testing.T, file, text string, mode os.FileMode) {
 	t.Helper()
+
+	// Linux runs no file that is open for writing, as it would be in a program that a test beside this one starts now.
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
 
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		t.Fatal(err)
@@ -431,14 +482,8 @@ func real(args []string) error {
 
 func repository(t *testing.T) (top string) {
 	t.Helper()
-
-	top = filepath.Join(t.TempDir(), "shop")
-	if err := os.Mkdir(top, 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	sh(t, top, cleanEnv(), "git init --quiet -b main; git config user.name Test; "+
-		"git config user.email test@example.com; git config commit.gpgsign false")
+	top = emptyShop(t)
+	fixture.Copy(t, top, "repository", initialize)
 
 	return top
 }

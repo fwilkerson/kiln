@@ -13,6 +13,7 @@ import (
 // TestOffDuringTick checks that a monitor does not look once the developer turned it off, though the check of another
 // ran at the time.
 func TestOffDuringTick(t *testing.T) {
+	t.Parallel()
 	r, id := repoWithJob(t)
 	config(t, r, settings.Config{Gate: []string{"true"}})
 

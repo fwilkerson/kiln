@@ -1,6 +1,7 @@
 package kiln
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,12 +11,11 @@ import (
 	"testing"
 
 	"github.com/fwilkerson/kiln/internal/launchd/launchdtest"
-	"github.com/fwilkerson/kiln/internal/rex/rextest"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
 // TestOnMakesItLook checks that a monitor which the developer turns on looks by itself, that no other then does, and
-// that kiln says so of each. Where launchd does not run kiln, none is on, and the developer hears why. A script stands
+// that kiln says so of each. The names offered for kiln on and kiln off go by the same. Where launchd does not run kiln, none is on, and the developer hears why. A script stands
 // in for launchctl. It holds what launchd would run in a file, and runs it once, as launchd does.
 func TestOnMakesItLook(t *testing.T) {
 	if runtime.GOOS != "darwin" {
@@ -24,7 +24,7 @@ func TestOnMakesItLook(t *testing.T) {
 
 	r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	commit(t, r.Top, map[string]string{settings.Monitors + "/lint.md": "---\ncheck: true\n---\nFix it.\n"})
-	rextest.Fake(t, "echo '[]'")
+	playRex(t, r, "echo '[]'")
 	home := launchdtest.Fake(t)
 	loaded := filepath.Join(home, "loaded")
 	put(t, home, "refuse", "")
@@ -41,16 +41,34 @@ func TestOnMakesItLook(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		var on []string
+		var on, off []string
 
 		for _, m := range now.Monitors {
 			if m.On {
 				on = append(on, m.Name)
+			} else {
+				off = append(off, m.Name)
 			}
 		}
 
 		if !slices.Equal(on, want) {
 			t.Errorf("after %s, kiln shows %q as on, want %q", after, on, want)
+		}
+
+		for command, c := range map[string]struct {
+			names func(context.Context) ([]Choice, error)
+			want  []string
+		}{"on": {r.CanTurnOn, off}, "off": {r.CanTurnOff, on}} {
+			can, err := c.names(t.Context())
+
+			var got []string
+			for _, choice := range can {
+				got = append(got, choice.Name)
+			}
+
+			if err != nil || !slices.Equal(got, c.want) {
+				t.Errorf("after %s, kiln %s is offered %q (%v), want %q", after, command, got, err, c.want)
+			}
 		}
 
 		if _, err := os.Stat(loaded); len(want) > 0 && err != nil {

@@ -12,13 +12,13 @@ import (
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
-	"github.com/fwilkerson/kiln/internal/rex/rextest"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
 // TestAnotherSessionIsNotTheDeveloper checks that what a session tells the coordinator with kiln say does not count as
 // the developer's word.
 func TestAnotherSessionIsNotTheDeveloper(t *testing.T) {
+	t.Parallel()
 	r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
 
 	err := r.book.Update(t.Context(), func(b *book.Book) error { b.Coordinator.Opened("block:1", ""); return nil })
@@ -26,12 +26,12 @@ func TestAnotherSessionIsNotTheDeveloper(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	log := rextest.Fake(t, `case "$1" in
+	log := playRex(t, r, `case "$1" in
 all) echo '`+tabThat(`"state":"idle"`)+`' ;;
 screen) printf '`+claudetest.Input("")+`' ;;
 esac`)
 
-	t.Setenv(claude.InSession, "claude-code")
+	r.setenv(claude.InSession, "claude-code")
 
 	_ = r.Say(t.Context(), "block:1", "ship it") // the stand-in shows no words, so Say fails in any case
 
@@ -44,17 +44,14 @@ esac`)
 // not ended it, and to one conversation. A tab that they closed has ended it, also where Rex restarted since, and one
 // that went with a restart of Rex has not.
 func TestCoordinateKeepsOneConversation(t *testing.T) {
+	t.Parallel()
+
 	const (
 		tab    = `[{"block":"block:1","records":[{"app":"` + claude.App + `","state":"idle"}]}]`
 		back   = `[{"block":"block:1","restored":true}]`
 		closed = `[ "$1" != all ] && echo '{"instance_id":"first"}' || echo '[]'`
 		stops  = "exit 1"
 	)
-
-	was := endTime
-	endTime = 0
-
-	t.Cleanup(func() { endTime = was })
 
 	exits, ends := claudetest.Closes().In("mine"), claudetest.ClosesTab().In("mine")
 	for _, c := range []struct {
@@ -71,15 +68,17 @@ func TestCoordinateKeepsOneConversation(t *testing.T) {
 		{"it ended before Rex restarted", "[]", "second", exits, "", true, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
-			t.Setenv("KILN_BLOCK", "block:1")
-			rextest.Fake(t, `echo '{"instance_id":"first"}'`)
+			r.endTime = 0
+			r.setenv("KILN_BLOCK", "block:1")
+			playRex(t, r, `echo '{"instance_id":"first"}'`)
 			opens(t, r, "")
 			coordinatorHears(t, r, claudetest.Starts(claudetest.New).In("mine"))
 			coordinatorHears(t, r, claudetest.Starts(claudetest.New).In("another that it runs"))
 
 			if c.ends != nil {
-				rextest.Fake(t, c.then)
+				playRex(t, r, c.then)
 				coordinatorHears(t, r, c.ends)
 			}
 
@@ -107,10 +106,7 @@ func TestCoordinateKeepsOneConversation(t *testing.T) {
 // command, also where it goes on after a restart of Rex. No other tab opens, and none closes. Once it ended, kiln no
 // longer takes the shell in that tab for a coordinator, and knows whether the developer ended it.
 func TestCoordinateRunsWhereItWasTyped(t *testing.T) {
-	was := endTime
-	endTime = 0
-
-	t.Cleanup(func() { endTime = was })
+	t.Parallel()
 
 	tells := func(e claudetest.Event) string {
 		return `echo '` + e.In("mine").String() + `' | "$KILN" hook >/dev/null; `
@@ -131,9 +127,11 @@ func TestCoordinateRunsWhereItWasTyped(t *testing.T) {
 		{"it never starts", "", "exit 1", "", beginCoordinating, "did not start", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
-			t.Setenv("REX_BLOCK", "block:1")
-			t.Setenv("KILN_JOB", "a job whose tab this was")
+			r.endTime = 0
+			r.setenv("REX_BLOCK", "block:1")
+			r.setenv("KILN_JOB", "a job whose tab this was")
 			opens(t, r, c.before)
 
 			if err := r.book.Update(t.Context(), func(b *book.Book) error {
@@ -143,7 +141,7 @@ func TestCoordinateRunsWhereItWasTyped(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			log := rextest.Fake(t, `case "$1" in
+			log := playRex(t, r, `case "$1" in
 all) echo '[{"block":"block:1","restored":true}]' ;;
 server) echo '{"instance_id":"second"}' ;;
 session) exit 3 ;;
@@ -202,6 +200,8 @@ esac`)
 // as whether to trust the folder, gets no second beside it. One that could not go on with its conversation gets it back
 // the next time, unless Claude Code no longer has that or it failed twice.
 func TestCoordinateTriesAgain(t *testing.T) {
+	t.Parallel()
+
 	const lost = "No conversation found with session ID: mine"
 	for _, c := range []struct {
 		name, said string // what the tab showed as Claude Code ended
@@ -215,8 +215,9 @@ func TestCoordinateTriesAgain(t *testing.T) {
 		{"its conversation is gone", lost, 1, true, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
-			t.Setenv("KILN_BLOCK", "block:1")
+			r.setenv("KILN_BLOCK", "block:1")
 			opens(t, r, "mine")
 
 			if err := r.book.Update(t.Context(), func(b *book.Book) error {
@@ -229,7 +230,7 @@ func TestCoordinateTriesAgain(t *testing.T) {
 			tabs := `[{"block":"block:1"}]`
 
 			for range c.times {
-				rextest.Fake(t, "echo '"+c.said+"'")
+				playRex(t, r, "echo '"+c.said+"'")
 				coordinatorHears(t, r, claudetest.Dies())
 
 				tabs = "[]"
@@ -251,9 +252,10 @@ func TestCoordinateTriesAgain(t *testing.T) {
 // since the last time that it wrote them down, and nothing that kiln or another session said. Where it goes on
 // with a conversation, it is not asked for its notes.
 func TestCoordinatorGetsTheDevelopersWords(t *testing.T) {
+	t.Parallel()
 	r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
-	rextest.Fake(t, "echo '{}'")
-	t.Setenv("KILN_BLOCK", "block:1")
+	playRex(t, r, "echo '{}'")
+	r.setenv("KILN_BLOCK", "block:1")
 
 	opens(t, r, "")
 
@@ -307,9 +309,10 @@ func TestCoordinatorGetsTheDevelopersWords(t *testing.T) {
 // TestCoordinatorKnowsWhatItMayDo checks that auto mode and the coordinator both get the developer's list, and that a
 // compaction does not take it from the coordinator. Claude Code's own rules have to stay beside it.
 func TestCoordinatorKnowsWhatItMayDo(t *testing.T) {
+	t.Parallel()
 	r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
-	t.Setenv("REX_BLOCK", "block:1")
-	rextest.Fake(t, `case "$1" in all) echo '[]' ;; server) echo '{"instance_id":"first"}' ;; esac`)
+	r.setenv("REX_BLOCK", "block:1")
+	playRex(t, r, `case "$1" in all) echo '[]' ;; server) echo '{"instance_id":"first"}' ;; esac`)
 
 	const may = "Accept a job's work with `kiln accept <job>`"
 
@@ -354,8 +357,9 @@ func TestCoordinatorKnowsWhatItMayDo(t *testing.T) {
 // TestLongNotesAreToldOf checks that both the coordinator and the developer hear that the notes are too long, and that
 // this keeps the coordinator from ending its turn only once.
 func TestLongNotesAreToldOf(t *testing.T) {
+	t.Parallel()
 	r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
-	rextest.Fake(t, "echo '{}'")
+	playRex(t, r, "echo '{}'")
 
 	opens(t, r, "")
 
@@ -382,7 +386,7 @@ func TestLongNotesAreToldOf(t *testing.T) {
 func coordinates(t *testing.T, r *Repo, tabs, server string) (calls string) {
 	t.Helper()
 
-	log := rextest.Fake(t, `case "$1" in
+	log := playRex(t, r, `case "$1" in
 all) echo '`+tabs+`' ;;
 server) echo '{"instance_id":"`+server+`"}' ;;
 session) exit 3 ;;
