@@ -73,14 +73,15 @@ func TestGitWaitsForALock(t *testing.T) {
 	}
 }
 
-// newRepo makes a repository with one file on main.
+// newRepo makes a repository with one file on main. git does no maintenance there, which a commit starts in the
+// background, so a test can copy it.
 func newRepo(t *testing.T) *Repo {
 	t.Helper()
 	top := t.TempDir()
 	put(t, top, "page.go", "package shop\n")
 
 	for _, args := range [][]string{{"init", "--quiet", "-b", "main"}, {"config", "user.name", "Test"},
-		{"config", "user.email", "test@example.com"}, {"config", "commit.gpgsign", "false"}, {"add", "--all"},
+		{"config", "user.email", "test@example.com"}, {"config", "commit.gpgsign", "false"}, {"config", "maintenance.auto", "false"}, {"add", "--all"},
 		{"commit", "--quiet", "-m", "feat: add a page"}} {
 		if _, err := git(t.Context(), top, args...); err != nil {
 			t.Fatal(err)
