@@ -81,8 +81,7 @@ func (w *Way) withdrawn(ctx context.Context, j *job.Facts, commit string) (strin
 		return "", err
 	}
 
-	by, err := w.git.Removal(ctx, commit, j.Source)
-	if err != nil || by != "" && by == j.Settled {
+	if settled, err := w.git.GoneSince(ctx, j.Settled, commit, j.Source); err != nil || settled {
 		return "", err
 	}
 

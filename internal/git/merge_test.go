@@ -7,6 +7,60 @@ import (
 	"testing"
 )
 
+// TestGoneSince checks that a file which came back after a commit deleted it no longer counts as gone since that one,
+// however it came back and went again. Else work lands for a report that the developer withdrew.
+func TestGoneSince(t *testing.T) {
+	t.Parallel()
+
+	withdraw := []string{"rm --quiet page.go", "commit --quiet -m withdraw"}
+
+	for name, c := range map[string]struct {
+		then []string // what the developer has git do on main after the deletion, which the branch gone names
+		want bool
+	}{
+		"it goes again in a merge": {append([]string{
+			"checkout --quiet -b theirs", "commit --quiet --allow-empty -m beside", "checkout --quiet main",
+			"revert --no-edit gone", "merge --quiet --no-ff --no-commit theirs",
+		}, withdraw...), false},
+		"a merge kept it": {append([]string{
+			"checkout --quiet -b theirs gone^", "merge --quiet --no-commit --no-ff main",
+			"checkout --quiet gone^ -- page.go", "commit --quiet -m keep", "checkout --quiet main",
+			"merge --quiet --ff-only theirs",
+		}, withdraw...), false},
+		"a copy of the commit deletes it again": {[]string{"revert --no-edit gone", "cherry-pick gone"}, false},
+		"the same, and main was rebased": {[]string{
+			"revert --no-edit gone", "cherry-pick gone", "checkout --quiet -b theirs gone^",
+			"commit --quiet --allow-empty -m beside", "checkout --quiet main", "rebase --quiet theirs",
+		}, false},
+		"a branch from before it was merged, which had it go and come back": {[]string{
+			"checkout --quiet -b theirs gone^", "rm --quiet page.go", "commit --quiet -m move", "revert --no-edit HEAD",
+			"merge --quiet --no-edit main", "checkout --quiet main", "merge --quiet --ff-only theirs",
+		}, true},
+		"the commit is itself such a copy": {[]string{
+			"revert --no-edit gone", "cherry-pick gone", "branch --force gone",
+		}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newRepo(t)
+
+			for _, args := range append([]string{"rm --quiet page.go", "commit --quiet -m fix", "branch gone"}, c.then...) {
+				if _, err := git(t.Context(), r.Top, strings.Fields(args)...); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			if version, err := r.Version(t.Context(), Main, "page.go"); err != nil || version != "" {
+				t.Fatalf("main holds the file as %q (%v)", version, err)
+			}
+
+			if gone, err := r.GoneSince(t.Context(), "gone", Main, "page.go"); err != nil || gone != c.want {
+				t.Errorf("the file is gone since: %t (%v), want %t", gone, err, c.want)
+			}
+		})
+	}
+}
+
 // TestRebaseKeepsTheCommits checks which commits come to stand on a newer main, who wrote them and who made them.
 func TestRebaseKeepsTheCommits(t *testing.T) {
 	t.Parallel()
@@ -58,34 +112,5 @@ func TestRebaseKeepsTheCommits(t *testing.T) {
 		if got := run("log", "--reverse", "--format=%an/%cn %s", c.base+".."+head); got != c.want {
 			t.Errorf("%s: main gets\n%s\nwant\n%s", c.name, got, c.want)
 		}
-	}
-}
-
-// TestRemovalInAMerge checks that a file which the developer deletes as they merge counts as deleted by that merge, and
-// not by an older commit on the branch it brought. Else work lands for a report that they withdrew, where a landing
-// had deleted it before.
-func TestRemovalInAMerge(t *testing.T) {
-	t.Parallel()
-	r := newRepo(t)
-
-	run := func(args ...string) {
-		if _, err := git(t.Context(), r.Top, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	run("rm", "--quiet", "page.go")
-	run("commit", "--quiet", "-m", "fix: land the work")
-	run("checkout", "--quiet", "-b", "theirs")
-	run("commit", "--quiet", "--allow-empty", "-m", "feat: go on beside main")
-	run("checkout", "--quiet", "main")
-	run("revert", "--no-edit", "HEAD")
-	run("merge", "--quiet", "--no-ff", "--no-commit", "theirs")
-	run("rm", "--quiet", "page.go")
-	run("commit", "--quiet", "-m", "chore: withdraw the page")
-
-	by, err := r.Removal(t.Context(), Main, "page.go")
-	if err != nil || !strings.HasSuffix(by, " chore: withdraw the page") {
-		t.Errorf("the file went by %q (%v), want the merge in which the developer withdrew it", by, err)
 	}
 }

@@ -7,9 +7,9 @@
 //	            checkout holds, and Uncommitted names what that would be. MoveMain has it take commits that
 //	            stand on it.
 //	merges      Merge merges two commits, and Rebase puts commits on a newer main. Neither takes a checkout.
-//	commits     Commits, CountAfter, Fork, Within, BranchTip, Authorship, Removal, Subject and Describe tell of
-//	            them. Keep has git keep one, and Forget lets go of it, or of a branch. [ValidateName] is for the
-//	            name of a new branch.
+//	commits     Commits, CountAfter, Fork, Within, BranchTip, Authorship, Removal, GoneSince, Subject and Describe
+//	            tell of them. Keep has git keep one, and Forget lets go of it, or of a branch. [ValidateName] is
+//	            for the name of a new branch.
 //	files       Version and Versions name what a commit holds of files, and Text returns that. Changed, Deleted,
 //	            Stat, SameFiles, Diff and Fingerprint compare two commits, and DiffOf tells what some commits
 //	            changed that need not stand on each other. Symlinks tells where links lead. Untracked names what
@@ -150,6 +150,29 @@ func (r *Repo) Fork(ctx context.Context, a, b string) (string, error) {
 	return git(ctx, r.Top, "merge-base", a, b)
 }
 
+// GoneSince is whether a file stayed away since the commit deletion, which deleted it, up to another commit. It did not
+// where a commit in between brought it back, whatever deleted it then. Nor did it where the history there lacks that
+// deletion. A rebase gives a commit another ID, so the first one with the same author, time and subject then counts.
+func (r *Repo) GoneSince(ctx context.Context, deletion, commit, file string) (bool, error) {
+	if deletion == "" {
+		return false, nil
+	}
+
+	if !r.Within(ctx, deletion, commit) {
+		var err error
+		if deletion, err = r.rebased(ctx, deletion, commit, file); err != nil || deletion == "" {
+			return false, err
+		}
+	}
+
+	// Only what stands on the deletion counts: a branch from before it still holds the file. -m compares a merge with
+	// each of its parents, so that one which kept the file shows too.
+	back, err := git(ctx, r.Top, "--literal-pathspecs", "log", "-m", "--full-history", "--ancestry-path",
+		"--no-renames", "--diff-filter=A", "--format=%H", deletion+".."+commit, "--", file)
+
+	return err == nil && back == "", err
+}
+
 // HasCheckout is whether Top is a checkout that holds its .git. It is not in a submodule, or beside a bare repository.
 func (r *Repo) HasCheckout(ctx context.Context) bool {
 	about, err := git(ctx, r.Top, "rev-parse", "--path-format=absolute", "--git-common-dir", "--is-inside-work-tree")
@@ -162,12 +185,10 @@ func (r *Repo) Keep(ctx context.Context, name, commit string) error {
 	return err
 }
 
-// Removal returns a text that identifies the commit which deleted a file, in the history up to a commit that lacks it:
-// its author's date and address, and its subject. It is "" where the history there does not tell of the file. A merge
-// counts for all that it brought. The text stays the same where a rebase gives the commit another ID.
+// Removal is the ID of the commit which deleted a file, in the history up to a commit that lacks it. It is "" where the
+// history there does not tell of the file. See [Repo.GoneSince].
 func (r *Repo) Removal(ctx context.Context, commit, file string) (string, error) {
-	return git(ctx, r.Top, "--literal-pathspecs", "rev-list", "-1", "--first-parent", "--no-commit-header",
-		"--format=%at %ae %s", commit, "--", file)
+	return git(ctx, r.Top, "--literal-pathspecs", "rev-list", "-1", commit, "--", file)
 }
 
 // Subject is the first paragraph of a commit's message, on one line.
@@ -284,6 +305,29 @@ func (r *Repo) object(ctx context.Context, name string) (id string, body []byte,
 	}
 
 	return id, body, err
+}
+
+// rebased is the ID that a commit which changed a file has in the history up to another commit, where a rebase put it
+// there. It is "" where that holds no such commit, or git no longer knows the old one.
+func (r *Repo) rebased(ctx context.Context, was, commit, file string) (string, error) {
+	const authorship = "%at %ae %s"
+
+	same, err := git(ctx, r.Top, "rev-list", "--no-walk", "--ignore-missing", "--no-commit-header",
+		"--format="+authorship, was)
+	if err != nil || same == "" {
+		return "", err
+	}
+
+	out, err := git(ctx, r.Top, "--literal-pathspecs", "rev-list", "--reverse", "--full-history", "--no-commit-header",
+		"--format=%H "+authorship, commit, "--", file)
+
+	for line := range strings.SplitSeq(out, "\n") {
+		if id, is, _ := strings.Cut(line, " "); is == same {
+			return id, err
+		}
+	}
+
+	return "", err
 }
 
 // commonDir is the .git directory of the repository that holds dir. All worktrees of a repository share it.

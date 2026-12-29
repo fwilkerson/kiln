@@ -156,17 +156,12 @@ func (w *Way) deleteSource(ctx context.Context, j *job.Facts, read, why string) 
 			return "", err
 		}
 
-		by, err := w.git.Removal(ctx, head, j.Source)
-		if err != nil {
-			return "", err
-		}
-
 		// This comes before main moves, since kiln may be cut off right after that. Until main holds the commit, the
 		// mark stands for nothing.
 		err = w.book.Update(ctx, func(b *book.Book) error {
 			kept, err := b.Job(j.ID)
 			if err == nil {
-				kept.Settled(by)
+				kept.Settled(head)
 			}
 
 			return err

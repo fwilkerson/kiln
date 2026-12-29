@@ -59,6 +59,15 @@ func TestMoreWorkLandsOnceTheReportWentWithTheJob(t *testing.T) {
 			mustGit(t, w.git.Top, "checkout", "--quiet", "main")
 			mustGit(t, w.git.Top, "merge", "--quiet", "--no-ff", "--no-edit", "older")
 		},
+		"and main went on from a branch that merged it": func(t *testing.T, w *Way, id string) {
+			mustGit(t, w.git.Top, "branch", "theirs")
+			fixes(t, w, id, "page.go", job.Landed)
+			mustGit(t, w.git.Top, "checkout", "--quiet", "theirs")
+			commit(t, w.git.Top, map[string]string{"hello.md": "Hello\n"})
+			mustGit(t, w.git.Top, "merge", "--quiet", "--no-edit", "main")
+			mustGit(t, w.git.Top, "checkout", "--quiet", "main")
+			mustGit(t, w.git.Top, "merge", "--quiet", "--ff-only", "theirs")
+		},
 		"by the developer's merge": func(t *testing.T, w *Way, id string) {
 			fixes(t, w, id, "billing/cart.go", job.Ready)
 			mustGit(t, w.git.Top, "merge", "--quiet", "--no-ff", "--no-edit", "kiln/"+id)
