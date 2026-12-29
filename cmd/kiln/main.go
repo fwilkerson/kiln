@@ -405,9 +405,9 @@ func show(e book.Event) error {
 
 // statusLine is [kiln.StatusLine] for the session that this runs in. It ends as the developer's own command does.
 func statusLine(ctx context.Context, dir string, out io.Writer) error {
-	uncounted, err := kiln.StatusLine(ctx, dir, os.Getenv("KILN_JOB"), os.Stdin, out)
-	if uncounted != nil {
-		fmt.Fprintln(os.Stderr, "kiln: it cannot count what this session costs:", uncounted)
+	unnoted, err := kiln.StatusLine(ctx, dir, os.Getenv("KILN_JOB"), os.Stdin, out)
+	if unnoted != nil {
+		fmt.Fprintln(os.Stderr, "kiln: it cannot note what this session costs, or its status line:", unnoted)
 	}
 
 	if ended, ok := errors.AsType[*exec.ExitError](err); ok {

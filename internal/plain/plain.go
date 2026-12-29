@@ -1,16 +1,36 @@
 // Package plain makes text that is safe and clear to show. By what one has:
 //
-//	what a program printed    Text leaves out its colors, and Tail keeps only its end
+//	what a program printed    Text leaves out its colors, Tail keeps only its end, and Colored keeps the colors
 //	what a file holds         Visible shows a sign for each character that a terminal would act on or not show
 //	text for a note           CodeSpan, Fence and ErrorNote quote it in Markdown, so that it shows as it is
 package plain
 
 import (
+	"regexp"
 	"strings"
 	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
 )
+
+// Colored is what a program printed with its colors, and without all else that a terminal would act on.
+func Colored(printed string) string {
+	var (
+		kept  strings.Builder
+		state byte
+	)
+
+	for printed = strings.ReplaceAll(printed, "\t", " "); printed != ""; {
+		part, width, size, next := ansi.DecodeSequence(printed, state, nil)
+		if width > 0 || part == "\n" || color.MatchString(part) {
+			kept.WriteString(part)
+		}
+
+		printed, state = printed[size:], next
+	}
+
+	return kept.String()
+}
 
 // Tail returns the last lines of what a program printed, without colors, and at most 8,000 bytes of them.
 func Tail(text string, lines int) string {
@@ -59,6 +79,9 @@ func Visible(text string) string {
 		return c
 	}, text)
 }
+
+// color matches a sequence that sets how the text after it looks.
+var color = regexp.MustCompile("^\x1b\\[[0-9;:]*m$")
 
 // blank holds the characters that Unicode counts as symbols, letters or marks, though their shape is empty by design:
 // one of braille, the sign for an object that text cannot hold, two of Egyptian hieroglyphs, one of the Khitan small

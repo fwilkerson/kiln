@@ -135,6 +135,11 @@ func (m model) hints(r row) [][2]string {
 			goes = "its tab" // so that all fits into 80 columns
 		}
 
+		if m.sheet != reportSheet {
+			add("d u", "half a page")
+			add("/", "search")
+		}
+
 		words := "" // a permission takes none, and neither does a question's last step
 
 		switch {
@@ -161,13 +166,19 @@ func (m model) hints(r row) [][2]string {
 			add("m", words)
 		}
 
-		add("⏎", goes)
-
-		if r.job == nil {
+		if m.sheet != reportSheet {
 			break
 		}
 
-		add("x", "drop")
+		add("⏎", goes)
+
+		for _, p := range r.sheets() {
+			add(p.key, p.name)
+		}
+
+		if r.job != nil {
+			add("x", "drop")
+		}
 	case r.monitor != nil:
 		if m.leads(r) != nil {
 			add("⏎", "go to its session")

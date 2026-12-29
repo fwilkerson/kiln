@@ -190,8 +190,10 @@ type Task struct {
 	// makes the job says so.
 	Source string `json:"source,omitempty"`
 	Agent  string `json:"agent,omitempty"`
-	// Prompt is the session's first message.
+	// Prompt begins the session's first message, and is what the monitor asks for, or has it build the spec. Terms is
+	// what kiln adds to it, such as how the work lands and which reviews it needs.
 	Prompt string `json:"prompt,omitempty"`
+	Terms  string `json:"terms,omitempty"`
 }
 
 // Unsaid is what a session has yet to hear of its work.

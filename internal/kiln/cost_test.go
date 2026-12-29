@@ -2,6 +2,7 @@ package kiln
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -12,6 +13,45 @@ import (
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
+
+// TestABoardGetsTheirStatusLine checks that kiln keeps what the developer's own status line said last of a job, for the
+// board. As in Claude Code, one that fails says nothing. It goes with the job, or a later one of that name would get it.
+func TestABoardGetsTheirStatusLine(t *testing.T) {
+	config := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", config)
+
+	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
+	playRex(t, r, "exit 1")
+
+	for _, c := range []struct{ command, want string }{
+		{"printf '\\033[31mred\\033[0m $1'", "\x1b[31mred\x1b[0m $1"}, {"echo half; exit 1", ""}, {"echo more", "more\n"}, {"", ""},
+		{"echo last", "last\n"},
+	} {
+		own, err := json.Marshal(map[string]any{"statusLine": map[string]string{"type": "command", "command": c.command}})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		put(t, config, "settings.json", string(own))
+
+		in := strings.NewReader(claudetest.Status(r.Tree(id), "s1", 1))
+		if unnoted, _ := StatusLine(t.Context(), r.Top, id, in, new(bytes.Buffer)); unnoted != nil {
+			t.Fatal(unnoted)
+		}
+
+		if got, err := r.StatusLine(id); err != nil || got != c.want {
+			t.Errorf("of %q, the board gets %q (%v), want %q", c.command, got, err, c.want)
+		}
+	}
+
+	if err := r.end(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, err := r.StatusLine(id); err != nil || got != "" {
+		t.Errorf("a later job of that name begins with %q (%v)", got, err)
+	}
+}
 
 // TestTheLogTellsWhatWorkCost checks what the log holds of a job whose session had its work reviewed, landed it, and then
 // did more. A review in the background goes on past the end of a turn. The coordinator's cost is no job's.
@@ -31,8 +71,8 @@ func TestTheLogTellsWhatWorkCost(t *testing.T) {
 	costs := func(id, session string, totals ...float64) {
 		for _, usd := range totals {
 			in := strings.NewReader(claudetest.Status(r.Tree(id), session, usd))
-			if uncounted, err := StatusLine(t.Context(), r.Top, id, in, new(bytes.Buffer)); uncounted != nil || err != nil {
-				t.Fatal(uncounted, err)
+			if unnoted, err := StatusLine(t.Context(), r.Top, id, in, new(bytes.Buffer)); unnoted != nil || err != nil {
+				t.Fatal(unnoted, err)
 			}
 		}
 	}

@@ -69,9 +69,9 @@ func (s *Store) Relabel(a Act) error {
 	return os.WriteFile(s.path(a.file), []byte(a.what+", which began at "+time.Now().Format("15:04")), 0o600)
 }
 
-// RemoveLocks deletes the locks of a job that is about to go.
-func (s *Store) RemoveLocks(job string) error {
-	for _, file := range []string{landLock(job), resumeLock(job)} {
+// RemoveFiles deletes the locks of a job that is about to go, and its status line.
+func (s *Store) RemoveFiles(job string) error {
+	for _, file := range []string{landLock(job), resumeLock(job), statusLine(job)} {
 		if err := os.Remove(s.path(file)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}

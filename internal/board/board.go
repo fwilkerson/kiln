@@ -39,6 +39,7 @@ type Repo interface {
 	Screen(ctx context.Context, block string, columns, rows int) (string, error)
 	Source(ctx context.Context, j job.Facts) (string, error)
 	Spec(ctx context.Context, name string) (string, error)
+	StatusLine(job string) (string, error)
 
 	Accept(ctx context.Context, seen job.Facts) error
 	Build(ctx context.Context, spec string) (*job.Facts, error)
@@ -75,6 +76,14 @@ const late = 5 * time.Second
 // and says so.
 const readTime = 30 * time.Second
 
+// aside is what the person read of a job's task as its session asked something: how they had it on the screen, and the
+// text.
+type aside struct {
+	selection
+
+	shown detailed
+}
+
 // behind is a text that something else is shown in front of, and how far it was scrolled.
 type behind struct {
 	shown detailed
@@ -102,9 +111,10 @@ type (
 		led    int
 		sheet  sheet
 		text   string
-		diff   *diff // or nil in any other sheet than the diff
-		screen bool  // whether text is what a tab shows, and no Markdown
-		failed bool  // whether text is why the read failed
+		diff   *diff  // or nil in any other sheet than the diff
+		screen bool   // whether text is what a tab shows, and no Markdown
+		failed bool   // whether text is why the read failed
+		status string // the status line of a job at work, or ""
 	}
 	did struct {
 		what string
@@ -198,6 +208,8 @@ type selection struct {
 	// behind is what was beside the list as the person opened the diff or the spec, and goes back there. It is the zero
 	// value while none is open.
 	behind behind
+	// aside goes back to its place once the session has its answer. It is nil while nothing is asked. See giveWay.
+	aside  *aside
 	panel  panel
 	search search
 	// left is the row that was selected until it left the board. moved is when the board selected another in its place,
@@ -211,6 +223,24 @@ type sending struct {
 	draft
 
 	do func() did
+}
+
+// hasTaskOf is whether the text is the task of a job at work, in the version that its session has read by now.
+func (d detailed) hasTaskOf(r row) bool {
+	return !d.failed && r.atWork() && d.of.atWork() && d.of.job.Read[r.job.Source] == r.job.Read[r.job.Source]
+}
+
+// isNewsAfter is whether the person has yet to see what the text holds, since the board showed was before. The task of
+// a job at work stays the same while much happens to the job.
+func (d detailed) isNewsAfter(was detailed) bool {
+	switch {
+	case d.screen != was.screen, d.screen && !claude.SameQuestion(d.text, was.text):
+		return true
+	case d.of.atWork() && was.of.atWork():
+		return d.text != was.text
+	}
+
+	return !d.of.changed().Equal(was.of.changed())
 }
 
 // Init implements [tea.Model].
@@ -235,9 +265,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var read tea.Cmd
 
 		// What is past does not change, and neither does the diff or the spec of work that is ready. git would
-		// otherwise start each second to read it again.
+		// otherwise start each second to read it again. Beside a task stands a status line, which does change.
 		r, _ := m.selected()
-		fixed := r.event != nil || m.sheet != reportSheet
+		fixed := r.event != nil || m.sheet != reportSheet && !r.atWork()
 		if !fixed || m.shown.failed || !m.upToDate() {
 			m, read = m.readSelected()
 		}
@@ -252,15 +282,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.showLook(msg)
 	case detailed:
 		m.reading = false
-		if msg.of.key == m.key && msg.sheet == m.sheet {
+		// A screen that was read before the session went on would take the place of its task.
+		r, _ := m.selected()
+		if msg.of.key == m.key && msg.sheet == m.sheet && !(msg.screen && r.atWork()) {
 			if msg.failed && m.sheet == diffSheet {
 				return m.closeSheet().refused(msg.text).refresh()
 			}
 
 			was, wasFrom := m.shown, m.from
-			if msg.screen != was.screen || msg.screen && !claude.SameQuestion(msg.text, was.text) ||
-				!msg.of.changed().Equal(was.of.changed()) {
-				m.from, m.held = 0, false // the person has not seen this yet
+			if msg.isNewsAfter(was) {
+				m.from, m.held = 0, false
 			}
 
 			if msg.of.key != was.of.key {
@@ -438,6 +469,23 @@ func (m model) currentRows() []row {
 	return all
 }
 
+// giveWay has the terminal of a job take the place of its task as the session asks something. Once the session goes on,
+// the person has the task back as they left it, but for a search. was and is are the row before and after a look.
+func (m model) giveWay(was, is row) model {
+	switch {
+	case was.atWork() && !is.atWork() && is.screen() != "":
+		m.aside = &aside{selection: m.selection, shown: m.shown}
+	case is.atWork() && m.aside != nil:
+		typing := m.search.typing
+		m.selection, m.shown = m.aside.selection, m.aside.shown
+		m.search = search{typing: typing}
+	case is.screen() == "":
+		m.aside = nil // the job stands elsewhere by now
+	}
+
+	return m
+}
+
 // index is the selected row's place, or 0 where that row is gone.
 func (m model) index() int {
 	for i, r := range m.rows {
@@ -519,14 +567,23 @@ func (m model) readSelected() (model, tea.Cmd) {
 		ctx, cancel := context.WithTimeout(m.ctx, readTime)
 		defer cancel()
 
-		if m.sheet == diffSheet {
-			read := detailed{of: r, sent: m.sent[r.key], led: m.led[r.key], sheet: m.sheet}
+		read := detailed{of: r, sent: m.sent[r.key], led: m.led[r.key], sheet: m.sheet}
 
+		if m.sheet == diffSheet {
 			var err error
 			if read.diff, err = r.diff(ctx, m.repo, m.w-1, m.theme); err != nil {
 				read.text, read.failed = err.Error(), true
 			}
 
+			return read
+		}
+
+		if r.atWork() && r.job.Open {
+			read.status = statusLine(m.repo, r.job.ID)
+		}
+
+		if m.shows() && m.shown.hasTaskOf(r) {
+			read.text = m.shown.text
 			return read
 		}
 
@@ -544,8 +601,9 @@ func (m model) readSelected() (model, tea.Cmd) {
 			text = plain.Text(text) // only a tab has colors that mean something here
 		}
 
-		return detailed{of: r, sent: m.sent[r.key], led: m.led[r.key], sheet: m.sheet, text: text, screen: screen,
-			failed: err != nil}
+		read.text, read.screen, read.failed = text, screen, err != nil
+
+		return read
 	}
 }
 
@@ -641,14 +699,16 @@ func (m model) showLook(msg looked) (tea.Model, tea.Cmd) {
 			// The row went, so its place now holds the one that followed it.
 			m.key = m.rows[min(at, len(m.rows)-1)].key
 		}
+	} else {
+		m = m.giveWay(was, r)
 	}
 
 	if m.to != nil {
 		m = m.sizeInput() // its session may ask something by now
 	}
 
-	if r, _ := m.selected(); m.sheet != reportSheet && r.whyNoDiff() != "" {
-		m = m.closeSheet() // its session went back to work
+	if r, _ := m.selected(); m.sheet != reportSheet && !r.has(m.sheet) {
+		m = m.closeSheet() // its session asks something, or went back to work
 	}
 
 	if typing && !m.search.on {
@@ -778,4 +838,20 @@ func newModel(ctx context.Context, repo Repo) model {
 
 	return model{ctx: ctx, repo: repo, input: input, find: find{input: wanted}, theme: newTheme(true), seen: clock(),
 		drafts: map[string]draft{}, sent: map[string]int{}, led: map[string]int{}}
+}
+
+// statusLine is what the status line of a job's session says, without lines that are empty. Claude Code draws none of
+// those either. One that cannot be read leaves the task as it is, and the next second tries again.
+func statusLine(repo Repo, id string) string {
+	says, _ := repo.StatusLine(id)
+
+	var lines []string
+
+	for l := range strings.Lines(plain.Colored(says)) {
+		if strings.TrimSpace(ansi.Strip(l)) != "" {
+			lines = append(lines, strings.TrimRight(l, "\n"))
+		}
+	}
+
+	return strings.Join(lines, "\n")
 }

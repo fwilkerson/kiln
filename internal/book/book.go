@@ -215,6 +215,16 @@ func (s *Store) KeepOutput(job string, printed []byte) (file string, err error) 
 	return file, os.WriteFile(file, printed, 0o600)
 }
 
+// KeepStatusLine keeps what the status line of a job's session says, in place of what it said before.
+func (s *Store) KeepStatusLine(job string, says []byte) error {
+	next := s.path(statusLine(job) + ".new")
+	if err := os.WriteFile(next, says, 0o600); err != nil {
+		return err
+	}
+
+	return os.Rename(next, s.path(statusLine(job))) // so nobody reads half of it
+}
+
 // MakeDir makes the folder, where it is not there yet.
 func (s *Store) MakeDir() error { return os.MkdirAll(s.dir, 0o755) }
 
@@ -234,6 +244,16 @@ func (s *Store) Read() (*Book, error) {
 
 	return &Book{On: p.On, Ticked: p.Ticks, Place: p.Place, Coordinator: p.Coordinator,
 		CoordinatorCost: p.CoordinatorCost, jobs: p.Jobs, costs: p.Costs, monitors: p.Monitors}, nil
+}
+
+// StatusLine is what [Store.KeepStatusLine] kept of a job last, or "".
+func (s *Store) StatusLine(job string) (string, error) {
+	says, err := os.ReadFile(s.path(statusLine(job)))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+
+	return string(says), err
 }
 
 // TickLog is the file for what the kiln tick prints that launchd runs.
@@ -339,3 +359,5 @@ func save(path string, text []byte) error {
 
 	return errors.Join(err, unix.Fsync(int(f.Fd())), f.Close())
 }
+
+func statusLine(job string) string { return "status-" + job + ".line" }

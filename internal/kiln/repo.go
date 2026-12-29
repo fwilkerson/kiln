@@ -22,13 +22,14 @@
 //	                   board shows of it
 //	                   Run has a monitor look now, and On and Off say which ones look by themselves
 //	                   Init and Add write what a project needs, and ToCommit is the command that takes it to main
-//	the board          Now is all there is to know at a moment. Screen, Diff, DiffOnMain, Source, Spec and
-//	                   Commits show one thing in full
+//	the board          Now is all there is to know at a moment. Screen, Diff, DiffOnMain, Source, Spec,
+//	                   StatusLine and Commits show one thing in full
 //	who types a name   CanBuild, CanAccept and the like say which ones a command can take now
 //	                   Coordinate takes them to the session with which they decide what to build
 //	who follows a job  Wait and Events tell what becomes of it, and Job and Tree where it is
 //	a session          Hook hears what it does, and Done ends a job that has nothing to land. HookCoordinator and
-//	                   News are for the coordinator. StatusLine hears what either costs
+//	                   News are for the coordinator. The function StatusLine hears what either costs, and
+//	                   what the status line of a job says
 //	kiln by itself     Tick does what is due. Follow, Land and Settle go on with a job, also after a kill
 //
 // This package also writes the first message of each session. What a session hears later of its work, landing writes.

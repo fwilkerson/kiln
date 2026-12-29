@@ -247,6 +247,9 @@ func (r *Repo) Source(ctx context.Context, j job.Facts) (string, error) {
 	return r.git.Text(ctx, version)
 }
 
+// StatusLine is what the developer's own status line last said in the session of a job, with its colors, or "".
+func (r *Repo) StatusLine(id string) (string, error) { return r.book.StatusLine(id) }
+
 // Tree is the job's worktree.
 func (r *Repo) Tree(id string) string { return r.worktree(id).Dir }
 
@@ -315,7 +318,7 @@ func (r *Repo) endLocked(ctx context.Context, id string) error {
 		return err
 	}
 
-	if err := r.book.RemoveLocks(id); err != nil {
+	if err := r.book.RemoveFiles(id); err != nil {
 		return err
 	}
 
@@ -419,9 +422,9 @@ func (r *Repo) start(ctx context.Context, task job.Task, review bool) (*job.Fact
 		return nil, err
 	}
 
-	task.Prompt += "\n\n" + howItLands(task)
+	task.Terms = howItLands(task)
 	if review && len(c.Review) > 0 {
-		task.Prompt += "\n\n" + askReviews(c, tip, task)
+		task.Terms += "\n\n" + askReviews(c, tip, task)
 	}
 
 	var j *job.Facts

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -138,14 +139,17 @@ func (p player) told() string {
 func (p player) use(does turn) {
 	p.Helper()
 	tree := p.repo.Tree(p.job)
+	given := func(name string) string { return fmt.Sprint(does.input[name]) }
 
 	switch does.tool {
+	case "AskUserQuestion":
+		p.hook(claudetest.Answered("Half of it"))
 	case "Bash":
-		p.sh(tree, does.input["command"])
+		p.sh(tree, given("command"))
 	case "Write":
-		put(p.T, filepath.Join(tree, does.input["file_path"]), does.input["content"])
+		put(p.T, filepath.Join(tree, given("file_path")), given("content"))
 	case "Skill":
-		p.hook(claudetest.Uses(does.input["skill"]))
+		p.hook(claudetest.Uses(given("skill")))
 	default:
 		p.Fatalf("this test cannot use the tool %s", does.tool)
 	}

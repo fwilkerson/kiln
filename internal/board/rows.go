@@ -29,7 +29,8 @@ const (
 // sheet is a text that belongs to a row.
 type sheet int
 
-// The sheets are what a person can read of work that is ready. The diff is there too once it landed.
+// The sheets are what a person can read of work that is ready. The diff is there too once it landed, and the source
+// while the job is at work.
 const (
 	reportSheet sheet = iota
 	diffSheet
@@ -82,6 +83,9 @@ func (r row) asks() string {
 	return ""
 }
 
+// atWork is whether the row is of a job that goes on without the developer. It shows what the job was given.
+func (r row) atWork() bool { return r.job != nil && r.job.State == job.Working && !r.job.Waits() }
+
 // changed is when the row's job last changed.
 func (r row) changed() time.Time {
 	if r.job == nil {
@@ -96,9 +100,8 @@ func (r row) changed() time.Time {
 func (r row) detail(ctx context.Context, repo Repo, on sheet, columns, rows int) (string, error) {
 	block := r.screen()
 	switch {
-	case r.ready() && on == sourceSheet:
-		source, err := repo.Source(ctx, r.job.Facts)
-		return plain.Visible(source), err
+	case r.atWork(), r.ready() && on == sourceSheet:
+		return r.task(ctx, repo)
 	case block != "":
 		return repo.Screen(ctx, block, columns, rows)
 	case r.ready():
@@ -120,6 +123,11 @@ func (r row) detail(ctx context.Context, repo Repo, on sheet, columns, rows int)
 	}
 
 	return about(r.monitor), nil
+}
+
+// has is whether the person can read a sheet of the row.
+func (r row) has(s sheet) bool {
+	return slices.ContainsFunc(r.sheets(), func(l leaf) bool { return l.is == s })
 }
 
 // live is what the row's session says, unless it is a job's that is not at work.
@@ -169,12 +177,13 @@ func (r row) names() []string {
 // ready is whether the row is of work that lands once the developer accepts it.
 func (r row) ready() bool { return r.job != nil && r.job.State == job.Ready }
 
-// screen is the tab whose screen the row shows, or "". A job that stopped shows its report instead, where it has one.
+// screen is the tab whose screen the row shows, or "". A job at work shows its task instead. One that ended its turn
+// shows its report, where it has one.
 func (r row) screen() string {
 	switch {
 	case r.tab != nil:
 		return r.tab.Block
-	case r.job != nil && r.job.Open && (r.job.State == job.Working || r.job.Report() == ""):
+	case r.job != nil && r.job.Open && !r.atWork() && (r.job.State == job.Working || r.job.Report() == ""):
 		return r.job.Block
 	}
 
@@ -198,21 +207,38 @@ func (r row) session() (id, name string) {
 
 // sheets are what a person can read of the row beside its report.
 func (r row) sheets() []leaf {
-	if r.whyNoDiff() != "" {
-		return nil
+	var all []leaf
+	if r.whyNoDiff() == "" {
+		all = append(all, leaf{diffSheet, "e", "diff"})
 	}
 
-	all := []leaf{{diffSheet, "e", "diff"}}
-
 	switch {
-	case !r.ready():
+	case !r.ready() && !r.atWork():
 	case r.job.Spec:
 		all = append(all, leaf{sourceSheet, "s", "spec"})
 	case r.job.Source != "":
 		all = append(all, leaf{sourceSheet, "s", "bug"})
+	case r.atWork():
+		all = append(all, leaf{sourceSheet, "s", "task"})
 	}
 
 	return all
+}
+
+// task is what the row's job was given, in Markdown: the spec or the bug's report as its session last read it, or else
+// what the check of its monitor found, and what the monitor asks for.
+func (r row) task(ctx context.Context, repo Repo) (string, error) {
+	if r.job.Source != "" {
+		source, err := repo.Source(ctx, r.job.Facts)
+		return plain.Visible(source), err
+	}
+
+	text := ""
+	if r.job.Item != "" {
+		text = "## What the check found\n\n" + plain.Fence("text", r.job.Item) + "\n\n"
+	}
+
+	return text + "## What the session was told\n\n" + plain.Visible(r.job.Prompt), nil
 }
 
 // about describes a monitor in Markdown.

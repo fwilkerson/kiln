@@ -17,32 +17,83 @@ import (
 
 // StatusLine takes what Claude Code gives the command of a status line, and notes what the session cost so far. id is
 // its job, or "" for the coordinator. It then runs the developer's own command with the same input, which prints to
-// out. So their line stays as it is, whatever goes wrong with the cost. The error is that of their command alone, and
-// uncounted is why the cost could not be noted. dir is the main checkout.
-func StatusLine(ctx context.Context, dir, id string, in io.Reader, out io.Writer) (uncounted, err error) {
+// out, and keeps what that says of a job for the board. So their line stays as it is, whatever goes wrong with kiln's
+// notes. The error is that of their command alone, and unnoted is why kiln could not note something. dir is the main
+// checkout.
+func StatusLine(ctx context.Context, dir, id string, in io.Reader, out io.Writer) (unnoted, err error) {
 	said, err := io.ReadAll(in)
 	if err != nil {
 		return nil, err
 	}
 
+	// Claude Code ends a status line as soon as there is more to show, and by then the cost may be half noted. So that
+	// goes on to its end.
+	noting, cancel := context.WithTimeout(context.WithoutCancel(ctx), costTime)
+	defer cancel()
+
+	r, unnoted := Find(noting, dir)
+
 	s, uncounted := claude.HearStatus(bytes.NewReader(said))
-	if uncounted == nil {
-		uncounted = noteCost(ctx, dir, id, s)
+	if unnoted == nil && uncounted == nil {
+		uncounted = r.noteCost(noting, id, s)
 	}
 
-	own := claude.OwnStatusLine(dir, s.Project)
-	if own == "" {
-		return uncounted, nil
+	unnoted = errors.Join(unnoted, uncounted)
+
+	var says bytes.Buffer
+
+	if own := claude.OwnStatusLine(dir, s.Project); own != "" {
+		line := exec.CommandContext(ctx, "sh", "-c", own)
+		line.Stdin, line.Stdout, line.Stderr = bytes.NewReader(said), io.MultiWriter(out, &says), os.Stderr
+		err = line.Run()
 	}
 
-	line := exec.CommandContext(ctx, "sh", "-c", own)
-	line.Stdin, line.Stdout, line.Stderr = bytes.NewReader(said), out, os.Stderr
+	// What a command had printed as it was cut off may be half a line.
+	if r == nil || id == "" || ctx.Err() != nil {
+		return unnoted, err
+	}
 
-	return uncounted, line.Run()
+	if err != nil {
+		says.Reset() // Claude Code shows nothing of a command that fails
+	}
+
+	return errors.Join(unnoted, r.keepStatusLine(id, says.Bytes())), err
 }
 
 // costTime is how long the developer's status line waits at most for kiln to note a cost.
 const costTime = 2 * time.Second
+
+// keepStatusLine keeps what the status line of a job says, unless the job is gone. It would else stay for a later job
+// of that name.
+func (r *Repo) keepStatusLine(id string, says []byte) error {
+	b, err := r.book.Read()
+	if err != nil || b.JobCost(id) == nil {
+		return err
+	}
+
+	return r.book.KeepStatusLine(id, says)
+}
+
+// noteCost notes what a session cost so far, where that is news.
+func (r *Repo) noteCost(ctx context.Context, id string, s claude.Status) error {
+	told := func(b *book.Book) bool {
+		account := b.CoordinatorCost
+		if id != "" {
+			account = b.JobCost(id)
+		}
+
+		return account != nil &&
+			account.Told(time.Now(), cost.Run{Session: s.Session, Model: s.Model, Effort: s.Effort}, s.USD)
+	}
+
+	// Nothing writes this b. It only shows whether there is news, since a status line runs every few seconds.
+	b, err := r.book.Read()
+	if err != nil || !told(b) {
+		return err
+	}
+
+	return r.book.Update(ctx, func(b *book.Book) error { told(b); return nil })
+}
 
 // noteReview notes where a review of a job's work begins and ends, so that its cost can be told from the rest. Whatever
 // goes wrong with that is no reason to stop the session.
@@ -85,34 +136,4 @@ func (r *Repo) noteReview(ctx context.Context, id string, e claude.Event) {
 // do unasked.
 func (r *Repo) sessionSettings(project string, allow []string) string {
 	return claude.Settings(r.Top, project, `"$KILN" statusline`, allow)
-}
-
-// noteCost notes what a session cost so far, where that is news. Claude Code ends a status line as soon as there is
-// more to show, and by then the cost may be half noted. So this goes on to its end.
-func noteCost(ctx context.Context, dir, id string, s claude.Status) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), costTime)
-	defer cancel()
-
-	r, err := Find(ctx, dir)
-	if err != nil {
-		return err
-	}
-
-	told := func(b *book.Book) bool {
-		account := b.CoordinatorCost
-		if id != "" {
-			account = b.JobCost(id)
-		}
-
-		return account != nil &&
-			account.Told(time.Now(), cost.Run{Session: s.Session, Model: s.Model, Effort: s.Effort}, s.USD)
-	}
-
-	// Nothing writes this b. It only shows whether there is news, since a status line runs every few seconds.
-	b, err := r.book.Read()
-	if err != nil || !told(b) {
-		return err
-	}
-
-	return r.book.Update(ctx, func(b *book.Book) error { told(b); return nil })
 }

@@ -56,7 +56,7 @@ var helpKeys = [][2]string{
 	{"← →", "go to another part of the question, such as on from one that takes several choices"},
 	{"c", "confirm what the question marks with " + claude.Mark + ", as ⏎ does in its tab"},
 	{"e", "read the diff of work that waits for you, or that landed. It opens with the list of its files: ↑ ↓ pick one, ⏎ reads on there, and e opens the list again. n and N go to the next and the previous change"},
-	{"s", "read the spec or the bug of work that waits for you. There and in the diff, ↑ ↓ and ⏎ scroll by a line, g and G go to the start and the end, and q or esc goes back. / searches the text: n and N then go from match to match, and esc ends the search. A capital has case count"},
+	{"s", "read the task of a job at work over the whole board, or the spec or the bug of work that waits for you. There and in the diff, ↑ ↓ and ⏎ scroll by a line, g and G go to the start and the end, and q or esc goes back. / searches the text: n and N then go from match to match, and esc ends the search. A capital has case count"},
 	{"a", "accept: land work that waits for you, and close its tab"},
 	{"x", "drop a job: close its tab, and delete its work"},
 	{"r", "have a monitor look for work now"},
@@ -172,8 +172,9 @@ func (m model) details() []string {
 	}
 
 	_, h := m.detailSize()
+	status := m.statusRows()
 
-	rows := padded(shown, h)
+	rows := append(padded(shown, h-len(status)), status...)
 	if m.showsPanel() {
 		rows = m.floatPanel(rows)
 	}
@@ -533,6 +534,8 @@ func (m model) row(r row, w int) string {
 // all fit, one row is left for the sign that says so, but not in a diff.
 func (m model) scrolled() (all []string, from, room int) {
 	w, room := m.detailSize()
+
+	room -= len(m.statusRows())
 	all = m.lines(w)
 	if len(all) > room && (m.help || !m.showsDiff()) {
 		room = max(0, room-1)
@@ -558,6 +561,26 @@ func (m model) scrolled() (all []string, from, room int) {
 
 // spinning marks a session at work.
 func (m model) spinning() string { return m.agent.Render(spinner[m.spin%len(spinner)]) }
+
+// statusRows is the status line of the job at work whose task is on the screen, below a rule. It has as many rows as
+// its words take, but leaves half of the room to the task.
+func (m model) statusRows() []string {
+	if m.help || !m.shows() || m.shown.status == "" {
+		return nil
+	}
+
+	w, h := m.detailSize()
+	lines, room := folded(m.shown.status, w-1), h/2
+
+	switch {
+	case len(lines) < room:
+		return append([]string{m.frame.Render(strings.Repeat("─", w))}, padded(lines, len(lines))...)
+	case len(lines) > room && room > 0:
+		lines[room-1] = ansi.Truncate(lines[room-1], w-2, "") + "…"
+	}
+
+	return padded(lines, room)
+}
 
 // tabSize is the room that a session's tab gets. It is as wide as the details, whose lines stand behind a space. A
 // session draws itself anew in each other size, so neither the list nor the person's words change its height.

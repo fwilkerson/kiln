@@ -13,13 +13,13 @@ import (
 // TestFirst checks that a session that never started is still told its job, whatever opens its tab again.
 func TestFirst(t *testing.T) {
 	for _, c := range []struct{ session, words, want string }{
-		{"", "", "Fix it."},
-		{"", cutOff, "Fix it."},
-		{"", "Hurry.", "Fix it.\n\nHurry."},
+		{"", "", "Fix it.\n\nCommit it."},
+		{"", cutOff, "Fix it.\n\nCommit it."},
+		{"", "Hurry.", "Fix it.\n\nCommit it.\n\nHurry."},
 		{"abc", "", ""},
 		{"abc", cutOff, cutOff},
 	} {
-		j := job.Facts{Prompt: "Fix it.", Session: c.session}
+		j := job.Facts{Prompt: "Fix it.", Terms: "Commit it.", Session: c.session}
 		if got := openingPrompt(&j, c.words); got != c.want {
 			t.Errorf("the session %q, opened with %q, is told %q, want %q", c.session, c.words, got, c.want)
 		}

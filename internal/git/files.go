@@ -99,7 +99,8 @@ func (r *Repo) Symlinks(ctx context.Context, commit string) (map[string]string, 
 
 // Text is what a file held in a version that [Repo.Versions] named, without its last line break.
 func (r *Repo) Text(ctx context.Context, version string) (string, error) {
-	return git(ctx, r.Top, "cat-file", "blob", blob(version))
+	_, text, err := r.object(ctx, blob(version))
+	return strings.TrimSuffix(string(text), "\n"), err
 }
 
 // Untracked names the files in the main checkout that git does not track, also those that it ignores.

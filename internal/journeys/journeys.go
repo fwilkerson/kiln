@@ -72,7 +72,7 @@ var journeys = []journey{
 			s.openBoard()
 			s.writeSpec("cart")
 			s.run(s.kiln, "build", "cart")
-			s.shows("cart", "I count the carts.")
+			s.says("I count the carts.")
 			s.run("rex", "block", "close", "-s", home, "cart")
 			s.wait("the board to say that the tab of cart is closed", func(board string) bool {
 				return strings.Contains(under(board, waiting), "its tab is closed")
@@ -98,7 +98,7 @@ var journeys = []journey{
 			s.openBoard()
 			s.writeSpec("cart")
 			s.run(s.kiln, "build", "cart")
-			s.shows("cart", "I count the carts.")
+			s.says("I count the carts.")
 			s.restartRex()
 			s.openBoard()
 			s.wait("the board to say that the tab of cart is closed", func(board string) bool {
@@ -111,10 +111,11 @@ var journeys = []journey{
 		},
 	},
 	{
-		name: "two jobs in two Rex sessions both show on the board as at work, with their screens",
+		name: "two jobs in two Rex sessions both show on the board with their specs, and one is answered there",
 		scripts: []script{
 			{{hears: "specs/cart.md", turns: []turn{{says: "I count the carts.", stays: true}}}},
-			{{hears: "specs/tax.md", turns: []turn{{says: "I add up the taxes.", stays: true}}}},
+			{{hears: "specs/tax.md", turns: []turn{{says: "I ask for the rate.", tool: "AskUserQuestion", input: askRate},
+				{says: "I add up the taxes.", stays: true}}}},
 		},
 		steps: func(s *stage) {
 			s.writeSpec("cart")
@@ -126,24 +127,37 @@ var journeys = []journey{
 			s.openBoard()
 			s.pick("tax")
 			s.press("enter")
-			s.wait("both jobs to be at work on the board", func(board string) bool {
-				rows := under(board, working)
-				return strings.Contains(rows, " cart ") && strings.Contains(rows, " tax ")
+			s.wait("the session of tax to ask on the board", func(board string) bool {
+				return strings.Contains(under(board, waiting), " tax ") &&
+					strings.Contains(under(board, working), " cart ")
 			})
 
 			s.run("rex", "block", "inspect", "-s", "shell", "cart")
 			s.run("rex", "block", "inspect", "-s", home, "tax")
-			s.shows("cart", "I count the carts.")
-			s.shows("tax", "I add up the taxes.")
+			s.shows("cart", "Add the cart")
+			s.pick("tax")
+			s.wait("the board to show what tax asks", func(board string) bool {
+				_, screen, _ := strings.Cut(board, "───")
+				return strings.Contains(screen, "Which rate?") && strings.Contains(screen, "Half of it")
+			})
 			// The tab of tax gets the room that a larger window leaves beside the edge of the board.
 			s.run("rex", "block", "call", "-b", s.board, "resize", `{"columns": 138, "rows": 39}`)
 			s.wait("the session of tax to be as wide as the board", func(board string) bool {
 				_, screen, _ := strings.Cut(board, "\n"+strings.Repeat("─", 138)+"\n")
 				return strings.Contains(screen, "\n "+strings.Repeat("─", 137)+"\n")
 			})
+			s.press("2")
+			s.says("I add up the taxes.")
+			s.shows("tax", "Add the tax")
 		},
 	},
 }
+
+// askRate is a question for the tool of Claude Code by which a session asks.
+var askRate = map[string]any{"questions": []any{map[string]any{"question": "Which rate?", "header": "Rate",
+	"multiSelect": false, "options": []any{
+		map[string]any{"label": "All of it", "description": "As the law has it"},
+		map[string]any{"label": "Half of it", "description": "As for food"}}}}}
 
 // journey is something that kiln's users do. steps carries it out on a stage where the model follows the scripts.
 type journey struct {
@@ -159,10 +173,15 @@ func (s *stage) lands(job, file, settled string) {
 	})
 }
 
-// shows waits until a job is at work on the board, and its screen there holds some words.
+// says waits until a session has some words in its tab.
+func (s *stage) says(words string) {
+	s.wait("a session to say "+words, func(string) bool { return strings.Contains(s.otherTabs(), words) })
+}
+
+// shows waits until a job is at work on the board, and its task there holds some words.
 func (s *stage) shows(job, words string) {
 	s.pick(job)
-	s.wait("the board to show the screen of "+job+" at work", func(board string) bool {
+	s.wait("the board to show the task of "+job+" at work", func(board string) bool {
 		_, screen, _ := strings.Cut(board, "───")
 		return strings.Contains(under(board, working), " "+job+" ") && strings.Contains(screen, words)
 	})
@@ -177,7 +196,7 @@ func (s *stage) writeSpec(name string) {
 // deletes the bug reports in settled.
 func work(report, file, message string, settled ...string) []turn {
 	return append(writeAndCommit(file, message, settled...),
-		turn{says: "I have it reviewed.", tool: "Skill", input: map[string]string{"skill": "code-review"}},
+		turn{says: "I have it reviewed.", tool: "Skill", input: map[string]any{"skill": "code-review"}},
 		turn{says: report})
 }
 
@@ -192,7 +211,7 @@ func writeAndCommit(file, message string, settled ...string) []turn {
 	command += " && git commit --quiet -m '" + message + "'"
 
 	return []turn{
-		{says: "I write it.", tool: "Write", input: map[string]string{"file_path": file, "content": "package shop\n"}},
-		{says: "I commit it.", tool: "Bash", input: map[string]string{"description": "Commit it", "command": command}},
+		{says: "I write it.", tool: "Write", input: map[string]any{"file_path": file, "content": "package shop\n"}},
+		{says: "I commit it.", tool: "Bash", input: map[string]any{"description": "Commit it", "command": command}},
 	}
 }

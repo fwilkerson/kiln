@@ -47,7 +47,7 @@ type script []part
 type turn struct {
 	says  string
 	tool  string
-	input map[string]string
+	input map[string]any
 	stays bool
 }
 

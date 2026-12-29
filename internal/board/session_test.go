@@ -308,3 +308,5 @@ func (h heard) Reply(_ context.Context, session, words string, _ rex.Status, saw
 func (h heard) Screen(context.Context, string, int, int) (string, error) { return h.screen, nil }
 
 func (heard) Settle(context.Context) error { return nil }
+
+func (heard) StatusLine(string) (string, error) { return "", nil }

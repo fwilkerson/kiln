@@ -119,12 +119,14 @@ func howItLands(j job.Task) string {
 // openingPrompt is what a job's session is told as its tab opens: the job, where the session never started, and
 // otherwise words.
 func openingPrompt(j *job.Facts, words string) string {
+	first := strings.TrimSpace(j.Prompt + "\n\n" + j.Terms)
+
 	switch {
 	case j.Session != "":
 		return words
 	case words == "" || words == cutOff:
-		return j.Prompt
+		return first
 	}
 
-	return j.Prompt + "\n\n" + words
+	return first + "\n\n" + words
 }

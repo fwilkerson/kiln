@@ -2,6 +2,15 @@ package plain
 
 import "testing"
 
+// TestColoredKeepsOnlyColors checks that what a program printed cannot move the cursor, or change the terminal otherwise,
+// where it is shown with its colors.
+func TestColoredKeepsOnlyColors(t *testing.T) {
+	const printed = "\r\x1b[2K\x1b[1;38:5:4mshop\x1b[0m\t\x1b]8;;https://a.example\x1b\\$1\x1b]8;;\x1b\\\x1b[>4;2m\x1b[3A\a é漢👩‍👩‍👧\n"
+	if got, want := Colored(printed), "\x1b[1;38:5:4mshop\x1b[0m $1 é漢👩‍👩‍👧\n"; got != want {
+		t.Errorf("%q is shown as %q, want %q", printed, got, want)
+	}
+}
+
 // TestVisibleHidesNothing checks that a file holds no character that the developer cannot see, and that what they can
 // see stays as it is.
 func TestVisibleHidesNothing(t *testing.T) {

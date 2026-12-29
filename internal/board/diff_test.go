@@ -519,7 +519,7 @@ func reads(t *testing.T, files int) *desk {
 
 	d := newDesk(t)
 	d.w, d.h, d.repo = 100, 24, library{files: files}
-	next, _ := d.showLook(looked{now: kiln.Now{Jobs: []kiln.JobNow{{ID: "pay", State: job.Ready, Spec: true,
+	next, _ := d.showLook(looked{now: kiln.Now{Jobs: []kiln.JobNow{{ID: "pay", State: job.Ready, Spec: true, Source: "pay.md",
 		Said: strings.Repeat("A line.\n\n", 60)}}}})
 	d.model = next.(model)
 	d.read()
