@@ -89,15 +89,19 @@ func TestASpecThatChangedIsReadBeforeItGoes(t *testing.T) {
 	t.Parallel()
 	w, id := build(t)
 	tree := w.worktree(id).Dir
-	commit(t, tree, map[string]string{"page.go": "package shop\n"})
 	commit(t, w.git.Top, map[string]string{theSpec: "# Checkout, with gifts\n"})
 
-	if tell, _ := finish(t, w, id, false); !strings.Contains(tell, theSpec+" that you have not read") {
-		t.Errorf("the session is told %q, want that the spec changed", tell)
-	}
+	// The second time, the session was told to read the spec, but its branch still holds the old one.
+	for _, file := range []string{"page.go", "sort.go"} {
+		commit(t, tree, map[string]string{file: "package shop\n"})
 
-	if holds(t, w, "page.go", "") || !holds(t, w, theSpec, "gifts") {
-		t.Error("the work landed, or the spec went, though nobody built what is new")
+		if tell, _ := finish(t, w, id, false); !strings.Contains(tell, theSpec+" that you have not read") {
+			t.Errorf("with %s, the session is told %q, want that the spec changed", file, tell)
+		}
+
+		if holds(t, w, file, "") || !holds(t, w, theSpec, "gifts") {
+			t.Errorf("%s landed, or the spec went, though nobody built what is new", file)
+		}
 	}
 
 	mustGit(t, tree, "rebase", "--quiet", "main")

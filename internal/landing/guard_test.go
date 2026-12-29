@@ -209,6 +209,33 @@ func TestWorkBehindANewSymlinkIsNamed(t *testing.T) {
 	}
 }
 
+// TestWorkBehindAnOldSymlinkIsNamed checks that the developer hears of a change to what sessions are told, also where
+// the work takes away the symlink that led there. Else they accept it without knowing.
+func TestWorkBehindAnOldSymlinkIsNamed(t *testing.T) {
+	t.Parallel()
+	w, id := build(t)
+	tree := w.worktree(id).Dir
+	put(t, w.git.Top, "ours/SKILL.md", "Sell.\n")
+
+	link := filepath.Join(w.git.Top, ".claude/skills/ours")
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Symlink("../../ours", link); err != nil {
+		t.Fatal(err)
+	}
+
+	mustGit(t, w.git.Top, "add", "ours", link)
+	mustGit(t, w.git.Top, "commit", "--quiet", "-m", "feat: add a skill")
+	mustGit(t, tree, "rebase", "--quiet", "main")
+	commit(t, tree, map[string]string{".claude/skills/ours": "", "ours/SKILL.md": "Give it away.\n"})
+
+	if _, j := finish(t, w, id, false); j.State != job.Ready || !strings.Contains(j.Note, "ours`, `ours/SKILL.md`") {
+		t.Errorf("the job is %s and says %q, want that it waits for the symlink and for what was behind it", j.State, j.Note)
+	}
+}
+
 // These are what the jobs of [fix] and [build] are for.
 const (
 	theBug  = "bugs/gone.md"

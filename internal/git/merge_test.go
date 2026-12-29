@@ -3,6 +3,7 @@ package git
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -57,5 +58,34 @@ func TestRebaseKeepsTheCommits(t *testing.T) {
 		if got := run("log", "--reverse", "--format=%an/%cn %s", c.base+".."+head); got != c.want {
 			t.Errorf("%s: main gets\n%s\nwant\n%s", c.name, got, c.want)
 		}
+	}
+}
+
+// TestRemovalInAMerge checks that a file which the developer deletes as they merge counts as deleted by that merge, and
+// not by an older commit on the branch it brought. Else work lands for a report that they withdrew, where a landing
+// had deleted it before.
+func TestRemovalInAMerge(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+
+	run := func(args ...string) {
+		if _, err := git(t.Context(), r.Top, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	run("rm", "--quiet", "page.go")
+	run("commit", "--quiet", "-m", "fix: land the work")
+	run("checkout", "--quiet", "-b", "theirs")
+	run("commit", "--quiet", "--allow-empty", "-m", "feat: go on beside main")
+	run("checkout", "--quiet", "main")
+	run("revert", "--no-edit", "HEAD")
+	run("merge", "--quiet", "--no-ff", "--no-commit", "theirs")
+	run("rm", "--quiet", "page.go")
+	run("commit", "--quiet", "-m", "chore: withdraw the page")
+
+	by, err := r.Removal(t.Context(), Main, "page.go")
+	if err != nil || !strings.HasSuffix(by, " chore: withdraw the page") {
+		t.Errorf("the file went by %q (%v), want the merge in which the developer withdrew it", by, err)
 	}
 }
