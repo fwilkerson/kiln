@@ -150,9 +150,10 @@ func (r *Repo) Fork(ctx context.Context, a, b string) (string, error) {
 	return git(ctx, r.Top, "merge-base", a, b)
 }
 
-// GoneSince is whether a file stayed away since the commit deletion, which deleted it, up to another commit. It did not
-// where a commit in between brought it back, whatever deleted it then. Nor did it where the history there lacks that
-// deletion. A rebase gives a commit another ID, so the first one with the same author, time and subject then counts.
+// GoneSince is whether a file stayed away after the commit that deleted it, up to another commit. It is false where a
+// commit in between brought the file back, even if it was deleted again, and where the history there lacks the
+// deletion. A rebase gives a commit another ID, so the first one there with the same author, time and subject
+// then counts.
 func (r *Repo) GoneSince(ctx context.Context, deletion, commit, file string) (bool, error) {
 	if deletion == "" {
 		return false, nil
@@ -160,7 +161,7 @@ func (r *Repo) GoneSince(ctx context.Context, deletion, commit, file string) (bo
 
 	if !r.Within(ctx, deletion, commit) {
 		var err error
-		if deletion, err = r.rebased(ctx, deletion, commit, file); err != nil || deletion == "" {
+		if deletion, err = r.findRebased(ctx, deletion, commit, file); err != nil || deletion == "" {
 			return false, err
 		}
 	}
@@ -291,25 +292,9 @@ const branches = "refs/heads/"
 // nameable is stricter than git, whose rules for a branch have more exceptions than anyone recalls.
 var nameable = regexp.MustCompile(`^[\pL\pM\pN_-]+(\.[\pL\pM\pN_-]+)*$`)
 
-// object returns the ID of an object that git knows by a name, and what it holds. A path in a commit goes through the
-// symlinks there. One that leads out of the repository, or nowhere, is missing.
-func (r *Repo) object(ctx context.Context, name string) (id string, body []byte, err error) {
-	head, body, err := r.objects.Ask(ctx, name)
-	if errors.Is(err, coprocess.ErrMissing) {
-		return "", nil, fmt.Errorf("%s: %w", name, ErrMissing)
-	}
-
-	id, _, found := strings.Cut(head, " ")
-	if err == nil && !found { // git says in one word where the path leads instead
-		return "", nil, fmt.Errorf("a symlink there leads out of the repository, or nowhere: %w", ErrMissing)
-	}
-
-	return id, body, err
-}
-
-// rebased is the ID that a commit which changed a file has in the history up to another commit, where a rebase put it
-// there. It is "" where that holds no such commit, or git no longer knows the old one.
-func (r *Repo) rebased(ctx context.Context, was, commit, file string) (string, error) {
+// findRebased returns the ID that a commit which changed a file has in the history up to another commit, where a rebase
+// put it there. It is "" where that holds no such commit, or git no longer knows the old one.
+func (r *Repo) findRebased(ctx context.Context, was, commit, file string) (string, error) {
 	const authorship = "%at %ae %s"
 
 	same, err := git(ctx, r.Top, "rev-list", "--no-walk", "--ignore-missing", "--no-commit-header",
@@ -328,6 +313,22 @@ func (r *Repo) rebased(ctx context.Context, was, commit, file string) (string, e
 	}
 
 	return "", err
+}
+
+// object returns the ID of an object that git knows by a name, and what it holds. A path in a commit goes through the
+// symlinks there. One that leads out of the repository, or nowhere, is missing.
+func (r *Repo) object(ctx context.Context, name string) (id string, body []byte, err error) {
+	head, body, err := r.objects.Ask(ctx, name)
+	if errors.Is(err, coprocess.ErrMissing) {
+		return "", nil, fmt.Errorf("%s: %w", name, ErrMissing)
+	}
+
+	id, _, found := strings.Cut(head, " ")
+	if err == nil && !found { // git says in one word where the path leads instead
+		return "", nil, fmt.Errorf("a symlink there leads out of the repository, or nowhere: %w", ErrMissing)
+	}
+
+	return id, body, err
 }
 
 // commonDir is the .git directory of the repository that holds dir. All worktrees of a repository share it.

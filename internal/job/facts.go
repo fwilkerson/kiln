@@ -100,8 +100,9 @@ type OnMain struct {
 	Root   string `json:"root,omitempty"`
 	// Commits are those that main got, the oldest first. There may be none, as where the work was only a merge of main.
 	Commits []string `json:"commits,omitempty"`
-	// Settled is the commit by which kiln or the job's own work took the job's Source from main, or "". Where the file
-	// came back after that, or main no longer holds the commit, someone else withdrew it.
+	// Settled is the commit by which kiln or the job's own work took the job's Source from main, or "". Where main
+	// lacks the file, someone else withdrew it if this is "", if main does not hold the commit, not even rebased, or if
+	// the file came back after it.
 	Settled string `json:"settled,omitempty"`
 }
 
