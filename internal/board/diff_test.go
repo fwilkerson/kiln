@@ -120,18 +120,28 @@ func TestBatsKeysScrollEachText(t *testing.T) {
 func TestDeltaDrawsADiff(t *testing.T) {
 	t.Parallel()
 	s := build(t)
-	s.commit("feat: tax", map[string]string{"billing/tax.go": tax("7") + strings.Repeat("\n", 20)})
-	s.commit("feat: more tax", map[string]string{"billing/tax.go": tax("7") + strings.Repeat("\n", 20) + "// end\n"})
+	s.change("style: leave room", map[string]string{"room.go": "package shop\n" + strings.Repeat("\n", 20)})
+	s.in(s.tree(), "rebase", "--quiet", "main")
+	s.commit("feat: tax", map[string]string{"billing/tax.go": tax("7"),
+		"room.go": "package shop // at the start\n" + strings.Repeat("\n", 20) + "// at the end\n"})
 	s.turn()
 	s.look()
 
 	pager := filepath.Join(t.TempDir(), "delta")
-	write(t, pager, "#!/bin/sh\nsed '1,/^+++/d; s/^/| /'\n")
+	write(t, pager, "#!/bin/sh\ncase $* in *--max-line-length=0*) sed '1,/^+++/d; s/^/| /' ;; *) exit 1 ;; esac\n")
 	s.git("config", "core.pager", pager)
 	s.press("e")
 
 	if text := s.wholeDiff(); !strings.Contains(text, "| +const Rate = 7") || strings.Contains(text, string(rune(0xe000))) {
 		t.Errorf("delta did not draw the diff, or it shows kiln's mark:\n%s", text)
+	}
+
+	for _, key := range []string{"j", "enter", "n"} {
+		s.press(key)
+	}
+
+	if got := ansi.Strip(s.shown.diff.lines[s.from]); !strings.Contains(got, "@@ -19") {
+		t.Errorf("n goes to %q, want the next change of the file", got)
 	}
 
 	s.press("esc")

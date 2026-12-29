@@ -155,7 +155,7 @@ func TestFinishGivesUp(t *testing.T) {
 }
 
 // TestFinishKeepsOtherReports checks that only the reports which the session deleted go from main, whatever its commit
-// says of others.
+// says of others, and that the job's diff has them.
 func TestFinishKeepsOtherReports(t *testing.T) {
 	t.Parallel()
 	w, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
@@ -182,6 +182,18 @@ func TestFinishKeepsOtherReports(t *testing.T) {
 
 	if left, err := tryGit(t.Context(), w.git.Top, "ls-files", "bugs"); err != nil || left != "bugs/other.md" {
 		t.Errorf("main holds the reports %q (%v), want only bugs/other.md", left, err)
+	}
+
+	log, err := w.book.Log()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	landed, _ := book.End(log, id, time.Time{})
+
+	files, err := w.DiffOnMain(t.Context(), landed)
+	if err != nil || len(files) != 3 || files[0].Name != "bugs/gone.md" || files[0].NewMode != "" {
+		t.Errorf("the diff holds %+v (%v), want both reports deleted, and the page", files, err)
 	}
 }
 
