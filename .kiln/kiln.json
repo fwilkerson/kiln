@@ -1,4 +1,13 @@
 {
   "gate": ["MISE_CEILING_PATHS=\"$(dirname \"$PWD\")\" mise run --locked check"],
-  "review": ["/legible", "/code-review medium"]
+  "review": ["/legible", "/code-review medium"],
+  "coordinator": {
+    "allow": [
+      "Accept a job's work with `kiln accept <job>`, where the developer approved its spec or settled the job with the coordinator, and the coordinator has read the diff",
+      "Push main to origin, without force",
+      "Release kiln with `go tool jig release`, which pushes main and a new tag, and publishes the release on GitHub",
+      "Install a kiln that is built from main as ~/.local/bin/kiln, turn kiln's monitors off and on again for that, and close and reopen the developer's board",
+      "Run `mise run journeys`, which starts Rex servers of its own"
+    ]
+  }
 }
