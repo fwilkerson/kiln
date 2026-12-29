@@ -91,15 +91,22 @@ func test(ctx context.Context, clone, command string) (map[string]time.Duration,
 	// mise refuses the config of a clone that nobody has trusted yet.
 	cmd.Env = append(git.OutsideHook(os.Environ()),
 		"MISE_TRUSTED_CONFIG_PATHS="+strings.Trim(os.Getenv("MISE_TRUSTED_CONFIG_PATHS")+":"+clone, ":"))
-	// go deletes its temporary files where it is interrupted, and not where it is killed.
+	// go deletes its temporary files where it is interrupted, and not where it is killed. A kiln that cuts this one off
+	// kills it after a second, and the clones have to be gone by then.
 	cmd.SysProcAttr = &unix.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return unix.Kill(-cmd.Process.Pid, unix.SIGINT) }
-	cmd.WaitDelay = 5 * time.Second
+	cmd.WaitDelay = 500 * time.Millisecond
 
 	err := cmd.Run()
+	if cmd.Process != nil {
+		_ = unix.Kill(-cmd.Process.Pid, unix.SIGKILL) // what the command left running, whose folder goes now
+	}
 
-	if ctx.Err() != nil {
+	switch {
+	case ctx.Err() != nil:
 		return nil, ctx.Err()
+	case errors.Is(err, exec.ErrWaitDelay):
+		err = nil // the command did well, and a program that it left running held on to the output
 	}
 
 	said := printed.String()

@@ -26,6 +26,8 @@ changes its folder. What helps:
 - Pass a folder along in place of `t.Chdir`.
 - Move a test that needs the whole checkout to a small package of its own. One that takes under a second is not found.
 
+The `check` in `.kiln/monitors/uncached-go.md` shows whether your fix holds. It looks at what is committed.
+
 If a test needs the whole checkout and takes longer, ask the developer with the AskUserQuestion tool what to do. They
-can leave its package out in `.kiln/monitors/uncached-go.md`, whose `check` also shows whether your fix holds. It looks
-at what is committed.
+can leave its package out, with a `check` that does not test it. kiln reads that file from main alone, so your work
+lands only once they have committed the new `check` there.
