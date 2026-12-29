@@ -658,7 +658,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 
-	os.Exit(rextest.Main(m.Run))
+	os.Exit(rextest.WithoutRex(m.Run))
 }
 
 // TestReviewMissesLaterCommits checks that kiln tells of a commit which the session made while a review already ran.

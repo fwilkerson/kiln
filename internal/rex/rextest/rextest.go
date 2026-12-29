@@ -45,10 +45,10 @@ done
 	return dir, log
 }
 
-// Main runs the tests of a package, and fails where one of them, or a program that it started, reaches the rex on PATH.
-// That one is the developer's, and would open tabs in the Rex they work in. Main has a script stand there that answers
-// nothing. A test that needs an answer brings its own rex, by [Fake].
-func Main(run func() int) (code int) {
+// WithoutRex runs the tests of a package while a script hides the rex on PATH, which is the developer's, and would open
+// tabs in the Rex they work in. The script only notes its calls. If there are any, from a test or from a program that
+// it started, the tests fail. A test that needs an answer brings its own rex, by [Fake].
+func WithoutRex(run func() int) (code int) {
 	dir, err := os.MkdirTemp("", "kiln-rex-")
 	if err != nil {
 		panic(err)
@@ -67,9 +67,12 @@ func Main(run func() int) (code int) {
 
 	code = run()
 
-	if made, err := os.ReadFile(calls); !errors.Is(err, os.ErrNotExist) {
-		fmt.Printf("FAIL: the tests reached the rex on PATH, which is the developer's (%v):\n%s", err, made)
+	switch made, err := os.ReadFile(calls); {
+	case err == nil:
+		fmt.Printf("FAIL: the tests ran rex from PATH. A script stood in for the developer's, and got:\n%s", made)
 		return 1
+	case !errors.Is(err, os.ErrNotExist):
+		panic(err)
 	}
 
 	return code

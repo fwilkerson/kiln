@@ -63,7 +63,7 @@ func TestHelpIsNeverAName(t *testing.T) {
 	}
 }
 
-func TestMain(m *testing.M) { os.Exit(rextest.Main(m.Run)) }
+func TestMain(m *testing.M) { os.Exit(rextest.WithoutRex(m.Run)) }
 
 // TestNothingOutlivesAProject checks that a kiln which a test left running ends with that test, though what started it is
 // gone.
