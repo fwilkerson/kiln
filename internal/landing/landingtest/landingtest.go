@@ -28,15 +28,9 @@ const Job = "bugs-gone"
 // Fixed holds the files that a session commits to fix the bug, for [Commit]: it adds page.go and deletes the report.
 var Fixed = map[string]string{"page.go": "package shop\n", "bugs/gone.md": ""}
 
-// Book is the book of a project, where kiln keeps it.
-func Book(t *testing.T, top string) *book.Store {
-	t.Helper()
-	return book.New(filepath.Join(top, ".git", "kiln"), nil)
-}
-
-// Builds has the job of a [Project] build a spec, which main holds. Its session starts from main as it is now, and has
-// read all that main holds.
-func Builds(t *testing.T, top, spec string) {
+// AssignSpec makes the job of a [Project] one that builds a spec of main, instead of one that fixes its report. The job
+// keeps its ID. Its branch is rebased on main, and its session has read the specs and reports that main holds now.
+func AssignSpec(t *testing.T, top, spec string) {
 	t.Helper()
 	MustGit(t, filepath.Join(top, job.Worktree(Job)), "rebase", "--quiet", "main")
 
@@ -60,6 +54,12 @@ func Builds(t *testing.T, top, spec string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Book is the book of a project, where kiln keeps it.
+func Book(t *testing.T, top string) *book.Store {
+	t.Helper()
+	return book.New(filepath.Join(top, ".git", "kiln"), nil)
 }
 
 // Commit writes files in a checkout and commits them. It deletes those with no text.

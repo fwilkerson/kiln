@@ -337,7 +337,7 @@ func TestWorkOnAnyNameLands(t *testing.T) {
 			mustGit(t, tree, "rebase", "--quiet", "main")
 
 			if settings.Under(source, settings.Specs) {
-				landingtest.Builds(t, w.git.Top, source)
+				landingtest.AssignSpec(t, w.git.Top, source)
 			} else {
 				isFor(t, w, id, source)
 			}

@@ -322,7 +322,7 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 			r, id := shop(t, settings.Config{}, "")
 			config(t, r, settings.Config{Gate: []string{"! test -e '" + r.Top + "/fails'"}, Review: []settings.Review{"/code-review"}, Rounds: 5})
 			commit(t, r.Top, map[string]string{spec: "# Checkout\n"})
-			landingtest.Builds(t, r.Top, spec)
+			landingtest.AssignSpec(t, r.Top, spec)
 
 			s := session{tree: r.Tree(id), main: r.Top, hears: func(events ...claudetest.Event) string {
 				return hears(t, r, id, events...)

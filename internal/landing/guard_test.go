@@ -228,7 +228,7 @@ func asksForMore(t *testing.T, w *Way, id string) {
 func build(t *testing.T) (w *Way, id string) {
 	t.Helper()
 	w, id = fix(t)
-	landingtest.Builds(t, w.git.Top, theSpec)
+	landingtest.AssignSpec(t, w.git.Top, theSpec)
 
 	return w, id
 }

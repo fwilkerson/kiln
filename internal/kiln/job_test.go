@@ -24,11 +24,14 @@ import (
 func TestASpecIsReadThoughRexFailed(t *testing.T) {
 	t.Parallel()
 
-	const spec = settings.Specs + "/checkout.md"
+	const (
+		id   = "größe" // which names the branch and the worktree too, and git quotes such a name
+		spec = settings.Specs + "/" + id + ".md"
+	)
 
 	for name, tell := range map[string]func(r *Repo, j job.Facts) error{
 		"for a build": func(r *Repo, _ job.Facts) error {
-			_, err := r.Build(t.Context(), "checkout")
+			_, err := r.Build(t.Context(), id)
 			return err
 		},
 		"for an accept": func(r *Repo, j job.Facts) error { return r.Accept(t.Context(), j) },
@@ -40,14 +43,14 @@ func TestASpecIsReadThoughRexFailed(t *testing.T) {
 			playRex(t, r, "[ ! -e '"+fails+`' ] || exit 1; case "$1" in run|new) echo '{"block_ids":["block:2"]}' ;; esac`)
 			put(t, r.Top, spec, "# Checkout\n")
 
-			if _, err := r.Build(t.Context(), "checkout"); err != nil {
+			if _, err := r.Build(t.Context(), id); err != nil {
 				t.Fatal(err)
 			}
 
-			commit(t, r.Tree("checkout"), map[string]string{"billing/tax.go": "package billing\n"})
-			hears(t, r, "checkout", claudetest.Stops(said))
+			commit(t, r.Tree(id), map[string]string{"billing/tax.go": "package billing\n"})
+			hears(t, r, id, claudetest.Stops(said))
 
-			j, err := r.Job("checkout")
+			j, err := r.Job(id)
 			if err != nil || j.State != job.Ready {
 				t.Fatalf("the build is %s: %s (%v)", j.State, j.Note, err)
 			}
@@ -63,9 +66,9 @@ func TestASpecIsReadThoughRexFailed(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			mustGit(t, r.Tree("checkout"), "rebase", "--quiet", "main") // for reasons of its own
+			mustGit(t, r.Tree(id), "rebase", "--quiet", "main") // for reasons of its own
 
-			if got := hears(t, r, "checkout", claudetest.Stops(said)); !strings.Contains(got, spec+" that you have not read") {
+			if got := hears(t, r, id, claudetest.Stops(said)); !strings.Contains(got, spec+" that you have not read") {
 				t.Errorf("kiln answers %q, want that the spec changed", got)
 			}
 
