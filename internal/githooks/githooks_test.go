@@ -152,6 +152,31 @@ func TestPluginShipsOnlyWorkflows(t *testing.T) {
 	}
 }
 
+// TestResultsOfOneCheckoutAreRefused checks that a commit stops where a test ties its result to the checkout, and names
+// its package alone. A file that is not staged ties none.
+func TestResultsOfOneCheckoutAreRefused(t *testing.T) {
+	t.Parallel()
+	c := newClone(t)
+	test := func(does string) string {
+		return "package page\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestPage(*testing.T) { " + does + " }\n"
+	}
+
+	c.put(t, "free/page_test.go", test("_ = os.Getpid()"))
+	c.put(t, "tied/page_test.go", test("_, _ = os.ReadFile(\"../go.mod\")"))
+
+	if said, err := c.commit(t); err == nil || !strings.Contains(said, "kiln/tied\n") || strings.Contains(said, "kiln/free\n") {
+		t.Errorf("the commit gives %v, want it to stop and name the package tied alone:\n%s", err, said)
+	}
+
+	c.put(t, "tied/page_test.go", test("_ = os.Getpid()"))
+	c.run(t, "git", "add", "--all")
+	c.put(t, "free/more_test.go", "package page\n")
+
+	if said, err := c.try(t, "git", "commit", "-m", "feat: add pages"); err != nil {
+		t.Errorf("the commit fails: %v\n%s", err, said)
+	}
+}
+
 // TestStaleLockIsNamed checks that the gate refuses a tool that the lock file lacks. It has to name the command that
 // helps, and to leave the lock file alone.
 func TestStaleLockIsNamed(t *testing.T) {
@@ -390,7 +415,8 @@ func newClone(t *testing.T) clone {
 	}
 
 	for _, name := range []string{".oxlintrc.json", ".rumdl.toml", "go.mod", "go.sum",
-		"internal/githooks/pre-push/journeys.go", "internal/githooks/repair/main.go", "internal/githooks/workflow.d.ts",
+		"internal/githooks/elsewhere/main.go", "internal/githooks/pre-push/journeys.go", "internal/githooks/repair/main.go",
+		"internal/githooks/staged/staged.go", "internal/githooks/workflow.d.ts",
 		"lefthook.yml", "mise.lock", "mise.toml", "tsconfig.json"} {
 		text, err := files.All.ReadFile(name)
 		if err != nil {

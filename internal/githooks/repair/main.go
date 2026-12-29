@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/fwilkerson/kiln/internal/githooks/staged"
 )
 
 func main() {
@@ -40,19 +42,6 @@ func copyBack(fixed, name string) error {
 	return os.WriteFile(name, text, 0o644)
 }
 
-// git runs git, on the index of the commit where env names no other.
-func git(env []string, args ...string) (string, error) {
-	cmd := exec.Command("git", args...)
-	cmd.Env, cmd.Stderr = append(os.Environ(), env...), os.Stderr
-
-	out, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
-	}
-
-	return string(out), nil
-}
-
 // names are the files in what git prints with -z.
 func names(list string) []string {
 	return slices.DeleteFunc(strings.Split(list, "\x00"), func(name string) bool { return name == "" })
@@ -71,26 +60,18 @@ func repair() error {
 
 	defer os.RemoveAll(tmp)
 
-	// git's own index also lists the files of git add -N, which the commit does not hold.
-	tree, err := git(nil, "write-tree")
+	index, err := staged.Copy(tmp)
 	if err != nil {
 		return err
 	}
 
-	fixed, index := filepath.Join(tmp, "new"), []string{"GIT_INDEX_FILE=" + filepath.Join(tmp, "index")}
-	if _, err := git(index, "read-tree", strings.TrimSpace(tree)); err != nil {
-		return err
-	}
-
-	if _, err := git(index, "checkout-index", "--all", "--prefix="+fixed+"/"); err != nil {
-		return err
-	}
-
+	fixed := filepath.Join(tmp, "new")
 	if said, err := exec.Command("mise", "-C", fixed, "run", "--locked", "fix:plugin").CombinedOutput(); err != nil {
 		return fmt.Errorf("mise run fix:plugin: %w\n%s", err, said)
 	}
 
-	list, err := git(index, "--work-tree="+fixed, "ls-files", "-z", "--modified", "--others", "--exclude-standard")
+	list, err := staged.Git(index, "--work-tree="+fixed,
+		"ls-files", "-z", "--modified", "--others", "--exclude-standard")
 	if err != nil {
 		return err
 	}
@@ -122,7 +103,7 @@ func repair() error {
 			"Stage them, and name them in the same git commit", strings.Join(changed, "\n"))
 	}
 
-	_, err = git(nil, append([]string{"add", "--all", "--"}, changed...)...)
+	_, err = staged.Git(nil, append([]string{"add", "--all", "--"}, changed...)...)
 
 	return err
 }
@@ -138,7 +119,7 @@ func sameContent(one, other string) bool {
 // takeUnstaged returns the files with changes that are not staged, and deletes the list of them, so that no later
 // commit reads an old one. The setup in lefthook.yml writes that list, before lefthook hides those changes.
 func takeUnstaged() ([]string, error) {
-	dir, err := git(nil, "rev-parse", "--git-dir")
+	dir, err := staged.Git(nil, "rev-parse", "--git-dir")
 	if err != nil {
 		return nil, err
 	}

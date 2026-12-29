@@ -41,6 +41,11 @@ pre-commit:
     - name: test
       run: mise exec -- go tool jig test
 
+    # The gate takes the results of the job above, unless a test ties them to this checkout.
+    - name: elsewhere
+      glob: "*.go"
+      run: mise exec -- go run ./internal/githooks/elsewhere
+
 pre-push:
   jobs:
     # A release stays here while a journey fails with the kiln of its tag. git push --no-verify is the way past it. CI

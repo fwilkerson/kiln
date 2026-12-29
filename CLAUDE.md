@@ -23,8 +23,9 @@ You own this code and its design. The developer decides what kiln is for, and ha
   copies `plugin/` to a project's `.claude/skills/kiln/`, over what is there.
 - **Nothing stays compatible before 1.0**, which the developer declares. Change a key, a file or a format outright, with
   no migration and no trace of the old form.
-- **The gate takes about 5 seconds, and stays that fast.** A test earns its place where it alone fails once something
-  breaks that a user would miss: break the code, and see. Tests that run git run side by side, with `t.Parallel`.
+- **The gate takes about 3 seconds where the commit ran the tests on the same code**, and else about 25. A test earns
+  its place where it alone fails once something breaks that a user would miss: break the code, and see. Its time goes to
+  starting git, so take a repository from `fixture.Copy`, and run side by side with `t.Parallel`.
 - **Read a declaration, and not the file around it.** `go doc -u -src ./internal/kiln Repo.Land` prints one with its
   comment, and `go doc -u ./internal/kiln` lists what a package holds. Read a file whole only to edit it. What you read
   stays in your context, and is paid for again with each request.
@@ -32,7 +33,7 @@ You own this code and its design. The developer decides what kiln is for, and ha
   none from a plain `go test`, which sees your own environment. The gate runs in a checkout of kiln's own, and takes
   each result of `go tool jig test` from any worktree on this machine, for a package whose code and embedded files are
   the same. So have a test read a file of this repository from an `embed.FS`, as `files.go` does. A result counts in one
-  checkout alone where the test opens such a file by its path, or changes its folder.
+  checkout alone where the test opens such a file by its path, or changes its folder. A commit with such a test fails.
 - **The tests start neither Rex nor Claude Code**, and CI runs them on Linux, though kiln itself is for macOS.
   `mise run journeys` takes kiln through what its users do most in the real ones, in seconds and with no tokens. A
   journey is added only where a break got past everything else. To see another change work, build kiln, run `kiln init`
