@@ -40,6 +40,10 @@ func TestGoneSince(t *testing.T) {
 			"checkout --quiet -b theirs gone^", "rm --quiet page.go", "commit --quiet -m move", "revert --no-edit HEAD",
 			"merge --quiet --no-edit main", "checkout --quiet main", "merge --quiet --ff-only theirs",
 		}, true},
+		"what main was rebased on lacked it already": {append(append([]string{
+			"checkout --quiet -b theirs gone^"}, withdraw...),
+			"checkout --quiet main", "rebase --quiet --reapply-cherry-picks --empty=keep theirs",
+		), false},
 		"the commit is itself such a copy": {[]string{
 			"revert --no-edit gone", "cherry-pick gone", "branch --force gone",
 		}, true},

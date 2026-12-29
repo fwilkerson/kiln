@@ -13,6 +13,34 @@ import (
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
+// TestMoreWorkLandsOnceKilnDeletedASpecThatAMergeKept checks that kiln's own deletion of a spec counts, also where the
+// session had deleted it before and the developer kept it as they merged.
+func TestMoreWorkLandsOnceKilnDeletedASpecThatAMergeKept(t *testing.T) {
+	t.Parallel()
+	w, id := build(t)
+	commit(t, w.git.Top, map[string]string{"hello.md": "Hello\n"}) // so that what passes is not the session's own commit
+	commit(t, w.worktree(id).Dir, map[string]string{"billing/cart.go": "package shop\n", theSpec: ""})
+
+	if _, j := finish(t, w, id, false); j.State != job.Ready {
+		t.Fatalf("the build is %s: %s", j.State, j.Note)
+	}
+
+	mustGit(t, w.git.Top, "merge", "--quiet", "--no-ff", "--no-commit", "kiln/"+id)
+	mustGit(t, w.git.Top, "checkout", "HEAD", "--", theSpec)
+	mustGit(t, w.git.Top, "commit", "--quiet", "-m", "feat: merge the build")
+
+	if _, j := finish(t, w, id, true); j.State != job.Landed || holds(t, w, theSpec, "") {
+		t.Fatalf("the build is %s, want that it landed and its spec is gone: %s", j.State, j.Note)
+	}
+
+	asksForMore(t, w, id)
+	commit(t, w.worktree(id).Dir, map[string]string{"sort.go": "package shop\n"})
+
+	if _, j := finish(t, w, id, false); !holds(t, w, "sort.go", "") {
+		t.Errorf("what the session added did not land: %s", j.Note)
+	}
+}
+
 // TestMoreWorkLandsOnceTheReportWentWithTheJob checks that what a session adds lands by itself where kiln or the job's
 // own work deleted the report, whatever the developer did to the history of main since.
 func TestMoreWorkLandsOnceTheReportWentWithTheJob(t *testing.T) {
