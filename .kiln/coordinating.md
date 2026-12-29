@@ -21,8 +21,8 @@
 - **Lines wrap at 120, comments too.** They do not want to scroll sideways.
 - **No sum of costs on the board**, unless they ask you often what a week cost.
 - **Later:** rules that let agents accept some work.
-- **Keys on the board follow bat and delta**, and `e` is for files, since kiln is newer than their habits. No `ctrl`.
-  They do not use nvim.
+- **Keys on the board follow bat and delta**, and `e` is for files, since kiln is newer than their habits. No key may
+  take one that scrolls. No `ctrl`: they prefer `cmd`, of which Rex keeps some for itself. They do not use nvim.
 
 ## Learned by coordinators
 
@@ -35,13 +35,12 @@
 
 ## Open, in this order
 
-1. `board-diff` is being built: the diff with a panel of files, for landed jobs too. The next install brings it to them.
-2. Ask the developer whether `C` on the board goes to your tab in the Rex app, and tell them that their `init.lua` needs
-   no `&& exit`.
+1. `gate-time` is being built: the gate ran tests again that had passed, and those that must run are slow.
+2. They were asked to click a line number in a diff on the board, and to see whether GoLand opens there.
 3. The draft `.kiln/specs/board-shows-the-task.md`, not committed, waits for their thoughts: they value what the
    statusline shows.
 4. A place for a project's own model and effort by kind of job, since `kiln init` writes over the agents' files.
 5. Ask them whether kiln should end a server that a gate leaves behind, which may hold a port. I would.
-6. Upgrade jig here to v0.8.0 once the open jobs landed. Tell jig-c how the first release it cuts looks on GitHub.
-7. Small: tasks of `mise.toml` that print on a pass, and why cached `go test` takes most of a gate. A session that a job
-   tries out ends that job if it runs `kiln done`.
+6. Upgrade jig here to v0.8.0 once `gate-time` landed. Tell jig-c how the first release it cuts looks on GitHub.
+7. Small: tasks of `mise.toml` that print on a pass. A session that a job tries out ends that job if it runs
+   `kiln done`.
