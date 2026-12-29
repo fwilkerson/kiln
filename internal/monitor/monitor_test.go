@@ -8,6 +8,18 @@ import (
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
+// TestCheckNamesFilesAsTheyAre checks that a check which has git list files finds each by its name, also one that git
+// quotes for others. The job would else be for a file that is not there.
+func TestCheckNamesFilesAsTheyAre(t *testing.T) {
+	t.Parallel()
+
+	m := settings.Monitor{Name: "bugs", Lines: true,
+		Check: "git init --quiet . && touch größe.md && git add größe.md && git ls-files"}
+	if items, err := Check(t.Context(), m, t.TempDir(), ""); err != nil || !slices.Equal(items, []string{"größe.md"}) {
+		t.Errorf("the check finds %q (%v), want größe.md", items, err)
+	}
+}
+
 // TestFoundKeepsItsText checks that the book gives back what a check found, or kiln would take it for new at each look.
 func TestFoundKeepsItsText(t *testing.T) {
 	items := foundIn(settings.Monitor{Lines: true}, "caf\xe9.go\n")

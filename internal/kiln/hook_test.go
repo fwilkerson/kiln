@@ -15,9 +15,9 @@ import (
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
-	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
+	"github.com/fwilkerson/kiln/internal/landing/landingtest"
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
 	"github.com/fwilkerson/kiln/internal/settings"
 	"github.com/fwilkerson/kiln/plugin"
@@ -62,16 +62,8 @@ func TestATrialSessionLeavesTheJobAlone(t *testing.T) {
 	r.setenv(claude.EnvFile, env)
 	r.setenv("KILN_BLOCK", "block:7")
 
-	hears := func(session string, events ...claudetest.Event) {
-		for _, e := range events {
-			if err := r.Hook(t.Context(), id, strings.NewReader(e.In(session).String()), new(bytes.Buffer)); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-
 	change(t, r, id, func(j *job.Facts) { j.Starts = true })
-	hears("mine", claudetest.Starts(claudetest.New))
+	hears(t, r, id, claudetest.Starts(claudetest.New).In("mine"))
 
 	was, err := r.Job(id)
 	if err != nil {
@@ -81,8 +73,10 @@ func TestATrialSessionLeavesTheJobAlone(t *testing.T) {
 	r.setenv("KILN_BLOCK", "block:8")
 
 	for _, from := range []string{claudetest.New, claudetest.Resumed, claudetest.Compacted, claudetest.Cleared} {
-		hears("trial", claudetest.Starts(from), claudetest.Prompted("Try it."), claudetest.Launches("a1"),
-			claudetest.Stops("Tried."), claudetest.Clears(), claudetest.Closes())
+		for _, e := range []claudetest.Event{claudetest.Starts(from), claudetest.Prompted("Try it."), claudetest.Launches("a1"),
+			claudetest.Stops("Tried."), claudetest.Clears(), claudetest.Closes()} {
+			hears(t, r, id, e.In("trial"))
+		}
 
 		if j, err := r.Job(id); err != nil || !reflect.DeepEqual(j, was) {
 			t.Errorf("after a trial that starts from %s, the job is\n%+v (%v), want\n%+v", from, j, err, was)
@@ -93,10 +87,9 @@ func TestATrialSessionLeavesTheJobAlone(t *testing.T) {
 		t.Errorf("the commands of a trial run after %q (%v), want them to keep their own tab", text, err)
 	}
 
-	hears("mine", claudetest.Clears())
-	hears("cleared", claudetest.Starts(claudetest.Cleared))
+	hears(t, r, id, claudetest.Clears().In("mine"), claudetest.Starts(claudetest.Cleared).In("cleared"))
 	commit(t, r.Tree(id), fixed)
-	hears("cleared", claudetest.Stops("It is back."))
+	hears(t, r, id, claudetest.Stops("It is back.").In("cleared"))
 
 	if j, err := r.Job(id); err != nil || j.State != job.Landed {
 		t.Errorf("once its own session was cleared and did the work, the job is %s (%v), want it landed", j.State, err)
@@ -111,17 +104,8 @@ func TestDoneHasNewWorkReviewed(t *testing.T) {
 	r, id := shop(t, settings.Config{Gate: []string{"true"}, Review: []settings.Review{"/code-review"}, Rounds: 5}, "")
 	tree := r.Tree(id)
 
-	hears := func(e claudetest.Event) string {
-		var out bytes.Buffer
-		if err := r.Hook(t.Context(), id, strings.NewReader(e.String()), &out); err != nil {
-			t.Fatal(err)
-		}
-
-		return out.String()
-	}
-
 	commit(t, tree, fixed)
-	hears(claudetest.Uses("code-review"))
+	hears(t, r, id, claudetest.Uses("code-review"))
 	commit(t, r.Top, map[string]string{"bugs/gone.md": "# It is gone, and so is the menu\n"})
 	mustGit(t, tree, "reset", "--quiet", "--hard", "main")
 
@@ -131,7 +115,7 @@ func TestDoneHasNewWorkReviewed(t *testing.T) {
 
 	commit(t, tree, map[string]string{"menu.go": "package shop\n", "bugs/gone.md": ""})
 
-	if got := hears(claudetest.Stops("")); !strings.Contains(got, "/code-review") {
+	if got := hears(t, r, id, claudetest.Stops("")); !strings.Contains(got, "/code-review") {
 		t.Errorf("kiln answers %q, want it to ask for a review", got)
 	}
 }
@@ -142,21 +126,14 @@ func TestEarlyReportsStay(t *testing.T) {
 	t.Parallel()
 
 	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
-	hears := func(e claudetest.Event) {
-		if err := r.Hook(t.Context(), id, strings.NewReader(e.String()), new(bytes.Buffer)); err != nil {
-			t.Fatal(err)
-		}
-	}
 
 	const whole = "It is back.\n\n- left: the menu"
 
 	commit(t, r.Tree(id), fixed)
-	hears(claudetest.Launches("a2"))
-	hears(claudetest.Stops("I wait for the agent."))
-	hears(claudetest.Stops(whole))
-	hears(claudetest.BackgroundEnded("a2", claudetest.Completed))
-	hears(claudetest.Stops("It is back, and a server runs.").Running("b1", "npm run dev"))
-	hears(claudetest.Stops("I stopped the server."))
+	hears(t, r, id, claudetest.Launches("a2"), claudetest.Stops("I wait for the agent."), claudetest.Stops(whole),
+		claudetest.BackgroundEnded("a2", claudetest.Completed),
+		claudetest.Stops("It is back, and a server runs.").Running("b1", "npm run dev"),
+		claudetest.Stops("I stopped the server."))
 
 	j, err := r.Job(id)
 	if want := []string{whole, "It is back, and a server runs."}; err != nil || !slices.Equal(j.Earlier, want) {
@@ -182,12 +159,7 @@ func TestHook(t *testing.T) {
 		{"a server runs", server, "npm run dev"},
 		{"it still runs", server, ""},
 	} {
-		var out bytes.Buffer
-		if err := r.Hook(t.Context(), id, strings.NewReader(c.event.String()), &out); err != nil {
-			t.Fatal(err)
-		}
-
-		if got := out.String(); !strings.Contains(got, c.want) || c.want == "" && got != "" {
+		if got := hears(t, r, id, c.event); !strings.Contains(got, c.want) || c.want == "" && got != "" {
 			t.Errorf("%s: kiln answers %q, want %q in it", c.name, got, c.want)
 		}
 	}
@@ -350,35 +322,10 @@ func TestHookHasNewWorkReviewed(t *testing.T) {
 			r, id := shop(t, settings.Config{}, "")
 			config(t, r, settings.Config{Gate: []string{"! test -e '" + r.Top + "/fails'"}, Review: []settings.Review{"/code-review"}, Rounds: 5})
 			commit(t, r.Top, map[string]string{spec: "# Checkout\n"})
-			mustGit(t, r.Tree(id), "rebase", "--quiet", "main")
-
-			err := r.book.Update(t.Context(), func(b *book.Book) error {
-				read, err := r.git.Versions(t.Context(), git.Main, settings.Specs, settings.Reports)
-				jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) {
-					j.From, j.Item, j.Spec, j.Source, j.Read = "checkout", "", true, spec, read
-				})
-
-				return err
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			landingtest.Builds(t, r.Top, spec)
 
 			s := session{tree: r.Tree(id), main: r.Top, hears: func(events ...claudetest.Event) string {
-				var out bytes.Buffer
-				for _, event := range events {
-					out.Reset()
-
-					if !hooked(t, event) {
-						continue
-					}
-
-					if err := r.Hook(t.Context(), id, strings.NewReader(event.String()), &out); err != nil {
-						t.Fatal(err)
-					}
-				}
-
-				return out.String()
+				return hears(t, r, id, events...)
 			}}
 
 			commit(t, s.tree, fixed)
@@ -428,14 +375,7 @@ func TestHookLeavesTheReportToTheSession(t *testing.T) {
 	commit(t, r.Tree(id), fixed)
 	commit(t, r.Tree(id), map[string]string{".claude/settings.json": "{}\n"})
 
-	var out bytes.Buffer
-
-	event := claudetest.Stops(said).String()
-	if err := r.Hook(t.Context(), id, strings.NewReader(event), &out); err != nil {
-		t.Fatal(err)
-	}
-
-	got := out.String()
+	got := hears(t, r, id, claudetest.Stops(said))
 	if !strings.Contains(got, "kiln accept "+id) || !strings.Contains(got, ".claude/settings.json") {
 		t.Errorf("kiln answers %q, want why the work waits and how it lands", got)
 	}
@@ -472,10 +412,7 @@ func TestHookNamesTheTab(t *testing.T) {
 	r.setenv(claude.EnvFile, env)
 	r.setenv("KILN_BLOCK", "block:7")
 
-	event := strings.NewReader(claudetest.Starts(claudetest.New).In("mine").String())
-	if err := r.Hook(t.Context(), id, event, new(bytes.Buffer)); err != nil {
-		t.Fatal(err)
-	}
+	hears(t, r, id, claudetest.Starts(claudetest.New).In("mine"))
 
 	if text, err := os.ReadFile(env); err != nil || string(text) != "export REX_BLOCK='block:7'\n" {
 		t.Errorf("the session's commands run after %q (%v)", text, err)
@@ -513,14 +450,7 @@ func TestHookRefusesAnEarlyReview(t *testing.T) {
 			r, id := shop(t, project, c.keys)
 			c.work(t, r.Tree(id))
 
-			var out bytes.Buffer
-
-			event := claudetest.Tries(c.skill).String()
-			if err := r.Hook(t.Context(), id, strings.NewReader(event), &out); err != nil {
-				t.Fatal(err)
-			}
-
-			got := out.String()
+			got := hears(t, r, id, claudetest.Tries(c.skill))
 			if c.want == "" && got != "" {
 				t.Errorf("kiln answers %q, want the skill to start", got)
 			}
@@ -571,15 +501,7 @@ func TestHookWaitsUntilTheSessionHears(t *testing.T) {
 			r, id := shop(t, settings.Config{Gate: []string{"true"}, Review: []settings.Review{"/code-review"}}, "")
 			commit(t, r.Tree(id), fixed)
 
-			var out bytes.Buffer
-			for _, event := range c.events {
-				out.Reset()
-
-				in := strings.NewReader(event.String())
-				if err := r.Hook(t.Context(), id, in, &out); err != nil {
-					t.Fatal(err)
-				}
-			}
+			got := hears(t, r, id, c.events...)
 
 			j, err := r.Job(id)
 			if err != nil {
@@ -590,8 +512,8 @@ func TestHookWaitsUntilTheSessionHears(t *testing.T) {
 				t.Errorf("the job is %s, want it to land: %t", j.State, c.lands)
 			}
 
-			if tells := claudetest.GoesOn(out.String()); tells != c.tells {
-				t.Errorf("kiln answers %q, want it to ask for the review: %t", out.String(), c.tells)
+			if tells := claudetest.GoesOn(got); tells != c.tells {
+				t.Errorf("kiln answers %q, want it to ask for the review: %t", got, c.tells)
 			}
 		})
 	}
@@ -666,17 +588,10 @@ func TestReviewMissesLaterCommits(t *testing.T) {
 	t.Parallel()
 
 	r, id := shop(t, settings.Config{Gate: []string{"true"}, Review: []settings.Review{"/code-review low"}}, "")
-	hears := func(e claudetest.Event) {
-		if err := r.Hook(t.Context(), id, strings.NewReader(e.String()), new(bytes.Buffer)); err != nil {
-			t.Fatal(err)
-		}
-	}
-
 	commit(t, r.Tree(id), fixed)
-	hears(claudetest.Tries("code-review", "low", "main...HEAD"))
+	hears(t, r, id, claudetest.Tries("code-review", "low", "main...HEAD"))
 	commit(t, r.Tree(id), map[string]string{"menu.go": "package shop\n"})
-	hears(claudetest.RunsSkill("code-review"))
-	hears(claudetest.Stops("It is back."))
+	hears(t, r, id, claudetest.RunsSkill("code-review"), claudetest.Stops("It is back."))
 
 	j, err := r.Job(id)
 	if want := []job.RanReview{{Review: "code-review low", Later: 1}}; err != nil || j.Saw == nil || !slices.Equal(j.Saw.Reviews, want) {
@@ -693,28 +608,19 @@ func TestReviewOfAChangedReportCounts(t *testing.T) {
 	tree := r.Tree(id)
 	stop := claudetest.Stops("")
 
-	hears := func(e claudetest.Event) string {
-		var out bytes.Buffer
-		if err := r.Hook(t.Context(), id, strings.NewReader(e.String()), &out); err != nil {
-			t.Fatal(err)
-		}
-
-		return out.String()
-	}
-
 	commit(t, tree, map[string]string{"cart.go": "package shop\n"})
-	hears(claudetest.Uses("code-review"))
+	hears(t, r, id, claudetest.Uses("code-review"))
 	commit(t, r.Top, map[string]string{"bugs/gone.md": "# It is gone, and so is the menu\n"})
 	mustGit(t, tree, "rebase", "--quiet", "main")
 	commit(t, tree, map[string]string{"menu.go": "package shop\n"})
-	hears(claudetest.Uses("code-review"))
+	hears(t, r, id, claudetest.Uses("code-review"))
 	commit(t, tree, map[string]string{"bugs/gone.md": ""})
 
-	if got := hears(stop); !strings.Contains(got, "have not read") {
+	if got := hears(t, r, id, stop); !strings.Contains(got, "have not read") {
 		t.Errorf("kiln answers %q, want it to have the session read the report", got)
 	}
 
-	hears(stop)
+	hears(t, r, id, stop)
 
 	if j, err := r.Job(id); err != nil || j.State != job.Landed {
 		t.Errorf("the job is %s: %s (%v), want it landed", j.State, j.Note, err)
@@ -746,6 +652,27 @@ func TestWordsCountWhereGitFails(t *testing.T) {
 	if j, err := r.Job(id); err != nil || j.Landing() {
 		t.Errorf("the work goes on landing (%v)", err)
 	}
+}
+
+// hears gives kiln some events of the session of a job, as Claude Code does, and returns the answer to the last. kiln
+// gets none that the hooks of its plugin do not ask for.
+func hears(t *testing.T, r *Repo, id string, events ...claudetest.Event) (answer string) {
+	t.Helper()
+
+	var out bytes.Buffer
+	for _, event := range events {
+		out.Reset()
+
+		if !hooked(t, event) {
+			continue
+		}
+
+		if err := r.Hook(t.Context(), id, strings.NewReader(event.String()), &out); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return out.String()
 }
 
 // hooked is whether the hooks of kiln's plugin ask Claude Code for an event.

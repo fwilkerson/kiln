@@ -73,6 +73,7 @@ func TestDoneDuringLook(t *testing.T) {
 func TestJobNames(t *testing.T) {
 	for _, c := range []struct{ monitor, item, want string }{
 		{"bugs", "bugs/a-refund-is-lost.md", "bugs-a-refund-is-lost"},
+		{"bugs", "bugs/größe.md", "bugs-gr-e"},
 		{"deps-go", "charm.land/bubbletea/v2", "deps-go-charm-land-bubbletea-v2"},
 		{"deps-go", "gopkg.in/yaml.v3", "deps-go-gopkg-in-yaml-v3"},
 		{"lint", "internal/board/keys.go", "lint-internal-board-keys-go"},

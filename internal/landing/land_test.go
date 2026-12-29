@@ -9,8 +9,105 @@ import (
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
+	"github.com/fwilkerson/kiln/internal/landing/landingtest"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
+
+// TestAReportThatChangedIsReadBeforeItGoes checks that no report goes from main in a version that the session has not
+// read. A commit may delete it, or kiln done may end its job.
+func TestAReportThatChangedIsReadBeforeItGoes(t *testing.T) {
+	t.Parallel()
+
+	const other = "bugs/other.md"
+	for name, c := range map[string]struct {
+		report string
+		rebase bool // for reasons of its own
+	}{
+		"its own": {theBug, false}, "its own, after a rebase": {theBug, true}, "one that came later": {other, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w, id := fix(t)
+			tree := w.worktree(id).Dir
+			commit(t, tree, fixed)
+			// git stops at a report that changed on main and that the session deleted, which then deletes it again.
+			rebase := func() {
+				if _, err := tryGit(t.Context(), tree, "rebase", "--quiet", "main"); err != nil {
+					mustGit(t, tree, "rm", "--quiet", c.report)
+					mustGit(t, tree, "-c", "core.editor=true", "rebase", "--continue")
+				}
+			}
+
+			commit(t, w.git.Top, map[string]string{c.report: "# Gone\n\nAnd another one.\n"})
+
+			if c.rebase {
+				rebase()
+			}
+
+			if c.report == other {
+				commit(t, tree, map[string]string{other: ""})
+			}
+
+			if tell, _ := finish(t, w, id, false); !strings.Contains(tell, c.report) || !holds(t, w, c.report, "another one") {
+				t.Errorf("the report went unread, or the session is told %q", tell)
+			}
+
+			commit(t, w.git.Top, map[string]string{c.report: "# Gone\n\nAnd a third.\n"})
+
+			if tell, _ := finish(t, w, id, false); !strings.Contains(tell, c.report) {
+				t.Errorf("once the report changed again, the session is told %q", tell)
+			}
+
+			rebase()
+			finish(t, w, id, false)
+
+			if !holds(t, w, "page.go", "") || holds(t, w, c.report, "") {
+				t.Error("once the session read what is new, the work is not on main, or the report still is")
+			}
+		})
+	}
+
+	t.Run("kiln done", func(t *testing.T) {
+		t.Parallel()
+		w, id := fix(t)
+		commit(t, w.git.Top, map[string]string{theBug: "# Gone\n\nAnd another one.\n"})
+
+		tell, err := w.NothingToLand(t.Context(), id, "it works as meant")
+		if err != nil || !strings.Contains(tell, theBug) || !holds(t, w, theBug, "another one") {
+			t.Errorf("the report went unread, or the session is told %q (%v)", tell, err)
+		}
+
+		if tell, err := w.NothingToLand(t.Context(), id, "it works as meant"); err != nil || tell != "" ||
+			holds(t, w, theBug, "") {
+			t.Errorf("once the session read what is new, it cannot end its job: %q (%v)", tell, err)
+		}
+	})
+}
+
+// TestASpecThatChangedIsReadBeforeItGoes checks that kiln deletes no spec that its build has not read.
+func TestASpecThatChangedIsReadBeforeItGoes(t *testing.T) {
+	t.Parallel()
+	w, id := build(t)
+	tree := w.worktree(id).Dir
+	commit(t, tree, map[string]string{"page.go": "package shop\n"})
+	commit(t, w.git.Top, map[string]string{theSpec: "# Checkout, with gifts\n"})
+
+	if tell, _ := finish(t, w, id, false); !strings.Contains(tell, theSpec+" that you have not read") {
+		t.Errorf("the session is told %q, want that the spec changed", tell)
+	}
+
+	if holds(t, w, "page.go", "") || !holds(t, w, theSpec, "gifts") {
+		t.Error("the work landed, or the spec went, though nobody built what is new")
+	}
+
+	mustGit(t, tree, "rebase", "--quiet", "main")
+	commit(t, tree, map[string]string{"gift.go": "package shop\n"})
+	finish(t, w, id, false)
+
+	if !holds(t, w, "gift.go", "") || holds(t, w, theSpec, "") {
+		t.Error("once the session built what is new, the work is not on main, or the spec still is")
+	}
+}
 
 // TestLandsWhatIsNew checks what of a session's work comes to main after a landing. main moved before that landing, so
 // the session's branch does not hold the commits that main got.
@@ -168,6 +265,27 @@ func TestLandsWhatWasTakenBack(t *testing.T) {
 	}
 }
 
+// TestMoreWorkIsJudgedBesideAnEditedSpec checks that kiln leaves the spec to the work that comes next, where the
+// developer merged a build and went on. A change to it that they have not committed keeps no work from its gate.
+func TestMoreWorkIsJudgedBesideAnEditedSpec(t *testing.T) {
+	t.Parallel()
+	w, id := build(t)
+	commit(t, w.worktree(id).Dir, map[string]string{"billing/tax.go": "7\n"})
+
+	if _, j := finish(t, w, id, false); j.State != job.Ready {
+		t.Fatalf("the build is %s: %s", j.State, j.Note)
+	}
+
+	mustGit(t, w.git.Top, "merge", "--quiet", "--no-ff", "--no-edit", "kiln/"+id)
+	put(t, w.git.Top, theSpec, "# Checkout, with gifts\n")
+	asksForMore(t, w, id)
+	commit(t, w.worktree(id).Dir, map[string]string{"sort.go": "package shop\n"})
+
+	if _, j := finish(t, w, id, false); j.State != job.Ready {
+		t.Errorf("the job is %s, want that it can be accepted: %s", j.State, j.Note)
+	}
+}
+
 // TestTheGateKeepsWhatHolds checks that a gate finds the files that git ignores as the one before it left them. The
 // others are as old as they were. Tools go by both to tell what they need not do again.
 func TestTheGateKeepsWhatHolds(t *testing.T) {
@@ -200,5 +318,51 @@ func TestTheGateKeepsWhatHolds(t *testing.T) {
 
 	if n := lines(t, seen); n != 4 {
 		t.Errorf("the two gates found %d of the files as they were, want each of 2 twice", n)
+	}
+}
+
+// TestWorkOnAnyNameLands checks that a spec or a report whose name git would quote goes from main with its work.
+func TestWorkOnAnyNameLands(t *testing.T) {
+	t.Parallel()
+
+	for source, work := range map[string]map[string]string{
+		".kiln/specs/größe.md": {"size.go": "package shop\n"},
+		"bugs/größe.md":        {"size.go": "package shop\n", "bugs/größe.md": ""},
+	} {
+		t.Run(source, func(t *testing.T) {
+			t.Parallel()
+			w, id := fix(t)
+			tree := w.worktree(id).Dir
+			commit(t, w.git.Top, map[string]string{source: "# Sizes\n"})
+			mustGit(t, tree, "rebase", "--quiet", "main")
+
+			if settings.Under(source, settings.Specs) {
+				landingtest.Builds(t, w.git.Top, source)
+			} else {
+				isFor(t, w, id, source)
+			}
+
+			commit(t, tree, work)
+
+			if tell, j := finish(t, w, id, false); !holds(t, w, "size.go", "") || holds(t, w, source, "") {
+				t.Errorf("main lacks the work, or still holds %s. The job is %s (%s), and its session is told %q", source,
+					j.State, j.Note, tell)
+			}
+		})
+	}
+}
+
+// isFor has a job be for another report, which its session read as main holds it.
+func isFor(t *testing.T, w *Way, id, report string) {
+	t.Helper()
+
+	err := w.book.Update(t.Context(), func(b *book.Book) error {
+		read, err := w.git.Versions(t.Context(), git.Main, settings.Reports)
+		jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.Item, j.Source, j.Read = report, report, read })
+
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

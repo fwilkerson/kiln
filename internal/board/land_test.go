@@ -183,137 +183,6 @@ func TestAQuestionAfterALandingWaits(t *testing.T) {
 	}
 }
 
-// TestAReportThatChangedIsReadBeforeItGoes checks that no report goes from main in a version that the session has not
-// read. A commit may delete it, or kiln done may end its job.
-func TestAReportThatChangedIsReadBeforeItGoes(t *testing.T) {
-	t.Parallel()
-
-	const other = "bugs/other.md"
-	for name, c := range map[string]struct {
-		report string
-		rebase bool // for reasons of its own
-	}{
-		"its own": {theBug, false}, "its own, after a rebase": {theBug, true}, "one that came later": {other, true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			s := fix(t)
-			s.commit("fix: x", map[string]string{"cart.go": "package cart\n", theBug: ""})
-			// git stops at a report that changed on main and that the session deleted, which then deletes it again.
-			rebase := func() {
-				if _, err := s.try("rebase", "--quiet", "main"); err != nil {
-					s.in(s.tree(), "rm", "--quiet", c.report)
-					s.in(s.tree(), "-c", "core.editor=true", "rebase", "--continue")
-				}
-			}
-
-			s.change("docs: more is broken", map[string]string{c.report: "# A page is lost\n\nAnd another one.\n"})
-
-			if c.rebase {
-				rebase()
-			}
-
-			if c.report == other {
-				s.commit("docs: that is fixed too", map[string]string{other: ""})
-			}
-
-			if said := s.turn(); !strings.Contains(said, c.report) || !s.holds("main", c.report, "another one") {
-				t.Errorf("the report went unread, or the session is told %q", said)
-			}
-
-			s.change("docs: yet more is broken", map[string]string{c.report: "# A page is lost\n\nAnd a third.\n"})
-
-			if said := s.turn(); !strings.Contains(said, c.report) {
-				t.Errorf("once the report changed again, the session is told %q", said)
-			}
-
-			rebase()
-			s.turn()
-
-			if !s.holds("main", "cart.go", "") || s.holds("main", c.report, "") {
-				t.Error("once the session read what is new, the work is not on main, or the report still is")
-			}
-		})
-	}
-
-	t.Run("kiln done", func(t *testing.T) {
-		t.Parallel()
-		s := fix(t)
-		s.change("docs: more is broken", map[string]string{theBug: "# A page is lost\n\nAnd another one.\n"})
-
-		err := s.repo.Done(s.Context(), s.job, "it works as meant")
-		if err == nil || !strings.Contains(err.Error(), theBug) || !s.holds("main", theBug, "another one") {
-			t.Errorf("the report went unread, or the session is told %v", err)
-		}
-
-		if err := s.repo.Done(s.Context(), s.job, "it works as meant"); err != nil || s.holds("main", theBug, "") {
-			t.Errorf("once the session read what is new, it cannot end its job: %v", err)
-		}
-	})
-}
-
-// TestASpecThatChangedIsReadBeforeItGoes checks that kiln deletes no spec that its build has not read. That holds too
-// where kiln tried to tell the session, and failed.
-func TestASpecThatChangedIsReadBeforeItGoes(t *testing.T) {
-	t.Parallel()
-
-	for name, tell := range map[string]func(s *shop) error{
-		"nobody told the session": nil,
-		"a build could not": func(s *shop) error {
-			_, err := s.repo.Build(s.Context(), "checkout")
-			return err
-		},
-		"an accept could not": func(s *shop) error { return s.accept() },
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			s := build(t)
-			s.commit("feat: tax carts", map[string]string{"billing/tax.go": tax("7")})
-
-			if name == "an accept could not" {
-				s.turn()
-			}
-
-			s.change("docs: change the spec", map[string]string{theSpec: "# Checkout, with gifts\n"})
-
-			if tell != nil {
-				deaf := filepath.Join(s.tab, "deaf")
-				write(t, deaf, "")
-
-				if err := tell(s); err == nil {
-					t.Fatal("nothing says that the session heard nothing")
-				}
-
-				if err := os.Remove(deaf); err != nil {
-					t.Fatal(err)
-				}
-
-				s.in(s.tree(), "rebase", "--quiet", "main") // for reasons of its own
-			}
-
-			if said := s.turn(); !strings.Contains(said, theSpec+" that you have not read") {
-				t.Errorf("the session is told %q, want that the spec changed", said)
-			}
-
-			if s.holds("main", "billing/tax.go", "7") || !s.holds("main", theSpec, "gifts") {
-				t.Error("the work landed, or the spec went, though nobody built what is new")
-			}
-
-			s.in(s.tree(), "rebase", "--quiet", "main")
-			s.commit("feat: wrap gifts", map[string]string{"gift.go": "package cart\n"})
-			s.turn()
-
-			if err := s.accept(); err != nil {
-				t.Fatal(err)
-			}
-
-			if !s.holds("main", "gift.go", "") || s.holds("main", theSpec, "") {
-				t.Error("once the session built what is new, the work is not on main, or the spec still is")
-			}
-		})
-	}
-}
-
 // TestAnAcceptLandsOnlyWhatIsShown checks that a lands nothing where the session finished another version than the one
 // on the screen. The board says so, and shows the new version from its top. That one lands with the next a.
 func TestAnAcceptLandsOnlyWhatIsShown(t *testing.T) {
@@ -609,139 +478,6 @@ func TestMain(m *testing.M) {
 	os.Exit(withRex(m.Run))
 }
 
-// TestMoreWorkIsJudgedBesideAnEditedSpec checks that kiln leaves the spec to the work that comes next, where the
-// developer merged a build and went on. A change to it that they have not committed keeps no work from its gate.
-func TestMoreWorkIsJudgedBesideAnEditedSpec(t *testing.T) {
-	t.Parallel()
-	s := build(t)
-	s.commit("feat: tax a cart", map[string]string{"billing/tax.go": tax("7")})
-	s.turn()
-	s.git("merge", "--quiet", "--no-ff", "--no-edit", "kiln/"+s.job)
-	s.put(s.repo.Top, map[string]string{theSpec: "# Checkout, with gifts\n"})
-	s.hook(claudetest.Prompted("Sort them too."))
-	s.commit("feat: sort carts", map[string]string{"sort.go": "package cart\n"})
-	s.turn()
-
-	if j, err := s.repo.Job(s.job); err != nil || j.State != job.Ready {
-		t.Errorf("the job is %s (%v), want that it can be accepted: %s", j.State, err, j.Note)
-	}
-}
-
-// TestMoreWorkLandsOnceTheReportWentWithTheJob checks that what a session adds lands by itself where kiln or the job's
-// own work deleted the report, whatever the developer did to the history of main since.
-func TestMoreWorkLandsOnceTheReportWentWithTheJob(t *testing.T) {
-	t.Parallel()
-
-	fixes := func(s *shop, file string) {
-		s.commit("fix: list carts", map[string]string{file: "package cart\n", theBug: ""})
-		s.turn()
-	}
-
-	for name, went := range map[string]func(*shop){
-		"by kiln done": func(s *shop) {
-			if err := s.repo.Done(s.Context(), s.job, "it works as meant"); err != nil {
-				s.Fatal(err)
-			}
-
-			s.turn()
-		},
-		"and main was rebased": func(s *shop) {
-			before := s.git("rev-parse", "main~0")
-			s.git("branch", "theirs")
-			fixes(s, "cart.go")
-			s.git("checkout", "--quiet", "theirs")
-			s.change("docs: greet", map[string]string{"hello.md": "Hello\n"})
-			s.git("checkout", "--quiet", "main")
-			s.git("rebase", "--quiet", "theirs")
-
-			if s.git("rev-parse", "main~2") != before {
-				s.Fatal("the fix has the ID that it had")
-			}
-		},
-		"and an older branch was merged": func(s *shop) {
-			s.git("branch", "older")
-			fixes(s, "cart.go")
-			s.git("checkout", "--quiet", "older")
-			s.change("docs: greet", map[string]string{"hello.md": "Hello\n"})
-			s.git("checkout", "--quiet", "main")
-			s.git("merge", "--quiet", "--no-ff", "--no-edit", "older")
-		},
-		"by the developer's merge": func(s *shop) {
-			fixes(s, "billing/cart.go") // which waits for them
-			s.git("merge", "--quiet", "--no-ff", "--no-edit", "kiln/"+s.job)
-		},
-		"by the developer's merge into a newer main": func(s *shop) {
-			s.change("docs: greet", map[string]string{"hello.md": "Hello\n"})
-			fixes(s, "billing/cart.go")
-			s.git("merge", "--quiet", "--no-ff", "--no-edit", "kiln/"+s.job)
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			s := fix(t)
-			went(s)
-
-			if s.holds("main", theBug, "") {
-				t.Fatal("main still holds the report")
-			}
-
-			s.hook(claudetest.Prompted("Sort them too."))
-			s.commit("fix: sort carts", map[string]string{"sort.go": "package cart\n"})
-			s.turn()
-
-			j, err := s.repo.Job(s.job)
-			if err != nil || !s.holds("main", "sort.go", "") {
-				t.Errorf("what the session added did not land (%v): %s", err, j.Note)
-			}
-
-			if text, err := s.repo.Source(t.Context(), j); err != nil || !strings.Contains(text, "What the developer asked for.") {
-				t.Errorf("the report is shown as %q (%v)", text, err)
-			}
-		})
-	}
-}
-
-// TestMoreWorkWaitsOnceTheDeveloperWithdrewTheSource checks that what a session adds waits though its first work took
-// the spec or the report from main, where the developer undid that and then withdrew the file themselves.
-func TestMoreWorkWaitsOnceTheDeveloperWithdrewTheSource(t *testing.T) {
-	t.Parallel()
-
-	for name, c := range map[string]struct {
-		start func(*testing.T) *shop
-		first map[string]string // what lands
-		then  func(*shop)
-	}{
-		"a report that came back": {fix, map[string]string{"cart.go": "package cart\n", theBug: ""}, func(s *shop) {
-			s.git("revert", "--no-edit", "HEAD")
-			s.change("docs: call it off", map[string]string{theBug: ""})
-		}},
-		"a spec whose build was undone": {build, map[string]string{"cart.go": "package cart\n"}, func(s *shop) {
-			s.git("reset", "--quiet", "--hard", "HEAD~2") // the build, and kiln's deletion of the spec
-			s.change("docs: call it off", map[string]string{theSpec: ""})
-		}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			s := c.start(t)
-			s.commit("feat: list carts", c.first)
-			s.turn()
-
-			if !s.holds("main", "cart.go", "") {
-				t.Fatal("the first work did not land")
-			}
-
-			s.hook(claudetest.Prompted("Sort them too."))
-			c.then(s)
-			s.commit("feat: sort carts", map[string]string{"sort.go": "package cart\n"})
-			s.turn()
-
-			if j, err := s.repo.Job(s.job); err != nil || j.State != job.Ready || s.holds("main", "sort.go", "") {
-				t.Errorf("the job is %s (%v), want that its work waits: %s", j.State, err, j.Note)
-			}
-		})
-	}
-}
-
 // TestNoAcceptOutlivesItsLanding checks that sensitive work waits for another accept where the first did not land it.
 // Either main refused the work, or the job got stuck, or the developer said more to the session.
 func TestNoAcceptOutlivesItsLanding(t *testing.T) {
@@ -853,91 +589,6 @@ func TestNoAcceptOutlivesItsLanding(t *testing.T) {
 
 			if err := s.accept(); err != nil || !s.holds("main", "billing/tax.go", "7") {
 				t.Errorf("the next accept does not land the work: %v", err)
-			}
-		})
-	}
-}
-
-// TestNoSettingHidesAChange checks that work on a sensitive path waits, and that the developer can read all of it,
-// whatever git is set to hide. A zero byte in the text hides nothing either. A true binary does not fill the diff.
-func TestNoSettingHidesAChange(t *testing.T) {
-	t.Parallel()
-
-	info := func(s *shop, line string) { write(s.T, filepath.Join(s.repo.Top, ".git/info/attributes"), line+"\n") }
-	for name, hide := range map[string]func(*shop){
-		"the project's attributes": func(s *shop) {
-			s.put(s.repo.Top, map[string]string{".gitattributes": "* -diff\n"})
-		},
-		"the clone's attributes": func(s *shop) { info(s, "billing/* -diff") },
-		"a driver that is binary": func(s *shop) {
-			info(s, "billing/* diff=quiet")
-			s.git("config", "diff.quiet.binary", "true")
-		},
-		"a limit on size": func(s *shop) { s.git("config", "core.bigFileThreshold", "1") },
-		"a replaced object": func(s *shop) {
-			s.git("replace", "kiln/checkout:billing/tax.go", "main:billing/tax.go")
-		},
-		"a submodule to ignore": func(s *shop) {
-			s.git("config", "-f", ".gitmodules", "submodule.lib.path", "billing/lib")
-			s.git("config", "-f", ".gitmodules", "submodule.lib.ignore", "all")
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			s := newShop(t)
-			old := s.git("rev-parse", "main")
-			s.git("update-index", "--add", "--cacheinfo", "160000,"+old+",billing/lib")
-			s.git("commit", "--quiet", "-m", "chore: lib")
-
-			if _, err := s.repo.Build(t.Context(), "checkout"); err != nil {
-				t.Fatal(err)
-			}
-
-			s.job = "checkout"
-			lib := s.in(s.tree(), "rev-parse", "HEAD")
-			s.in(s.tree(), "update-index", "--cacheinfo", "160000,"+lib+",billing/lib")
-			s.in(s.tree(), "commit", "--quiet", "-m", "feat: newer lib")
-
-			want := []string{"+Subproject commit " + lib}
-
-			if name != "a submodule to ignore" {
-				s.put(s.tree(), map[string]string{"billing/tax.go": tax("7") + "// \x00\n",
-					"billing/logo.png": "\x89PNG\x00"})
-				s.in(s.tree(), "add", "billing/tax.go", "billing/logo.png")
-				s.in(s.tree(), "commit", "--quiet", "-m", "feat: tax")
-
-				want = append(want, "const Rate = 7", "a binary file")
-			}
-
-			hide(s)
-			s.turn()
-
-			j, err := s.repo.Job(s.job)
-			if err != nil || j.State != job.Ready {
-				t.Fatalf("the job is %s, want it to wait: %s (%v)", j.State, j.Note, err)
-			}
-
-			changed, err := s.repo.Diff(t.Context(), j)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			diff := ""
-
-			for _, f := range changed.Files {
-				if diff += f.Hunks; f.Binary {
-					diff += "a binary file"
-				}
-			}
-
-			for _, text := range want {
-				if !strings.Contains(diff, text) {
-					t.Errorf("the diff hides %q:\n%s", text, diff)
-				}
-			}
-
-			if strings.Contains(diff, "PNG") {
-				t.Errorf("the diff prints a binary file:\n%s", diff)
 			}
 		})
 	}
@@ -1096,193 +747,24 @@ func TestReadyWorkIsReadOnTheBoard(t *testing.T) {
 	}
 }
 
-// TestSensitiveWorkGoesByMain checks that work waits behind the symlinks of main, also while the developer has another
-// branch checked out, with a symlink where main has a folder.
-func TestSensitiveWorkGoesByMain(t *testing.T) {
+// TestTheRowNamesTheSensitiveFile checks that the list tells the developer which file is why work waits for them.
+func TestTheRowNamesTheSensitiveFile(t *testing.T) {
 	t.Parallel()
+	s := build(t)
+	s.commit("feat: tax a cart", map[string]string{"billing/tax.go": tax("7"), "cart.go": "package cart\n"})
+	s.turn()
+	s.look()
 
-	for name, c := range map[string]struct {
-		ask     string
-		links   map[string]string // on main
-		other   string            // where Taxes leads on the other branch
-		changes string
-	}{
-		"a symlink in the folder":   {"a/", map[string]string{"a": "Taxes/eu", "Taxes/eu": "../eu"}, "rates", "eu/tax.go"},
-		"one below a sensitive one": {"taxes/", map[string]string{"Taxes/eu": "../eu"}, "rates", "eu/tax.go"},
-		"a symlink to the top":      {"Taxes/tax.go", nil, ".", "Taxes/tax.go"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			s := newShop(t)
-			s.put(s.repo.Top, map[string]string{"Taxes/tax.go": tax("5"), "rates/tax.go": tax("5"), "eu/tax.go": tax("5")})
+	row := ""
 
-			for link, to := range c.links {
-				if err := os.Symlink(to, filepath.Join(s.repo.Top, link)); err != nil {
-					t.Fatal(err)
-				}
-			}
-
-			s.change("chore: link", map[string]string{".kiln/kiln.json": kilnJSON(c.ask)})
-
-			if _, err := s.repo.Build(t.Context(), "checkout"); err != nil {
-				t.Fatal(err)
-			}
-
-			s.job = "checkout"
-
-			s.git("switch", "--quiet", "-c", "other")
-			s.git("rm", "--quiet", "-r", "Taxes")
-
-			if err := os.Symlink(c.other, filepath.Join(s.repo.Top, "Taxes")); err != nil {
-				t.Fatal(err)
-			}
-
-			s.change("chore: move the taxes", nil)
-			s.commit("feat: change it", map[string]string{c.changes: "new\n"})
-			s.turn()
-
-			if s.holds("main", c.changes, "new") {
-				t.Error("the work landed, and nobody was asked")
-			}
-		})
+	for _, r := range s.rows {
+		if r.part == waiting {
+			row += ansi.Strip(s.row(r, s.w-3)) + "\n"
+		}
 	}
-}
 
-// TestSensitiveWorkWaits checks that work waits for the developer where it touches what the project or kiln calls
-// sensitive, and says which file. All other work lands.
-func TestSensitiveWorkWaits(t *testing.T) {
-	t.Parallel()
-
-	for _, c := range []struct {
-		name  string
-		start func(*testing.T) *shop
-		files map[string]string
-		waits string // the file that the board names, or "" where the work lands
-	}{
-		{"a change in the folder", build, map[string]string{"billing/tax.go": tax("7")}, "billing/tax.go"},
-		{"a new file below it", fix, map[string]string{"billing/eu/vat.go": "package eu\n"}, "billing/eu/vat.go"},
-		{"a file that moved out", build, map[string]string{"billing/tax.go": "", "tax.go": tax("5")}, "billing/tax.go"},
-		{"a file that went", fix, map[string]string{"billing/tax.go": ""}, "billing/tax.go"},
-		{"the file", build, map[string]string{"internal/auth/token.go": "package auth // new\n"}, "internal/auth/token.go"},
-		{"the file beside it", build, map[string]string{"internal/auth/session.go": "package auth\n"}, ""},
-		{"a folder with a longer name", fix, map[string]string{"billing2/tax.go": "package billing2\n"}, ""},
-		{"kiln's own settings", build, map[string]string{".kiln/kiln.json": kilnJSON()}, ".kiln/kiln.json"},
-		{"Claude Code's settings", fix, map[string]string{".claude/settings.json": "{}\n"}, ".claude/settings.json"},
-		{"the build's own spec", build, map[string]string{theSpec: "# Checkout, as built\n", "cart.go": "package cart\n"}, ""},
-		{"a spec that a fix changes", fix, map[string]string{theSpec: "# Checkout, as fixed\n"}, theSpec},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			s := c.start(t)
-			before := s.git("rev-parse", "main")
-			c.files[theBug] = ""
-			s.commit("feat: change it", c.files)
-			s.turn()
-			s.look()
-
-			if moved := s.git("rev-parse", "main") != before; moved != (c.waits == "") {
-				t.Errorf("the work landed: %t, want %t", moved, c.waits == "")
-			}
-
-			row := ""
-
-			for _, r := range s.rows {
-				if r.part == waiting {
-					row += ansi.Strip(s.row(r, s.w-3)) + "\n"
-				}
-			}
-
-			if c.waits == "" && row != "" || !strings.Contains(row, c.waits) {
-				t.Errorf("what waits is %q, want %q in it", row, c.waits)
-			}
-		})
-	}
-}
-
-// TestSensitiveWorkWaitsBehindASymlink checks that work waits where it changes what a sensitive name leads to, and that
-// one accept lands it. Other work lands. Which names a symlink leads to is for the tests of package settings.
-func TestSensitiveWorkWaitsBehindASymlink(t *testing.T) {
-	t.Parallel()
-
-	for name, c := range map[string]struct {
-		ask, changes string
-		lands        bool
-	}{
-		"in the folder that it leads to":   {"taxes/", "rates/tax.go", false},
-		"beside the file that it leads to": {"taxes/tax.go", "rates/cart.go", true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			s := newShop(t)
-
-			if err := os.Symlink("rates", filepath.Join(s.repo.Top, "taxes")); err != nil {
-				t.Fatal(err)
-			}
-
-			s.change("chore: link", map[string]string{".kiln/kiln.json": kilnJSON(c.ask), "rates/tax.go": tax("5")})
-
-			if _, err := s.repo.Build(t.Context(), "checkout"); err != nil {
-				t.Fatal(err)
-			}
-
-			s.job = "checkout"
-			s.commit("feat: change it", map[string]string{c.changes: "new\n"})
-			s.turn()
-
-			if landed := s.holds("main", c.changes, "new"); landed != c.lands {
-				t.Fatalf("the work landed: %t, want %t", landed, c.lands)
-			}
-
-			if c.lands {
-				return
-			}
-
-			s.look()
-			s.shows(waiting, "Changes "+c.changes)
-
-			if err := s.accept(); err != nil || !s.holds("main", c.changes, "new") {
-				t.Errorf("the accept does not land the work: %v", err)
-			}
-		})
-	}
-}
-
-// TestSensitiveWorkWaitsByAnyPathOfTheDisk checks that work waits behind a symlink that names the repository in a way
-// which the disk takes for the same, such as one in another case on a Mac.
-func TestSensitiveWorkWaitsByAnyPathOfTheDisk(t *testing.T) {
-	t.Parallel()
-
-	for name, path := range map[string]func(string) string{
-		"another case": strings.ToUpper,
-		"a firmlink":   func(top string) string { return "/System/Volumes/Data" + top },
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			s := newShop(t)
-			top := path(s.repo.Top)
-
-			if _, err := os.Stat(top); err != nil {
-				t.Skip("this disk has no such path")
-			}
-
-			if err := os.Symlink(filepath.Join(top, "rates"), filepath.Join(s.repo.Top, "a")); err != nil {
-				t.Fatal(err)
-			}
-
-			s.change("chore: link", map[string]string{".kiln/kiln.json": kilnJSON("a/")})
-
-			if _, err := s.repo.Build(t.Context(), "checkout"); err != nil {
-				t.Fatal(err)
-			}
-
-			s.job = "checkout"
-			s.commit("feat: change it", map[string]string{"rates/tax.go": "new\n"})
-			s.turn()
-
-			if s.holds("main", "rates/tax.go", "new") {
-				t.Error("the work landed, and nobody was asked")
-			}
-		})
+	if !strings.Contains(row, "billing/tax.go") || strings.Contains(row, "cart.go") {
+		t.Errorf("what waits is %q, want it to name billing/tax.go alone", row)
 	}
 }
 
@@ -1328,34 +810,6 @@ func TestWordsSendReadyWorkBack(t *testing.T) {
 	}
 }
 
-// TestWorkBehindANewSymlinkIsNamed checks that the developer hears of all that sensitive work changes: also of what is
-// behind a symlink that the work itself lays, and of a submodule that a symlink leads into.
-func TestWorkBehindANewSymlinkIsNamed(t *testing.T) {
-	t.Parallel()
-	s := build(t)
-	skills := filepath.Join(s.tree(), ".claude/skills")
-
-	for link, to := range map[string]string{"ours": "../../ours", "theirs": "../../lib/theirs"} {
-		if err := os.Symlink(to, filepath.Join(skills, link)); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	if err := os.Mkdir(filepath.Join(s.tree(), "lib"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	s.commit("feat: add skills", map[string]string{"ours/SKILL.md": "Sell.\n"})
-	s.in(s.tree(), "update-index", "--add", "--cacheinfo", "160000,"+s.git("rev-parse", "main")+",lib")
-	s.in(s.tree(), "commit", "--quiet", "-m", "chore: lib")
-	s.turn()
-
-	j, err := s.repo.Job(s.job)
-	if err != nil || !strings.Contains(j.Note, "theirs`, `lib`, `ours/SKILL.md`") {
-		t.Errorf("the job says %q, want each file that it waits for (%v)", j.Note, err)
-	}
-}
-
 // TestWorkOnAnUndoneSpecWaits checks that work waits too where no commit on main tells that the spec was there.
 func TestWorkOnAnUndoneSpecWaits(t *testing.T) {
 	t.Parallel()
@@ -1382,59 +836,6 @@ func TestWorkOnAnUndoneSpecWaits(t *testing.T) {
 
 	if err := s.accept(); err != nil || !s.holds("main", "gift.go", "") {
 		t.Errorf("the accepted work did not land: %v", err)
-	}
-}
-
-// TestWorkOnAnyNameLands checks that a spec or a report whose name git would quote goes from main with its work.
-func TestWorkOnAnyNameLands(t *testing.T) {
-	t.Parallel()
-
-	for source, start := range map[string]func(*shop) error{
-		".kiln/specs/größe.md": func(s *shop) error {
-			s.job = "größe"
-			_, err := s.repo.Build(s.Context(), s.job)
-
-			return err
-		},
-		"bugs/größe.md": func(s *shop) error {
-			s.job = "bugs-gr-e"
-			_, err := s.repo.Run(s.Context(), "bugs")
-
-			return err
-		},
-	} {
-		t.Run(source, func(t *testing.T) {
-			t.Parallel()
-			s := newShop(t)
-			s.git("rm", "--quiet", theBug)
-			s.change("docs: ask for sizes", map[string]string{source: "# Sizes\n"})
-
-			if err := start(s); err != nil {
-				t.Fatal(err)
-			}
-
-			j, err := s.repo.Job(s.job)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			if j.Source != source {
-				t.Errorf("the job is for %q, want %q", j.Source, source)
-			}
-
-			files := map[string]string{"size.go": "package size\n"}
-			if !j.Spec {
-				files[source] = ""
-			}
-
-			s.commit("feat: list sizes", files)
-			s.turn()
-
-			if !s.holds("main", "size.go", "") || s.holds("main", source, "") {
-				j, _ := s.repo.Job(s.job)
-				t.Errorf("main lacks the work, or still holds %s. The job is %s: %s", source, j.State, j.Note)
-			}
-		})
 	}
 }
 
@@ -1651,7 +1052,7 @@ func TestWorkWhoseSourceIsGoneWaits(t *testing.T) {
 }
 
 // playRex stands in for rex. Each tab has a folder, which holds open while the tab is. It holds works while the tab's
-// session does, what stands in its input, and what it was told last. Nothing can be sent there while it holds deaf.
+// session does, what stands in its input, and what it was told last.
 var playRex = `#!/bin/sh
 cd "${0%/*}" || exit 1
 LC_ALL=C # so that ${#text} counts bytes
@@ -1678,7 +1079,7 @@ do)
 		text=$("$what" "$id")
 		printf '%s %d\n%s\n' "$what" ${#text} "$text"
 	done ;;
-send) [ ! -e "$3/deaf" ] || exit 1; text=${6#?"[200~"}; printf %s "${text%?"[201~"}" >"$3/input" ;;
+send) text=${6#?"[200~"}; printf %s "${text%?"[201~"}" >"$3/input" ;;
 send-key) mv "$3/input" "$3/told"; : >"$3/works" ;;
 esac
 `
@@ -2004,17 +1405,16 @@ func makeShop(t *testing.T, top string) {
 	}
 
 	s.change("feat: sell things", map[string]string{
-		".kiln/kiln.json":          kilnJSON("billing/", "internal/auth/token.go"),
+		".kiln/kiln.json":          kilnJSON("billing/"),
 		".kiln/monitors/bugs.md":   "---\ncheck: git ls-files 'bugs/*.md'\neach: line\n---\nFix {{found}}.\n",
 		theSpec:                    "# Checkout\n\nWhat the developer asked for.\n\nNot \u202eturned.\n",
 		theBug:                     "# A page is lost\n\nWhat the developer asked for.\n\nNot \u202eturned.\n",
 		"billing/tax.go":           tax("5"),
-		"internal/auth/token.go":   "package auth\n",
 		"internal/auth/session.go": "package auth // old\n",
 	})
 }
 
-// newShop is a project that names billing/ and a file as sensitive.
+// newShop is a project that names billing/ as sensitive.
 func newShop(t *testing.T) *shop {
 	t.Helper()
 	return shopOf(t, "shop", makeShop)

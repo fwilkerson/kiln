@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -31,6 +32,34 @@ var Fixed = map[string]string{"page.go": "package shop\n", "bugs/gone.md": ""}
 func Book(t *testing.T, top string) *book.Store {
 	t.Helper()
 	return book.New(filepath.Join(top, ".git", "kiln"), nil)
+}
+
+// Builds has the job of a [Project] build a spec, which main holds. Its session starts from main as it is now, and has
+// read all that main holds.
+func Builds(t *testing.T, top, spec string) {
+	t.Helper()
+	MustGit(t, filepath.Join(top, job.Worktree(Job)), "rebase", "--quiet", "main")
+
+	repo, err := git.Find(t.Context(), top)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	read, err := repo.Versions(t.Context(), git.Main, settings.Specs, settings.Reports)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = Book(t, top).Update(t.Context(), func(b *book.Book) error {
+		jobtest.Set(t, JobIn(t, b, Job), func(j *job.Facts) {
+			j.From, j.Item, j.Spec, j.Source, j.Read = strings.TrimSuffix(path.Base(spec), ".md"), "", true, spec, read
+		})
+
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 // Commit writes files in a checkout and commits them. It deletes those with no text.

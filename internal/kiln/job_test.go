@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/fwilkerson/kiln/internal/book"
+	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
 	"github.com/fwilkerson/kiln/internal/landing/landingtest"
@@ -17,6 +18,63 @@ import (
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
+
+// TestASpecIsReadThoughRexFailed checks that kiln deletes no spec that its build has not read, where kiln tried to tell
+// the session that the spec changed, and could not.
+func TestASpecIsReadThoughRexFailed(t *testing.T) {
+	t.Parallel()
+
+	const spec = settings.Specs + "/checkout.md"
+
+	for name, tell := range map[string]func(r *Repo, j job.Facts) error{
+		"for a build": func(r *Repo, _ job.Facts) error {
+			_, err := r.Build(t.Context(), "checkout")
+			return err
+		},
+		"for an accept": func(r *Repo, j job.Facts) error { return r.Accept(t.Context(), j) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, _ := shop(t, settings.Config{Gate: []string{"true"}, Ask: []string{"billing/"}, Rounds: 5}, "")
+			fails := filepath.Join(t.TempDir(), "fails")
+			playRex(t, r, "[ ! -e '"+fails+`' ] || exit 1; case "$1" in run|new) echo '{"block_ids":["block:2"]}' ;; esac`)
+			put(t, r.Top, spec, "# Checkout\n")
+
+			if _, err := r.Build(t.Context(), "checkout"); err != nil {
+				t.Fatal(err)
+			}
+
+			commit(t, r.Tree("checkout"), map[string]string{"billing/tax.go": "package billing\n"})
+			hears(t, r, "checkout", claudetest.Stops(said))
+
+			j, err := r.Job("checkout")
+			if err != nil || j.State != job.Ready {
+				t.Fatalf("the build is %s: %s (%v)", j.State, j.Note, err)
+			}
+
+			commit(t, r.Top, map[string]string{spec: "# Checkout, with gifts\n"})
+			put(t, filepath.Dir(fails), "fails", "")
+
+			if err := tell(r, j); err == nil {
+				t.Fatal("nothing says that the session heard nothing")
+			}
+
+			if err := os.Remove(fails); err != nil {
+				t.Fatal(err)
+			}
+
+			mustGit(t, r.Tree("checkout"), "rebase", "--quiet", "main") // for reasons of its own
+
+			if got := hears(t, r, "checkout", claudetest.Stops(said)); !strings.Contains(got, spec+" that you have not read") {
+				t.Errorf("kiln answers %q, want that the spec changed", got)
+			}
+
+			if text, err := r.git.MainFile(t.Context(), spec); err != nil || text != "# Checkout, with gifts" {
+				t.Errorf("main holds the spec as %q (%v), though nobody built what is new", text, err)
+			}
+		})
+	}
+}
 
 // TestApprove checks that a spec gets to main as the project's commit hook leaves it, whichever way the hook fixes it.
 // A hook that goes on refusing the spec is the error, in its own words.
