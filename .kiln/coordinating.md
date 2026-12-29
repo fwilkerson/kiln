@@ -19,7 +19,11 @@
 - **Refused:** a command that starts a private Rex server with `HOME` set to a scratch folder. The journeys start
   servers of their own, and those are approved.
 - **Lines wrap at 120, comments too.** They do not want to scroll sideways.
-- **No sum of costs on the board**, unless they ask you often what a week cost.
+- **No sum of costs on the board**, unless they ask you often what a week cost. No key there shows the terminal of a
+  job at work either: they doubt that they need to chat with one, and will see.
+- **Note good and bad behavior of sessions** in `RETRO.md` as you see it, which git ignores here. They look for patterns
+  in it about once a week. They want no trial of what our rules bring about.
+- **Reports stay flat in `bugs/`.** The monitor also reads folders below it, and they want no fix for that now.
 - **Later:** rules that let agents accept some work.
 - **Keys on the board follow bat and delta**, and `e` is for files, since kiln is newer than their habits. No key may
   take one that scrolls. No `ctrl`: they prefer `cmd`, of which Rex keeps some for itself. They do not use nvim.
@@ -35,12 +39,12 @@
 
 ## Open, in this order
 
-1. `gate-time` is being built: the gate ran tests again that had passed, and those that must run are slow.
+1. A trial of a hunter for tests that cost more than they prove, as `plan.md` in `~/Library/Caches/kiln-trial/tests`
+   tells. If they find its finds worth it, it becomes an agent that a monitor runs. To find nothing is good news.
 2. They were asked to click a line number in a diff on the board, and to see whether GoLand opens there.
-3. The draft `.kiln/specs/board-shows-the-task.md`, not committed, waits for their thoughts: they value what the
-   statusline shows.
-4. A place for a project's own model and effort by kind of job, since `kiln init` writes over the agents' files.
-5. Ask them whether kiln should end a server that a gate leaves behind, which may hold a port. I would.
-6. Upgrade jig here to v0.8.0 once `gate-time` landed. Tell jig-c how the first release it cuts looks on GitHub.
-7. Small: tasks of `mise.toml` that print on a pass. A session that a job tries out ends that job if it runs
+3. A place for a project's own model and effort by kind of job, since `kiln init` writes over the agents' files.
+4. Ask them whether kiln should end a server that a gate leaves behind, which may hold a port. I would.
+5. `internal/githooks/elsewhere` may move to jig: `jig-c` settles that with them. Keep ours until jig has it. Tell
+   `jig-c` how the first release that its jig cuts here looks on GitHub.
+6. Small: tasks of `mise.toml` that print on a pass. A session that a job tries out ends that job if it runs
    `kiln done`.
