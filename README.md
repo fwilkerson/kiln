@@ -288,16 +288,31 @@ starts the session, and tells you what the page says.
 
 ## Monitors
 
-A monitor looks for work on a schedule, and starts a session on what it finds. kiln ships five. Each command below
+A monitor looks for work on a schedule, and starts a session on what it finds. kiln ships six. Each command below
 copies one into `.kiln/monitors/`, for you to change and commit. `kiln init` ran the first:
 
-| Command                 | What it does                                                                                    |
-|-------------------------|-------------------------------------------------------------------------------------------------|
-| `kiln add bugs`         | fixes each report in `bugs/`                                                                    |
-| `kiln add deps`         | raises Go modules, Go itself, tools of mise and GitHub Actions, [all in one job](#dependencies) |
-| `kiln add flaky-go`     | fixes Go tests that fail with the race detector on, each night                                  |
-| `kiln add hunt`         | hunts for bugs in what landed lately, each night, and files reports for `bugs` to fix           |
-| `kiln add architecture` | looks each week for where the code is hardest to change, and asks you before a task changes it  |
+| Command                 | What it does                                                                                                  |
+|-------------------------|---------------------------------------------------------------------------------------------------------------|
+| `kiln add bugs`         | fixes each report in `bugs/`                                                                                  |
+| `kiln add deps`         | raises Go modules, Go itself, tools of mise and GitHub Actions, [all in one job](#dependencies)               |
+| `kiln add flaky-go`     | fixes Go tests that fail with the race detector on, each night                                                |
+| `kiln add hunt`         | hunts for bugs in what landed lately, each night, and files reports for `bugs` to fix                         |
+| `kiln add architecture` | looks each week for where the code is hardest to change, and asks you before a task changes it                |
+| `kiln add uncached-go`  | fixes Go tests that run again in each checkout though nothing changed, [each night](#go-tests-that-run-again) |
+
+### Go tests that run again
+
+Each session works in a checkout of its own, and so does the gate. Go can take a test's result over from one to the
+next, unless the test opens a file of the module by its path or changes its folder. Such a test passes, so nobody sees
+that all of them wait for it. The monitor `uncached-go` finds the packages with such tests, and one session fixes them.
+
+It is worth adding to a Go project whose tests take more than a few seconds, and whose gate and sessions run them with
+`-trimpath`. Without that flag, Go shares no result between checkouts, and the monitor finds nothing that would help.
+
+`kiln uncached` prints those packages now. It tests new clones of what you committed with `go test -trimpath ./...`, and
+leaves out a package whose tests take under a second. If your tests need more, name a command in your copy of the
+monitor, such as `check: kiln uncached 'make generate && go test -trimpath ./...'`. It has to print what `go test` does
+for each package that passes. The check fails where a test does.
 
 ### Dependencies
 

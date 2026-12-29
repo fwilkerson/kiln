@@ -124,7 +124,7 @@ func (w Worktree) Rebasing(ctx context.Context) (bool, error) {
 
 // Remove deletes the worktree, or what is left of it, and has git forget it. It does not wait for another git.
 func (w Worktree) Remove(ctx context.Context) error {
-	if err := remove(w.Dir); err != nil {
+	if err := removeAll(w.Dir); err != nil {
 		return err
 	}
 
@@ -190,8 +190,8 @@ func (w Worktree) make(ctx context.Context, at string, how ...string) error {
 	return err
 }
 
-// remove deletes a folder, also where a program left one in it that cannot be written, such as Go's module cache.
-func remove(dir string) error {
+// removeAll deletes a folder, also where a program left one in it that cannot be written, such as Go's module cache.
+func removeAll(dir string) error {
 	if os.RemoveAll(dir) == nil {
 		return nil
 	}

@@ -15,7 +15,7 @@
 //	            changed that need not stand on each other. Symlinks tells where links lead. Untracked names what
 //	            the main checkout holds beside them.
 //	worktrees   HasFolder is whether a folder is in one, and [Repo.Worktree] has the methods to make, read, change and
-//	            remove one.
+//	            remove one. [Clone] makes a repository of its own, for what must leave no trace in this one.
 //
 // A commit may be given by its ID or by a name such as [Main], and a branch by its full name, which no tag can stand in
 // for. Where only files count, the tree that Merge returns does for a commit. Files are named from the top of the
@@ -32,6 +32,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -194,6 +195,43 @@ func (r *Repo) Within(ctx context.Context, commit, of string) bool {
 	_, err := git(ctx, r.Top, "merge-base", "--is-ancestor", commit, of)
 
 	return err == nil
+}
+
+// Clone makes a repository of its own at the commit that is checked out in from, in a new folder for temporary files.
+// remove deletes it. The clone reads the objects of the repository that it is of, and writes nothing there.
+func Clone(ctx context.Context, from string) (dir string, remove func() error, err error) {
+	commit, err := git(ctx, from, "rev-parse", "HEAD")
+	if err != nil {
+		return "", nil, err
+	}
+
+	source, err := commonDir(ctx, from)
+	if err != nil {
+		return "", nil, err
+	}
+
+	dir, err = os.MkdirTemp("", "kiln-clone-")
+	if err != nil {
+		return "", nil, err
+	}
+
+	// A folder for temporary files may be behind a symlink, as on macOS, and some tools know a folder only by its
+	// own path.
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
+
+	remove = func() error { return removeAll(dir) }
+
+	if _, err = git(ctx, dir, "clone", "--quiet", "--shared", "--no-checkout", source, "."); err == nil {
+		_, err = git(ctx, dir, "checkout", "--quiet", "--detach", commit)
+	}
+
+	if err != nil {
+		return "", nil, errors.Join(err, remove())
+	}
+
+	return dir, remove, nil
 }
 
 // Find finds the repository that holds a folder, which may be in one of its worktrees.

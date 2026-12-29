@@ -36,6 +36,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/settings"
+	"github.com/fwilkerson/kiln/internal/uncached"
 )
 
 func main() {
@@ -73,6 +74,7 @@ const usage = `kiln builds specs and maintains a codebase, with Claude Code sess
   kiln off [<monitor>]    stop that, for each monitor or for one
   kiln add [<monitor>]    copy a monitor that kiln ships into .kiln/monitors/; or list them
   kiln deps [<command>]   list what is out of date in go.mod, mise.toml and the workflows, and what the command lists
+  kiln uncached [<cmd>]   list the Go packages whose tests run again in each new checkout, with go test or your command
   kiln init               write .kiln/, and kiln's plugin into .claude/skills/kiln/; again after an upgrade
 
 To write a spec, type /kiln:spec in Claude Code.
@@ -188,10 +190,11 @@ var commands = map[string]command{
 
 		return r.Tick(ctx)
 	}},
-	// run does these by itself. zsh works outside of a repository too, and your own status line needs no kiln. deps is
-	// about the checkout that it runs in, which may be a worktree, and needs none that kiln can work in.
+	// run does these by itself. zsh works outside of a repository too, and your own status line needs no kiln. deps and
+	// uncached are about the checkout that they run in, which may be a worktree, and need none that kiln can work in.
 	"deps":       {0, 1, nil, nil},
 	"statusline": {0, 0, nil, nil},
+	"uncached":   {0, 1, nil, nil},
 	"zsh":        {0, -1, nil, nil},
 }
 
@@ -317,6 +320,18 @@ func initRepo(ctx context.Context, r *kiln.Repo, _ []string) error {
 	return nil
 }
 
+// list prints what a check finds in the checkout that holds dir, with a line for each. The check may take a command of
+// the project's.
+func list(ctx context.Context, dir string, args []string, out io.Writer,
+	find func(ctx context.Context, dir, command string) ([]string, error)) error {
+	lines, err := find(ctx, dir, first(args))
+	for _, line := range lines {
+		fmt.Fprintln(out, line)
+	}
+
+	return err
+}
+
 // onJob is a command that does something with the job it names, as that is now.
 func onJob(do func(*kiln.Repo, context.Context, job.Facts) error) func(context.Context, *kiln.Repo, []string) error {
 	return func(ctx context.Context, r *kiln.Repo, args []string) error {
@@ -376,12 +391,9 @@ func run(ctx context.Context, dir string, args []string, out io.Writer) error {
 	case "zsh":
 		return complete(ctx, dir, rest, out)
 	case "deps":
-		lines, err := deps.Find(ctx, dir, first(rest))
-		for _, line := range lines {
-			fmt.Fprintln(out, line)
-		}
-
-		return err
+		return list(ctx, dir, rest, out, deps.Find)
+	case "uncached":
+		return list(ctx, dir, rest, out, uncached.Find)
 	}
 
 	r, err := open(ctx, dir, first(args))

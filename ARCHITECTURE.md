@@ -36,6 +36,7 @@ has neither.
 | `settings`    | what the project tells kiln: `kiln.json`, its monitors, and where its specs and reports are          |
 | `monitor`     | when a monitor looks, what work its check finds, and what of that gets a session                     |
 | `deps`        | what a project depends on that is out of date, for the monitor of that name                          |
+| `uncached`    | which Go packages have tests that run again in each checkout, for the monitor `uncached-go`          |
 | `shell`       | running the project's commands, and ending all that they started                                     |
 | `report`      | the parts of what a session reports: what it left, changed, filed and fixed                          |
 | `launchd`     | when macOS runs kiln                                                                                 |
@@ -70,6 +71,7 @@ They change when the developer changes their mind about kiln, and not when a too
 | What delta takes and prints               | `internal/delta`            | its releases                        |
 | What a session is told                    | `plugin/`                   | each model. A better one needs less |
 | What go, mise and GitHub say of versions  | `internal/deps`             | mise most of all                    |
+| What go test prints for each package      | `internal/uncached`         | hardly ever                         |
 | When macOS runs kiln                      | `internal/launchd`          | hardly ever                         |
 
 Each of these turns the other's words into kiln's, so that a release changes one place. Only `plugin/hooks/hooks.json`

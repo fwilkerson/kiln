@@ -44,7 +44,8 @@ Facts, each found by trying it:
   relative path does not help. What does: embed a file that the test only reads, pass a folder along in place of
   `t.Chdir`, or move a test that needs the whole checkout to a small package of its own.
 - Go keeps no result where a file that the test opened is under 2 seconds old, as each is in a new clone. So the first
-  clone has to be tested twice before the second one can tell anything.
+  clone has to be tested twice before Go keeps a result for that clone. One run is enough here: Go keeps the result of a
+  test that opened no file of the module at once, and never takes any other over to the second clone.
 - The order in which a test opens files counts too. So where tests run side by side, a package can be cached one time
   and not the next. One night may miss it and another finds it, and that is good enough: build nothing for it.
 - `go test` marks what came from the cache with `(cached)`.
