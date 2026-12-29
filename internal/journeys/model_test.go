@@ -12,6 +12,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
+	"github.com/fwilkerson/kiln/internal/rex/rextest"
 )
 
 // TestScriptsDoWhatKilnTellsThem plays the script of each session without Rex and Claude Code. The gate runs no
@@ -229,13 +230,11 @@ func withRex(m *testing.M) (code int) {
 		}
 	}
 
-	os.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-
 	for name, text := range map[string]string{"rex": fakeRex, "claude": "#!/bin/sh\nexit 1\n"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil {
 			panic(err)
 		}
 	}
 
-	return m.Run()
+	return rextest.FirstOnPath(dir, m.Run)
 }

@@ -24,6 +24,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/fixture"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
+	"github.com/fwilkerson/kiln/internal/rex/rextest"
 	"github.com/fwilkerson/kiln/internal/settings"
 	"github.com/fwilkerson/kiln/plugin"
 )
@@ -2079,13 +2080,12 @@ func withRex(run func() int) int {
 	rexDir = dir
 
 	err = errors.Join(os.WriteFile(filepath.Join(dir, "rex"), []byte(playRex), 0o755),
-		os.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH")),
 		os.Unsetenv("KILN_BLOCK")) // the tests may run in the tab of a job
 	if err != nil {
 		panic(err)
 	}
 
-	return run()
+	return rextest.FirstOnPath(dir, run)
 }
 
 func write(t *testing.T, file, text string) {
