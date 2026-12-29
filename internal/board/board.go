@@ -254,7 +254,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.reading = false
 		if msg.of.key == m.key && msg.sheet == m.sheet {
 			if msg.failed && m.sheet == diffSheet {
-				return m.close().refused(msg.text).refresh()
+				return m.closeSheet().refused(msg.text).refresh()
 			}
 
 			was, wasFrom := m.shown, m.from
@@ -276,7 +276,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 			m.shown, m.submits = msg, claude.Submits(ansi.Strip(msg.text))
 			if was.diff != nil && msg.diff != nil {
-				m = m.redrawn(was, wasFrom)
+				m = m.keepPlace(was, wasFrom)
 			}
 
 			m = m.findMatches()
@@ -398,8 +398,8 @@ func (m model) clearEnded() (model, tea.Cmd) {
 	}
 }
 
-// close closes the diff or the spec. What was beside the list before is there again.
-func (m model) close() model {
+// closeSheet closes the diff or the spec. What was beside the list before is there again.
+func (m model) closeSheet() model {
 	b := m.behind
 
 	m = m.turn(reportSheet)
@@ -459,6 +459,22 @@ func (m model) keep(d draft) model {
 		m.drafts = maps.Clone(m.drafts)
 		m.drafts[d.to.key] = d
 	}
+
+	return m
+}
+
+// keepPlace puts a diff that was read again back to where it was, or to its top where the job changed since. was is
+// what the board showed before, from the line wasFrom on.
+func (m model) keepPlace(was detailed, wasFrom int) model {
+	if !was.of.changed().Equal(m.shown.of.changed()) {
+		m.from, m.panel = 0, panel{open: m.panel.open}
+		return m
+	}
+
+	moved := func(line int) int {
+		return m.shown.diff.lineOf(was.diff.places[min(line, len(was.diff.places)-1)])
+	}
+	m.from, m.panel.was, m.search.was = moved(wasFrom), moved(m.panel.was), moved(m.search.was)
 
 	return m
 }
@@ -531,22 +547,6 @@ func (m model) readSelected() (model, tea.Cmd) {
 	}
 }
 
-// redrawn puts a diff that was read again back to where it was, or to its top where the job changed since. was is what
-// the board showed before, from the line wasFrom on.
-func (m model) redrawn(was detailed, wasFrom int) model {
-	if !was.of.changed().Equal(m.shown.of.changed()) {
-		m.from, m.panel = 0, panel{open: m.panel.open}
-		return m
-	}
-
-	moved := func(line int) int {
-		return m.shown.diff.lineOf(was.diff.places[min(line, len(was.diff.places)-1)])
-	}
-	m.from, m.panel.was, m.search.was = moved(wasFrom), moved(m.panel.was), moved(m.search.was)
-
-	return m
-}
-
 // refresh reads the selected row where its text is of another moment. While something goes to its session, it waits for
 // the text that follows.
 func (m model) refresh() (model, tea.Cmd) {
@@ -570,7 +570,7 @@ func (m model) scroll(by int) model {
 	}
 
 	if m.from, m.held = from, from < most; m.showsPanel() {
-		m.panel.pick = m.shown.diff.at(from)
+		m.panel.pick = m.shown.diff.fileAt(from)
 	}
 
 	return m
@@ -643,8 +643,8 @@ func (m model) showLook(msg looked) (tea.Model, tea.Cmd) {
 		m = m.sizeInput() // its session may ask something by now
 	}
 
-	if r, _ := m.selected(); m.sheet != reportSheet && r.noDiff() != "" {
-		m = m.close() // its session went back to work
+	if r, _ := m.selected(); m.sheet != reportSheet && r.whyNoDiff() != "" {
+		m = m.closeSheet() // its session went back to work
 	}
 
 	m, read := m.refresh()
@@ -698,7 +698,7 @@ func (m model) status() *tea.ProgramStatus {
 		Message: fmt.Sprintf("%d waiting: %s", len(waits), waits[0])}
 }
 
-// turn has the person read another sheet of the selected row, from its top. The panel of files is open there.
+// turn has the person read another sheet of the selected row, from its top. The diff opens with its panel of files.
 func (m model) turn(to sheet) model {
 	if m.sheet == reportSheet && m.shows() {
 		_, from, _ := m.scrolled()

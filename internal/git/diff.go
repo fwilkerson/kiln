@@ -181,7 +181,8 @@ func (r *Repo) parents(ctx context.Context, commit string) ([]string, error) {
 	return all, nil
 }
 
-// stretches finds the stretches in some commits, which come with the oldest first.
+// stretches groups commits that stand on each other with no commit of others between, so that one diff can show each
+// group. commits come with the oldest first, and so do the groups.
 func (r *Repo) stretches(ctx context.Context, commits []string) ([]stretch, error) {
 	parents := map[string][]string{}
 	in := map[string]int{} // which stretch a commit is in

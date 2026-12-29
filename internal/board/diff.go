@@ -45,24 +45,14 @@ type diffFile struct {
 // place is a line of a file's diff before it was folded, and so the same in each width. The title is line 0.
 type place struct{ file, line int }
 
-// at is the file that a line is in.
-func (d *diff) at(line int) int {
+// fileAt is the file that a line is in.
+func (d *diff) fileAt(line int) int {
 	next := slices.IndexFunc(d.files, func(f diffFile) bool { return f.at > line })
 	if next < 0 {
 		next = len(d.files)
 	}
 
 	return max(0, next-1)
-}
-
-// counts are the files, and the lines added and deleted in them.
-func (d *diff) counts(t theme) string {
-	added, deleted := 0, 0
-	for _, f := range d.files {
-		added, deleted = added+f.Added, deleted+f.Deleted
-	}
-
-	return t.dim.Render(counted(len(d.files), "file")) + " " + t.lineCounts(added, deleted)
 }
 
 // lineOf is the first line that shows a place, or the next one where the diff has no such place.
@@ -74,8 +64,28 @@ func (d *diff) lineOf(p place) int {
 	return at
 }
 
-// became says what became of the file beside its lines, or is "".
-func (f diffFile) became() string {
+// draw draws all of the file: its title, and the lines that changed. trouble is why delta did not draw them.
+func (f diffFile) draw(ctx context.Context, by *delta.Delta, w int, t theme) (lines []delta.Line, trouble string) {
+	title := []delta.Line{{Text: t.title(f, w)}}
+
+	switch {
+	case f.Hunks == "":
+		return title, ""
+	case by != nil && f.OldMode != submodule && f.NewMode != submodule: // delta cuts the IDs of a submodule's commits
+		lines, err := by.Draw(ctx, f.Name, f.Hunks, w, t.dark)
+		if err == nil {
+			return append(title, lines...), ""
+		}
+
+		trouble = err.Error()
+	}
+
+	return append(title, t.hunks(f.Hunks)...), trouble
+}
+
+// remarks are what a person should know of the file beside its changed lines, such as "renamed from cart.go,
+// executable", or "".
+func (f diffFile) remarks() string {
 	var all []string
 
 	switch {
@@ -118,25 +128,6 @@ func (f diffFile) became() string {
 	return strings.Join(all, ", ")
 }
 
-// draw draws all of the file: its title, and the lines that changed. trouble is why delta did not draw them.
-func (f diffFile) draw(ctx context.Context, by *delta.Delta, w int, t theme) (lines []delta.Line, trouble string) {
-	title := []delta.Line{{Text: t.title(f, w)}}
-
-	switch {
-	case f.Hunks == "":
-		return title, ""
-	case by != nil && f.OldMode != submodule && f.NewMode != submodule: // delta cuts the IDs of a submodule's commits
-		lines, err := by.Draw(ctx, f.Name, f.Hunks, w, t.dark)
-		if err == nil {
-			return append(title, lines...), ""
-		}
-
-		trouble = err.Error()
-	}
-
-	return append(title, t.hunks(f.Hunks)...), trouble
-}
-
 // diff reads what the work of the row changes, and draws it.
 func (r row) diff(ctx context.Context, repo Repo, w int, t theme) (*diff, error) {
 	var (
@@ -161,8 +152,8 @@ func (r row) diff(ctx context.Context, repo Repo, w int, t theme) (*diff, error)
 	return drawDiff(ctx, d, w, t), nil
 }
 
-// noDiff says why a row has no diff to show, or is "" where it has one.
-func (r row) noDiff() string {
+// whyNoDiff says why a row has no diff to show, or is "" where it has one.
+func (r row) whyNoDiff() string {
 	name := r.name()
 
 	switch {
@@ -201,16 +192,16 @@ func (t theme) hunks(hunks string) (lines []delta.Line) {
 	return lines
 }
 
-// lineCounts counts lines added and deleted.
+// lineCounts draws how many lines were added and deleted, such as "+12 −3".
 func (t theme) lineCounts(added, deleted int) string {
 	return t.good.Render(fmt.Sprintf("+%d", added)) + " " + t.bad.Render(fmt.Sprintf("−%d", deleted))
 }
 
 // title is the line above a file's changed lines.
 func (t theme) title(f diffFile, w int) string {
-	name, became := " "+f.Name, f.became()
-	if became != "" {
-		became = "  " + became
+	name, remarks := " "+f.Name, f.remarks()
+	if remarks != "" {
+		remarks = "  " + remarks
 	}
 
 	lines := ""
@@ -218,9 +209,9 @@ func (t theme) title(f diffFile, w int) string {
 		lines = fmt.Sprintf("  +%d −%d ", f.Added, f.Deleted)
 	}
 
-	gap := strings.Repeat(" ", max(0, w-ansi.StringWidth(name+became+lines)))
+	gap := strings.Repeat(" ", max(0, w-ansi.StringWidth(name+remarks+lines)))
 
-	return t.bar.Bold(true).Render(name) + t.bar.Render(became+gap+lines)
+	return t.bar.Bold(true).Render(name) + t.bar.Render(remarks+gap+lines)
 }
 
 // drawDiff draws a diff in lines of at most w columns. The files that the work waits for come first, and those of a
@@ -281,7 +272,7 @@ func drawDiff(ctx context.Context, of kiln.Diff, w int, t theme) *diff {
 				}
 			}
 
-			for _, part := range fold(l.Text, w, t.frame) {
+			for _, part := range foldDiffLine(l.Text, w, t.frame) {
 				d.lines, d.places = append(d.lines, part), append(d.places, place{i, k})
 			}
 		}
@@ -290,9 +281,10 @@ func drawDiff(ctx context.Context, of kiln.Diff, w int, t theme) *diff {
 	return d
 }
 
-// fold breaks a line with colors into parts of w columns, at a space where there is one near the end. It drops none of
-// what the line holds. What goes on stands below the text of the line, and not below its numbers.
-func fold(line string, w int, edge lipgloss.Style) []string {
+// foldDiffLine breaks a line with colors into parts of w columns, at a space where there is one near the end. It drops
+// none of what the line holds. What goes on stands below the text of the line. Where numbers come before that, the │
+// behind them goes on in the style edge.
+func foldDiffLine(line string, w int, edge lipgloss.Style) []string {
 	const (
 		near     = 24
 		linkEnds = "\x1b]8;;\x1b\\"
@@ -313,7 +305,7 @@ func fold(line string, w int, edge lipgloss.Style) []string {
 	)
 
 	line = strings.ReplaceAll(line, "\t", "    ")
-	in := hangs(line, w)
+	in := textColumn(line, w)
 
 	finish := func(text string, at cut) {
 		if at.link != "" {
@@ -389,9 +381,9 @@ func fold(line string, w int, edge lipgloss.Style) []string {
 	return all
 }
 
-// hangs is the column at which the text of a line begins: after the numbers that delta puts before it, or after the
-// sign that git does. It leaves most of the w columns to the text.
-func hangs(line string, w int) int {
+// textColumn is the column at which the text of a line begins: after the numbers that delta puts before it, or after
+// the sign that git does. It leaves most of the w columns to the text.
+func textColumn(line string, w int) int {
 	head := ansi.Strip(ansi.Truncate(line, min(24, w/3), ""))
 	if before, _, numbered := strings.Cut(head, "│"); numbered {
 		return ansi.StringWidth(before) + 1

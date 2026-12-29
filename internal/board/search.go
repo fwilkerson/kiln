@@ -55,7 +55,7 @@ func (m model) findMatches() model {
 				first--
 			}
 
-			return hangs(lines[first], m.w-1), ""
+			return textColumn(lines[first], m.w-1), ""
 		}
 	}
 
@@ -156,16 +156,6 @@ func (s search) line(t theme, w int) string {
 	}
 
 	return ansi.Truncate(t.you.Render(" / ")+words+t.dim.Render(says), w, "…")
-}
-
-// marked marks each match on a line of the text.
-func (s search) marked(line int, text string) string {
-	marks := s.found.marks[line]
-	if !s.on || len(marks) == 0 {
-		return text
-	}
-
-	return lipgloss.StyleRanges(text, marks...)
 }
 
 // findIn finds words in lines with colors. Case counts only where the words hold a capital. A match may go on from one

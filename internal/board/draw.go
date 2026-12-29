@@ -83,8 +83,8 @@ func (m model) View() tea.View {
 	return v
 }
 
-// below is the line below the head: what the list is cut down to, and what is wrong, such as a look that failed, for as
-// long as that lasts.
+// below is the line below the head: what the person looks for, in the list or in the text, and what is wrong, such as a
+// look that failed, for as long as that lasts.
 func (m model) below() string {
 	wrong := m.unseen()
 	if wrong == "" && m.now.Wrong != nil {
@@ -142,7 +142,7 @@ func (m model) detailSize() (w, h int) {
 }
 
 // details is the lower or the right part: what is selected, or the help, from the line it is scrolled to. Where that is
-// not all, the last row says how much is out of sight, and which key shows it.
+// not all, the last row says how much is out of sight, and which key shows it, but not in a diff.
 func (m model) details() []string {
 	all, from, room := m.scrolled()
 
@@ -163,7 +163,7 @@ func (m model) details() []string {
 	shown := slices.Clone(all[from:to])
 	if !m.help {
 		for i := range shown {
-			shown[i] = m.search.marked(from+i, shown[i])
+			shown[i] = lipgloss.StyleRanges(shown[i], m.search.found.marks[from+i]...)
 		}
 	}
 
@@ -192,7 +192,13 @@ func (m model) diffHead() string {
 
 	d := m.shown.diff
 
-	head := " " + m.bold.Render(flat(r.name())) + "  " + m.dim.Render(state+" · ") + d.counts(m.theme)
+	added, deleted := 0, 0
+	for _, f := range d.files {
+		added, deleted = added+f.Added, deleted+f.Deleted
+	}
+
+	head := " " + m.bold.Render(flat(r.name())) + "  " +
+		m.dim.Render(state+" · "+counted(len(d.files), "file")) + " " + m.lineCounts(added, deleted)
 	if d.trouble != "" {
 		head += m.theme.bad.Render("  without your colors: " + d.trouble)
 	}
@@ -205,8 +211,9 @@ func (m model) draw() string {
 		return "The board needs 40 columns and 12 rows."
 	}
 
-	if m.sheet == diffSheet && !m.shows() && m.behind.shown.of.key == m.key { // the diff is on its way
-		m = m.close()
+	// Until the diff is read, the board draws what it was opened over.
+	if m.sheet == diffSheet && !m.shows() && m.behind.shown.of.key == m.key {
+		m = m.closeSheet()
 		if m.line == "" {
 			m.line = "reads the diff …"
 		}

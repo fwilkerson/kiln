@@ -216,9 +216,9 @@ func TestFilesArePickedInThePanel(t *testing.T) {
 	}
 }
 
-// TestFoldKeepsAllOfALine checks that a line of a diff loses nothing as it is broken, fits, and has its color and its
+// TestFoldDiffLineKeepsAllOfALine checks that a line of a diff loses nothing as it is broken, fits, and has its color and its
 // link in each part.
-func TestFoldKeepsAllOfALine(t *testing.T) {
+func TestFoldDiffLineKeepsAllOfALine(t *testing.T) {
 	t.Parallel()
 
 	const (
@@ -231,7 +231,7 @@ func TestFoldKeepsAllOfALine(t *testing.T) {
 		for _, w := range []int{30, 79} {
 			whole := ""
 
-			for i, part := range fold(numbers+link+green+text+"\x1b[0K\x1b[0m", w, lipgloss.NewStyle()) {
+			for i, part := range foldDiffLine(numbers+link+green+text+"\x1b[0K\x1b[0m", w, lipgloss.NewStyle()) {
 				if ansi.StringWidth(part) > w {
 					t.Errorf("%q takes more than %d columns", part, w)
 				}

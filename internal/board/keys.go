@@ -186,7 +186,7 @@ func (m model) hints(r row) [][2]string {
 		add("⏎", "go to its tab")
 	}
 
-	if r.event != nil && r.noDiff() == "" {
+	if r.event != nil && r.whyNoDiff() == "" {
 		add("e", "diff")
 	}
 
@@ -332,7 +332,7 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 
 		if key == "e" {
-			return m.refused(r.noDiff()), nil
+			return m.refused(r.whyNoDiff()), nil
 		}
 
 		if _, why := m.saw(judges, r); why != "" {
@@ -428,9 +428,9 @@ func (m model) pressSheet(key string) (next model, ok bool) {
 			return m.endSearch(), true
 		}
 
-		return m.close(), true
+		return m.closeSheet(), true
 	case "q":
-		return m.close(), true
+		return m.closeSheet(), true
 	case "e":
 		if m.sheet != diffSheet {
 			return m, false
@@ -438,7 +438,7 @@ func (m model) pressSheet(key string) (next model, ok bool) {
 
 		if m.showsDiff() {
 			_, from, _ := m.scrolled()
-			m.panel = panel{open: true, pick: m.shown.diff.at(from), was: from}
+			m.panel = panel{open: true, pick: m.shown.diff.fileAt(from), was: from}
 		}
 
 		return m, true

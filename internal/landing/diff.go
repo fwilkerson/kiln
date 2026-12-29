@@ -37,7 +37,7 @@ func (w *Way) DiffOnMain(ctx context.Context, landed book.Event) ([]git.FileDiff
 	var its []string
 
 	for _, commit := range landed.Commits {
-		kilns, err := w.deletesBuiltSpec(ctx, commit, landed.From)
+		kilns, err := w.kilnDeletedSpec(ctx, commit, landed.From)
 		if err != nil {
 			return nil, err
 		}
@@ -50,8 +50,8 @@ func (w *Way) DiffOnMain(ctx context.Context, landed book.Event) ([]git.FileDiff
 	return w.git.DiffOf(ctx, its)
 }
 
-// deletesBuiltSpec is whether kiln made a commit to delete a spec, and nothing else is in it.
-func (w *Way) deletesBuiltSpec(ctx context.Context, commit, spec string) (bool, error) {
+// kilnDeletedSpec is whether a commit is one in which kiln deleted a spec that was built, and nothing else.
+func (w *Way) kilnDeletedSpec(ctx context.Context, commit, spec string) (bool, error) {
 	why, err := w.git.Subject(ctx, commit)
 	if errors.Is(err, git.ErrMissing) {
 		return false, fmt.Errorf("git no longer has its commit %.7s", commit)

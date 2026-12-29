@@ -46,7 +46,8 @@ func (r *Repo) DiffOnMain(ctx context.Context, landed book.Event) (Diff, error) 
 	return r.diff(ctx, files, nil, r.Top)
 }
 
-// diff is a Diff of files, which the checkout dir holds.
+// diff makes a Diff of files. It marks those that the work waits for, and has delta draw them where git's settings for
+// the checkout dir name it.
 func (r *Repo) diff(ctx context.Context, files []git.FileDiff, waitsFor []string, dir string) (Diff, error) {
 	settings, err := r.git.Config(ctx, dir, delta.Settings...)
 	if err != nil {

@@ -198,7 +198,7 @@ func (r row) session() (id, name string) {
 
 // sheets are what a person can read of the row beside its report.
 func (r row) sheets() []leaf {
-	if r.noDiff() != "" {
+	if r.whyNoDiff() != "" {
 		return nil
 	}
 
