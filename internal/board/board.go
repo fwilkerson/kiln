@@ -400,9 +400,11 @@ func (m model) clearEnded() (model, tea.Cmd) {
 
 // closeSheet closes the diff or the spec. What was beside the list before is there again.
 func (m model) closeSheet() model {
-	b := m.behind
+	b, typing := m.behind, m.search.typing
 
 	m = m.turn(reportSheet)
+	m.search.typing = typing
+
 	if m.behind = (behind{}); b.shown.of.key == m.key {
 		m.shown, m.from, m.held = b.shown, b.from, b.held
 	}
@@ -624,6 +626,8 @@ func (m model) showLook(msg looked) (tea.Model, tea.Cmd) {
 	m.ends = book.Ends(m.now.Log)
 	at := m.index()
 
+	typing := m.search.typing
+
 	was, had := m.selected()
 	m = m.listed()
 	if r, _ := m.selected(); r.key != m.key {
@@ -632,7 +636,7 @@ func (m model) showLook(msg looked) (tea.Model, tea.Cmd) {
 			left = &was
 		}
 
-		m.selection = selection{left: left, moved: time.Now()}
+		m.selection = selection{left: left, moved: time.Now(), search: search{typing: typing}}
 		if len(m.rows) > 0 {
 			// The row went, so its place now holds the one that followed it.
 			m.key = m.rows[min(at, len(m.rows)-1)].key
@@ -645,6 +649,10 @@ func (m model) showLook(msg looked) (tea.Model, tea.Cmd) {
 
 	if r, _ := m.selected(); m.sheet != reportSheet && r.whyNoDiff() != "" {
 		m = m.closeSheet() // its session went back to work
+	}
+
+	if typing && !m.search.on {
+		m = m.refused("the text that you search is gone. ⏎ or esc gives you the keys back")
 	}
 
 	m, read := m.refresh()

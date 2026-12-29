@@ -245,8 +245,10 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.typeFind(msg)
 	case m.search.typing:
 		return m.typeSearch(msg)
-	case key == "/" && m.sheet != reportSheet && !m.help:
+	case key == "/" && m.sheet != reportSheet:
+		m = m.closeHelp()
 		m.sure, m.line = nil, ""
+
 		return m.searchText()
 	case key == "/": // what follows is words, whatever the board shows
 		return m.findRows()

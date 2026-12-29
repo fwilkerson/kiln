@@ -188,6 +188,9 @@ func TestFilesArePickedInThePanel(t *testing.T) {
 	over.Button = tea.MouseLeft
 	d.update(tea.MouseClickMsg(over))
 	at(2, "a click on the third file, below its folder")
+	d.press("n")
+	d.press("j")
+	at(4, "n and j")
 
 	for range 30 {
 		d.press("j")
@@ -364,6 +367,28 @@ func TestSearchGoesFromMatchToMatch(t *testing.T) {
 	}
 }
 
+// TestSearchGoesOnBehindTheHelp checks that a search stays one of the diff while the help is shown over it, also as the
+// window changes, and that / starts one there, and none of the list.
+func TestSearchGoesOnBehindTheHelp(t *testing.T) {
+	t.Parallel()
+	d := reads(t, 3)
+	d.open("e")
+
+	for _, key := range []string{"/", "C", "a", "r", "t", "enter", "?"} {
+		d.press(key)
+	}
+
+	d.update(tea.WindowSizeMsg{Width: d.w, Height: d.h + 2})
+
+	if n := len(d.search.found.starts); !d.help || n != 3 {
+		t.Errorf("behind the help, the word is found %d times, want 3", n)
+	}
+
+	if d.press("/"); d.help || !d.search.typing || d.find.typing {
+		t.Error("/ in the help does not search the diff")
+	}
+}
+
 // TestSearchReachesOverABreak checks that words are found where the board broke the line between them.
 func TestSearchReachesOverABreak(t *testing.T) {
 	t.Parallel()
@@ -377,6 +402,39 @@ func TestSearchReachesOverABreak(t *testing.T) {
 	if len(d.search.found.starts) != 1 || len(d.search.found.marks) != 2 {
 		t.Errorf("the board finds the words %d times, on %d lines, want once on 2:\n%s", len(d.search.found.starts),
 			len(d.search.found.marks), ansi.Strip(d.draw()))
+	}
+}
+
+// TestWordsForASearchAreNoCommands checks that what a person types for a search does nothing else once the text went
+// away under it, since the job works again or left the board.
+func TestWordsForASearchAreNoCommands(t *testing.T) {
+	t.Parallel()
+
+	for name, now := range map[string]kiln.Now{
+		"it works again": {Jobs: []kiln.JobNow{{ID: "pay", State: job.Working}}},
+		"it left":        {Jobs: []kiln.JobNow{{ID: "cart", State: job.Ready}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := reads(t, 3)
+			d.open("e")
+			d.press("/")
+			d.press("p")
+			d.update(looked{now: now})
+
+			d.left = nil // and the person sees what took its place
+
+			for _, key := range []string{"x", "y", "q"} {
+				next, quit := d.Update(tea.KeyPressMsg(keyOf(key)))
+				if d.model = next.(model); quit != nil || d.sure != nil {
+					t.Errorf("%s does something, though the person types a word", key)
+				}
+			}
+
+			if d.press("enter"); d.search.typing || d.sheet != reportSheet {
+				t.Error("return does not give the keys back")
+			}
+		})
 	}
 }
 

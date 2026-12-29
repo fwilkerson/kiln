@@ -20,10 +20,12 @@ type matches struct {
 
 // search is what the person looks for in the diff or the spec that they read.
 type search struct {
-	input  textinput.Model
-	on     bool
-	typing bool // whether each key goes to input. After return, the keys act on the text again.
-	was    int  // the first line that was shown as the search began
+	input textinput.Model
+	on    bool
+	// typing is whether each key goes to input. After return, the keys act on the text again. Where the text went while
+	// the person typed, on is false, and the rest of their words goes nowhere. On the list, each letter is a command.
+	typing bool
+	was    int // the first line that was shown as the search began
 	found  matches
 }
 
@@ -39,7 +41,10 @@ func (m model) findMatches() model {
 		return m
 	}
 
-	lines := m.lines(m.w)
+	text := m
+	text.help = false // it may be shown over the text
+
+	lines := text.lines(m.w)
 	goesOn := func(int) (int, string) { return 0, " " } // Markdown is broken at spaces
 
 	if m.showsDiff() {
@@ -88,7 +93,9 @@ func (m model) nextStop(by int) model {
 		return m
 	}
 
-	m.from = stops[at]
+	if m.from = stops[at]; m.showsPanel() {
+		m.panel.pick = m.shown.diff.fileAt(m.from)
+	}
 
 	return m
 }
@@ -110,7 +117,10 @@ func (m model) searchText() (tea.Model, tea.Cmd) {
 func (m model) typeSearch(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc":
-		m.from = m.search.was
+		if m.search.on {
+			m.from = m.search.was
+		}
+
 		return m.endSearch(), nil
 	case "enter":
 		if m.search.typing = false; m.search.input.Value() == "" {
@@ -126,6 +136,10 @@ func (m model) typeSearch(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // updateSearch has the input take a message, such as a key or what the person pastes. The text goes to the first match
 // from where the search began, or else to the first of all.
 func (m model) updateSearch(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if !m.search.on {
+		return m, nil
+	}
+
 	was := m.search.input.Value()
 
 	var cmd tea.Cmd
