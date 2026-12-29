@@ -98,7 +98,9 @@ all) echo '[{"block":"block:2","dir":"`+r.Top+`","records":[{"app":"`+claude.App
 clear) printf false ;;
 screen) echo hello ;;
 esac`)
+	t.Setenv("PATH", r.env.get("PATH")) // where the script stands in for rex
 	starts := countStarts(t, "git", "rex")
+	r.rex = rex.NewServer() // which finds the counter for rex first
 	look := func() Now {
 		t.Helper()
 
