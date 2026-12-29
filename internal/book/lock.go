@@ -71,7 +71,7 @@ func (s *Store) Relabel(a Act) error {
 
 // RemoveFiles deletes the locks of a job that is about to go, and its status line.
 func (s *Store) RemoveFiles(job string) error {
-	for _, file := range []string{landLock(job), resumeLock(job), statusLine(job)} {
+	for _, file := range []string{landLock(job), resumeLock(job), statusFile(job)} {
 		if err := os.Remove(s.path(file)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}

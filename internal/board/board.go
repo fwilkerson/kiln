@@ -199,7 +199,8 @@ type question struct {
 // selection is the selected row, and how far its text is scrolled. They are set as one, so each text opens at its top.
 type selection struct {
 	key string
-	// sheet is what the person reads of work that is ready. Any but the report takes all the room of the list too.
+	// sheet is what the person reads of work that is ready, or of a job at work. Any but the report takes all the room
+	// of the list too.
 	sheet sheet
 	// from is the first line shown of a text that is longer than its part of the screen. A tab's screen shows its end
 	// instead, where the tab goes on, until the person scrolled up. Then held is true.
@@ -208,7 +209,7 @@ type selection struct {
 	// behind is what was beside the list as the person opened the diff or the spec, and goes back there. It is the zero
 	// value while none is open.
 	behind behind
-	// aside goes back to its place once the session has its answer. It is nil while nothing is asked. See giveWay.
+	// aside goes back to its place once the session has its answer. It is nil while nothing is asked. See keepTask.
 	aside  *aside
 	panel  panel
 	search search
@@ -225,13 +226,8 @@ type sending struct {
 	do func() did
 }
 
-// hasTaskOf is whether the text is the task of a job at work, in the version that its session has read by now.
-func (d detailed) hasTaskOf(r row) bool {
-	return !d.failed && r.atWork() && d.of.atWork() && d.of.job.Read[r.job.Source] == r.job.Read[r.job.Source]
-}
-
-// isNewsAfter is whether the person has yet to see what the text holds, since the board showed was before. The task of
-// a job at work stays the same while much happens to the job.
+// isNewsAfter is whether the text is new to a person who read was, which the board showed before it. The task of a job
+// at work stays the same while much happens to the job.
 func (d detailed) isNewsAfter(was detailed) bool {
 	switch {
 	case d.screen != was.screen, d.screen && !claude.SameQuestion(d.text, was.text):
@@ -469,23 +465,6 @@ func (m model) currentRows() []row {
 	return all
 }
 
-// giveWay has the terminal of a job take the place of its task as the session asks something. Once the session goes on,
-// the person has the task back as they left it, but for a search. was and is are the row before and after a look.
-func (m model) giveWay(was, is row) model {
-	switch {
-	case was.atWork() && !is.atWork() && is.screen() != "":
-		m.aside = &aside{selection: m.selection, shown: m.shown}
-	case is.atWork() && m.aside != nil:
-		typing := m.search.typing
-		m.selection, m.shown = m.aside.selection, m.aside.shown
-		m.search = search{typing: typing}
-	case is.screen() == "":
-		m.aside = nil // the job stands elsewhere by now
-	}
-
-	return m
-}
-
 // index is the selected row's place, or 0 where that row is gone.
 func (m model) index() int {
 	for i, r := range m.rows {
@@ -525,6 +504,23 @@ func (m model) keepPlace(was detailed, wasFrom int) model {
 		return m.shown.diff.lineOf(was.diff.places[min(line, len(was.diff.places)-1)])
 	}
 	m.from, m.panel.was, m.search.was = moved(wasFrom), moved(m.panel.was), moved(m.search.was)
+
+	return m
+}
+
+// keepTask sets the task of a job aside as the job's tab takes its place on the screen. Once the session goes on, it
+// puts the task back as the person left it, but for a search. was and is are the row before and after a look.
+func (m model) keepTask(was, is row) model {
+	switch {
+	case was.atWork() && !is.atWork() && is.screen() != "":
+		m.aside = &aside{selection: m.selection, shown: m.shown}
+	case is.atWork() && m.aside != nil:
+		typing := m.search.typing
+		m.selection, m.shown = m.aside.selection, m.aside.shown
+		m.search = search{typing: typing}
+	case is.screen() == "":
+		m.aside = nil // the job stands elsewhere by now
+	}
 
 	return m
 }
@@ -582,8 +578,10 @@ func (m model) readSelected() (model, tea.Cmd) {
 			read.status = statusLine(m.repo, r.job.ID)
 		}
 
-		if m.shows() && m.shown.hasTaskOf(r) {
-			read.text = m.shown.text
+		// A task stays as it is until the session reads another version of it.
+		if was := m.shown; m.shows() && !was.failed && was.of.atWork() && r.atWork() &&
+			was.of.job.Read[r.job.Source] == r.job.Read[r.job.Source] {
+			read.text = was.text
 			return read
 		}
 
@@ -700,7 +698,7 @@ func (m model) showLook(msg looked) (tea.Model, tea.Cmd) {
 			m.key = m.rows[min(at, len(m.rows)-1)].key
 		}
 	} else {
-		m = m.giveWay(was, r)
+		m = m.keepTask(was, r)
 	}
 
 	if m.to != nil {

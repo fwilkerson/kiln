@@ -190,8 +190,8 @@ type Task struct {
 	// makes the job says so.
 	Source string `json:"source,omitempty"`
 	Agent  string `json:"agent,omitempty"`
-	// Prompt begins the session's first message, and is what the monitor asks for, or has it build the spec. Terms is
-	// what kiln adds to it, such as how the work lands and which reviews it needs.
+	// Prompt begins the session's first message: what the monitor asks for, or that the session is to build the spec.
+	// Terms is what kiln adds to that, such as how the work lands and which reviews it needs.
 	Prompt string `json:"prompt,omitempty"`
 	Terms  string `json:"terms,omitempty"`
 }

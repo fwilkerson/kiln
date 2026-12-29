@@ -40,11 +40,11 @@ func StatusLine(ctx context.Context, dir, id string, in io.Reader, out io.Writer
 
 	unnoted = errors.Join(unnoted, uncounted)
 
-	var says bytes.Buffer
+	var printed bytes.Buffer
 
 	if own := claude.OwnStatusLine(dir, s.Project); own != "" {
 		line := exec.CommandContext(ctx, "sh", "-c", own)
-		line.Stdin, line.Stdout, line.Stderr = bytes.NewReader(said), io.MultiWriter(out, &says), os.Stderr
+		line.Stdin, line.Stdout, line.Stderr = bytes.NewReader(said), io.MultiWriter(out, &printed), os.Stderr
 		err = line.Run()
 	}
 
@@ -54,10 +54,10 @@ func StatusLine(ctx context.Context, dir, id string, in io.Reader, out io.Writer
 	}
 
 	if err != nil {
-		says.Reset() // Claude Code shows nothing of a command that fails
+		printed.Reset() // Claude Code shows nothing of a command that fails
 	}
 
-	return errors.Join(unnoted, r.keepStatusLine(id, says.Bytes())), err
+	return errors.Join(unnoted, r.keepStatusLine(id, printed.Bytes())), err
 }
 
 // costTime is how long the developer's status line waits at most for kiln to note a cost.

@@ -217,12 +217,12 @@ func (s *Store) KeepOutput(job string, printed []byte) (file string, err error) 
 
 // KeepStatusLine keeps what the status line of a job's session says, in place of what it said before.
 func (s *Store) KeepStatusLine(job string, says []byte) error {
-	next := s.path(statusLine(job) + ".new")
+	next := s.path(statusFile(job) + ".new")
 	if err := os.WriteFile(next, says, 0o600); err != nil {
 		return err
 	}
 
-	return os.Rename(next, s.path(statusLine(job))) // so nobody reads half of it
+	return os.Rename(next, s.path(statusFile(job))) // so nobody reads half of it
 }
 
 // MakeDir makes the folder, where it is not there yet.
@@ -248,7 +248,7 @@ func (s *Store) Read() (*Book, error) {
 
 // StatusLine is what [Store.KeepStatusLine] kept of a job last, or "".
 func (s *Store) StatusLine(job string) (string, error) {
-	says, err := os.ReadFile(s.path(statusLine(job)))
+	says, err := os.ReadFile(s.path(statusFile(job)))
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	}
@@ -360,4 +360,4 @@ func save(path string, text []byte) error {
 	return errors.Join(err, unix.Fsync(int(f.Fd())), f.Close())
 }
 
-func statusLine(job string) string { return "status-" + job + ".line" }
+func statusFile(job string) string { return "status-" + job + ".line" }
