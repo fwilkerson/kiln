@@ -156,6 +156,10 @@ func (w *Way) deleteSource(ctx context.Context, j *job.Facts, read, why string) 
 			return "", err
 		}
 
+		if err := w.git.Keep(ctx, settledRef(j.ID), head); err != nil {
+			return "", err
+		}
+
 		// This comes before main moves, since kiln may be cut off right after that. Until main holds the commit, the
 		// mark stands for nothing.
 		err = w.book.Update(ctx, func(b *book.Book) error {
@@ -558,6 +562,10 @@ func reread(rebase string, files ...string) string {
 		"main once you are done. Run `" + rebase + "`, read what `git show 'main:" +
 		strings.Join(files, "' 'main:") + "'` prints, and see to what is new."
 }
+
+// settledRef is the ref that keeps the commit in a job's Settled. By it, kiln finds the same one on a main that the
+// developer rebased.
+func settledRef(id string) string { return "refs/kiln-settled/" + id }
 
 // whyDeleteSpec is the subject of the commit that deletes a spec as its work lands.
 func whyDeleteSpec(spec string) string {

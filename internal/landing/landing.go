@@ -173,7 +173,9 @@ func (w *Way) EndTurn(ctx context.Context, id, said string) (tell string, err er
 }
 
 // Forget lets go of what git keeps for the landing of a job that ends.
-func (w *Way) Forget(ctx context.Context, id string) error { return w.git.Forget(ctx, passedRef(id)) }
+func (w *Way) Forget(ctx context.Context, id string) error {
+	return w.git.Forget(ctx, passedRef(id), settledRef(id))
+}
 
 // HasWork is whether a job's worktree or branch holds work that main lacks, which would go with them.
 func (w *Way) HasWork(ctx context.Context, id string) (bool, error) {

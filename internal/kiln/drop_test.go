@@ -20,7 +20,7 @@ import (
 func TestADropGoesOnAfterAKill(t *testing.T) {
 	t.Parallel()
 
-	const calls = 5 // that a drop makes
+	const calls = 6 // that a drop makes
 
 	for at := 1; at <= calls+1; at++ {
 		t.Run(fmt.Sprintf("at call %d", at), func(t *testing.T) {

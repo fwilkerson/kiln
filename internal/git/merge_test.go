@@ -32,6 +32,10 @@ func TestGoneSince(t *testing.T) {
 			"revert --no-edit gone", "cherry-pick gone", "checkout --quiet -b theirs gone^",
 			"commit --quiet --allow-empty -m beside", "checkout --quiet main", "rebase --quiet theirs",
 		}, false},
+		"a move brought it back, and the developer has git follow those": {append([]string{
+			"config log.follow true", "revert --no-edit gone", "mv page.go other.go", "commit --quiet -m move",
+			"branch --force gone", "mv other.go page.go", "commit --quiet -m back",
+		}, withdraw...), false},
 		"a branch from before it was merged, which had it go and come back": {[]string{
 			"checkout --quiet -b theirs gone^", "rm --quiet page.go", "commit --quiet -m move", "revert --no-edit HEAD",
 			"merge --quiet --no-edit main", "checkout --quiet main", "merge --quiet --ff-only theirs",

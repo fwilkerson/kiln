@@ -141,8 +141,8 @@ func (w *Way) root(ctx context.Context, j *job.Facts, work, base string) string 
 	return fork
 }
 
-// settledBy is the job's Settled once main got its work up to a commit. It is "" where that work took no
-// Source from main, or where main holds one now.
+// settledBy is the job's Settled once main got its work up to a commit, which it has git keep. It is "" where that work
+// took no Source from main, or where main holds one now.
 func (w *Way) settledBy(ctx context.Context, j *job.Facts, work string) (string, error) {
 	if j.Source == "" {
 		return "", nil
@@ -154,7 +154,12 @@ func (w *Way) settledBy(ctx context.Context, j *job.Facts, work string) (string,
 		}
 	}
 
-	return w.git.Removal(ctx, git.Main, j.Source)
+	by, err := w.git.Removal(ctx, git.Main, j.Source)
+	if err != nil || by == "" {
+		return "", err
+	}
+
+	return by, w.git.Keep(ctx, settledRef(j.ID), by)
 }
 
 // settledFiles names the files that go from main with a job's work: each report that the session deleted, and the spec

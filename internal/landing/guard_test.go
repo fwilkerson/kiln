@@ -33,6 +33,22 @@ func TestMoreWorkLandsOnceTheReportWentWithTheJob(t *testing.T) {
 				t.Fatalf("the session is told %q (%v)", tell, err)
 			}
 		},
+		"by kiln done, and git forgot that commit once main was rebased": func(t *testing.T, w *Way, id string) {
+			mustGit(t, w.git.Top, "branch", "theirs")
+
+			if tell, err := w.NothingToLand(t.Context(), id, "it works as meant"); err != nil || tell != "" {
+				t.Fatalf("the session is told %q (%v)", tell, err)
+			}
+
+			mustGit(t, w.git.Top, "checkout", "--quiet", "theirs")
+			commit(t, w.git.Top, map[string]string{"hello.md": "Hello\n"})
+			mustGit(t, w.git.Top, "checkout", "--quiet", "main")
+			mustGit(t, w.git.Top, "rebase", "--quiet", "theirs")
+			mustGit(t, w.worktree(gateID).Dir, "checkout", "--quiet", "--detach", "main") // as the next gate does
+			mustGit(t, w.git.Top, "update-ref", "-d", "ORIG_HEAD")
+			mustGit(t, w.git.Top, "reflog", "expire", "--expire=now", "--all")
+			mustGit(t, w.git.Top, "gc", "--quiet", "--prune=now")
+		},
 		"and main was rebased": func(t *testing.T, w *Way, id string) {
 			mustGit(t, w.git.Top, "branch", "theirs")
 			fixes(t, w, id, "page.go", job.Landed)

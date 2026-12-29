@@ -169,7 +169,7 @@ func (r *Repo) GoneSince(ctx context.Context, deletion, commit, file string) (bo
 	// Only what stands on the deletion counts: a branch from before it still holds the file. -m compares a merge with
 	// each of its parents, so that one which kept the file shows too.
 	back, err := git(ctx, r.Top, "--literal-pathspecs", "log", "-m", "--full-history", "--ancestry-path",
-		"--no-renames", "--diff-filter=A", "--format=%H", deletion+".."+commit, "--", file)
+		"--no-follow", "--no-renames", "--diff-filter=A", "--format=%H", deletion+".."+commit, "--", file)
 
 	return err == nil && back == "", err
 }
