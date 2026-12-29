@@ -197,8 +197,9 @@ func (r *Repo) Within(ctx context.Context, commit, of string) bool {
 	return err == nil
 }
 
-// Clone makes a repository of its own at the commit that is checked out in from, in a new folder for temporary files.
-// remove deletes it. The clone reads the objects of the repository that it is of, and writes nothing there.
+// Clone clones the repository that holds the folder from into a new temporary folder, and checks out the commit there
+// that from has checked out. remove deletes the clone. The clone reads its objects from the original, so it needs that
+// to stay, and writes nothing to it.
 func Clone(ctx context.Context, from string) (dir string, remove func() error, err error) {
 	commit, err := git(ctx, from, "rev-parse", "HEAD")
 	if err != nil {

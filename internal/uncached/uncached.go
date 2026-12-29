@@ -41,11 +41,14 @@ func Find(ctx context.Context, dir, command string) (again []string, err error) 
 		defer func() { err = errors.Join(err, remove()) }()
 	}
 
+	// After the loop, ran is of the second clone. The first run gives Go each result that it can keep for another
+	// checkout, so what Go still ran in the second is what it could not keep.
 	var ran map[string]time.Duration
 
-	least := map[string]time.Duration{} // by package, since a busy machine makes a run slower and never faster
+	// least is the shortest time that the tests of each package took. A busy machine makes a run slower, and never
+	// faster.
+	least := map[string]time.Duration{}
 
-	// The first run gives Go each result that it can keep for another checkout.
 	for _, clone := range clones {
 		if ran, err = test(ctx, clone, cmp.Or(command, goTest)); err != nil {
 			return nil, err
