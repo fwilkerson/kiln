@@ -16,13 +16,14 @@
 - **`/legible` runs on every job, at xhigh.** Do not raise its price again: readable code matters more to them.
 - **Say nothing where there is no news.**
 - **`NOTES.md`** holds what they think of while you are away. git ignores it. Look there as you begin.
-- **Refused:** a command that starts a private Rex server with `HOME` set to a scratch folder. The journeys start
-  servers of their own, and those are approved.
+- **Refused:** a command that starts a private Rex server with `HOME` set to a scratch folder.
 - **Lines wrap at 120, comments too.** They do not want to scroll sideways.
 - **No sum of costs on the board**, unless they ask you often what a week cost. No key there shows the terminal of a
   job at work either: they doubt that they need to chat with one, and will see.
-- **Note good and bad behavior of sessions** in `RETRO.md` as you see it, which git ignores here. They look for patterns
-  in it about once a week. They want no trial of what our rules bring about.
+- **Note good and bad behavior of sessions** in `RETRO.md` as you see it. They look for patterns there
+  weekly, and want no trial of what our rules bring about.
+- **Each behavior is proved by the cheapest test that can**, neither above nor below where it lives. They like a fix
+  that brings a check for its whole class.
 - **Reports stay flat in `bugs/`.** The monitor also reads folders below it, and they want no fix for that now.
 - **Later:** rules that let agents accept some work.
 - **Keys on the board follow bat and delta**, and `e` is for files, since kiln is newer than their habits. No key may
@@ -34,17 +35,17 @@
   read the old book. Ask `jig-c` for the gap, and turn the monitors off. Build in a clean clone, with the flags in
   `internal/release/build.go`, to `~/.local/bin/kiln`.
 - Say in a spec how many paid sessions its build may try things with. One that did not say cost $45.
+- A hunt for tests that cost too much needs no agent or monitor: two sentences to a plain session found as much.
 - `jig-c` coordinates jig, and `efficiency-c` leads for the developer on what sessions cost. ListAgents finds both.
   Their numbers and our trials are in `~/Library/Caches/efficiency-trial` and `~/Library/Caches/kiln-trial`.
 
 ## Open, in this order
 
-1. A trial of a hunter for tests that cost more than they prove, as `plan.md` in `~/Library/Caches/kiln-trial/tests`
-   tells. If they find its finds worth it, it becomes an agent that a monitor runs. To find nothing is good news.
+1. Once `uncached-go` lands, ask whether to add it to odh, which `odh-c` coordinates, and to jig.
 2. They were asked to click a line number in a diff on the board, and to see whether GoLand opens there.
 3. A place for a project's own model and effort by kind of job, since `kiln init` writes over the agents' files.
 4. Ask them whether kiln should end a server that a gate leaves behind, which may hold a port. I would.
-5. `internal/githooks/elsewhere` may move to jig: `jig-c` settles that with them. Keep ours until jig has it. Tell
-   `jig-c` how the first release that its jig cuts here looks on GitHub.
+5. Tell `jig-c` how the first release that its jig cuts here looks on GitHub. kiln keeps `internal/githooks/elsewhere`,
+   since jig does not take it.
 6. Small: tasks of `mise.toml` that print on a pass. A session that a job tries out ends that job if it runs
    `kiln done`.
