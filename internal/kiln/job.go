@@ -444,7 +444,13 @@ func (r *Repo) start(ctx context.Context, task job.Task, review bool) (*job.Fact
 		return nil, err
 	}
 
-	if err := r.open(ctx, j, ""); err != nil {
+	// The session of an earlier job of that name may have told its status line while kiln ended that job.
+	err = r.book.KeepStatusLine(task.ID, nil)
+	if err == nil {
+		err = r.open(ctx, j, "")
+	}
+
+	if err != nil {
 		return nil, errors.Join(err, r.end(context.WithoutCancel(ctx), task.ID))
 	}
 

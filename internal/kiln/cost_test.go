@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
@@ -21,12 +22,14 @@ func TestABoardGetsTheirStatusLine(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", config)
 
 	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
-	playRex(t, r, "exit 1")
+	playRex(t, r, `case "$1" in new | run) echo '{"block_ids":["block:new"]}' ;; esac`)
 
 	for _, c := range []struct{ command, want string }{
 		{"printf '\\033[31mred\\033[0m $1'", "\x1b[31mred\x1b[0m $1"}, {"echo half; exit 1", ""}, {"echo more", "more\n"}, {"", ""},
-		{"echo last", "last\n"},
+		{"sleep 20 & echo last", "last\n"},
 	} {
+		start := time.Now()
+
 		own, err := json.Marshal(map[string]any{"statusLine": map[string]string{"type": "command", "command": c.command}})
 		if err != nil {
 			t.Fatal(err)
@@ -42,9 +45,21 @@ func TestABoardGetsTheirStatusLine(t *testing.T) {
 		if got, err := r.StatusLine(id); err != nil || got != c.want {
 			t.Errorf("of %q, the board gets %q (%v), want %q", c.command, got, err, c.want)
 		}
+
+		if took := time.Since(start); took > 10*time.Second {
+			t.Errorf("%q holds up their status line for %s", c.command, took)
+		}
 	}
 
 	if err := r.end(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := r.book.KeepStatusLine(id, []byte("late")); err != nil { // by a session that was just closing
+		t.Fatal(err)
+	}
+
+	if _, err := r.start(t.Context(), job.Task{ID: id, From: "bugs"}, false); err != nil {
 		t.Fatal(err)
 	}
 

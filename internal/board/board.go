@@ -169,6 +169,8 @@ type model struct {
 	// no letter of a message is taken for a key, whatever the session does meanwhile.
 	input textarea.Model
 	to    *row
+	// asides hold what the person read of each job that asks something by now, by the key of its row. See keepTasks.
+	asides map[string]aside
 	// drafts are the words that were not sent, by the key of their row. m brings them back.
 	drafts map[string]draft
 	// sure is the question that waits for y, or nil. The foot shows it until it is answered.
@@ -209,8 +211,6 @@ type selection struct {
 	// behind is what was beside the list as the person opened the diff or the spec, and goes back there. It is the zero
 	// value while none is open.
 	behind behind
-	// aside goes back to its place once the session has its answer. It is nil while nothing is asked. See keepTask.
-	aside  *aside
 	panel  panel
 	search search
 	// left is the row that was selected until it left the board. moved is when the board selected another in its place,
@@ -226,13 +226,13 @@ type sending struct {
 	do func() did
 }
 
-// isNewsAfter is whether the text is new to a person who read was, which the board showed before it. The task of a job
-// at work stays the same while much happens to the job.
+// isNewsAfter is whether the text is new to a person who read was, which the board showed before it. The text of a job
+// may stay the same while much happens to the job, and may become another though nothing does.
 func (d detailed) isNewsAfter(was detailed) bool {
 	switch {
 	case d.screen != was.screen, d.screen && !claude.SameQuestion(d.text, was.text):
 		return true
-	case d.of.atWork() && was.of.atWork():
+	case !d.screen && d.of.job != nil && was.of.job != nil:
 		return d.text != was.text
 	}
 
@@ -508,18 +508,31 @@ func (m model) keepPlace(was detailed, wasFrom int) model {
 	return m
 }
 
-// keepTask sets the task of a job aside as the job's tab takes its place on the screen. Once the session goes on, it
-// puts the task back as the person left it, but for a search. was and is are the row before and after a look.
-func (m model) keepTask(was, is row) model {
-	switch {
-	case was.atWork() && !is.atWork() && is.screen() != "":
-		m.aside = &aside{selection: m.selection, shown: m.shown}
-	case is.atWork() && m.aside != nil:
-		typing := m.search.typing
-		m.selection, m.shown = m.aside.selection, m.aside.shown
-		m.search = search{typing: typing}
-	case is.screen() == "":
-		m.aside = nil // the job stands elsewhere by now
+// keepTasks sets the task of a job aside as the job's tab takes its place on the screen, also while the person looks at
+// other rows. Once the session goes on, it puts the task back as they left it, but for a search. was is the row that
+// was selected before a look.
+func (m model) keepTasks(was row) model {
+	asides := maps.Clone(m.asides)
+
+	if is, _ := m.selected(); is.key == was.key && is.key == m.key {
+		left, kept := asides[is.key]
+
+		switch {
+		case was.atWork() && !is.atWork():
+			asides[is.key] = aside{selection: m.selection, shown: m.shown}
+		case is.atWork() && kept:
+			typing := m.search.typing
+			m.selection, m.shown = left.selection, left.shown
+			m.search = search{typing: typing}
+		}
+	}
+
+	m.asides = map[string]aside{}
+
+	for _, r := range m.rows {
+		if left, kept := asides[r.key]; kept && r.screen() != "" { // else the job went on, or stands elsewhere by now
+			m.asides[r.key] = left
+		}
 	}
 
 	return m
@@ -697,9 +710,9 @@ func (m model) showLook(msg looked) (tea.Model, tea.Cmd) {
 			// The row went, so its place now holds the one that followed it.
 			m.key = m.rows[min(at, len(m.rows)-1)].key
 		}
-	} else {
-		m = m.keepTask(was, r)
 	}
+
+	m = m.keepTasks(was)
 
 	if m.to != nil {
 		m = m.sizeInput() // its session may ask something by now
@@ -835,7 +848,7 @@ func newModel(ctx context.Context, repo Repo) model {
 	wanted.SetStyles(textinput.Styles{Cursor: wanted.Styles().Cursor})
 
 	return model{ctx: ctx, repo: repo, input: input, find: find{input: wanted}, theme: newTheme(true), seen: clock(),
-		drafts: map[string]draft{}, sent: map[string]int{}, led: map[string]int{}}
+		asides: map[string]aside{}, drafts: map[string]draft{}, sent: map[string]int{}, led: map[string]int{}}
 }
 
 // statusLine is what the status line of a job's session says, without lines that are empty. Claude Code draws none of

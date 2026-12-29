@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -70,6 +71,10 @@ func TestAQuestionTakesThePlaceOfTheTask(t *testing.T) {
 				t.Fatalf("the question does not take the place of the spec beside the list:\n%s", text)
 			}
 
+			d.press("k") // which selects the row anew, as a look at another one and back does
+			d.read()
+			d.asked = time.Time{} // as if the question had been there for a while
+
 			_, late := d.readSelected() // which arrives once the session went on
 
 			d.press("2")
@@ -87,7 +92,38 @@ func TestAQuestionTakesThePlaceOfTheTask(t *testing.T) {
 			if is := ansi.Strip(strings.Join(d.details(), "\n")); is != was {
 				t.Errorf("after the answer, the board shows\n%s\nwant\n%s", is, was)
 			}
+
+			if sheet == "" {
+				return
+			}
+
+			given.job.State, given.job.Changed = job.Ready, given.job.Changed.Add(1)
+			given.job.Note = "Changes tax.go, which you want to see first."
+			line := d.from
+			d.shows(given)
+			d.read()
+
+			if d.from != line || d.shown.screen {
+				t.Errorf("once the work is ready, its spec stands at line %d, want %d", d.from, line)
+			}
 		})
+	}
+}
+
+// TestAReportOpensAtItsTop checks that the developer reads why work was refused from its start, though they had scrolled
+// in the spec that stood there. A tab that is killed does not change the job.
+func TestAReportOpensAtItsTop(t *testing.T) {
+	t.Parallel()
+	d, given := tasked(t)
+	d.press("space")
+
+	given.job.Note = strings.Repeat("The gate failed.\n\n", 100)
+	given.job.Open, given.job.Halted = false, true
+	d.shows(given)
+	d.read()
+
+	if text := ansi.Strip(d.draw()); d.from != 0 || !strings.Contains(text, "The gate failed.") {
+		t.Errorf("the report opens at line %d:\n%s", d.from, text)
 	}
 }
 

@@ -45,7 +45,11 @@ func StatusLine(ctx context.Context, dir, id string, in io.Reader, out io.Writer
 	if own := claude.OwnStatusLine(dir, s.Project); own != "" {
 		line := exec.CommandContext(ctx, "sh", "-c", own)
 		line.Stdin, line.Stdout, line.Stderr = bytes.NewReader(said), io.MultiWriter(out, &printed), os.Stderr
-		err = line.Run()
+		line.WaitDelay = leaveTime
+
+		if err = line.Run(); errors.Is(err, exec.ErrWaitDelay) {
+			err = nil // it did well, and left a program running, such as one that fills a cache
+		}
 	}
 
 	// What a command had printed as it was cut off may be half a line.
@@ -59,6 +63,9 @@ func StatusLine(ctx context.Context, dir, id string, in io.Reader, out io.Writer
 
 	return errors.Join(unnoted, r.keepStatusLine(id, printed.Bytes())), err
 }
+
+// leaveTime is how long kiln still reads what the developer's command prints, once that has ended.
+const leaveTime = 100 * time.Millisecond
 
 // costTime is how long the developer's status line waits at most for kiln to note a cost.
 const costTime = 2 * time.Second
