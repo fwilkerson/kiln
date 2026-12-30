@@ -397,7 +397,10 @@ func TestHookLeavesTheReportToTheSession(t *testing.T) {
 
 	put(t, r.Top, "page.go", "package mine\n")
 
-	err = r.Accept(await.Context(t), j)
+	ctx, cancel := await.Context(t)
+	defer cancel()
+
+	err = r.Accept(ctx, j)
 	if err == nil || !strings.Contains(err.Error(), "page.go") || strings.Contains(err.Error(), said) {
 		t.Errorf("the accept fails with %v, want only that page.go is in the way", err)
 	}

@@ -66,7 +66,10 @@ func TestEndLeftoversSparesItself(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	kiln := exec.CommandContext(await.Context(t), self, "clean", dir)
+	ctx, cancel := await.Context(t)
+	defer cancel()
+
+	kiln := exec.CommandContext(ctx, self, "clean", dir)
 
 	kiln.Env = append(os.Environ(), "STARTED_BY_KILN_IT=1")
 	if err := kiln.Run(); err != nil {

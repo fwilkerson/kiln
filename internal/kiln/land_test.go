@@ -62,7 +62,10 @@ func TestLandingGoesOnAfterAKill(t *testing.T) {
 	_ = killed.Wait()
 
 	// Only the one who waits for the job is left to look.
-	e, err := r.Wait(await.Context(t), id, func(e book.Event) error { return errors.New("the job needs the developer: " + e.What) })
+	ctx, cancel := await.Context(t)
+	defer cancel()
+
+	e, err := r.Wait(ctx, id, func(e book.Event) error { return errors.New("the job needs the developer: " + e.What) })
 	if err != nil || e.What != string(job.Landed) {
 		t.Fatalf("the wait ends with %q (%v), want %s", e.What, err, job.Landed)
 	}

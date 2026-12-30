@@ -646,9 +646,11 @@ func during(t *testing.T, change func() error) (check string, changed <-chan err
 	t.Helper()
 	dir, result := t.TempDir(), make(chan error, 1)
 	running, goOn := filepath.Join(dir, "running"), filepath.Join(dir, "go-on")
-	ctx := await.Context(t)
+	ctx, cancel := await.Context(t)
 
 	go func() {
+		defer cancel()
+
 		for ctx.Err() == nil {
 			if _, err := os.Stat(running); err == nil {
 				err := change()

@@ -491,7 +491,11 @@ func repository(t *testing.T) (top string) {
 
 func sh(t *testing.T, dir string, env []string, commands string) string {
 	t.Helper()
-	cmd := exec.CommandContext(await.Context(t), "sh", "-ec", commands)
+
+	ctx, cancel := await.Context(t)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, "sh", "-ec", commands)
 	cmd.Dir, cmd.Env = dir, env
 	cmd.WaitDelay = 10 * time.Second // what the commands left running may hold their output
 

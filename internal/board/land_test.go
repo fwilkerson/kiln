@@ -633,10 +633,13 @@ func TestOneAcceptEndsAJob(t *testing.T) {
 				s.Fatal(err)
 			}
 
+			ctx, cancel := await.Context(s.T)
+			defer cancel()
+
 			failed := make(chan error, 2)
 
 			for range 2 {
-				go func() { failed <- s.repo.Accept(await.Context(s.T), j) }()
+				go func() { failed <- s.repo.Accept(ctx, j) }()
 			}
 
 			second, first := <-failed, <-failed // since the first waits until the work landed
@@ -1126,7 +1129,10 @@ func (s *shop) accept() error {
 		return err
 	}
 
-	return s.repo.Accept(await.Context(s.T), j)
+	ctx, cancel := await.Context(s.T)
+	defer cancel()
+
+	return s.repo.Accept(ctx, j)
 }
 
 // change commits files to main, as the developer does.
@@ -1172,7 +1178,10 @@ func (s *shop) hook(event claudetest.Event) string {
 		s.Fatal(err)
 	}
 
-	cmd := exec.CommandContext(await.Context(s.T), self, "hook", s.job)
+	ctx, cancel := await.Context(s.T)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, self, "hook", s.job)
 	cmd.Dir, cmd.Stdin = s.repo.Top, strings.NewReader(event.String())
 
 	var failed strings.Builder

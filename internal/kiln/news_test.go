@@ -310,7 +310,10 @@ func TestWaitGoesByWhatItWaitedFor(t *testing.T) {
 		})
 	}()
 
-	if e, err := r.Wait(await.Context(t), id, func(book.Event) error { return nil }); err != nil || e.What != string(job.Dropped) {
+	ctx, cancel := await.Context(t)
+	defer cancel()
+
+	if e, err := r.Wait(ctx, id, func(book.Event) error { return nil }); err != nil || e.What != string(job.Dropped) {
 		t.Errorf("the wait ends with %q (%v), want %s", e.What, err, job.Dropped)
 	}
 

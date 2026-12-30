@@ -70,11 +70,14 @@ esac`)
 				t.Fatal(err)
 			}
 
-			land := exec.CommandContext(await.Context(t), self, "land", id)
+			ctx, cancel := await.Context(t)
+			defer cancel()
+
+			land := exec.CommandContext(ctx, self, "land", id)
 			land.Dir, land.Env = r.Top, r.env
 
-			if err := land.Run(); err == nil || land.ProcessState.Exited() {
-				t.Fatalf("kiln ended by itself (%v), want it killed", err)
+			if err := land.Run(); err == nil || land.ProcessState.Exited() || ctx.Err() != nil {
+				t.Fatalf("kiln ended by itself or hung (%v), want it killed as it calls Rex", err)
 			}
 
 			tick(t, r)

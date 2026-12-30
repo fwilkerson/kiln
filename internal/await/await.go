@@ -15,14 +15,25 @@ import (
 
 // Context is the context of a test, and ends once there is no more hope for what the test waits for. That is about a
 // minute after the call, and later on a very busy machine. At the latest, it ends shortly before go test reaches its
-// own limit, so a test that hangs still says why it failed, and ends what it started.
-func Context(t *testing.T) context.Context {
+// own limit, so a test that hangs still says why it failed, and ends what it started. Cancel it once the wait is over,
+// since it starts small programs until then.
+func Context(t *testing.T) (context.Context, context.CancelFunc) {
 	t.Helper()
 
-	ctx, cancel := withLimit(t)
-	t.Cleanup(cancel)
+	ctx, cancel := context.WithCancel(t.Context())
 
-	return ctx
+	if end, limited := t.Deadline(); limited {
+		stop := time.AfterFunc(time.Until(end)-10*time.Second, cancel)
+		context.AfterFunc(ctx, func() { stop.Stop() })
+	}
+
+	go func() {
+		defer cancel()
+
+		waitLongEnough(ctx, func() { _ = exec.CommandContext(ctx, "/bin/sh", "-c", ":").Run() })
+	}()
+
+	return ctx, cancel
 }
 
 // Until waits until ok returns true. The test fails where that takes longer than a [Context] lasts, and names what it
@@ -30,7 +41,7 @@ func Context(t *testing.T) context.Context {
 func Until(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 
-	ctx, cancel := withLimit(t)
+	ctx, cancel := Context(t)
 	defer cancel()
 
 	for ; !ok(); time.Sleep(10 * time.Millisecond) {
@@ -75,25 +86,4 @@ func waitLongEnough(ctx context.Context, start func()) {
 	case <-ctx.Done():
 	case <-least:
 	}
-}
-
-// withLimit is the context of a test with the limit that [Context] describes. Cancel it once the wait is over, since it
-// starts small programs until then.
-func withLimit(t *testing.T) (context.Context, context.CancelFunc) {
-	t.Helper()
-
-	ctx, cancel := context.WithCancel(t.Context())
-
-	if end, limited := t.Deadline(); limited {
-		stop := time.AfterFunc(time.Until(end)-10*time.Second, cancel)
-		context.AfterFunc(ctx, func() { stop.Stop() })
-	}
-
-	go func() {
-		defer cancel()
-
-		waitLongEnough(ctx, func() { _ = exec.CommandContext(ctx, "/bin/sh", "-c", ":").Run() })
-	}()
-
-	return ctx, cancel
 }
