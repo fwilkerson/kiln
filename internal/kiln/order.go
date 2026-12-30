@@ -16,35 +16,13 @@ import (
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
-// StartQueued starts the session of a job whose turn has come, on what main holds by now. A job that cannot start waits
+// StartQueued starts the session of a job whose turn has come, on what main holds by now. Nobody may be there, so it
+// tries again for some minutes where that fails, as Rex does while a laptop wakes. A job that cannot start then waits
 // for someone. It is for a process of its own, as [Repo.Land] is.
-func (r *Repo) StartQueued(ctx context.Context, id string) error {
-	j, err := r.Job(id)
-	if err != nil {
-		return err
-	}
+func (r *Repo) StartQueued(ctx context.Context, id string) error { return r.startQueued(ctx, id, 10) }
 
-	if !j.IsDue() {
-		return notDue(&j)
-	}
-
-	began, err := r.begin(ctx, &j)
-	if err == nil && began {
-		err = r.openFirstTab(ctx, &j)
-	}
-
-	if err == nil {
-		return nil
-	}
-
-	return errors.Join(err, r.book.Update(context.WithoutCancel(ctx), func(b *book.Book) error {
-		if j, _ := b.Job(id); j != nil {
-			j.CouldNotStart(plain.ErrorNote("its session could not start", err))
-		}
-
-		return nil
-	}))
-}
+// errWithdrawn says that main lacks what a job is for, so that no further try can start it.
+var errWithdrawn = errors.New("main no longer holds")
 
 // begin notes in the book that a job whose turn has come is at work, with its Terms and the specs and reports as main
 // has them now, and updates j to match. The caller then opens its tab. began is false where another kiln was faster.
@@ -65,7 +43,7 @@ func (r *Repo) begin(ctx context.Context, j *job.Facts) (began bool, err error) 
 	}
 
 	if j.Source != "" && read[j.Source] == "" {
-		return false, fmt.Errorf("main no longer holds %s", j.Source)
+		return false, fmt.Errorf("%w %s", errWithdrawn, j.Source)
 	}
 
 	err = r.book.Update(ctx, func(b *book.Book) error {
@@ -119,6 +97,8 @@ func (r *Repo) leftToWaitFor(ctx context.Context, b *book.Book, id string, after
 			}
 
 			ended = end.What
+		} else if j.Landed != "" { // also where someone told its session more since
+			ended = string(job.Landed)
 		} else if j.Over() {
 			ended = string(j.State)
 		}
@@ -167,7 +147,7 @@ func (r *Repo) queue(ctx context.Context, task job.Task, after []string) (*job.F
 		return &j, err
 	}
 
-	if err := r.StartQueued(ctx, j.ID); err != nil {
+	if err := r.startQueued(ctx, j.ID, 1); err != nil {
 		return nil, err
 	}
 
@@ -193,6 +173,56 @@ func (r *Repo) startDue() error {
 	}
 
 	return errors.Join(failed...)
+}
+
+// startQueued is [Repo.StartQueued] with so many tries. Where another kiln is at it, that one goes on.
+func (r *Repo) startQueued(ctx context.Context, id string, tries int) error {
+	unlock, err := r.book.TryLock(ctx, book.Resuming(id))
+	if err != nil || unlock == nil {
+		return err
+	}
+
+	defer unlock()
+
+	began := false
+
+	for wait := time.Second; ; wait = min(2*wait, time.Minute) {
+		j, err := r.Job(id)
+		if err != nil {
+			return err
+		}
+
+		if !began {
+			if !j.IsDue() {
+				return notDue(&j)
+			}
+
+			began, err = r.begin(ctx, &j)
+		}
+
+		if err == nil && began {
+			err = r.openFirstTab(ctx, &j)
+		}
+
+		if err == nil || errors.Is(err, job.ErrDropped) {
+			return err
+		}
+
+		if tries--; tries <= 0 || errors.Is(err, errWithdrawn) || ctx.Err() != nil {
+			return errors.Join(err, r.book.Update(context.WithoutCancel(ctx), func(b *book.Book) error {
+				if j, _ := b.Job(id); j != nil {
+					j.CouldNotStart(plain.ErrorNote("its session could not start", err))
+				}
+
+				return nil
+			}))
+		}
+
+		select {
+		case <-ctx.Done():
+		case <-time.After(wait):
+		}
+	}
 }
 
 // howEnded says how a job ended that did not land.

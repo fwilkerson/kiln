@@ -291,12 +291,8 @@ func heardOf(t *testing.T, events ...book.Event) string {
 
 	kept := ""
 
-	news, err := News(events, 2900, func(all string) error { kept = all; return nil })
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if cut := strings.Contains(news, newsFile); cut != (len(kept) > len(news)) {
+	news := News(events, 2900, func(all string) (string, error) { kept = all; return "news.txt", nil })
+	if cut := strings.Contains(news, "news.txt"); cut != (len(kept) > len(news)) {
 		t.Errorf("the coordinator hears %d characters, and %d are kept, want it to hear all or where all is", len(news),
 			len(kept))
 	}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -32,8 +33,16 @@ func (r *Repo) Events(ctx context.Context, since time.Time, all bool, tell func(
 	})
 }
 
-// KeepNews keeps news in .git/kiln/news.txt that is too long to tell the coordinator, for it to read there.
-func (r *Repo) KeepNews(news string) error { return r.book.KeepNews(news) }
+// KeepNews keeps news that is too long to tell the coordinator in a file of its own, for it to read there. The file is
+// named from the top of the repository.
+func (r *Repo) KeepNews(news string) (file string, err error) {
+	file, err = r.book.KeepNews(news)
+	if from, outside := filepath.Rel(r.Top, file); outside == nil {
+		file = from
+	}
+
+	return file, err
+}
 
 // News tells the coordinator what it has to act on, as [Repo.Events] does: what a job needs someone for, and a monitor
 // that broke. It looked at the jobs itself as it started, so News tells only of what comes after that. A look that
@@ -46,18 +55,26 @@ func (r *Repo) News(ctx context.Context, tell func([]book.Event) error) error {
 	n := newNews(time.Now(), false)
 	n.forCoordinator = true
 
+	var untold []book.Event // what a look found, until the coordinator heard of it
+
 	for {
 		var deaf error
 
 		_ = r.tellNews(ctx, n, func(jobs []JobNow, events []book.Event) error {
+			untold = append(untold, events...)
+
 			b, err := r.book.Read()
-			if err != nil || len(events) == 0 && !isTimeToTell(b.Unheard, jobs, n.needing) {
+			if err != nil || len(untold) == 0 && !isTimeToTell(b.Unheard, jobs, n.needing) {
 				return err
 			}
 
 			return r.tellUnheard(ctx, func(unheard []book.Event) error {
-				if all := append(unheard, events...); len(all) > 0 {
+				if all := append(unheard, untold...); len(all) > 0 {
 					deaf = tell(all)
+				}
+
+				if deaf == nil {
+					untold = nil
 				}
 
 				return deaf

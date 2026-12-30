@@ -116,7 +116,11 @@ func (r row) detail(ctx context.Context, repo Repo, on sheet, columns, rows int)
 			does, err = repo.Spec(ctx, r.job.From)
 		}
 
-		return waits + "\n\n---\n\n" + plain.Visible(does), err
+		if err != nil {
+			does = plain.Fence("text", err.Error()) // which must not hide why the job waits
+		}
+
+		return waits + "\n\n---\n\n" + plain.Visible(does), nil
 	case r.job != nil && len(r.job.Earlier()) > 0:
 		return r.job.Report() + "\n\n### WHAT ITS SESSION REPORTED BEFORE\n\n" + quoted(r.job.Earlier()), nil
 	case r.job != nil:

@@ -210,16 +210,14 @@ var commands = map[string]command{
 			return r.Hook(ctx, id, os.Stdin, os.Stdout)
 		}
 
-		return r.HookCoordinator(ctx, os.Stdin, os.Stdout, func(ended []book.Event) (string, error) {
+		return r.HookCoordinator(ctx, os.Stdin, os.Stdout, func(ended []book.Event) string {
 			return board.News(ended, 9000, r.KeepNews) // Claude Code puts more than 10,000 characters in a file
 		})
 	}},
 	"news": {0, 0, nil, func(ctx context.Context, r *kiln.Repo, _ []string) error {
 		return r.News(ctx, func(events []book.Event) error {
-			text, err := board.News(events, 2900, r.KeepNews) // Claude Code passes on 3000 of what comes at once
-			if err == nil {
-				_, err = fmt.Println(text)
-			}
+			// Claude Code passes on 3000 characters of what comes at once.
+			_, err := fmt.Println(board.News(events, 2900, r.KeepNews))
 
 			return err
 		})
@@ -280,7 +278,7 @@ func add(_ context.Context, r *kiln.Repo, args []string) error {
 // announceJob says what became of the work that a person or an agent named, now that j is its job. does is what the
 // session does with it.
 func announceJob(work, does string, j *job.Facts) {
-	if j.State == job.Queued {
+	if j.State == job.Queued && len(j.After) > 0 {
 		var after []string
 		for _, a := range j.After {
 			after = append(after, a.ID)

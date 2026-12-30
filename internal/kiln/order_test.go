@@ -2,6 +2,7 @@ package kiln
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -72,7 +73,7 @@ func TestAJobStartsOnceOthersLanded(t *testing.T) {
 }
 
 // TestAJobWhoseTurnCameStarts checks that the next kiln that looks starts a job whose turn came as none was there to
-// start it, and that one which cannot start waits for someone and is not tried again at each look.
+// start it, also where Rex fails at first. One whose spec is gone waits for someone, and is not tried again at each look.
 func TestAJobWhoseTurnCameStarts(t *testing.T) {
 	t.Parallel()
 	r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
@@ -89,7 +90,9 @@ func TestAJobWhoseTurnCameStarts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	playRex(t, r, opensTabs)
+	busy := filepath.Join(t.TempDir(), "busy")
+	playRex(t, r, `if [ "$1" = new ] && [ ! -e '`+busy+`' ]; then touch '`+busy+`'; echo "Rex wakes" >&2; exit 1; fi
+`+opensTabs)
 
 	for range 2 {
 		if err := r.Settle(t.Context()); err != nil {
@@ -99,8 +102,12 @@ func TestAJobWhoseTurnCameStarts(t *testing.T) {
 		r.AwaitDetached()
 	}
 
-	if j := nowOf(t, r, "tip"); j.State != job.Working {
-		t.Errorf("tip is %s, want it at work", j.State)
+	if _, err := os.Stat(busy); err != nil {
+		t.Fatalf("Rex never failed: %v", err)
+	}
+
+	if j := nowOf(t, r, "tip"); j.State != job.Working || j.Block == "" {
+		t.Errorf("tip is %s in the tab %q, want it at work in one", j.State, j.Block)
 	}
 
 	gone := nowOf(t, r, "gone")
@@ -149,9 +156,7 @@ func TestLandingsWaitForTheLast(t *testing.T) {
 
 	go func() {
 		_ = r.News(t.Context(), func(events []book.Event) error {
-			text, _ := inBrief(events)
-			heard <- text
-
+			heard <- inBrief(events)
 			return nil
 		})
 	}()
@@ -221,7 +226,8 @@ func TestNoLandingIsLost(t *testing.T) {
 		}
 
 		if err := r.book.Update(t.Context(), func(b *book.Book) error {
-			jobIn(t, b, more).Drop() // which only closes its tab
+			jobIn(t, b, more).NothingToLand("It is there.") // which its session adds, and is no news
+			jobIn(t, b, more).Drop()                        // which only closes its tab
 			b.Remove(more)
 
 			return nil
@@ -322,7 +328,10 @@ func TestOrdersThatCannotBe(t *testing.T) {
 		t.Error("a build that was refused put its spec on main")
 	}
 
-	if _, err := r.Build(t.Context(), "a", "old"); err != nil {
+	// Someone asked the session of a job that landed something since.
+	change(t, r, id, func(j *job.Facts) { j.Landed, j.State = "a commit", job.Asks })
+
+	if _, err := r.Build(t.Context(), "a", "old", id); err != nil {
 		t.Fatal(err)
 	}
 

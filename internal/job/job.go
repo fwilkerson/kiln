@@ -154,7 +154,9 @@ func (j *Job) CouldNotStart(note string) {
 		j.is.Note, j.is.Changed = note, time.Now()
 		j.log(string(Stuck), note, nil, Outcome{})
 	case Working:
-		j.getStuck(note)
+		if j.is.Block == "" { // else its session came all the same
+			j.getStuck(note)
+		}
 	}
 }
 
@@ -345,9 +347,14 @@ func (j *Job) NothingToLand(why string) bool {
 		return false
 	}
 
+	again := j.is.Over()
+
 	j.applyFate(onVerdict[Done], first{})
 	j.is.Saw = new(Saw)
-	j.to(Done, "", why)
+
+	if j.to(Done, "", why); len(j.lines) > 0 {
+		j.lines[len(j.lines)-1].Again = again
+	}
 
 	return true
 }

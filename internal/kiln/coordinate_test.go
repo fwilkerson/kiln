@@ -479,13 +479,13 @@ func coordinatorHears(t *testing.T, r *Repo, e claudetest.Event) string {
 }
 
 // inBrief is how the tests write news for the coordinator.
-func inBrief(events []book.Event) (string, error) {
+func inBrief(events []book.Event) string {
 	var all []string
 	for _, e := range events {
 		all = append(all, e.Job+" "+e.What)
 	}
 
-	return strings.Join(all, ", "), nil
+	return strings.Join(all, ", ")
 }
 
 // opens has kiln's book say that the tab of the coordinator is about to open, with a session to go on with or "".

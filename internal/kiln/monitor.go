@@ -114,12 +114,9 @@ func (r *Repo) RunOne(ctx context.Context, monitor, item, words string, after ..
 		j, err = r.start(ctx, task, m.Review)
 	}
 
-	if err != nil {
-		return nil, err
-	}
-
-	return j, r.book.Update(context.WithoutCancel(ctx), func(b *book.Book) error {
-		if now, _ := b.Facts(j.ID); now == nil || now.Over() {
+	// A job that could not start may still be there, for someone to start it anew.
+	noted := r.book.Update(context.WithoutCancel(ctx), func(b *book.Book) error {
+		if now, _ := b.Facts(task.ID); now == nil || now.Over() {
 			return nil // it was dropped while its tab opened, say, and the monitor has to leave the item alone
 		}
 
@@ -132,6 +129,11 @@ func (r *Repo) RunOne(ctx context.Context, monitor, item, words string, after ..
 
 		return nil
 	})
+	if err != nil {
+		return nil, errors.Join(err, noted)
+	}
+
+	return j, noted
 }
 
 // bugReport matches the path of a bugReport.

@@ -219,9 +219,20 @@ func (s *Store) Job(id string) (job.Facts, error) {
 	return *j, nil
 }
 
-// KeepNews keeps news for the coordinator that is too long to tell, in place of what it kept before.
-func (s *Store) KeepNews(news string) error {
-	return os.WriteFile(s.path("news.txt"), []byte(news), 0o600)
+// KeepNews keeps news for the coordinator that is too long to tell, and returns the file. The newest nine stay, since
+// the coordinator may be in a long turn as several come.
+func (s *Store) KeepNews(news string) (file string, err error) {
+	file = s.path("news-" + time.Now().Format("20060102-150405.000000") + ".txt")
+	if err := os.WriteFile(file, []byte(news), 0o600); err != nil {
+		return "", err
+	}
+
+	kept, err := filepath.Glob(s.path("news-*.txt")) // the oldest first
+	for _, old := range kept[:max(0, len(kept)-9)] {
+		err = errors.Join(err, os.Remove(old))
+	}
+
+	return file, err
 }
 
 // KeepOutput keeps what the gate printed on a job's work, in place of what it printed before, and returns the file.

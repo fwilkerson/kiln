@@ -71,7 +71,7 @@ func (r *Repo) Coordinate(ctx context.Context) (did string, err error) {
 // whomever, it also hears how jobs ended of which it has yet to hear, as [book.Book] holds them in Unheard. write puts
 // that in words.
 func (r *Repo) HookCoordinator(ctx context.Context, in io.Reader, out io.Writer,
-	write func([]book.Event) (string, error)) error {
+	write func([]book.Event) string) error {
 	e, err := claude.Hear(in)
 	if err != nil {
 		return fmt.Errorf("the hook's event: %w", err)
@@ -93,20 +93,15 @@ func (r *Repo) HookCoordinator(ctx context.Context, in io.Reader, out io.Writer,
 
 	b, err := r.book.Read()
 	if err != nil || !b.Coordinator.Is(e.Session) || len(b.Unheard) == 0 {
-		return err
+		return errors.Join(err, answer.Write(out, e))
 	}
 
 	return r.tellUnheard(ctx, func(unheard []book.Event) error {
-		if len(unheard) == 0 {
-			return nil
+		if len(unheard) > 0 {
+			answer.Knows = strings.TrimSpace(answer.Knows + "\n\n" + unheardNews + "\n\n" + write(unheard))
 		}
 
-		news, err := write(unheard)
-		if err != nil {
-			return err
-		}
-
-		return claude.Answer{Knows: unheardNews + "\n\n" + news}.Write(out, e)
+		return answer.Write(out, e)
 	})
 }
 

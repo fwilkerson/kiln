@@ -122,8 +122,18 @@ func (r *Repo) Build(ctx context.Context, spec string, after ...string) (*job.Fa
 
 	task := job.Task{ID: spec, From: spec, Spec: true, Source: file, Agent: "kiln:builder", Requested: true,
 		Prompt: "Build the spec " + file + "."}
-	if waits {
+
+	if b, err = r.book.Read(); err != nil { // its turn may have come while the commit ran
+		return nil, err
+	}
+
+	j, _ = b.Facts(spec)
+
+	switch {
+	case waits && (j == nil || j.State == job.Queued):
 		return r.queue(ctx, task, after)
+	case waits && !isNews(j, file, now):
+		return j, nil
 	}
 
 	if j != nil && isNews(j, file, now) {

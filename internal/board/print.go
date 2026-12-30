@@ -16,9 +16,9 @@ import (
 )
 
 // News is the [Text] of some events for the coordinator, in at most so many bytes. Where they take more, keep gets all
-// of it to put into newsFile, and News holds the start of each, and names that file. No line has more than 500, since
-// Claude Code cuts one there.
-func News(events []book.Event, most int, keep func(all string) error) (string, error) {
+// of it and returns the file that holds it, and News holds the start of each, and names that file. No line has more
+// than 500, since Claude Code cuts one there.
+func News(events []book.Event, most int, keep func(all string) (file string, err error)) string {
 	texts := make([]string, len(events))
 
 	for i, e := range events {
@@ -35,14 +35,14 @@ func News(events []book.Event, most int, keep func(all string) error) (string, e
 
 	all := strings.Join(texts, "\n")
 	if len(all) <= most {
-		return all, nil
+		return all
 	}
 
-	if err := keep(all); err != nil {
-		return "", err
+	// Where it cannot be kept, the coordinator has to hear of it all the same.
+	rest := "This is cut off. The reports stand in full in .git/kiln/log.jsonl."
+	if file, err := keep(all); err == nil {
+		rest = "This is cut off. Read all of it in " + file + "."
 	}
-
-	const rest = "This is cut off. Read all of it in " + newsFile + ", which the next long news replaces."
 
 	left := most - len(rest)
 	for i, text := range texts {
@@ -50,7 +50,7 @@ func News(events []book.Event, most int, keep func(all string) error) (string, e
 		left -= len(texts[i]) + len("\n")
 	}
 
-	return strings.Join(append(texts, rest), "\n"), nil
+	return strings.Join(append(texts, rest), "\n")
 }
 
 // Print writes the board as plain text, for an agent or a pipe to read. Each thing on it takes one line, whatever a
@@ -171,9 +171,6 @@ func Text(e book.Event) string {
 
 	return strings.TrimSuffix(cmp.Or(id, "the monitor "+e.From)+": "+e.What+" "+ansi.Truncate(note, most, "…"), " ")
 }
-
-// newsFile is where [kiln.Repo.KeepNews] keeps all of the news where [News] has to cut it.
-const newsFile = ".git/kiln/news.txt"
 
 // most is how many letters a line gives to what is only good to know. All of it is in the event.
 const most = 200
