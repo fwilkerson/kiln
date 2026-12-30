@@ -1,8 +1,9 @@
 package claude
 
 import (
-	"cmp"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"regexp"
@@ -113,47 +114,60 @@ func Hear(in io.Reader) (Event, error) {
 	}
 
 	e := Event{Session: h.Session, Agent: h.Agent != ""}
+
+	var err error
+
 	switch h.Name {
 	case "SessionStart":
-		e.Kind, e.Keeps = Started, h.Source == "compact"
-		e.Forgets = e.Keeps || h.Source == "startup" || h.Source == "clear"
+		var source string // startup, resume, clear, compact or fork
+
+		err = read(h.Source, &source)
+		e.Kind, e.Keeps = Started, source == "compact"
+		e.Forgets = e.Keeps || source == "startup" || source == "clear"
 	case "UserPromptSubmit":
-		if !strings.HasPrefix(h.Prompt, notified) {
-			e.Kind, e.Words, e.Relayed = Told, []string{h.Prompt}, strings.HasPrefix(h.Prompt, relayed)
+		var prompt string
+
+		err = read(h.Prompt, &prompt)
+		if !strings.HasPrefix(prompt, notified) {
+			e.Kind, e.Words, e.Relayed = Told, []string{prompt}, strings.HasPrefix(prompt, relayed)
 			break
 		}
 
 		e.Kind = Heard
-		if end := taskEnd.FindStringSubmatch(h.Prompt); end != nil {
+		if end := taskEnd.FindStringSubmatch(prompt); end != nil {
 			e.Task, e.Completed = end[1], end[2] == "completed"
 		}
 	case "PreToolUse":
-		e.Kind, e.Skill, e.Args = Tries, h.skill(), h.Input.Args
+		e.Kind = Tries
+		err = e.readTool(h)
 	case "PostToolUse":
-		if h.Tool == "AskUserQuestion" { // no UserPromptSubmit tells of an answer
-			e.Kind, e.Questions = Told, slices.Sorted(maps.Keys(h.Result.Answers))
-			for _, question := range e.Questions {
-				e.Words = append(e.Words, h.Result.Answers[question])
-			}
-
-			break
-		}
-
-		e.Kind, e.Skill, e.Task, e.Forked = Used, h.skill(), h.Result.Resumed, h.Result.Status == "forked"
-		if h.Result.Background || h.Result.Status == "async_launched" {
-			e.Task = cmp.Or(h.Result.Workflow, h.Result.Agent)
-		}
+		e.Kind = Used
+		err = e.readTool(h)
 	case "Stop":
-		e.Kind, e.Said = Stopped, h.Said
-		for _, t := range h.Tasks {
+		var tasks []struct {
+			ID     string `json:"id"`
+			Type   string `json:"type"` // a command is of the type shell
+			Status string `json:"status"`
+			About  string `json:"description"`
+		}
+
+		err = errors.Join(read(h.Said, &e.Said), read(h.Tasks, &tasks))
+		e.Kind = Stopped
+
+		for _, t := range tasks {
 			if t.Status == "running" {
 				e.Running = append(e.Running, Task{ID: t.ID, About: t.About, Command: t.Type == "shell"})
 			}
 		}
 	case "StopFailure":
-		e.Kind, e.Error = Failed, h.Error
+		e.Kind = Failed
+		err = read(h.Error, &e.Error)
 	case "SessionEnd":
-		switch h.Reason {
+		var reason string
+
+		err = read(h.Reason, &reason)
+
+		switch reason {
 		case "prompt_input_exit":
 			e.Kind = Closed
 		case "clear", "resume":
@@ -165,8 +179,15 @@ func Hear(in io.Reader) (Event, error) {
 		e.Kind = Died
 	}
 
+	if err != nil {
+		return Event{}, fmt.Errorf("%s: %w", h.Name, err)
+	}
+
 	return e, nil
 }
+
+// launched is the status of an agent or a workflow that goes on in the background.
+const launched = "async_launched"
 
 // died is the event that a job's tab gives kiln itself, once Claude Code failed there.
 const died = `{"hook_event_name": "Died"}`
@@ -183,35 +204,23 @@ var taskEnd = regexp.MustCompile(`^` + notified +
 
 // hookEvent holds what kiln reads of an event that Claude Code gives a hook:
 // https://code.claude.com/docs/en/hooks
+//
+// What a part looks like is up to the event, and to the tool. So each stays as it came until [read] takes it, for an
+// event that kiln needs it of.
 type hookEvent struct {
 	Name    string `json:"hook_event_name"`
 	Session string `json:"session_id"`
-	Source  string `json:"source"` // what a session started from: startup, resume, clear, compact or fork
-	Prompt  string `json:"prompt"`
-	Reason  string `json:"reason"`
-	Error   string `json:"error"`
 	Agent   string `json:"agent_id"` // the agent that the event is of, and "" for the session itself
 	Tool    string `json:"tool_name"`
-	Input   struct {
-		Skill string `json:"skill"`
-		Args  string `json:"args"`
-	} `json:"tool_input"`
-	Result struct {
-		Status     string `json:"status"`
-		Background bool   `json:"background"`
-		Agent      string `json:"agentId"`
-		Resumed    string `json:"resumedAgentId"` // the agent that had ended, and goes on by a message
-		Workflow   string `json:"taskId"`
-		// Answers holds the answer to each part of a question, by that part.
-		Answers map[string]string `json:"answers"`
-	} `json:"tool_response"`
-	Said  string `json:"last_assistant_message"`
-	Tasks []struct {
-		ID     string `json:"id"`
-		Type   string `json:"type"` // a command is of the type shell
-		Status string `json:"status"`
-		About  string `json:"description"`
-	} `json:"background_tasks"`
+
+	Source json.RawMessage `json:"source"`
+	Prompt json.RawMessage `json:"prompt"`
+	Reason json.RawMessage `json:"reason"`
+	Error  json.RawMessage `json:"error"`
+	Input  json.RawMessage `json:"tool_input"`
+	Result json.RawMessage `json:"tool_response"`
+	Said   json.RawMessage `json:"last_assistant_message"`
+	Tasks  json.RawMessage `json:"background_tasks"`
 }
 
 // hookReply is what a hook answers a Stop or a SessionStart event. Block makes the session go on, with Reason as its
@@ -239,11 +248,86 @@ type toolReply struct {
 	} `json:"hookSpecificOutput"`
 }
 
-// skill is the skill that the event's tool runs, or "" for another tool.
-func (h hookEvent) skill() string {
-	if h.Tool != "Skill" {
-		return ""
+// readTool reads what the session gave a tool that it Tries or Used, and what it got back.
+func (e *Event) readTool(h hookEvent) error {
+	switch h.Tool {
+	case "Agent":
+		var result struct {
+			Status string `json:"status"`
+			Agent  string `json:"agentId"`
+		}
+
+		err := read(h.Result, &result)
+		if result.Status == launched {
+			e.Task = result.Agent
+		}
+
+		return err
+	case "AskUserQuestion": // no UserPromptSubmit tells of an answer
+		var result struct {
+			// Answers holds the answer to each part of the question, by that part.
+			Answers map[string]string `json:"answers"`
+		}
+
+		err := read(h.Result, &result)
+
+		e.Kind, e.Questions = Told, slices.Sorted(maps.Keys(result.Answers))
+		for _, question := range e.Questions {
+			e.Words = append(e.Words, result.Answers[question])
+		}
+
+		return err
+	case "SendMessage":
+		var result struct {
+			Resumed string `json:"resumedAgentId"` // the agent that had ended, and goes on by the message
+		}
+
+		err := read(h.Result, &result)
+		e.Task = result.Resumed
+
+		return err
+	case "Skill":
+		var input struct {
+			Skill string `json:"skill"`
+			Args  string `json:"args"`
+		}
+
+		var result struct {
+			Status     string `json:"status"`
+			Background bool   `json:"background"`
+			Agent      string `json:"agentId"`
+		}
+
+		err := errors.Join(read(h.Input, &input), read(h.Result, &result))
+
+		e.Skill, e.Args, e.Forked = strings.TrimPrefix(input.Skill, "/"), input.Args, result.Status == "forked"
+		if result.Background {
+			e.Task = result.Agent
+		}
+
+		return err
+	case "Workflow":
+		var result struct {
+			Status string `json:"status"`
+			Task   string `json:"taskId"`
+		}
+
+		err := read(h.Result, &result)
+		if result.Status == launched {
+			e.Task = result.Task
+		}
+
+		return err
 	}
 
-	return strings.TrimPrefix(h.Input.Skill, "/")
+	return nil
+}
+
+// read takes a part of an event, and leaves to as it is where the event lacks that part.
+func read(part json.RawMessage, to any) error {
+	if part == nil {
+		return nil
+	}
+
+	return json.Unmarshal(part, to)
 }

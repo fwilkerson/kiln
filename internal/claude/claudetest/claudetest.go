@@ -115,9 +115,10 @@ func Launches(agent string) Event {
 	return used("Agent", map[string]any{"status": "async_launched", "agentId": agent})
 }
 
-// LaunchesFlow is the event of a session that started a workflow.
+// LaunchesFlow is the event of a session that started a workflow, with arguments of the workflow's own shape.
 func LaunchesFlow(id string) Event {
-	return used("Workflow", map[string]any{"status": "async_launched", "taskId": id})
+	return used("Workflow", map[string]any{"status": "async_launched", "taskId": id}).
+		with("tool_input", map[string]any{"name": "kiln:probe", "args": map[string]string{"spec": "a.md"}})
 }
 
 // LaunchesSkill is the event of a session that has an agent run a skill in the background.
