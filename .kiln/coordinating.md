@@ -35,14 +35,14 @@
 
 - Before an install, run `mise run journeys` a few times, and see that no project has a job open: the new kiln may not
   read the old book. Ask `jig-c` and `odh-c` for the gap, with their monitors off, and tell them once it is in. Build
-  in a clean clone, with the flags in `internal/release/build.go`, to `~/.local/bin/kiln`.
+  in a clean clone, with the flags in `internal/release/build.go`, to `~/.local/bin/kiln`. Then each project needs
+  `kiln init`, committed there once the developer agrees, and they restart its coordinator.
 - `efficiency-c` leads on what sessions cost. Its numbers and our trials are in `~/Library/Caches/efficiency-trial` and
   `~/Library/Caches/kiln-trial`.
 
 ## Open, in this order
 
-1. An install, once `odh-c` says that odh has no job open. Then `kiln init` in each project, and the developer restarts
-   the coordinators, which brings them the mod too. A release has no date yet.
+1. A release, which has no date yet.
 2. Asked, with no answer yet: does GoLand open when they click a line number in a diff on the board? And should kiln end
    a server that a gate leaves behind, which may hold a port? I would.
 3. Tell `jig-c` how the first release that its jig cuts here looks on GitHub. kiln keeps `internal/githooks/elsewhere`,
