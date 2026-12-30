@@ -20,7 +20,8 @@
 //
 //	the developer      Build, Accept, Drop and Say, for a job. Focus shows its tab. Press and Reply answer what the
 //	                   board shows of it
-//	                   Run has a monitor look now, and On and Off say which ones look by themselves
+//	                   Run has a monitor look now, and On and Off say which ones look by themselves. RunOne starts a
+//	                   session on one item that a monitor finds
 //	                   Init and Add write what a project needs, and ToCommit is the command that takes it to main
 //	the board          Now is all there is to know at a moment. Screen, Diff, DiffOnMain, Source, Spec,
 //	                   StatusLine and Commits show one thing in full

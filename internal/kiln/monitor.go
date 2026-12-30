@@ -45,11 +45,11 @@ func (r *Repo) Run(ctx context.Context, monitor string) (book.Watch, error) {
 	return r.look(ctx, m)
 }
 
-// RunOne starts a session on one find of a monitor with Lines, which find names by the line that the check prints. It
-// is the session that the monitor would start, also where the monitor is off, or as many as may work are at work, or
-// the developer dropped that find before. words go to the session with its first message. It counts as no look, so the
-// monitor's next one comes as it would have.
-func (r *Repo) RunOne(ctx context.Context, monitor, find, words string) (*job.Facts, error) {
+// RunOne starts the session that a monitor with Lines would start on one item, which is the whole line that its check
+// prints. It does so also where the monitor is off, where all its sessions are at work, and where the developer dropped
+// that item before. words go to the session with its first message. It counts as no look, so the monitor's next one
+// comes as it would have.
+func (r *Repo) RunOne(ctx context.Context, monitor, item, words string) (*job.Facts, error) {
 	m, err := settings.ReadMonitor(ctx, r.git, monitor)
 	if err != nil {
 		return nil, err
@@ -60,7 +60,7 @@ func (r *Repo) RunOne(ctx context.Context, monitor, find, words string) (*job.Fa
 			"with a check and each: line has finds to choose from. kiln run %s has it look", m.Name, m.Name)
 	}
 
-	unlock, err := r.book.Lock(ctx, book.Looking(m.Name)) // or a look could start on the same find
+	unlock, err := r.book.Lock(ctx, book.Looking(m.Name)) // or a look could start on the same item
 	if err != nil {
 		return nil, err
 	}
@@ -73,8 +73,8 @@ func (r *Repo) RunOne(ctx context.Context, monitor, find, words string) (*job.Fa
 	}
 
 	for _, j := range b.Jobs() {
-		if j.From == m.Name && !j.Spec && j.Item == find {
-			return nil, fmt.Errorf("%s has a job already: %s, which is %s", find, j.ID, j.State)
+		if j.From == m.Name && !j.Spec && j.Item == item {
+			return nil, fmt.Errorf("%s has a job already: %s, which is %s", item, j.ID, j.State)
 		}
 	}
 
@@ -83,12 +83,12 @@ func (r *Repo) RunOne(ctx context.Context, monitor, find, words string) (*job.Fa
 		return nil, err
 	}
 
-	if !slices.Contains(items, find) {
+	if !slices.Contains(items, item) {
 		return nil, fmt.Errorf("the check of %s does not find %q on main, so no session started. What is not "+
-			"committed there does not count, and a find is named by the whole line that the check prints", m.Name, find)
+			"committed there does not count, and a find is named by the whole line that the check prints", m.Name, item)
 	}
 
-	task := taskFor(m, find, func(id string) bool { _, err := b.Job(id); return err == nil })
+	task := taskFor(m, item, func(id string) bool { _, err := b.Job(id); return err == nil })
 	// The job keeps the words as part of its prompt, so they are there too where its tab opens again.
 	task.Prompt = strings.TrimSpace(task.Prompt + "\n\n" + words)
 
@@ -99,10 +99,10 @@ func (r *Repo) RunOne(ctx context.Context, monitor, find, words string) (*job.Fa
 
 	return j, r.book.Update(context.WithoutCancel(ctx), func(b *book.Book) error {
 		w := b.Watch(m.Name)
-		w.Dropped = slices.DeleteFunc(w.Dropped, func(item string) bool { return item == find })
+		w.Dropped = slices.DeleteFunc(w.Dropped, func(dropped string) bool { return dropped == item })
 
-		if usesSince(m) && !slices.Contains(w.Told, find) {
-			w.Told = append(w.Told, find)
+		if usesSince(m) && !slices.Contains(w.Told, item) {
+			w.Told = append(w.Told, item)
 		}
 
 		return nil
@@ -339,5 +339,6 @@ func taskFor(m settings.Monitor, item string, taken func(id string) bool) job.Ta
 	return t
 }
 
-// usesSince is whether a monitor's check looks only at what is new, and so finds a thing again until KILN_SINCE moves.
+// usesSince is whether a monitor's check goes by KILN_SINCE. Such a check finds an item at each look until KILN_SINCE
+// moves on, also once a session is done with it. So Told has to hold the item until then.
 func usesSince(m settings.Monitor) bool { return strings.Contains(m.Check, "KILN_SINCE") }
