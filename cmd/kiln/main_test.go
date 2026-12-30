@@ -41,12 +41,13 @@ func TestHelpIsNeverAName(t *testing.T) {
 	nowhere := t.TempDir() // a command that runs fails here
 
 	for name, c := range commands {
-		for _, args := range [][]string{{name, "--help"}, {name, "-h"}, {name, "jig", "--help"}} {
+		for _, args := range [][]string{{name, "--help"}, {name, "-h"}, {name, "jig", "--help"},
+			{name, "jig", "lint", "--help"}} {
 			if name == "" {
 				args = args[1:]
 			}
 
-			want := c.most >= 0 || args[1] != "jig"
+			want := c.most >= 0 || args[1] != "jig" || name == "run" && args[2] != "lint"
 			if asksForHelp(args) != want {
 				t.Errorf("kiln %s asks for help: %t, want %t", strings.Join(args, " "), !want, want)
 			}

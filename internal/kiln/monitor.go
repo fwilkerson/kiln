@@ -98,6 +98,10 @@ func (r *Repo) RunOne(ctx context.Context, monitor, item, words string) (*job.Fa
 	}
 
 	return j, r.book.Update(context.WithoutCancel(ctx), func(b *book.Book) error {
+		if now, _ := b.Facts(j.ID); now == nil || now.Over() {
+			return nil // it was dropped while its tab opened, say, and the monitor has to leave the item alone
+		}
+
 		w := b.Watch(m.Name)
 		w.Dropped = slices.DeleteFunc(w.Dropped, func(dropped string) bool { return dropped == item })
 

@@ -249,12 +249,16 @@ func add(_ context.Context, r *kiln.Repo, args []string) error {
 }
 
 // asksForHelp is whether a command line asks for the usage, which also shows kiln's version. It looks for -h and --help
-// among all the words. For a command that takes free text, such as kiln say, it looks only at the first two, since the
-// text may hold them.
+// among all the words. For a command that takes free text, such as kiln say, it looks only at those before the text,
+// which may hold them.
 func asksForHelp(args []string) bool {
 	names := args
 	if commands[first(args)].most < 0 {
 		names = args[:min(2, len(args))]
+	}
+
+	if first(args) == "run" { // its text comes after a monitor and what that finds
+		names = args[:min(3, len(args))]
 	}
 
 	return slices.Contains([]string{"help", "version", "--version"}, first(args)) ||

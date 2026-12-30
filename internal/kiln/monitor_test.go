@@ -345,6 +345,41 @@ func TestRunOneCountsForSince(t *testing.T) {
 	}
 }
 
+// TestRunOneKeepsADrop checks that a monitor leaves alone what the developer dropped while the tab of its job opened.
+func TestRunOneKeepsADrop(t *testing.T) {
+	t.Parallel()
+	r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
+	commit(t, r.Top, map[string]string{settings.Monitors + "/bugs.md": bugsMonitor, "bugs/a.md": "# A\n"})
+
+	wait, dropped := during(t, func() error {
+		return r.book.Update(t.Context(), func(b *book.Book) error {
+			j := jobIn(t, b, "bugs-a")
+			j.Drop()
+			b.DropItem(j.Facts())
+
+			return nil
+		})
+	})
+	playRex(t, r, `case "$1" in new | run) `+wait+`echo '{"block_ids":["block:new"]}' ;; esac`)
+
+	if _, err := r.RunOne(t.Context(), "bugs", "bugs/a.md", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := <-dropped; err != nil {
+		t.Fatal(err)
+	}
+
+	b, err := r.book.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if left := b.Watch("bugs").Dropped; !slices.Equal(left, []string{"bugs/a.md"}) {
+		t.Errorf("the monitor leaves %q alone, want bugs/a.md", left)
+	}
+}
+
 // TestRunOneRefuses checks that nothing starts on what is not there to name, or has a job, and that the developer hears
 // why.
 func TestRunOneRefuses(t *testing.T) {
