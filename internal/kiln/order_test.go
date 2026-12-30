@@ -1,6 +1,7 @@
 package kiln
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -156,7 +157,13 @@ func TestLandingsWaitForTheLast(t *testing.T) {
 
 	go func() {
 		_ = r.News(t.Context(), func(events []book.Event) error {
-			heard <- inBrief(events)
+			known := 0
+			for _, e := range events {
+				known += e.Known
+			}
+
+			heard <- fmt.Sprintf("%s, %d reports known", inBrief(events), known)
+
 			return nil
 		})
 	}()
@@ -185,16 +192,22 @@ func TestLandingsWaitForTheLast(t *testing.T) {
 
 	change(t, r, id, func(j *job.Facts) { j.State, j.Reports = job.Asks, []string{"Which rate?"} })
 
-	if text := next(); text != "a landed, b landed, "+id+" asks" {
+	if text := next(); text != "a landed, b landed, "+id+" asks, 0 reports known" {
 		t.Errorf("as a job asks, the coordinator hears %q, want the landings before that too", text)
 	}
 
-	if err := r.book.Update(t.Context(), landed("c")); err != nil {
+	if err := r.book.Update(t.Context(), func(b *book.Book) error {
+		e := event(id)
+		e.Reports = []string{"Which rate?", "It is there."}
+		b.Log(e)
+
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 
-	if text := next(); text != "c landed" {
-		t.Errorf("once only a job that asks is left, the coordinator hears %q, want that c landed", text)
+	if text := next(); text != id+" landed, 1 reports known" {
+		t.Errorf("once only a job that asks is left, the coordinator hears %q, want that it landed, and which report it knows", text)
 	}
 
 	await.Until(t, "the book to know what it heard", func() bool {

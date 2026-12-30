@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -69,12 +70,17 @@ func (r *Repo) News(ctx context.Context, tell func([]book.Event) error) error {
 			}
 
 			return r.tellUnheard(ctx, func(unheard []book.Event) error {
+				known := maps.Clone(n.told)
+				for i, e := range unheard {
+					unheard[i] = known.markKnown(e)
+				}
+
 				if all := append(unheard, untold...); len(all) > 0 {
 					deaf = tell(all)
 				}
 
 				if deaf == nil {
-					untold = nil
+					n.told, untold = known, nil
 				}
 
 				return deaf
