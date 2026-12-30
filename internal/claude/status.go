@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 )
 
 // Status is what Claude Code tells the command of a status line, each time that what a session shows changes.
@@ -21,14 +20,15 @@ type Status struct {
 }
 
 // Allowed returns what auto mode was given to allow as a session started, read back from the JSON that [Settings] made.
-// It leaves out the entry that stands for Claude Code's own rules.
+// It leaves out the first entry, which Settings put there for Claude Code's own rules.
 func Allowed(settings string) []string {
 	var passed flagSettings
-	if json.Unmarshal([]byte(settings), &passed) != nil || passed.AutoMode == nil {
+	if json.Unmarshal([]byte(settings), &passed) != nil || passed.AutoMode == nil ||
+		len(passed.AutoMode.Allow) == 0 {
 		return nil
 	}
 
-	return slices.DeleteFunc(passed.AutoMode.Allow, func(entry string) bool { return entry == defaultRules })
+	return passed.AutoMode.Allow[1:]
 }
 
 // HearStatus reads a [Status], in the JSON that Claude Code gives the command. A status without a cost is an error, and

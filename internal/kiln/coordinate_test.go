@@ -324,6 +324,7 @@ func TestCoordinatorHearsOfAListThatChanged(t *testing.T) {
 		not           string
 	}{
 		{"same", []string{"Push main"}, []string{"Push main"}, []string{lets, "- Push main"}, stale},
+		{"same with a name of Claude Code's", []string{"$defaults"}, []string{"$defaults"}, []string{lets}, stale},
 		{"first entry", nil, []string{"Push main"}, []string{lets, "- Push main", stale + " knows of no such list"}, none},
 		{"other entry", []string{"Push main"}, []string{"Release"}, []string{lets, "- Release", stale, "- Push main"}, none},
 		{"last entry gone", []string{"Push main"}, nil, []string{none, stale, "- Push main"}, lets},
