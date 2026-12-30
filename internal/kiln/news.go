@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/fwilkerson/kiln/internal/book"
@@ -346,8 +347,8 @@ func newNews(since time.Time, all bool) *news {
 // topic is what tells one need of a job from the next.
 func topic(e book.Event) string {
 	if e.What == string(job.Asks) {
-		return e.What + " " + claude.Topic(e.Note)
+		return e.What + " " + claude.Topic(e.Note) + strings.Join(e.Reports, " ")
 	}
 
-	return e.What + " " + e.Note
+	return e.What + " " + e.Note + " " + strings.Join(e.Reports, " ")
 }

@@ -89,7 +89,8 @@ func (j JobNow) Event() book.Event {
 	says, _ := j.Says()
 
 	e := book.EventOf(&j.Facts, j.Needs(), says)
-	if e.What == string(job.Ready) {
+	if e.What == string(j.State) { // and not what its tab asks
+		e.Note = j.Note
 		e.Outcome, e.JobTotalUSD, e.Run = j.Outcome(), j.USD, j.Run
 		e.JobSeconds = j.Changed.Sub(j.Started).Seconds()
 	}

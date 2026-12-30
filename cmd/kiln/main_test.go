@@ -179,14 +179,14 @@ func TestWaitSaysHowAJobEnded(t *testing.T) {
 
 	const at = `"at":"2026-01-02T03:04:05Z"`
 	put(t, filepath.Join(top, ".git/kiln/log.jsonl"), `{`+at+`,"what":"started","job":"cart"}
-{`+at+`,"what":"landed","job":"cart","note":"The cart is there. It holds <b>two</b>.\n\nMore."}
+{`+at+`,"what":"landed","job":"cart","reports":["The cart is there. It holds <b>two</b>.\n\nMore."]}
 {`+at+`,"what":"started","job":"tax"}
 {`+at+`,"what":"dropped","job":"tax"}
 {`+at+`,"what":"started","job":"fee"}
-{`+at+`,"what":"done","job":"fee","note":"There is one."}
+{`+at+`,"what":"done","job":"fee","reports":["There is one."]}
 `, 0o600)
 	put(t, filepath.Join(top, ".git/kiln/book.json"), `{"jobs": {"vat": {"id": "vat", "state": "ready", "read": {},
-"note": "Changes tax.go, which you want to see first.", "said": "Land it with kiln accept vat."}}}`, 0o600)
+"note": "Changes tax.go, which you want to see first.", "reports": ["Land it with kiln accept vat."]}}}`, 0o600)
 
 	for job, want := range map[string]string{
 		"cart": "cart landed: The cart is there.\n  says: It holds <b>two</b>.\n  says: More.\n" +
@@ -204,11 +204,12 @@ func TestWaitSaysHowAJobEnded(t *testing.T) {
 
 	got := sh(t, top, env, `kiln wait vat >"$OUT/wait" &
 until [ -s "$OUT/wait" ]; do sleep 0.05; done
-echo '{`+at+`,"what":"landed","job":"vat","note":"The tax is there."}' >>.git/kiln/log.jsonl
+echo '{`+at+`,"what":"landed","job":"vat","reports":["Land it with kiln accept vat.", "The tax is there."],"known":1}' >>.git/kiln/log.jsonl
 mv .git/kiln/next.json .git/kiln/book.json
 s=0; wait $! || s=$?; cat "$OUT/wait"; echo $s`)
 	if want := "vat waits for the developer to look at its work: Changes tax.go, which you want to see first.\n" +
-		"  session says: Land it with kiln accept vat.\nvat landed: The tax is there.\n0\n"; got != want {
+		"  session says: Land it with kiln accept vat.\nvat landed: The tax is there.\n" +
+		"  the whole report is in .git/kiln/log.jsonl\n0\n"; got != want {
 		t.Errorf("kiln wait says %q of work that the developer accepts meanwhile, want %q", got, want)
 	}
 
@@ -216,7 +217,7 @@ s=0; wait $! || s=$?; cat "$OUT/wait"; echo $s`)
 until [ -s "$OUT/events" ]; do sleep 0.05; done; kill $!; cat "$OUT/events"`), "\n")
 
 	var e book.Event
-	if err := json.Unmarshal([]byte(line), &e); err != nil || !strings.HasSuffix(e.Note, "\n\nMore.") {
+	if err := json.Unmarshal([]byte(line), &e); err != nil || len(e.Reports) != 1 || !strings.HasSuffix(e.Reports[0], "\n\nMore.") {
 		t.Errorf("the first line of kiln events --json is %q (%v), want the whole report on cart", line, err)
 	}
 }
@@ -226,7 +227,7 @@ until [ -s "$OUT/events" ]; do sleep 0.05; done; kill $!; cat "$OUT/events"`), "
 func TestWhoReadsGetsTheirForm(t *testing.T) {
 	t.Parallel()
 
-	e := book.Event{What: string(job.Landed), Job: "cart", Note: "The cart is there."}
+	e := book.Event{What: string(job.Landed), Job: "cart", Reports: []string{"The cart is there."}}
 	for _, c := range []struct {
 		name            string
 		terminal        bool

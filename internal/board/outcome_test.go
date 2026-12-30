@@ -1,6 +1,7 @@
 package board
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 
@@ -8,6 +9,7 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/job"
+	"github.com/fwilkerson/kiln/internal/kiln"
 )
 
 // TestALandingLooksAsApproved checks the two looks of a landing that the developer approved, of the same report: the
@@ -74,6 +76,44 @@ func TestALandingLooksAsApproved(t *testing.T) {
 
 	if got, want := Text(e), strings.Join(agent, "\n"); got != want {
 		t.Errorf("an agent reads\n%s\nwant\n%s", got, want)
+	}
+}
+
+// TestAllOfAReportIsThere checks that kiln status and whoever waits get each report of work that kiln sent back, where
+// the last one tells only of a repair. What they heard as the work last waited is not told as new.
+func TestAllOfAReportIsThere(t *testing.T) {
+	t.Parallel()
+
+	const first, second = "The tax is right.\n\n- left: the fee", "I rebased it.\n\n- left: the name"
+
+	for _, c := range []struct {
+		state job.State
+		known int
+	}{{job.Ready, 0}, {job.Ready, 1}, {job.Stuck, 0}, {job.Stuck, 1}, {job.Asks, 0}} {
+		j := kiln.JobNow{ID: "a", State: c.state, Note: "why", Reports: []string{first, second}, Known: c.known}
+		news, before := Text(j.Event()), "the fee"
+
+		if !strings.Contains(news, "the name") || strings.Contains(news, before) != (c.known == 0) {
+			t.Errorf("of %s work with %d reports heard before, one hears\n%s", c.state, c.known, news)
+		}
+
+		var status bytes.Buffer
+		Print(&status, kiln.Now{Jobs: []kiln.JobNow{j}})
+
+		shown, err := row{job: &j}.detail(t.Context(), nil, reportSheet, 80, 24)
+		for who, text := range map[string]string{"kiln status": status.String(), "the board": shown} {
+			if err != nil || !strings.Contains(text, "the name") || !strings.Contains(text, before) {
+				t.Errorf("%s lacks a report of %s work (%v):\n%s", who, c.state, err, text)
+			}
+		}
+	}
+
+	accepted := landing(first)
+	accepted.Known = 1
+
+	if news := Text(accepted); !strings.Contains(news, "landed: The tax is right.") || strings.Contains(news, "the fee") ||
+		strings.Contains(news, "found nothing") || !strings.Contains(news, logFile) {
+		t.Errorf("of work that landed once accepted, one hears\n%s", news)
 	}
 }
 
@@ -184,7 +224,7 @@ func TestSentBackWorkKeepsItsReport(t *testing.T) {
 	const before = "The tax is right.\n\n- fixed (legible): a name\n- left (code-review): the fee. Why: it is rare"
 
 	e := landing("The lint passes.")
-	e.Earlier = []string{before}
+	e.Reports = []string{before, "The lint passes."}
 
 	for who, text := range map[string]string{"a person": Layout(e, 120), "an agent": Text(e)} {
 		for _, want := range []string{"The tax is right.", "Why: it is rare"} {
@@ -201,15 +241,15 @@ func TestSentBackWorkKeepsItsReport(t *testing.T) {
 		{"I wait for the review of all that.", "The tax is right.\n- fixed: it", "The tax is right."},
 	} {
 		is := landing(c[1])
-		is.Earlier = []string{c[0]}
+		is.Reports = c[:2]
 
 		if got := outcomeOf(is).Lead; got != c[2] {
 			t.Errorf("the reports %q have the lead %q, want %q", c[:2], got, c[2])
 		}
 	}
 
-	dropped := landing("The gate failed.")
-	dropped.What, dropped.Why, dropped.Saw, dropped.Earlier = string(job.Dropped), dropped.Note, nil, []string{"It works."}
+	dropped := landing("It works.")
+	dropped.What, dropped.Note, dropped.Saw = string(job.Dropped), "The gate failed.", nil
 
 	if got := outcomeOf(dropped).markdown(""); !strings.HasPrefix(got, "The gate failed.") ||
 		!strings.Contains(got, "\n> It works.") || strings.Contains(got, "> The gate") {
@@ -227,9 +267,8 @@ func TestSentBackWorkKeepsItsReport(t *testing.T) {
 func TestWhyComesFirst(t *testing.T) {
 	t.Parallel()
 
-	waits := landing("")
-	waits.What, waits.Why = string(job.Ready), "It changes tax.go, which you want to see first."
-	waits.Note = waits.Why + "\n\nThe tax is right.\n\n- left: the fee. Why: it is rare"
+	waits := landing("The tax is right.\n\n- left: the fee. Why: it is rare")
+	waits.What, waits.Note = string(job.Ready), "It changes tax.go, which you want to see first."
 
 	done := landing("The tax was right already.")
 	done.What, done.Saw = string(job.Done), new(job.Saw)
@@ -238,8 +277,8 @@ func TestWhyComesFirst(t *testing.T) {
 		e    book.Event
 		want []string
 	}{
-		{waits, []string{"waits", waits.Why, "The tax is right.", "the fee"}},
-		{waits, []string{waits.Why, "gate"}},
+		{waits, []string{"waits", waits.Note, "The tax is right.", "the fee"}},
+		{waits, []string{waits.Note, "gate"}},
 		{done, []string{"The tax was right already.", "that main lacks"}},
 	} {
 		for who, text := range map[string]string{
@@ -264,6 +303,6 @@ func landing(said string) book.Event {
 		Deleted: 113, Folders: []string{"internal/settings", "bugs"},
 		Reviews: []job.RanReview{{Review: "legible", Later: 3}, {Review: "code-review medium", Later: 2}}}
 
-	return book.Event{What: string(job.Landed), Job: "guard", Note: said, JobSeconds: 620, JobTotalUSD: 2.59,
+	return book.Event{What: string(job.Landed), Job: "guard", Reports: []string{said}, JobSeconds: 620, JobTotalUSD: 2.59,
 		Saw: saw}
 }

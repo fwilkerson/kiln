@@ -194,7 +194,7 @@ func (w *Way) finishLanding(ctx context.Context, id string) (tell string, err er
 		return "", err
 	}
 
-	work, said := j.Lands, j.Said
+	work := j.Lands
 
 	during, stop := context.WithCancel(ctx)
 	defer stop()
@@ -224,8 +224,6 @@ func (w *Way) finishLanding(ctx context.Context, id string) (tell string, err er
 	case err != nil:
 		v = job.Verdict{Note: plain.ErrorNote("kiln could not go on with its work", err)}
 	}
-
-	v.Said = said
 
 	return w.decide(context.WithoutCancel(ctx), id, v, work, j.Prompts, true)
 }

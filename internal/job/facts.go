@@ -31,17 +31,15 @@ type Facts struct {
 	OnMain
 
 	State State `json:"state"`
-	// Note is what kiln says of why the job stands there, such as what refused its work, and Said what its session says
-	// of it. Either may be "", and [Facts.Report] is both. They are Markdown, so Note quotes what a program printed.
+	// Note is what kiln says of why the job stands there, such as what refused its work, or "". It is Markdown, so it
+	// quotes what a program printed. It holds no word of the session, whose own are in Reports.
 	Note    string    `json:"note,omitempty"`
-	Said    string    `json:"said,omitempty"`
 	Started time.Time `json:"started"`
 	Changed time.Time `json:"changed"`
 
-	// Saw is what kiln saw of the work that last landed or waited, or nil. Earlier holds what the session reported with
-	// work that did not land then, the oldest first. The next landing tells of that too.
-	Saw     *Saw     `json:"saw,omitempty"`
-	Earlier []string `json:"earlier,omitempty"`
+	// Saw is what kiln saw of the work that last landed or waited, or nil.
+	Saw *Saw `json:"saw,omitempty"`
+	Reported
 
 	// Prompts counts what the session was told, so that kiln can tell that it was told more while its work was judged.
 	Prompts int `json:"prompts,omitempty"`
@@ -108,12 +106,8 @@ type OnMain struct {
 
 // Outcome is what a [Line] tells of work that landed, waits or never landed, beside its note.
 type Outcome struct {
-	// Why is kiln's word on why the work waits or did not land, with which the note begins. The rest of that is the
-	// session's.
-	Why string `json:"why,omitempty"`
-	Saw *Saw   `json:"saw,omitempty"`
-	// Earlier is [Facts.Earlier].
-	Earlier []string `json:"earlier,omitempty"`
+	Saw *Saw `json:"saw,omitempty"`
+	Reported
 }
 
 // Pass is the work of a job that last passed the gate.
@@ -134,6 +128,14 @@ type RanReview struct {
 	// Later is how many commits of the work came after the review began, so that it did not see them. It is -1 where
 	// git cannot tell.
 	Later int `json:"later"`
+}
+
+// Reported is all that a session said of one piece of work, from when it began until it landed or there was none.
+type Reported struct {
+	// Reports are what the session said as its turns ended, the oldest first, also where kiln then sent the work back.
+	Reports []string `json:"reports,omitempty"`
+	// Known is how many of them the developer had as the work last waited for them. The others are new to them.
+	Known int `json:"known,omitempty"`
 }
 
 // Review is what a review of a job's work covers, whether it ended or still runs. That is also all that the session
@@ -216,7 +218,7 @@ type Verdict struct {
 	Held *Change
 	Saw  *Saw   // where the work landed or waits
 	Note string // kiln's word on why
-	Said string // what the session said as its turn ended
+	Said string // what the session said as its turn ended, or "" where [Job.TurnEnded] has it
 	// Tell is what the session has to do before its work can land. "" lets its turn end.
 	Tell string
 	// Read holds the specs and reports that Tell has the session read, as in the job's Read.
@@ -237,6 +239,15 @@ func (f Facts) AcceptCovers(c Change) *Change {
 
 // Accepts is whether the developer accepted the job's work, and with just c in it. c may be nothing.
 func (f Facts) Accepts(c Change) bool { return f.Accepted != nil && c.same(*f.Accepted) }
+
+// Earlier are the reports that [Facts.Report] leaves out.
+func (f Facts) Earlier() []string {
+	if f.State == Working || len(f.Reports) == 0 {
+		return f.Reports
+	}
+
+	return f.Reports[:len(f.Reports)-1]
+}
 
 // IsOwn is whether a session is the job's own, as any is while the job knows none. One that the job's session runs,
 // such as to try its work, tells kiln of itself too.
@@ -308,12 +319,9 @@ func (f Facts) NeedsSession() bool { return f.State == Working && !f.Landing() &
 
 // Outcome is what a line on the job tells beside its note.
 func (f Facts) Outcome() Outcome {
-	o := Outcome{Earlier: f.Earlier}
-	switch f.State {
-	case Ready, Landed, Done:
-		o.Why, o.Saw = f.Note, f.Saw
-	case Dropped:
-		o.Why = f.Note
+	o := Outcome{Reported: f.Reported}
+	if f.State == Ready || f.State == Landed || f.State == Done {
+		o.Saw = f.Saw
 	}
 
 	return o
@@ -326,9 +334,18 @@ func (f Facts) Over() bool { return f.State == Done || f.State == Landed || f.St
 // asks for that of such work.
 func (f Facts) OwesReview(skill string) bool { return !f.Reviews[skill].open() }
 
-// Report is why the job stands where it does, for the board and the log. What kiln writes in the session's own tab is
-// only Note, since the tab shows what the session said.
-func (f Facts) Report() string { return strings.TrimSpace(f.Note + "\n\n" + f.Said) }
+// Report is why the job stands where it does, for a line of the board: kiln's word, and the last report. While the job
+// is at work, that report tells of a turn that is past. [Facts.Earlier] holds the others.
+func (f Facts) Report() string {
+	if f.State == Working || len(f.Reports) == 0 {
+		return f.Note
+	}
+
+	return strings.TrimSpace(f.Note + "\n\n" + f.Reports[len(f.Reports)-1])
+}
+
+// New are the reports that the developer did not have as the work last waited for them.
+func (r Reported) New() []string { return r.Reports[min(r.Known, len(r.Reports)):] }
 
 // same is whether two changes are the same to the developer. It leaves out Withdrawn, which says nothing of the change:
 // main can lose the spec while the work stays as it is. [Facts.MayLand] looks at that first, before work lands by this.
@@ -341,7 +358,7 @@ func (f Facts) clone() Facts {
 	f.Commits, f.Had, f.Read = slices.Clone(f.Commits), slices.Clone(f.Had), maps.Clone(f.Read)
 	f.Held, f.Accepted, f.Unsaid = clone(f.Held), clone(f.Accepted), clone(f.Unsaid)
 
-	f.Saw, f.Earlier, f.Begun = clone(f.Saw), slices.Clone(f.Earlier), maps.Clone(f.Begun)
+	f.Saw, f.Reports, f.Begun = clone(f.Saw), slices.Clone(f.Reports), maps.Clone(f.Begun)
 
 	f.Reviews, f.Unheard = maps.Clone(f.Reviews), maps.Clone(f.Unheard)
 	for _, reviews := range []map[string]*Review{f.Reviews, f.Unheard} {

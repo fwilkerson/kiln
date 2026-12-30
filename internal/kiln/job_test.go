@@ -215,8 +215,8 @@ func TestDoneIsLeftAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if j := jobIn(t, b, id).Facts(); j.State != job.Done || j.Said != "it works as meant" {
-		t.Errorf("the job is %s and says %q, want it done with its reason", j.State, j.Said)
+	if j := jobIn(t, b, id).Facts(); j.State != job.Done || !slices.Equal(j.Reports, []string{"it works as meant"}) {
+		t.Errorf("the job is %s and says %q, want it done with its reason", j.State, j.Reports)
 	}
 
 	if left := b.Watch("bugs").Dropped; !slices.Contains(left, "bugs/gone.md") {

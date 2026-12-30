@@ -106,8 +106,8 @@ func (r row) detail(ctx context.Context, repo Repo, on sheet, columns, rows int)
 		return repo.Screen(ctx, block, columns, rows)
 	case r.ready():
 		return outcomeOf(r.job.Event()).markdown(""), nil
-	case r.job != nil && len(r.job.Earlier) > 0:
-		return r.job.Report() + "\n\n### WHAT ITS SESSION REPORTED BEFORE\n\n" + quoted(r.job.Earlier), nil
+	case r.job != nil && len(r.job.Earlier()) > 0:
+		return r.job.Report() + "\n\n### WHAT ITS SESSION REPORTED BEFORE\n\n" + quoted(r.job.Earlier()), nil
 	case r.job != nil:
 		return r.job.Report(), nil
 	case r.file != "":

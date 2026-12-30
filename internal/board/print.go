@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -50,9 +51,9 @@ func Print(out io.Writer, now kiln.Now) {
 
 		state, says := string(j.State), ""
 		if end, ok := book.End(now.Log, j.ID, j.Started); ok && j.Over() {
-			state, says = end.What, strings.Join(append(outcomeOf(end).said, end.Why), " ")
-		} else {
-			says, _ = j.Says()
+			state, says = end.What, strings.Join(append(slices.Clone(end.Reports), end.Note), " ")
+		} else if says, _ = j.Says(); j.Waits() {
+			says = withEarlier(says, j.Earlier())
 		}
 
 		if cost := costOf(j.USD, j.Run); cost != "" {
@@ -106,10 +107,17 @@ func Print(out io.Writer, now kiln.Now) {
 // answers has to know it. [Layout] is the same for a person.
 func Text(e book.Event) string {
 	if hasOutcome(e) {
-		return outcomeOf(e).brief()
+		return newsOf(e).brief()
 	}
 
-	id, note := e.Job, strings.Join(strings.Fields(flat(e.Note)), " ")
+	id, note := e.Job, e.Note
+	if fresh := e.New(); len(fresh) > 0 && e.What != string(job.Dropped) {
+		last := len(fresh) - 1
+		note = withEarlier(note+" "+fresh[last], fresh[:last])
+	}
+
+	note = strings.Join(strings.Fields(flat(note)), " ")
+
 	total := ""
 	if says := costOf(e.JobTotalUSD, e.Run); says != "" {
 		total = " (" + says + ")"
@@ -174,4 +182,13 @@ func dollars(usd float64) string {
 	}
 
 	return fmt.Sprintf("$%.0f", usd)
+}
+
+// withEarlier is what a job says last, and the reports before that.
+func withEarlier(says string, earlier []string) string {
+	if len(earlier) == 0 {
+		return says
+	}
+
+	return says + " It reported before: " + strings.Join(earlier, " ")
 }

@@ -51,7 +51,7 @@ func TestARowSaysThatMoreFollows(t *testing.T) {
 	t.Parallel()
 	m := newModel(t.Context(), nil)
 
-	j := kiln.JobNow{ID: "a", State: job.Asks, Said: "Which one?\n\nAnd which color?"}
+	j := kiln.JobNow{ID: "a", State: job.Asks, Reports: []string{"Which one?\n\nAnd which color?"}}
 	w := kiln.MonitorNow{Name: "bugs", Last: book.Watch{What: book.Found, Note: "a.md\nb.md"}}
 	for want, r := range map[string]row{"Which one? …": {job: &j}, "a.md b.md": {monitor: &w},
 		"kiln build a b": {file: ".kiln/specs/a\nb.md"}} {
@@ -109,7 +109,7 @@ func TestAllThatASessionShowsCanBeRead(t *testing.T) {
 	}
 
 	report := kiln.JobNow{Open: true, ID: "alpha", Block: "alpha", State: job.Asks,
-		Said: strings.Join(questions, "\n\n")}
+		Reports: []string{strings.Join(questions, "\n\n")}}
 	for _, size := range []tea.WindowSizeMsg{{Width: 40, Height: 12}, {Width: 80, Height: 24},
 		{Width: 200, Height: 16}} {
 		for _, c := range []struct {
@@ -208,7 +208,7 @@ func TestStatusTakesOneLineForEach(t *testing.T) {
 
 	var out strings.Builder
 	Print(&out, kiln.Now{Name: "shop",
-		Jobs: []kiln.JobNow{{ID: "a", State: job.Asks, Said: forged}},
+		Jobs: []kiln.JobNow{{ID: "a", State: job.Asks, Reports: []string{forged}}},
 		Tabs: []kiln.TabNow{{Block: "block:1", Name: forged, Live: rex.Status{State: rex.Blocked, Says: forged}}},
 		Monitors: []kiln.MonitorNow{{On: true, Name: "bugs", Last: book.Watch{What: book.Found,
 			Note: forged}}}})
@@ -219,7 +219,7 @@ func TestStatusTakesOneLineForEach(t *testing.T) {
 	}
 
 	for _, what := range []string{string(job.Landed), string(job.Asks), string(job.Ready), book.Broken, book.Found} {
-		l := Text(book.Event{What: what, Job: "a", Note: "a\r\x1b[2Kb " + forged})
+		l := Text(book.Event{What: what, Job: "a", Reports: []string{"a\r\x1b[2Kb " + forged}})
 		own := strings.Count(l, "\n") - strings.Count(l, "\n  ")
 		if strings.ContainsAny(l, "\r\x1b") || own > 0 {
 			t.Errorf("kiln events tells that a job is %s in more than one line of its own: %q", what, l)

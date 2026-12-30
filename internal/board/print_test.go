@@ -32,7 +32,7 @@ func TestCostIsShown(t *testing.T) {
 
 	for _, usd := range []float64{3.4, 0} {
 		j := kiln.JobNow{ID: "a", State: job.Working, USD: usd, Run: run}
-		e := book.Event{What: string(job.Landed), Job: "a", Note: "It is there.", JobTotalUSD: usd, Run: run}
+		e := book.Event{What: string(job.Landed), Job: "a", Reports: []string{"It is there."}, JobTotalUSD: usd, Run: run}
 
 		var status strings.Builder
 		Print(&status, kiln.Now{Jobs: []kiln.JobNow{j}})
@@ -152,8 +152,8 @@ func TestTheCoordinatorGetsTheReport(t *testing.T) {
 	t.Parallel()
 
 	event := func(rest string) book.Event {
-		return book.Event{What: string(job.Landed), Job: "a", Note: "It prints.\n\n- left: " +
-			strings.Repeat("word ", 200) + rest}
+		return book.Event{What: string(job.Landed), Job: "a", Reports: []string{"It prints.\n\n- left: " +
+			strings.Repeat("word ", 200) + rest}}
 	}
 
 	news := News(event("Why: the tax was wrong before."))

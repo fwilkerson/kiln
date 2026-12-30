@@ -136,8 +136,9 @@ func TestEarlyReportsStay(t *testing.T) {
 		claudetest.Stops("I stopped the server."))
 
 	j, err := r.Job(id)
-	if want := []string{whole, "It is back, and a server runs."}; err != nil || !slices.Equal(j.Earlier, want) {
-		t.Errorf("the job is %s, and has the reports %q (%v), want %q", j.State, j.Earlier, err, want)
+	if want := []string{whole, "It is back, and a server runs.", "I stopped the server."}; err != nil ||
+		!slices.Equal(j.Reports, want) {
+		t.Errorf("the job is %s, and has the reports %q (%v), want %q", j.State, j.Reports, err, want)
 	}
 }
 

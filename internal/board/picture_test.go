@@ -89,9 +89,9 @@ func sample(t *testing.T) model {
 
 	now.Log = append(now.Log,
 		book.Event{At: ago(26 * time.Hour), What: string(job.Landed), Job: "deps", JobTotalUSD: 1.27,
-			Note: "Two modules and one action are at their new versions."},
+			Reports: []string{"Two modules and one action are at their new versions."}},
 		book.Event{At: ago(5 * time.Hour), What: string(job.Landed), Job: "bugs-tax-is-rounded-twice", JobTotalUSD: 2.61,
-			Note: "Tax is rounded once, on the order's total."})
+			Reports: []string{"Tax is rounded once, on the order's total."}})
 
 	m := newModel(t.Context(), nil)
 	m.w, m.h = 100, 40

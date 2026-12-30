@@ -1,6 +1,7 @@
 package board
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -28,7 +29,7 @@ func Layout(e book.Event, columns int) string {
 	const indent, labels = 2, 10
 
 	var (
-		o     = outcomeOf(e)
+		o     = newsOf(e)
 		w     = max(40, min(columns, 120))
 		usual = lipgloss.NewStyle()
 		dim   = usual.Faint(true)
@@ -69,7 +70,7 @@ func Layout(e book.Event, columns int) string {
 
 	out.WriteString(mark.Render(says) + "  " + strings.Join(slices.Concat([]string{oneLine(e.Job)}, o.spent()), "  "))
 
-	for _, first := range []string{oneLine(e.Why), o.Lead} {
+	for _, first := range []string{oneLine(e.Note), o.Lead} {
 		if first != "" {
 			out.WriteString("\n\n  ")
 			write(indent, unmarked(first), usual)
@@ -115,8 +116,6 @@ type outcome struct {
 
 	report.Report
 
-	// said are the reports of the session, the oldest first.
-	said []string
 	// unreported are the reviews that ran, and of which no item says what they found.
 	unreported []string
 }
@@ -130,7 +129,7 @@ func (o outcome) brief() string {
 
 	switch job.State(o.What) {
 	case job.Ready:
-		lines = append(lines, id+" waits for the developer to look at its work: "+oneLine(o.Why))
+		lines = append(lines, id+" waits for the developer to look at its work: "+oneLine(o.Note))
 	case job.Done:
 		lines = append(lines, id+" ended with nothing to land")
 	default:
@@ -211,7 +210,7 @@ func (o outcome) gateSays() string {
 
 // isWhole is whether the lead is all that the session reported.
 func (o outcome) isWhole() bool {
-	return len(o.said) == 0 || len(o.said) == 1 && oneLine(o.said[0]) == o.Lead
+	return len(o.Reports) == 0 || len(o.Reports) == 1 && oneLine(o.Reports[0]) == o.Lead
 }
 
 // kilnSaw is what kiln knows by itself. It holds no word of the session but the names of folders.
@@ -248,17 +247,17 @@ func (o outcome) kilnSaw() (all []entry) {
 }
 
 // markdown is the outcome for the board: what kiln saw, what the session says, and below them each whole report in
-// quotes, so that no heading in one passes for kiln's. An event with no more than a note shows just that. commits
-// describes what landed, or is "".
+// quotes, so that no heading in one passes for kiln's. What the developer read before comes last there. An event with
+// no more than a note shows just that. commits describes what landed, or is "".
 func (o outcome) markdown(commits string) string {
-	if o.Saw == nil && len(o.Items) == 0 && len(o.Earlier) == 0 { // such as for a job that was dropped
+	if o.Saw == nil && len(o.Reports) == 0 { // such as for a job that was dropped
 		return strings.TrimSpace(o.Note + "\n\n" + commits)
 	}
 
 	var text strings.Builder
 
-	if o.Why != "" {
-		text.WriteString(o.Why + "\n\n")
+	if o.Note != "" {
+		text.WriteString(o.Note + "\n\n")
 	}
 
 	if o.Lead != "" {
@@ -280,7 +279,15 @@ func (o outcome) markdown(commits string) string {
 	list(kilnSaw, o.kilnSaw())
 	list(sessionSays, o.sessionSays())
 
-	return text.String() + "### THE WHOLE REPORT\n\n" + quoted(o.said) + commits
+	fresh := o.New()
+	if known := len(o.Reports) - len(fresh); known > 0 && len(fresh) > 0 {
+		text.WriteString("### WHAT IT REPORTED SINCE THE WORK LAST WAITED\n\n" + quoted(fresh))
+		text.WriteString("### WHAT IT REPORTED BEFORE THAT\n\n" + quoted(o.Reports[:known]))
+	} else if len(o.Reports) > 0 {
+		text.WriteString("### THE WHOLE REPORT\n\n" + quoted(o.Reports))
+	}
+
+	return text.String() + commits
 }
 
 // sawInBrief is [outcome.kilnSaw] on one line, with the commits for git and what the job took.
@@ -414,7 +421,7 @@ func (o outcome) tally() string {
 	switch {
 	case all > 0:
 		return counted(all, "find") + ": " + strings.Join(parts, ", ")
-	case len(ran) > 0 && len(o.unreported) == 0:
+	case len(ran) > 0 && len(o.unreported) == 0 && o.Known == 0: // else the items lack what was found before
 		return joinAnd(ran) + " found nothing"
 	}
 
@@ -515,6 +522,22 @@ func lateCommits(saw *job.Saw) string {
 	return what + " came after them all"
 }
 
+// newsOf is [outcomeOf] for whoever heard of the job as it last waited: it tells of the reports that came since. Where
+// none did, the lead still says what the work does.
+func newsOf(e book.Event) outcome {
+	all := outcomeOf(e)
+	if e.Known == 0 {
+		return all
+	}
+
+	lead := all.Lead
+	e.Reports = e.New()
+	all.Report = outcomeOf(e).Report
+	all.Lead = cmp.Or(all.Lead, lead)
+
+	return all
+}
+
 // oneLine is a text on one line, without the escape sequences and control characters that could move or reorder what
 // stands beside it.
 func oneLine(text string) string {
@@ -526,15 +549,7 @@ func oneLine(text string) string {
 // outcomeOf takes an event apart. A lead that holds the head of a part would pass for that part, since it stands above
 // both. So it goes with the rest of what the session says.
 func outcomeOf(e book.Event) outcome {
-	o := outcome{Event: e}
-
-	for _, said := range append(slices.Clone(e.Earlier), strings.TrimPrefix(e.Note, e.Why)) {
-		if said = strings.TrimSpace(said); said != "" && !slices.Contains(o.said, said) {
-			o.said = append(o.said, said)
-		}
-	}
-
-	o.Report = report.Read(o.said...)
+	o := outcome{Event: e, Report: report.Read(e.Reports...)}
 
 	o.Lead = oneLine(o.Lead)
 

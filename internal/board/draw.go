@@ -518,8 +518,8 @@ func (m model) row(r row, w int) string {
 	}
 
 	mark, note := m.good.Render("✓"), r.event.Note
-	if len(r.event.Earlier) > 0 { // the last report may tell only of a repair
-		note = outcomeOf(*r.event).Lead
+	if note == "" {
+		note = outcomeOf(*r.event).Lead // since the last report may tell only of a repair
 	}
 
 	if r.event.What == string(job.Dropped) {

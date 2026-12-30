@@ -36,7 +36,7 @@ func TestDetailsKeepWhatWasPrinted(t *testing.T) {
 		},
 		{
 			"a commit with a block of code",
-			kiln.Now{Log: []book.Event{{What: string(job.Landed), Job: "a", Note: "It works.", Commits: []string{"abc"}}}},
+			kiln.Now{Log: []book.Event{{What: string(job.Landed), Job: "a", Reports: []string{"It works."}, Commits: []string{"abc"}}}},
 			[]string{"abc fix: it", "```", "__init__.py | 2 +-"},
 		},
 		{

@@ -129,7 +129,7 @@ func TestAllOfAMessageShows(t *testing.T) {
 			}
 
 			update(looked{now: kiln.Now{Jobs: []kiln.JobNow{{Open: true, ID: "alpha", Block: "alpha",
-				State: job.Asks, Said: "Which one is first?"}, {Open: true, ID: "beta", Block: "beta",
+				State: job.Asks, Reports: []string{"Which one is first?"}}, {Open: true, ID: "beta", Block: "beta",
 				State: job.Asks}}}})
 
 			d.shown = detailed{of: d.rows[0], text: "a line\nanother"}

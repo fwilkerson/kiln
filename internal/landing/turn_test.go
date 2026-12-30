@@ -574,8 +574,8 @@ func TestFinishWaitsForTheDeveloper(t *testing.T) {
 	w, id := shop(t, settings.Config{Gate: []string{"echo >> '" + ran + "'"}}, "ask: true\n")
 	commit(t, w.worktree(id).Dir, fixed)
 
-	if tell, j := finish(t, w, id, false); tell != "" || j.State != job.Ready || j.Said != said {
-		t.Fatalf("the job is %s and says %q, and its session is told %q", j.State, j.Said, tell)
+	if tell, j := finish(t, w, id, false); tell != "" || j.State != job.Ready || !slices.Equal(j.Reports, []string{said}) {
+		t.Fatalf("the job is %s and says %q, and its session is told %q", j.State, j.Reports, tell)
 	}
 
 	if _, err := w.git.MainFile(t.Context(), "page.go"); err == nil {
@@ -611,8 +611,7 @@ func finish(t *testing.T, w *Way, id string, accepted bool) (tell string, j job.
 
 	if accepted {
 		err := w.book.Update(t.Context(), func(b *book.Book) error {
-			jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.Accepted = j.Held })
-			return nil
+			return jobIn(t, b, id).Accept()
 		})
 		if err != nil {
 			t.Fatal(err)
