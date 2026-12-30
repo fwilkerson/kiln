@@ -16,9 +16,9 @@ import (
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
-// Start starts the session of a job whose turn has come, on what main holds by now. A job that cannot start waits for
-// someone. It is for a process of its own, as [Repo.Land] is.
-func (r *Repo) Start(ctx context.Context, id string) error {
+// StartQueued starts the session of a job whose turn has come, on what main holds by now. A job that cannot start waits
+// for someone. It is for a process of its own, as [Repo.Land] is.
+func (r *Repo) StartQueued(ctx context.Context, id string) error {
 	j, err := r.Job(id)
 	if err != nil {
 		return err
@@ -30,7 +30,7 @@ func (r *Repo) Start(ctx context.Context, id string) error {
 
 	began, err := r.begin(ctx, &j)
 	if err == nil && began {
-		err = r.openFirst(ctx, &j)
+		err = r.openFirstTab(ctx, &j)
 	}
 
 	if err == nil {
@@ -46,7 +46,8 @@ func (r *Repo) Start(ctx context.Context, id string) error {
 	}))
 }
 
-// begin has a job begin whose turn has come. began is false where another kiln was faster.
+// begin notes in the book that a job whose turn has come is at work, with its Terms and the specs and reports as main
+// has them now, and updates j to match. The caller then opens its tab. began is false where another kiln was faster.
 func (r *Repo) begin(ctx context.Context, j *job.Facts) (began bool, err error) {
 	review := j.Spec
 	if !j.Spec {
@@ -88,8 +89,9 @@ func (r *Repo) hasSpec(ctx context.Context, name string) bool {
 	return missing == nil || lacks == nil
 }
 
-// leftToWaitFor picks the jobs that have yet to land from those that a job is to wait for. It is an error where one of
-// them never lands, since no job has that name, it ended otherwise, or it waits for this job itself.
+// leftToWaitFor picks the jobs that have yet to land from those that a job is to wait for. It is an error where the job
+// has a session already, or where one of the others never lands, since no job has that name, it ended otherwise, or it
+// waits for this job itself.
 func (r *Repo) leftToWaitFor(ctx context.Context, b *book.Book, id string, after []string) (left []string, err error) {
 	log, err := r.book.Log()
 	if err != nil {
@@ -165,7 +167,7 @@ func (r *Repo) queue(ctx context.Context, task job.Task, after []string) (*job.F
 		return &j, err
 	}
 
-	if err := r.Start(ctx, j.ID); err != nil {
+	if err := r.StartQueued(ctx, j.ID); err != nil {
 		return nil, err
 	}
 
@@ -211,7 +213,7 @@ func notDue(j *job.Facts) error {
 		return fmt.Errorf("%s has a session already, and is %s", j.ID, j.State)
 	}
 
-	return fmt.Errorf("%s has no session yet: %s", j.ID, whatFor(j))
+	return fmt.Errorf("%s has no session yet: %s", j.ID, whyQueued(j))
 }
 
 // pathTo is the way from a job to another along what each waits for, with both of them in it, or nil where none leads
@@ -235,9 +237,9 @@ func pathTo(b *book.Book, from, to string) []string {
 	return nil
 }
 
-// whatFor says what a job that is [job.Queued] waits for. Where it does not start by itself, that is Markdown on why,
-// and on what someone can do about it.
-func whatFor(j *job.Facts) string {
+// whyQueued says why a [job.Queued] job has not started: what it waits for, or that its session is about to start.
+// Where it does not start by itself, that is Markdown on why, and on what someone can do about it.
+func whyQueued(j *job.Facts) string {
 	var waits, ended []string
 
 	for _, a := range j.After {

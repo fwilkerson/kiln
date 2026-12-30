@@ -172,7 +172,7 @@ func Text(e book.Event) string {
 	return strings.TrimSuffix(cmp.Or(id, "the monitor "+e.From)+": "+e.What+" "+ansi.Truncate(note, most, "…"), " ")
 }
 
-// newsFile is where [kiln.Repo.KeepNews] keeps what [News] leaves out.
+// newsFile is where [kiln.Repo.KeepNews] keeps all of the news where [News] has to cut it.
 const newsFile = ".git/kiln/news.txt"
 
 // most is how many letters a line gives to what is only good to know. All of it is in the event.

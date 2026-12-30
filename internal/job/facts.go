@@ -197,9 +197,9 @@ type Task struct {
 	// makes the job says so.
 	Source string `json:"source,omitempty"`
 	Agent  string `json:"agent,omitempty"`
-	// Named is whether someone asked for just this job, such as for the build of a spec. A monitor started any other by
-	// its own look.
-	Named bool `json:"named,omitempty"`
+	// Requested is whether someone asked for just this job, such as for the build of a spec. A monitor started any
+	// other by its own look.
+	Requested bool `json:"requested,omitempty"`
 	// Prompt begins the session's first message: what the monitor asks for, or that the session is to build the spec.
 	// Terms is what kiln adds to that, such as how the work lands and which reviews it needs.
 	Prompt string `json:"prompt,omitempty"`

@@ -50,7 +50,7 @@ func TestAnOrderIsNoWord(t *testing.T) {
 		got := ""
 
 		if _, rest, err := parse(strings.Fields(line)); err == nil {
-			words, after, _ := splitOrder(rest)
+			words, after, _ := takeAfterFlags(rest)
 			got = strings.Join(words, " ") + " | " + strings.Join(after, " ")
 		}
 

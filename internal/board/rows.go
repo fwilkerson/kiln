@@ -108,7 +108,15 @@ func (r row) detail(ctx context.Context, repo Repo, on sheet, columns, rows int)
 	case r.ready():
 		return outcomeOf(r.job.Event()).markdown(""), nil
 	case r.job != nil && r.job.State == job.Queued:
-		return r.order(ctx, repo)
+		// What it waits for, and what its session gets to do then.
+		waits, _ := r.job.Says()
+
+		does, err := r.job.Prompt, error(nil)
+		if r.job.Spec {
+			does, err = repo.Spec(ctx, r.job.From)
+		}
+
+		return waits + "\n\n---\n\n" + plain.Visible(does), err
 	case r.job != nil && len(r.job.Earlier()) > 0:
 		return r.job.Report() + "\n\n### WHAT ITS SESSION REPORTED BEFORE\n\n" + quoted(r.job.Earlier()), nil
 	case r.job != nil:
@@ -175,18 +183,6 @@ func (r row) names() []string {
 	}
 
 	return []string{r.name()}
-}
-
-// order is what the row's job waits for before it starts, in Markdown, and what its session gets to do then.
-func (r row) order(ctx context.Context, repo Repo) (string, error) {
-	says, _ := r.job.Says()
-
-	does, err := r.job.Prompt, error(nil)
-	if r.job.Spec {
-		does, err = repo.Spec(ctx, r.job.From)
-	}
-
-	return says + "\n\n---\n\n" + plain.Visible(does), err
 }
 
 // ready is whether the row is of work that lands once the developer accepts it.

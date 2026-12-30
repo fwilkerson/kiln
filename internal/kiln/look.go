@@ -125,7 +125,7 @@ func (j JobNow) Needs() string {
 func (j JobNow) Says() (words string, live bool) {
 	switch {
 	case j.State == job.Queued:
-		return whatFor(&j.Facts), false
+		return whyQueued(&j.Facts), false
 	case j.State == job.Working && j.Open && j.Live.State == rex.Blocked:
 		return doing(j.Live), true
 	case j.Landing():

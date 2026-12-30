@@ -143,20 +143,20 @@ var commands = map[string]command{
 		return err
 	}},
 	"build": {1, 1, (*kiln.Repo).CanBuild, func(ctx context.Context, r *kiln.Repo, args []string) error {
-		args, after, err := splitOrder(args)
+		args, after, err := takeAfterFlags(args)
 		if err != nil {
 			return err
 		}
 
 		j, err := r.Build(ctx, args[0], after...)
 		if err == nil {
-			printBegun(args[0], "builds", j)
+			announceJob(args[0], "builds", j)
 		}
 
 		return err
 	}},
 	"run": {1, -1, (*kiln.Repo).CanRun, func(ctx context.Context, r *kiln.Repo, args []string) error {
-		args, after, err := splitOrder(args)
+		args, after, err := takeAfterFlags(args)
 		if err != nil {
 			return err
 		}
@@ -164,7 +164,7 @@ var commands = map[string]command{
 		if len(args) > 1 {
 			j, err := r.RunOne(ctx, args[0], args[1], strings.Join(args[2:], " "), after...)
 			if err == nil {
-				printBegun(args[1], "works on", j)
+				announceJob(args[1], "works on", j)
 			}
 
 			return err
@@ -228,7 +228,7 @@ var commands = map[string]command{
 		return r.Land(ctx, args[0])
 	}},
 	"start": {1, 1, nil, func(ctx context.Context, r *kiln.Repo, args []string) error {
-		return r.Start(ctx, args[0])
+		return r.StartQueued(ctx, args[0])
 	}},
 	"tick": {0, 1, nil, func(ctx context.Context, r *kiln.Repo, args []string) error {
 		if len(args) > 0 {
@@ -275,6 +275,25 @@ func add(_ context.Context, r *kiln.Repo, args []string) error {
 	}
 
 	return err
+}
+
+// announceJob says what became of the work that a person or an agent named, now that j is its job. does is what the
+// session does with it.
+func announceJob(work, does string, j *job.Facts) {
+	if j.State == job.Queued {
+		var after []string
+		for _, a := range j.After {
+			after = append(after, a.ID)
+		}
+
+		fmt.Printf("%s: a session %s it by itself, in the tab %s, once this landed: %s. The board shows the developer "+
+			"what waits. "+followFormat, work, does, j.ID, strings.Join(after, ", "), j.ID)
+
+		return
+	}
+
+	fmt.Printf("%s: a session %s it, in the tab %s. The board shows the developer how it goes. "+followFormat, work,
+		does, j.ID, j.ID)
 }
 
 // asksForHelp is whether a command line asks for the usage, which also shows kiln's version. It looks for -h and --help
@@ -416,7 +435,7 @@ func parse(args []string) (c command, rest []string, err error) {
 	words := rest
 
 	if name == "build" || name == "run" {
-		if words, _, err = splitOrder(rest); err != nil {
+		if words, _, err = takeAfterFlags(rest); err != nil {
 			return c, nil, err
 		}
 	}
@@ -426,25 +445,6 @@ func parse(args []string) (c command, rest []string, err error) {
 	}
 
 	return c, rest, nil
-}
-
-// printBegun says what became of the work that a person or an agent named, now that j is its job. does is what the
-// session does with it.
-func printBegun(work, does string, j *job.Facts) {
-	if j.State == job.Queued {
-		var after []string
-		for _, a := range j.After {
-			after = append(after, a.ID)
-		}
-
-		fmt.Printf("%s: a session %s it by itself, in the tab %s, once this landed: %s. The board shows the developer "+
-			"what waits. "+followFormat, work, does, j.ID, strings.Join(after, ", "), j.ID)
-
-		return
-	}
-
-	fmt.Printf("%s: a session %s it, in the tab %s. The board shows the developer how it goes. "+followFormat, work,
-		does, j.ID, j.ID)
 }
 
 func run(ctx context.Context, dir string, args []string, out io.Writer) error {
@@ -493,8 +493,22 @@ func show(e book.Event) error {
 	return err
 }
 
-// splitOrder takes each --after with its job from the words of a command. It may stand anywhere among them.
-func splitOrder(args []string) (words, after []string, err error) {
+// statusLine is [kiln.StatusLine] for the session that this runs in. It ends as the developer's own command does.
+func statusLine(ctx context.Context, dir string, out io.Writer) error {
+	unnoted, err := kiln.StatusLine(ctx, dir, os.Getenv("KILN_JOB"), os.Stdin, out)
+	if unnoted != nil {
+		fmt.Fprintln(os.Stderr, "kiln: it cannot note what this session costs, or its status line:", unnoted)
+	}
+
+	if ended, ok := errors.AsType[*exec.ExitError](err); ok {
+		return exitStatus(ended.ExitCode())
+	}
+
+	return err
+}
+
+// takeAfterFlags takes each --after with its job from the words of a command. It may stand anywhere among them.
+func takeAfterFlags(args []string) (words, after []string, err error) {
 	for i := 0; i < len(args); i++ {
 		id, joined := strings.CutPrefix(args[i], "--after=")
 
@@ -517,20 +531,6 @@ func splitOrder(args []string) (words, after []string, err error) {
 	}
 
 	return words, after, nil
-}
-
-// statusLine is [kiln.StatusLine] for the session that this runs in. It ends as the developer's own command does.
-func statusLine(ctx context.Context, dir string, out io.Writer) error {
-	unnoted, err := kiln.StatusLine(ctx, dir, os.Getenv("KILN_JOB"), os.Stdin, out)
-	if unnoted != nil {
-		fmt.Fprintln(os.Stderr, "kiln: it cannot note what this session costs, or its status line:", unnoted)
-	}
-
-	if ended, ok := errors.AsType[*exec.ExitError](err); ok {
-		return exitStatus(ended.ExitCode())
-	}
-
-	return err
 }
 
 // turn is a command that turns a monitor on or off, or each of them, and says what that one does then.

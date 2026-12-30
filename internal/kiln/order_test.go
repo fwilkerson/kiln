@@ -120,7 +120,7 @@ func TestLandingsWaitForTheLast(t *testing.T) {
 	t.Parallel()
 	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	playRex(t, r, "echo '"+tabThat(`"state":"working"`)+"'")
-	change(t, r, id, func(j *job.Facts) { j.Named, j.Block = true, "block:1" })
+	change(t, r, id, func(j *job.Facts) { j.Requested, j.Block = true, "block:1" })
 
 	err := r.book.Update(t.Context(), func(b *book.Book) error {
 		b.Coordinator.Opens("")
@@ -133,7 +133,7 @@ func TestLandingsWaitForTheLast(t *testing.T) {
 	}
 
 	event := func(id string) book.Event {
-		return book.Event{At: time.Now(), What: string(job.Landed), Job: id, Named: true}
+		return book.Event{At: time.Now(), What: string(job.Landed), Job: id, Requested: true}
 	}
 	landed := func(ids ...string) func(*book.Book) error {
 		return func(b *book.Book) error {
@@ -210,7 +210,7 @@ func TestNoLandingIsLost(t *testing.T) {
 		t.Helper()
 
 		err := r.book.Update(t.Context(), func(b *book.Book) error {
-			j := jobtest.New(t, job.Facts{ID: more, State: job.Working, Lands: "work", Named: true})
+			j := jobtest.New(t, job.Facts{ID: more, State: job.Working, Lands: "work", Requested: true})
 			b.Add(j)
 			j.Decide(job.Verdict{Landed: "work"}, "work", 0, true, 1)
 
@@ -230,7 +230,7 @@ func TestNoLandingIsLost(t *testing.T) {
 		}
 	}
 
-	change(t, r, id, func(j *job.Facts) { j.Named = true })
+	change(t, r, id, func(j *job.Facts) { j.Requested = true })
 	lands("before") // there is no coordinator yet
 	opens(t, r, "")
 	coordinatorHears(t, r, claudetest.Starts(claudetest.New).In("mine"))
@@ -388,10 +388,10 @@ func TestWhenTheCoordinatorIsWoken(t *testing.T) {
 	t.Parallel()
 
 	named := func(id string, s job.State, after ...job.Awaited) JobNow {
-		return JobNow{ID: id, Named: true, State: s, After: after}
+		return JobNow{ID: id, Requested: true, State: s, After: after}
 	}
 	on := func(id string) job.Awaited { return job.Awaited{ID: id} }
-	landed, byItself := []book.Event{{Job: "x", Named: true}}, []book.Event{{Job: "y"}}
+	landed, byItself := []book.Event{{Job: "x", Requested: true}}, []book.Event{{Job: "y"}}
 
 	for _, c := range []struct {
 		name    string
@@ -416,7 +416,7 @@ func TestWhenTheCoordinatorIsWoken(t *testing.T) {
 			needing[j.ID] = j.Waits()
 		}
 
-		if got := isTime(c.unheard, c.jobs, needing); got != c.want {
+		if got := isTimeToTell(c.unheard, c.jobs, needing); got != c.want {
 			t.Errorf("%s: the coordinator is woken: %t, want %t", c.name, got, c.want)
 		}
 	}

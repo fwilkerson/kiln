@@ -572,7 +572,7 @@ func TestMain(m *testing.M) {
 		if err == nil && os.Args[1] == "land" {
 			err = r.Land(context.Background(), os.Args[2])
 		} else if err == nil {
-			err = r.Start(context.Background(), os.Args[2])
+			err = r.StartQueued(context.Background(), os.Args[2])
 		}
 
 		r.AwaitDetached()

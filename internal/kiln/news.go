@@ -44,18 +44,18 @@ func (r *Repo) KeepNews(news string) error { return r.book.KeepNews(news) }
 // gets a message.
 func (r *Repo) News(ctx context.Context, tell func([]book.Event) error) error {
 	n := newNews(time.Now(), false)
-	n.coordinates = true
+	n.forCoordinator = true
 
 	for {
 		var deaf error
 
 		_ = r.tellNews(ctx, n, func(jobs []JobNow, events []book.Event) error {
 			b, err := r.book.Read()
-			if err != nil || len(events) == 0 && !isTime(b.Unheard, jobs, n.needing) {
+			if err != nil || len(events) == 0 && !isTimeToTell(b.Unheard, jobs, n.needing) {
 				return err
 			}
 
-			return r.handOver(ctx, func(unheard []book.Event) error {
+			return r.tellUnheard(ctx, func(unheard []book.Event) error {
 				if all := append(unheard, events...); len(all) > 0 {
 					deaf = tell(all)
 				}
@@ -153,9 +153,9 @@ type news struct {
 	all   bool
 	since time.Time
 	begun bool
-	// coordinates is whether it is for the coordinator. It then tells nothing of what the first look finds, and nothing
-	// of how jobs ended, which the book keeps for that one.
-	coordinates bool
+	// forCoordinator is whether it is for the coordinator. It then tells nothing of what the first look finds, and
+	// nothing of how jobs ended, which the book keeps for that one.
+	forCoordinator bool
 	// needing holds the ID of each job that needed someone at the last look.
 	needing map[string]bool
 	read    int // how many events of the log it has told of, or passed over
@@ -177,31 +177,6 @@ type told map[string]heard
 
 func (r *Repo) eye() *eye {
 	return &eye{repo: r, shown: map[string]shown{}}
-}
-
-// handOver has tell tell the coordinator all that it has yet to hear, and notes that it heard once that is done. A kiln
-// that is killed in between has the next one tell it again, which is better than never.
-func (r *Repo) handOver(ctx context.Context, tell func(unheard []book.Event) error) error {
-	unlock, err := r.book.Lock(ctx, book.HandingOver()) // or two would tell the same
-	if err != nil {
-		return err
-	}
-
-	defer unlock()
-
-	b, err := r.book.Read()
-	if err != nil {
-		return err
-	}
-
-	if err := tell(slices.Clone(b.Unheard)); err != nil || len(b.Unheard) == 0 {
-		return err
-	}
-
-	return r.book.Update(context.WithoutCancel(ctx), func(now *book.Book) error {
-		now.HasHeard(b.Unheard)
-		return nil
-	})
 }
 
 // tellNews tells what is new at each look, if anything, and which jobs there are, until ctx ends or a look fails.
@@ -226,6 +201,32 @@ func (r *Repo) tellNews(ctx context.Context, n *news, tell func([]JobNow, []book
 		case <-time.After(lookEvery):
 		}
 	}
+}
+
+// tellUnheard calls tell with how each job ended of which the coordinator has yet to hear, which may be none. It notes
+// that the coordinator heard once tell returns without an error. A kiln that is killed in between has the next one tell
+// it again, which is better than never.
+func (r *Repo) tellUnheard(ctx context.Context, tell func(unheard []book.Event) error) error {
+	unlock, err := r.book.Lock(ctx, book.TellingUnheard()) // or two would tell the same
+	if err != nil {
+		return err
+	}
+
+	defer unlock()
+
+	b, err := r.book.Read()
+	if err != nil {
+		return err
+	}
+
+	if err := tell(slices.Clone(b.Unheard)); err != nil || len(b.Unheard) == 0 {
+		return err
+	}
+
+	return r.book.Update(context.WithoutCancel(ctx), func(now *book.Book) error {
+		now.HasHeard(b.Unheard)
+		return nil
+	})
 }
 
 // look returns each job as it is now, and the log. What the book says holds also while Rex does not answer. It has
@@ -325,7 +326,7 @@ func (n *news) whatIsNew(jobs []JobNow, log []book.Event, needs func(JobNow) (bo
 		case job.Asks, job.Stuck, job.Ready: // which the jobs below tell, for as long as it is so
 			continue
 		case job.Landed, job.Done, job.Dropped:
-			if e.Again || n.coordinates {
+			if e.Again || n.forCoordinator {
 				continue
 			}
 		case book.Broken:
@@ -368,7 +369,7 @@ func (n *news) whatIsNew(jobs []JobNow, log []book.Event, needs func(JobNow) (bo
 		case begins && !certain && !j.Over():
 			goesOn := book.EventOf(&j.Facts, string(job.Working), "")
 			if j.State == job.Queued {
-				goesOn = book.EventOf(&j.Facts, string(job.Queued), whatFor(&j.Facts))
+				goesOn = book.EventOf(&j.Facts, string(job.Queued), whyQueued(&j.Facts))
 			}
 
 			goesOn.At = time.Now()
@@ -376,7 +377,7 @@ func (n *news) whatIsNew(jobs []JobNow, log []book.Event, needs func(JobNow) (bo
 		}
 	}
 
-	if begins && n.coordinates {
+	if begins && n.forCoordinator {
 		return nil
 	}
 
@@ -419,19 +420,19 @@ func (t told) note(e book.Event, certain bool) bool {
 	return certain && is.topic != was
 }
 
-// isTime is whether to wake the coordinator only to tell it how jobs ended: one that someone asked for did, and no
-// other of those goes on by itself. needing is whether a job needs someone.
-func isTime(unheard []book.Event, jobs []JobNow, needing map[string]bool) bool {
+// isTimeToTell is whether to wake the coordinator only to tell it how jobs ended: one that someone asked for did, and
+// no other of those goes on by itself. needing is whether a job needs someone.
+func isTimeToTell(unheard []book.Event, jobs []JobNow, needing map[string]bool) bool {
 	all := map[string]job.Facts{}
 	for _, j := range jobs {
 		all[j.ID] = j.Facts
 	}
 
 	goesOn := func(j JobNow) bool {
-		return j.Named && j.GoesOn(all, func(id string) bool { return needing[id] })
+		return j.Requested && j.GoesOn(all, func(id string) bool { return needing[id] })
 	}
 
-	return slices.ContainsFunc(unheard, func(e book.Event) bool { return e.Named }) &&
+	return slices.ContainsFunc(unheard, func(e book.Event) bool { return e.Requested }) &&
 		!slices.ContainsFunc(jobs, goesOn)
 }
 

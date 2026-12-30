@@ -68,7 +68,8 @@ func (r *Repo) Coordinate(ctx context.Context) (did string, err error) {
 }
 
 // HookCoordinator is [Repo.Hook] for the session of the coordinator. With each message that this one gets, from
-// whomever, it also hears what [Repo.News] keeps for it. write puts that in words.
+// whomever, it also hears how jobs ended of which it has yet to hear, as [book.Book] holds them in Unheard. write puts
+// that in words.
 func (r *Repo) HookCoordinator(ctx context.Context, in io.Reader, out io.Writer,
 	write func([]book.Event) (string, error)) error {
 	e, err := claude.Hear(in)
@@ -95,7 +96,7 @@ func (r *Repo) HookCoordinator(ctx context.Context, in io.Reader, out io.Writer,
 		return err
 	}
 
-	return r.handOver(ctx, func(unheard []book.Event) error {
+	return r.tellUnheard(ctx, func(unheard []book.Event) error {
 		if len(unheard) == 0 {
 			return nil
 		}

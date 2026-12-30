@@ -120,7 +120,7 @@ func (r *Repo) Build(ctx context.Context, spec string, after ...string) (*job.Fa
 		return nil, fmt.Errorf("neither main nor its checkout holds %s", file)
 	}
 
-	task := job.Task{ID: spec, From: spec, Spec: true, Source: file, Agent: "kiln:builder", Named: true,
+	task := job.Task{ID: spec, From: spec, Spec: true, Source: file, Agent: "kiln:builder", Requested: true,
 		Prompt: "Build the spec " + file + "."}
 	if waits {
 		return r.queue(ctx, task, after)
@@ -379,8 +379,9 @@ func (r *Repo) endLocked(ctx context.Context, id string) error {
 	return errors.Join(r.detachFollow(j), r.rex.Close(ctx, j.Block))
 }
 
-// openFirst opens the tab of a job that just began.
-func (r *Repo) openFirst(ctx context.Context, j *job.Facts) error {
+// openFirstTab opens the first tab of a job that just began. Before that, it clears the status line that an earlier job
+// of that name may have left.
+func (r *Repo) openFirstTab(ctx context.Context, j *job.Facts) error {
 	// The session of an earlier job of that name may have told its status line while kiln ended that job.
 	if err := r.book.KeepStatusLine(j.ID, nil); err != nil {
 		return err
@@ -486,7 +487,7 @@ func (r *Repo) start(ctx context.Context, task job.Task, review bool) (*job.Fact
 		return nil, err
 	}
 
-	if err := r.openFirst(ctx, j); err != nil {
+	if err := r.openFirstTab(ctx, j); err != nil {
 		return nil, errors.Join(err, r.end(context.WithoutCancel(ctx), task.ID))
 	}
 

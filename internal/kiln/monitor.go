@@ -97,7 +97,7 @@ func (r *Repo) RunOne(ctx context.Context, monitor, item, words string, after ..
 	task := taskFor(m, item, func(id string) bool { _, err := b.Job(id); return err == nil })
 	// The job keeps the words as part of its prompt, so they are there too where its tab opens again.
 	task.Prompt = strings.TrimSpace(task.Prompt + "\n\n" + words)
-	task.Named = true
+	task.Requested = true
 
 	if queued != nil {
 		task.ID = queued.ID

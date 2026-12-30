@@ -22,6 +22,7 @@
 //	                   board shows of it
 //	                   Run has a monitor look now, and On and Off say which ones look by themselves. RunOne starts a
 //	                   session on one item that a monitor finds
+//	                   Build and RunOne take jobs that have to land first
 //	                   Init and Add write what a project needs, and ToCommit is the command that takes it to main
 //	the board          Now is all there is to know at a moment. Screen, Diff, DiffOnMain, Source, Spec,
 //	                   StatusLine and Commits show one thing in full
@@ -31,7 +32,9 @@
 //	a session          Hook hears what it does, and Done ends a job that has nothing to land. HookCoordinator and
 //	                   News are for the coordinator. The function StatusLine hears what either costs, and
 //	                   what the status line of a job says
-//	kiln by itself     Tick does what is due. Follow, Land and Settle go on with a job, also after a kill
+//	kiln by itself     Tick does what is due. Follow, Land and Settle go on with a job, also after a kill.
+//	                   StartQueued starts one whose turn has come. KeepNews holds news that is
+//	                   too long to tell the coordinator
 //
 // This package also writes the first message of each session. What a session hears later of its work, landing writes.
 // When a monitor is due, and which of its finds get a session, the package monitor says.

@@ -262,7 +262,7 @@ esac`)
 // since it looks at that itself, and then hears of what comes.
 func TestTheCoordinatorHearsOnlyWhatIsNew(t *testing.T) {
 	n := newNews(time.Now(), false)
-	n.coordinates = true
+	n.forCoordinator = true
 
 	needs := func(j JobNow) (book.Event, bool) {
 		return book.Event{What: string(j.State), Job: j.ID}, j.State == job.Asks
