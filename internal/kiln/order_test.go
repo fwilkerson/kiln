@@ -24,7 +24,7 @@ func TestAJobKeepsItsEffort(t *testing.T) {
 	t.Parallel()
 	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	commit(t, r.Top, map[string]string{pluginDir + "/agents/builder.md": "---\neffort: medium\n---\nBuild it.\n"})
-	log := playRex(t, r, opensTabs+"\n[ \"$1\" != send ] || exit 3") // each tab is closed again at once
+	log := playRex(t, r, opensTabs) // each tab is closed again at once
 
 	for _, c := range []struct {
 		does  string

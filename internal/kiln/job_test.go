@@ -157,7 +157,7 @@ func TestBuild(t *testing.T) {
 	r, _ := shop(t, settings.Config{Gate: []string{"true"},
 		Coordinator: settings.Coordinator{Allow: []string{"Push main"}}}, "")
 	commit(t, r.Top, map[string]string{pluginDir + "/agents/builder.md": "---\neffort: high\n---\nBuild it.\n"})
-	log := playRex(t, r, `case "$1" in send) exit 3 ;; run|new) echo '{"block_ids":["block:2"]}' ;; esac`)
+	log := playRex(t, r, `case "$1" in run|new) echo '{"block_ids":["block:2"]}' ;; esac`)
 	spec := settings.Specs + "/checkout.md"
 
 	put(t, r.Top, "mine.go", "package mine\n")

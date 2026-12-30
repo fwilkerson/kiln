@@ -96,8 +96,7 @@ func TestPlace(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			log := playRex(t, r, `case "$1 $3" in
 "all "*) echo '[`+strings.Join(c.tabs, ",")+`]' ;;
-"session session:made") echo '{"session_id":"session:made"}' ;;
-session*) exit 3 ;;
+exists*) [ "$2" != session:made ] || printf true ;;
 new*) echo '{"session_id":"session:new","initial_windows":[{"block_ids":["block:new"]}]}' ;;
 run*) echo '{"block_ids":["block:new"]}' ;;
 esac`)

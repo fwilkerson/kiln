@@ -144,7 +144,6 @@ func TestCoordinateRunsWhereItWasTyped(t *testing.T) {
 			log := playRex(t, r, `case "$1" in
 all) echo '[{"block":"block:1","restored":true}]' ;;
 server) echo '{"instance_id":"second"}' ;;
-session) exit 3 ;;
 capture) echo 'No conversation found with session ID: an earlier one' ;;
 esac`)
 			saw := filepath.Join(t.TempDir(), "saw")
@@ -450,7 +449,6 @@ func coordinates(t *testing.T, r *Repo, tabs, server string) (calls string) {
 	log := playRex(t, r, `case "$1" in
 all) echo '`+tabs+`' ;;
 server) echo '{"instance_id":"`+server+`"}' ;;
-session) exit 3 ;;
 run|new) echo '{"block_ids":["block:2"]}' ;;
 esac`)
 

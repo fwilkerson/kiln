@@ -59,6 +59,17 @@ func TestATabGetsTheRoomThereIs(t *testing.T) {
 	}
 }
 
+// TestExists checks that kiln finds a Rex session by its ID.
+func TestExists(t *testing.T) {
+	playRex(t, "", "")
+
+	for place, want := range map[string]bool{"session:2": true, "session:3": false, "": false} {
+		if got, err := NewServer().Exists(t.Context(), place); err != nil || got != want {
+			t.Errorf("the session %q is there: %t (%v), want %t", place, got, err, want)
+		}
+	}
+}
+
 // TestFolder checks that kiln knows the folder of a tab also while Rex cannot read that of the program there. Rex names
 // no program for a moment after each command ends, and no folder of one that runs as root.
 func TestFolder(t *testing.T) {

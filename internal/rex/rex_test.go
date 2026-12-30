@@ -1,11 +1,14 @@
 package rex
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/fwilkerson/kiln/internal/rex/rextest"
 )
 
 // TestARexThatHangsIsAnError checks that no call waits for good on a rex that does not answer. Once rex does, the next
@@ -44,37 +47,30 @@ func TestARexThatHangsIsAnError(t *testing.T) {
 	}
 }
 
-// TestFocus checks that the Rex app is told which tab to show, whichever Rex session it shows. When the app refuses,
-// the developer reads where the tab is. A script stands in for rex.
+// TestFocus checks that the Rex app is told which tab to show, whichever Rex session it shows. When the app refuses, or
+// there is none, the developer reads where the tab is.
 func TestFocus(t *testing.T) {
-	const off = "Error: Rex.app is not accepting actions. Turn on Remote Control in its Settings under General."
-	for _, c := range []struct{ name, fails, want string }{
+	const (
+		off   = "Error: Rex.app is not accepting actions. Turn on Remote Control in its Settings under General."
+		none  = "Error: client target default not found: no app client is connected"
+		where = ". The tab is open in the Rex session kiln-shop"
+	)
+
+	for _, c := range []struct{ name, selects, want string }{
 		{"allowed", "", ""},
-		{"refused", off, "the tab is in the Rex session kiln-shop, and Rex's Remote Control setting is off"},
-		{"failed", "Error: no app", "the tab is in the Rex session kiln-shop: rex do: exit status 1: Error: no app"},
+		{"refused", "echo '" + off + "' >&2; exit 1", "Rex's Remote Control is off" + where},
+		{"without an app", "echo '" + none + "' >&2; exit 3", "no Rex app is connected" + where},
+		{"failed", "echo 'Error: it broke' >&2; exit 1", "rex do: exit status 1: Error: it broke" + where},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			dir := t.TempDir()
-
-			log := filepath.Join(dir, "log")
-			script := `#!/bin/sh
-echo "$*" >> "$LOG"
-case "$*" in
-"block inspect"*block:there*) echo '{"session_id":"session:2","block":{"window_id":"window:7"}}' ;;
-"session inspect"*) echo '{"session_id":"session:2","label":"kiln-shop"}' ;;
-"do "*) [ -z "$FAILS" ] || { echo "$FAILS" >&2; exit 1; } ;;
-esac
-`
-			if err := os.WriteFile(filepath.Join(dir, "rex"), []byte(script), 0o755); err != nil {
-				t.Fatal(err)
-			}
-
-			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-			t.Setenv("LOG", log)
-			t.Setenv("FAILS", c.fails)
+			t.Parallel()
+			dir, log := rextest.Fake(t, `case "$1" in
+all) echo '[{"block":"block:there","place":"session:2","session":"kiln-shop","window":"window:7"}]' ;;
+do) `+c.selects+` ;;
+esac`)
 
 			got := ""
-			if err := NewServer().Focus(t.Context(), "block:there"); err != nil {
+			if err := NewServerOf(filepath.Join(dir, "rex")).Focus(t.Context(), "block:there"); err != nil {
 				got = err.Error()
 			}
 
@@ -90,6 +86,36 @@ esac
 			want := "do session.select session_id=session:2 window_id=window:7\n"
 			if !strings.Contains(string(ran), want) {
 				t.Errorf("Focus ran:\n%swant:\n%s", ran, want)
+			}
+		})
+	}
+}
+
+// TestOnlyALookTellsThatATabIsClosed checks that a command which finds something else missing than the tab does not
+// pass for a closed tab. Rex exits with 3 for whatever it does not find.
+func TestOnlyALookTellsThatATabIsClosed(t *testing.T) {
+	for _, c := range []struct {
+		name, looks string
+		gone        bool
+	}{
+		{"open", `echo '[{"block":"block:1"}]'`, false},
+		{"closed", "", true},
+		{"unknown, since the look fails", "exit 1", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			dir, _ := rextest.Fake(t, `case "$1" in
+all) `+c.looks+` ;;
+*) echo 'Error: something not found' >&2; exit 3 ;;
+esac`)
+			server := NewServerOf(filepath.Join(dir, "rex"))
+
+			if err := server.Paste(t.Context(), "block:1", "2"); err == nil || errors.Is(err, ErrGone) != c.gone {
+				t.Errorf("a paste fails with %v, want %q: %t", err, ErrGone, c.gone)
+			}
+
+			if err := server.Close(t.Context(), "block:1"); (err == nil) != c.gone {
+				t.Errorf("a close fails with %v, want no error: %t", err, c.gone)
 			}
 		})
 	}
