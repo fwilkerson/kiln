@@ -35,9 +35,6 @@ with its reason, a **fact** about the outside world that it has no way to check,
 may change, or a **rule that is costly to undo**, for money, stored data, access or a contract between modules. If a
 builder with a simpler design would be right to ignore a line, cut it.
 
-Always say how many paid sessions the build may start to try things, even if none. The builder cannot know what the
-developer would spend on that, and without a number it may spend far more.
-
 ## 5. Probe it
 
 Once no question is open, run the workflow `kiln:probe` with `{"spec": ".kiln/specs/<name>.md"}`. Agents who never saw
