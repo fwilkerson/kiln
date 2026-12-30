@@ -6,9 +6,9 @@ import (
 	"time"
 )
 
-// TestHopeGoesByTheMachine checks that a wait for what never comes ends after about a minute, and that a machine too
+// TestTheLimitGoesByTheMachine checks that a wait for what never comes ends after about a minute, and that a machine too
 // busy to start a program soon gets longer.
-func TestHopeGoesByTheMachine(t *testing.T) {
+func TestTheLimitGoesByTheMachine(t *testing.T) {
 	t.Parallel()
 
 	for start, want := range map[time.Duration]time.Duration{
@@ -18,7 +18,7 @@ func TestHopeGoesByTheMachine(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			began := time.Now()
 
-			loseHope(t.Context(), func() { time.Sleep(start) })
+			waitLongEnough(t.Context(), func() { time.Sleep(start) })
 
 			if took := time.Since(began); took != want {
 				t.Errorf("where a start takes %s, a wait gives up after %s, want %s", start, took, want)

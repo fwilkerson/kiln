@@ -13,13 +13,13 @@ import (
 	"time"
 )
 
-// Context is the context of a test, and ends once there is no more hope for what the test waits for. That is after
-// about a minute, and later on a very busy machine. It always ends shortly before go test reaches its own limit, so a
-// test that hangs still says why it failed, and ends what it started.
+// Context is the context of a test, and ends once there is no more hope for what the test waits for. That is about a
+// minute after the call, and later on a very busy machine. At the latest, it ends shortly before go test reaches its
+// own limit, so a test that hangs still says why it failed, and ends what it started.
 func Context(t *testing.T) context.Context {
 	t.Helper()
 
-	ctx, cancel := whileThereIsHope(t)
+	ctx, cancel := withLimit(t)
 	t.Cleanup(cancel)
 
 	return ctx
@@ -30,7 +30,7 @@ func Context(t *testing.T) context.Context {
 func Until(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 
-	ctx, cancel := whileThereIsHope(t)
+	ctx, cancel := withLimit(t)
 	defer cancel()
 
 	for ; !ok(); time.Sleep(10 * time.Millisecond) {
@@ -46,15 +46,17 @@ func While(file string) string {
 	return fmt.Sprintf("while [ -e '%s' ] && kill -0 %d 2>/dev/null; do sleep 0.01; done", file, os.Getpid())
 }
 
-// A wait goes on for a minute at least, and until the machine has started a small program 100 times, one after another.
-// What tests wait for is mostly such starts, so a machine too busy to do that soon gets as much more time.
+// A wait goes on for a minute at least, and until the machine has started a small program 100 times. With the pauses
+// between them, that takes over a minute where a start takes over 60 ms. What tests wait for is mostly such starts, so
+// a busy machine gets more time.
 const (
 	atLeast = time.Minute
 	starts  = 100
 )
 
-// loseHope returns once start ran often enough, or ctx ended. It leaves the machine alone for most of the time.
-func loseHope(ctx context.Context, start func()) {
+// waitLongEnough returns after a minute, or once start has run 100 times where that takes longer, or when ctx ends. It
+// pauses after each run for nine times as long as the run took, which leaves the machine to the tests.
+func waitLongEnough(ctx context.Context, start func()) {
 	least := time.After(atLeast)
 
 	for range starts {
@@ -75,7 +77,9 @@ func loseHope(ctx context.Context, start func()) {
 	}
 }
 
-func whileThereIsHope(t *testing.T) (context.Context, context.CancelFunc) {
+// withLimit is the context of a test with the limit that [Context] describes. Cancel it once the wait is over, since it
+// starts small programs until then.
+func withLimit(t *testing.T) (context.Context, context.CancelFunc) {
 	t.Helper()
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -88,7 +92,7 @@ func whileThereIsHope(t *testing.T) (context.Context, context.CancelFunc) {
 	go func() {
 		defer cancel()
 
-		loseHope(ctx, func() { _ = exec.CommandContext(ctx, "/bin/sh", "-c", ":").Run() })
+		waitLongEnough(ctx, func() { _ = exec.CommandContext(ctx, "/bin/sh", "-c", ":").Run() })
 	}()
 
 	return ctx, cancel
