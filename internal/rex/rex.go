@@ -66,8 +66,8 @@ type Program struct {
 	Place string
 	// App names a program that reports its status, such as "claude-code".
 	App string
-	// Dir is the folder that the program works in, or the last one that a program told Rex where it cannot read that.
-	// It is "" where Rex knows neither, as while a shell starts.
+	// Dir is the folder that the program works in. Where Rex cannot read it, Dir is the one that a program in the tab
+	// told Rex last, or "" if none did, as while a shell starts.
 	Dir string
 	// Title is what the program calls its tab. Label is what a person called it, and Session the label of the Rex
 	// session it is in. Each may be "".
