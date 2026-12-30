@@ -113,7 +113,7 @@ func sweep(dir string) {
 	_, _ = io.Copy(io.Discard, os.Stdin) // until the other end closes
 
 	// One that is about to start another may do so between the look and its end, so one empty look is not enough.
-	for end, empty := time.Now().Add(20*time.Second), 0; empty < 3; {
+	for looks, empty := 1, 0; empty < 3; looks++ {
 		left, err := processesIn(dir)
 		if empty++; err != nil || len(left) > 0 {
 			empty = 0
@@ -123,7 +123,8 @@ func sweep(dir string) {
 			_ = syscall.Kill(pid, syscall.SIGKILL)
 		}
 
-		if time.Sleep(50 * time.Millisecond); empty < 3 && time.Now().After(end) {
+		// It counts looks and not the time, since one look may take seconds on a busy machine.
+		if time.Sleep(50 * time.Millisecond); empty == 0 && looks >= 100 {
 			fmt.Fprintf(os.Stderr, "journeys: the processes %v may still run in %s (%v)\n", left, dir, err)
 			os.Exit(1)
 		}

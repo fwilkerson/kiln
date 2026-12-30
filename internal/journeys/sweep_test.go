@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
-	"time"
 )
 
 // TestMain lets the test's own program be the one that cleans up, as [startCleaner] starts it. After a job
@@ -39,7 +38,7 @@ func TestNothingIsLeftRunning(t *testing.T) {
 	}
 
 	dir := filepath.Join(top, "journeys")
-	ends := map[string]chan struct{}{}
+	runs := map[string]*exec.Cmd{}
 
 	for _, name := range []string{"journeys/shop", "journeys-of-another"} {
 		place := filepath.Join(top, name)
@@ -47,21 +46,17 @@ func TestNothingIsLeftRunning(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		cmd := exec.CommandContext(t.Context(), "sleep", "60")
+		cmd := exec.CommandContext(t.Context(), "cat")
 		cmd.Dir, cmd.SysProcAttr = place, &syscall.SysProcAttr{Setsid: true}
+		if _, err := cmd.StdinPipe(); err != nil { // which stays open, so it runs until it is ended
+			t.Fatal(err)
+		}
+
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
 
-		ended := make(chan struct{})
-
-		go func() {
-			_ = cmd.Wait() // it was killed, or ends with the test
-
-			close(ended)
-		}()
-
-		ends[name] = ended
+		runs[name] = cmd
 	}
 
 	clean, err := startCleaner(dir)
@@ -73,16 +68,21 @@ func TestNothingIsLeftRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	select {
-	case <-ends["journeys/shop"]:
-	case <-time.After(5 * time.Second):
+	// Each that the cleaner left alone ends by this signal.
+	by := map[string]syscall.Signal{}
+
+	for name, cmd := range runs {
+		_ = cmd.Process.Signal(syscall.SIGTERM)
+		_ = cmd.Wait()
+		by[name] = cmd.ProcessState.Sys().(syscall.WaitStatus).Signal()
+	}
+
+	if by["journeys/shop"] != syscall.SIGKILL {
 		t.Error("a program in the folder still runs")
 	}
 
-	select {
-	case <-ends["journeys-of-another"]:
+	if by["journeys-of-another"] != syscall.SIGTERM {
 		t.Error("a program beside the folder was ended")
-	default:
 	}
 
 	if _, err := os.Stat(dir); err == nil {
