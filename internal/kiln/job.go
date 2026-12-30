@@ -97,6 +97,7 @@ func (r *Repo) Build(ctx context.Context, spec string, o Order) (*job.Facts, err
 	}
 
 	j, _ := b.Facts(spec)
+	o = o.forQueued(j)
 
 	waits := j != nil && j.State == job.Queued || len(o.After) > 0
 	if waits { // an order that is refused approves nothing

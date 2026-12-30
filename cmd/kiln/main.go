@@ -88,7 +88,7 @@ kiln build and kiln run with a report take --after <job>, once for each job to w
 once the work of all of them landed, on what main holds then. The same command again, with another --after or with none,
 changes what it waits for or starts it now. kiln drop calls it off.
 
-Both also take --effort <level>, such as high, for the session of that one job.
+Both also take --effort <level>, such as high, for the session of that one job, and leave alone what it waits for.
 
 kiln wait ends with 0 once the work landed, and with 4 where the job was dropped or had nothing to land. So a script can
 go on from there. An agent runs kiln wait or kiln events in the background. Claude Code's Monitor tool hears each line

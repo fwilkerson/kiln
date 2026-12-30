@@ -21,7 +21,8 @@ change it for each job that starts meanwhile, and `kiln init` writes over it.
   words of kiln or of the developer open it.
 - `kiln build menu-allergens` again without the flag, for a new version of the spec, keeps the effort. With another one,
   the job has that from the next time its session opens, and the command says when that is.
-- With `--after`, the job keeps the effort while it waits, and starts at it.
+- With `--after`, the job keeps the effort while it waits, and starts at it. The same command with only another effort
+  leaves alone what the job waits for, since it would else start before the work that it needs is there.
 - A word that Claude Code does not take for an effort is refused with the words that it does take. Nothing is committed
   and nothing starts.
 - `kiln run bugs --effort high` without a report starts nothing, and says that the flag needs one.

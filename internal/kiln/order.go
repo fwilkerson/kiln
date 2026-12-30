@@ -19,7 +19,8 @@ import (
 // Order says how to run one job: after which others, and at which effort.
 type Order struct {
 	// After names jobs that have to land first. The session starts by itself then, on what main holds by that time.
-	// For a job that waits already, they take the place of what it waited for. With none, it starts at once.
+	// For a job that waits already, they take the place of what it waited for. With none, it starts at once, unless the
+	// order has an Effort.
 	After []string
 	// Effort is how hard the session of this one job thinks, in a word that Claude Code takes, such as high. With "",
 	// a job that kiln has already keeps its own, and a new one takes that of its agent.
@@ -33,6 +34,20 @@ func (r *Repo) StartQueued(ctx context.Context, id string) error { return r.star
 
 // errWithdrawn says that main lacks what a job is for, so that no further try can start it.
 var errWithdrawn = errors.New("main no longer holds")
+
+// forQueued is the order for a job that may wait already. One with only an effort leaves alone what the job waits for,
+// or the job would start before the work that it needs is there. One that is held up starts, as the board says.
+func (o Order) forQueued(j *job.Facts) Order {
+	if j == nil || j.State != job.Queued || j.IsHeldUp() || o.Effort == "" || len(o.After) > 0 {
+		return o
+	}
+
+	for _, a := range j.After {
+		o.After = append(o.After, a.ID)
+	}
+
+	return o
+}
 
 // begin notes in the book that a job whose turn has come is at work, with its Terms and the specs and reports as main
 // has them now, and updates j to match. The caller then opens its tab. began is false where another kiln was faster.

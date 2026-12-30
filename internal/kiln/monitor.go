@@ -107,6 +107,8 @@ func (r *Repo) RunOne(ctx context.Context, monitor, item, words string, o Order)
 		}
 	}
 
+	o = o.forQueued(queued)
+
 	var j *job.Facts
 	if queued != nil || len(o.After) > 0 {
 		j, err = r.queue(ctx, task, o.After)

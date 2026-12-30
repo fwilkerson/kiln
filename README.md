@@ -300,8 +300,8 @@ from a `main` that holds its work, and builds the spec as it stands there by the
 wait for. The same command again changes the order, or starts the job at once where you give none, and
 `kiln drop own-tip` calls it off. If `split-web` is dropped, or has nothing to land, `own-tip` waits for you.
 
-To run one job at another effort than its agent's, add it to the command, as in `kiln build own-tip --effort high` or
-`kiln run bugs bugs/last-page.md --effort high`.
+To run one job at another effort than its agent's, and leave alone what it waits for, add only that to the command, as
+in `kiln build own-tip --effort high` or `kiln run bugs bugs/last-page.md --effort high`.
 
 Some work needs no questions, since what should change is settled and nothing is broken, such as a removal, a rename or
 an upgrade. Ask for it with `/kiln:task` and what should change. Claude Code then writes a spec of one page by itself,
