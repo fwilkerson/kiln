@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fwilkerson/kiln/internal/await"
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/job"
@@ -29,7 +30,7 @@ func TestABoardGetsTheirStatusLine(t *testing.T) {
 
 	for _, c := range []struct{ command, want string }{
 		{"printf '\\033[31mred\\033[0m $1'", "\x1b[31mred\x1b[0m $1"}, {"echo half; exit 1", ""}, {"echo more", "more\n"}, {"", ""},
-		{"while [ -e '" + runs + "' ]; do sleep 0.01; done & echo last", "last\n"}, // what it leaves holds up nothing
+		{await.While(runs) + " & echo last", "last\n"}, // what it leaves holds up nothing
 	} {
 		own, err := json.Marshal(map[string]any{"statusLine": map[string]string{"type": "command", "command": c.command}})
 		if err != nil {

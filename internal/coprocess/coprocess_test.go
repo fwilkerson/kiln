@@ -54,7 +54,7 @@ func TestARequestThatIsCutOffLeavesNoAnswer(t *testing.T) {
 
 	asked := filepath.Join(t.TempDir(), "a") // for as long as the program works on that request
 	p := program("while read -r name; do [ $name = b ] || { : >'" + asked + "'; " +
-		"while [ -e '" + asked + "' ]; do sleep 0.01; done; }; echo \"$name 1\"; echo $name; done")
+		await.While(asked) + "; }; echo \"$name 1\"; echo $name; done")
 
 	ctx, cancel := context.WithCancel(t.Context())
 	failed := make(chan error, 1)

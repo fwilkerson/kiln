@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/await"
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
@@ -479,9 +480,10 @@ func during(t *testing.T, change func() error) (check string, changed <-chan err
 	t.Helper()
 	dir, result := t.TempDir(), make(chan error, 1)
 	running, goOn := filepath.Join(dir, "running"), filepath.Join(dir, "go-on")
+	ctx := await.Context(t)
 
 	go func() {
-		for t.Context().Err() == nil {
+		for ctx.Err() == nil {
 			if _, err := os.Stat(running); err == nil {
 				err := change()
 				result <- err
@@ -494,7 +496,7 @@ func during(t *testing.T, change func() error) (check string, changed <-chan err
 			time.Sleep(10 * time.Millisecond)
 		}
 
-		result <- t.Context().Err()
+		result <- ctx.Err()
 	}()
 
 	return "touch '" + running + "'; until [ -e '" + goOn + "' ]; do sleep 0.01; done; ", result

@@ -25,8 +25,8 @@ func TestGitCutOffLeavesNoLock(t *testing.T) {
 	running := filepath.Join(t.TempDir(), "running")
 
 	// The hook runs until the test deletes the file, and holds none of git's output.
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexec >/dev/null 2>&1\ntouch '"+running+
-		"'\nwhile [ -e '"+running+"' ]; do sleep 0.01; done\n"), 0o755); err != nil {
+	script := "#!/bin/sh\nexec >/dev/null 2>&1\ntouch '" + running + "'\n" + await.While(running) + "\n"
+	if err := os.WriteFile(hook, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
