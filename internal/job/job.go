@@ -135,8 +135,8 @@ func (j *Job) Decide(v Verdict, at string, prompts int, lands bool, rounds int) 
 		// The job goes on, and is judged as that turn ends.
 		j.applyFate(onLateLanding, first{})
 		j.is.Note = ""
-		j.log(string(Landed), "", j.is.Commits, Outcome{Saw: clone(v.Saw), Reported: j.is.Reported})
-		j.is.Reported = Reported{} // the log has them
+		j.log(string(Landed), "", j.is.Commits, Outcome{Saw: clone(v.Saw), Reports: j.is.Reports})
+		j.is.Reports = nil // the log has them
 
 		return ""
 	}
@@ -158,8 +158,13 @@ func (j *Job) Decide(v Verdict, at string, prompts int, lands bool, rounds int) 
 	j.applyFate(onVerdict[v.state()], first{held: clone(v.Held)})
 
 	if j.is.Prompts == prompts { // else the session was told more, and the job goes on
+		note := v.Note
+		if v.state() == Asks && v.Said == "" { // else an earlier report would pass for what it asks
+			note = "its session ended its turn with nothing to land, and said nothing"
+		}
+
 		j.is.Saw = clone(v.Saw)
-		j.to(v.state(), v.Note, v.Said)
+		j.to(v.state(), note, v.Said)
 	}
 
 	return ""
@@ -533,9 +538,9 @@ func (j *Job) addLanding(m OnMain) {
 	j.is.OnMain = m
 }
 
-// addReport adds what the session said to its reports, unless one of the new ones says just that.
+// addReport adds what the session said to its reports, unless the last one says just that.
 func (j *Job) addReport(said string) {
-	if said != "" && !slices.Contains(j.is.NewReports(), said) {
+	if said != "" && (len(j.is.Reports) == 0 || j.is.Reports[len(j.is.Reports)-1] != said) {
 		j.is.Reports = append(j.is.Reports, said)
 	}
 }
@@ -559,18 +564,6 @@ func (j *Job) log(what, note string, commits []string, o Outcome) {
 	j.lines = append(j.lines, Line{At: time.Now(), What: what, Note: note, Commits: commits, Outcome: o})
 }
 
-// markReportsKnown settles, as the job leaves its state, which reports are no longer new. Where the work landed, or
-// nothing was left to land, the log has them all, so the job forgets them. Where the job waited for the developer, they
-// had them all, so all count as known. Else it changes nothing.
-func (j *Job) markReportsKnown() {
-	switch j.is.State {
-	case Landed, Done, Asks:
-		j.is.Reported = Reported{}
-	case Ready, Stuck:
-		j.is.Known = len(j.is.Reports)
-	}
-}
-
 // to moves a job to a state, and logs it. note is kiln's word on why, and said the session's. Each caller has applied
 // the job's fate before. A job that was dropped stays so, whatever its session or a landing still says.
 func (j *Job) to(s State, note, said string) {
@@ -578,7 +571,10 @@ func (j *Job) to(s State, note, said string) {
 		return
 	}
 
-	j.markReportsKnown()
+	if j.is.Over() || j.is.State == Asks {
+		j.is.Reports = nil // they are of work that ended, and the log has them
+	}
+
 	j.addReport(said)
 	j.is.State, j.is.Note, j.is.Changed = s, note, time.Now()
 

@@ -159,6 +159,50 @@ func TestNeedsAreCertain(t *testing.T) {
 	}
 }
 
+// TestNewsKnowsWhatItTold checks that whoever follows a job hears which of its reports they were told before, and that
+// one who hears of it for the first time as it lands was told none.
+func TestNewsKnowsWhatItTold(t *testing.T) {
+	t.Parallel()
+
+	now := func(s job.State, reports ...string) []JobNow { return []JobNow{{ID: "a", State: s, Reports: reports}} }
+	landed := func(reports ...string) book.Event {
+		return book.Event{At: time.Now(), What: string(job.Landed), Job: "a", Reports: reports}
+	}
+	needs := func(j JobNow) (book.Event, bool) { return j.Event(), j.Waits() }
+
+	n, late := newNews(time.Now(), false), newNews(time.Now(), false)
+	n.whatIsNew(nil, nil, needs)
+	late.whatIsNew(nil, nil, needs)
+
+	log := []book.Event{landed("built", "repaired", "renamed"), landed("more")}
+	for _, look := range []struct {
+		jobs  []JobNow
+		log   []book.Event
+		known []int // in each event that the look tells
+	}{
+		{now(job.Ready, "built", "repaired"), nil, []int{0}},
+		{now(job.Ready, "built", "repaired"), nil, nil},
+		{now(job.Working, "built", "repaired"), nil, nil},
+		{now(job.Ready, "built", "repaired", "renamed"), nil, []int{2}},
+		{now(job.Landed, "built", "repaired", "renamed"), log[:1], []int{3}},
+		{now(job.Landed, "more"), log, []int{0}},
+	} {
+		var known []int
+		for _, e := range n.whatIsNew(look.jobs, look.log, needs) {
+			known = append(known, e.Known)
+		}
+
+		if !slices.Equal(known, look.known) {
+			t.Errorf("of a job that is %s with %q, one was told %v reports before, want %v", look.jobs[0].State,
+				look.jobs[0].Reports, known, look.known)
+		}
+	}
+
+	if told := late.whatIsNew(nil, log[:1], needs); len(told) != 1 || told[0].Known != 0 {
+		t.Errorf("one who hears of the job only as it lands is told %+v, want all of its reports as new", told)
+	}
+}
+
 // TestSayReturnsOnceTheJobGoesOn checks that whoever waits for a job right after they answered it does not get the old
 // question. The session's hook takes a moment to say that it goes on.
 func TestSayReturnsOnceTheJobGoesOn(t *testing.T) {

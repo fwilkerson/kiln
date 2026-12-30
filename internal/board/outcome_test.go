@@ -80,7 +80,7 @@ func TestALandingLooksAsApproved(t *testing.T) {
 }
 
 // TestAllOfAReportIsThere checks that kiln status and whoever waits get each report of work that kiln sent back, where
-// the last one tells only of a repair. What they heard as the work last waited is not told as new.
+// the last one tells only of a repair. What they were told before is not told as new.
 func TestAllOfAReportIsThere(t *testing.T) {
 	t.Parallel()
 
@@ -89,9 +89,12 @@ func TestAllOfAReportIsThere(t *testing.T) {
 	for _, c := range []struct {
 		state job.State
 		known int
-	}{{job.Ready, 0}, {job.Ready, 1}, {job.Stuck, 0}, {job.Stuck, 1}, {job.Asks, 0}} {
-		j := kiln.JobNow{ID: "a", State: c.state, Note: "why", Reports: []string{first, second}, Known: c.known}
-		news, before := Text(j.Event()), "the fee"
+	}{{job.Ready, 0}, {job.Ready, 1}, {job.Stuck, 0}, {job.Stuck, 1}, {job.Asks, 0}, {job.Working, 0}} {
+		j := kiln.JobNow{ID: "a", State: c.state, Note: "why", Halted: true,
+			Reports: []string{first, second}}
+		e := j.Event()
+		e.Known = c.known
+		news, before := Text(e), "the fee"
 
 		if !strings.Contains(news, "the name") || strings.Contains(news, before) != (c.known == 0) {
 			t.Errorf("of %s work with %d reports heard before, one hears\n%s", c.state, c.known, news)

@@ -39,7 +39,9 @@ type Facts struct {
 
 	// Saw is what kiln saw of the work that last landed or waited, or nil.
 	Saw *Saw `json:"saw,omitempty"`
-	Reported
+	// Reports are all that the session said of the work as its turns ended, the oldest first, also where kiln then sent
+	// the work back. They begin anew once that landed, or nothing was left to land.
+	Reports []string `json:"reports,omitempty"`
 
 	// Prompts counts what the session was told, so that kiln can tell that it was told more while its work was judged.
 	Prompts int `json:"prompts,omitempty"`
@@ -107,7 +109,8 @@ type OnMain struct {
 // Outcome is what a [Line] tells of work that landed, waits or never landed, beside its note.
 type Outcome struct {
 	Saw *Saw `json:"saw,omitempty"`
-	Reported
+	// Reports are [Facts.Reports].
+	Reports []string `json:"reports,omitempty"`
 }
 
 // Pass is the work of a job that last passed the gate.
@@ -128,14 +131,6 @@ type RanReview struct {
 	// Later is how many commits of the work came after the review began, so that it did not see them. It is -1 where
 	// git cannot tell.
 	Later int `json:"later"`
-}
-
-// Reported is all that a session said of one piece of work, from when it began until it landed or there was none.
-type Reported struct {
-	// Reports are what the session said as its turns ended, the oldest first, also where kiln then sent the work back.
-	Reports []string `json:"reports,omitempty"`
-	// Known is how many of them the developer had as the work last waited for them. The others are new to them.
-	Known int `json:"known,omitempty"`
 }
 
 // Review is what a review of a job's work covers, whether it ended or still runs. That is also all that the session
@@ -320,7 +315,7 @@ func (f Facts) NeedsSession() bool { return f.State == Working && !f.Landing() &
 
 // Outcome is what a line on the job tells beside its note.
 func (f Facts) Outcome() Outcome {
-	o := Outcome{Reported: f.Reported}
+	o := Outcome{Reports: f.Reports}
 	if f.State == Ready || f.State == Landed || f.State == Done {
 		o.Saw = f.Saw
 	}
@@ -345,9 +340,6 @@ func (f Facts) Report() string {
 
 	return strings.TrimSpace(f.Note + "\n\n" + f.Reports[len(f.Reports)-1])
 }
-
-// NewReports are the reports that the developer did not have as the work last waited for them.
-func (r Reported) NewReports() []string { return r.Reports[min(r.Known, len(r.Reports)):] }
 
 // same is whether two changes are the same to the developer. It leaves out Withdrawn, which says nothing of the change:
 // main can lose the spec while the work stays as it is. [Facts.MayLand] looks at that first, before work lands by this.

@@ -247,8 +247,8 @@ func (o outcome) kilnSaw() (all []entry) {
 }
 
 // markdown is the outcome for the board: what kiln saw, what the session says, and below them each whole report in
-// quotes, so that no heading in one passes for kiln's. What the developer read before comes last there. An event with
-// no more than a note shows just that. commits describes what landed, or is "".
+// quotes, so that no heading in one passes for kiln's. An event with no more than a note shows just that. commits
+// describes what landed, or is "".
 func (o outcome) markdown(commits string) string {
 	if o.Saw == nil && len(o.Reports) == 0 { // such as for a job that was dropped
 		return strings.TrimSpace(o.Note + "\n\n" + commits)
@@ -279,11 +279,7 @@ func (o outcome) markdown(commits string) string {
 	list(kilnSaw, o.kilnSaw())
 	list(sessionSays, o.sessionSays())
 
-	fresh := o.NewReports()
-	if known := len(o.Reports) - len(fresh); known > 0 && len(fresh) > 0 {
-		text.WriteString("### WHAT IT REPORTED SINCE THE WORK LAST WAITED\n\n" + quoted(fresh))
-		text.WriteString("### WHAT IT REPORTED BEFORE THAT\n\n" + quoted(o.Reports[:known]))
-	} else if len(o.Reports) > 0 {
+	if len(o.Reports) > 0 {
 		text.WriteString("### THE WHOLE REPORT\n\n" + quoted(o.Reports))
 	}
 
@@ -522,8 +518,8 @@ func lateCommits(saw *job.Saw) string {
 	return what + " came after them all"
 }
 
-// newsOf is [outcomeOf] for whoever heard of the job as it last waited: it tells of the reports that came since. Where
-// none did, the lead still says what the work does.
+// newsOf is [outcomeOf] without the reports that whoever hears of this was told before. Where none is new, the lead
+// still says what the work does.
 func newsOf(e book.Event) outcome {
 	all := outcomeOf(e)
 	if e.Known == 0 {
@@ -572,15 +568,16 @@ func outcomeOf(e book.Event) outcome {
 	return o
 }
 
-// quoted quotes reports in Markdown, one below the other. None can end its quote.
+// quoted quotes reports in Markdown, the last one first, since whoever comes back has read the others. None can end its
+// quote.
 func quoted(said []string) string {
 	var all []string
 
-	for _, text := range said {
+	for _, text := range slices.Backward(said) {
 		all = append(all, "> "+strings.ReplaceAll(plain.Text(strings.ReplaceAll(text, "\r", "")), "\n", "\n> "))
 	}
 
-	return strings.Join(all, "\n\nAnd later:\n\n") + "\n\n"
+	return strings.Join(all, "\n\nBefore that:\n\n") + "\n\n"
 }
 
 // shortened is the start of a report that has no items. The whole of it is on the board and in the log.

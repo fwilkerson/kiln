@@ -37,7 +37,7 @@ func TestATabOpens(t *testing.T) {
 }
 
 // TestAllReportsStay checks that each line on a job holds all that its session reported of the work, also where kiln sent
-// that back, and how much of it the developer had as the work last waited. What is reported of later work is apart.
+// that back. What is reported of later work is apart.
 func TestAllReportsStay(t *testing.T) {
 	t.Parallel()
 
@@ -56,42 +56,53 @@ func TestAllReportsStay(t *testing.T) {
 
 	for name, c := range map[string]struct {
 		does func(*Job)
-		want Reported // in the last line of the log
+		want []string // in the last line of the log
 		note string
 	}{
 		"it lands": {func(j *Job) { refused(j); lands(j, "repaired") },
-			Reported{Reports: []string{"early", "built", "repaired"}}, ""},
+			[]string{"early", "built", "repaired"}, ""},
 		"it waits": {func(j *Job) { refused(j); waits(j, "repaired") },
-			Reported{Reports: []string{"early", "built", "repaired"}}, "see it"},
+			[]string{"early", "built", "repaired"}, "see it"},
 		"it waits again": {func(j *Job) { refused(j); waits(j, "repaired"); told(j); waits(j, "renamed") },
-			Reported{Reports: []string{"early", "built", "repaired", "renamed"}, Known: 3}, "see it"},
+			[]string{"early", "built", "repaired", "renamed"}, "see it"},
 		"it waits again, and nobody spoke": {func(j *Job) { refused(j); waits(j, "repaired"); waits(j, "renamed") },
-			Reported{Reports: []string{"early", "built", "repaired", "renamed"}, Known: 3}, "see it"},
+			[]string{"early", "built", "repaired", "renamed"}, "see it"},
 		"it says the same of more work": {func(j *Job) { waits(j, "done"); told(j); waits(j, "done") },
-			Reported{Reports: []string{"done", "done"}, Known: 1}, "see it"},
+			[]string{"done"}, "see it"},
 		"it gets stuck": {func(j *Job) { refused(j); j.getStuck("its session was closed") },
-			Reported{Reports: []string{"early", "built"}}, "its session was closed"},
+			[]string{"early", "built"}, "its session was closed"},
+		"it asks again what it asked before": {
+			func(j *Job) {
+				j.ReportedEarly("which?")
+				refused(j)
+				asks(j)
+			}, []string{"which?", "early", "built", "which?"}, "",
+		},
+		"it ends its turn with no words": {
+			func(j *Job) { refused(j); j.Decide(Verdict{}, "c2", j.is.Prompts, false, 3) },
+			[]string{"early", "built"}, "its session ended its turn with nothing to land, and said nothing",
+		},
 		"more lands": {func(j *Job) { refused(j); lands(j, "repaired"); told(j); lands(j, "more") },
-			Reported{Reports: []string{"more"}}, ""},
+			[]string{"more"}, ""},
 		"more lands, and nobody spoke": {func(j *Job) { refused(j); lands(j, "repaired"); lands(j, "more") },
-			Reported{Reports: []string{"more"}}, ""},
+			[]string{"more"}, ""},
 		"more is refused, and nobody spoke": {func(j *Job) { lands(j, "first"); refused(j); lands(j, "repaired") },
-			Reported{Reports: []string{"built", "repaired"}}, ""},
+			[]string{"built", "repaired"}, ""},
 		"it was not needed": {func(j *Job) { refused(j); j.NothingToLand("no need"); j.StaysOver("I am done") },
-			Reported{Reports: []string{"early", "built", "no need", "I am done"}}, ""},
+			[]string{"early", "built", "no need", "I am done"}, ""},
 		"it was taken back": {func(j *Job) { refused(j); asks(j) },
-			Reported{Reports: []string{"early", "built", "which?"}}, ""},
+			[]string{"early", "built", "which?"}, ""},
 		"other work lands after that": {func(j *Job) { refused(j); asks(j); told(j); lands(j, "other") },
-			Reported{Reports: []string{"other"}}, ""},
+			[]string{"other"}, ""},
 		"it is dropped": {func(j *Job) { refused(j); j.Drop() },
-			Reported{Reports: []string{"early", "built"}}, "the gate failed"},
+			[]string{"early", "built"}, "the gate failed"},
 		"it lands as the developer says more": {
 			func(j *Job) {
 				refused(j)
 				j.TurnEnded("c2", "repaired", j.is.Prompts)
 				told(j)
 				j.Decide(Verdict{Landed: "main1", Took: "c2"}, "c2", 0, true, 3)
-			}, Reported{Reports: []string{"early", "built", "repaired"}}, ""},
+			}, []string{"early", "built", "repaired"}, ""},
 		"it lands once accepted": {
 			func(j *Job) {
 				waits(j, "built")
@@ -101,14 +112,14 @@ func TestAllReportsStay(t *testing.T) {
 				}
 
 				j.Decide(Verdict{Landed: "main1"}, j.is.Work, j.is.Prompts, true, 3)
-			}, Reported{Reports: []string{"built"}, Known: 1}, ""},
+			}, []string{"built"}, ""},
 	} {
 		j := New(Task{ID: "tax"}, nil)
 		c.does(j)
 
 		l := j.lines[len(j.lines)-1]
-		if !reflect.DeepEqual(l.Reported, c.want) || l.Note != c.note {
-			t.Errorf("%s: the log says %q, and tells of %+v, want %q and %+v", name, l.Note, l.Reported, c.note, c.want)
+		if !slices.Equal(l.Reports, c.want) || l.Note != c.note {
+			t.Errorf("%s: the log says %q, and tells of %q, want %q and %q", name, l.Note, l.Reports, c.note, c.want)
 		}
 	}
 }
@@ -605,7 +616,7 @@ func TestRules(t *testing.T) {
 			}
 
 			// TestAllReportsStay checks what becomes of the reports.
-			got.is.Changed, got.is.Reported, got.is.Saw, want.Reported = time.Time{}, Reported{}, nil, Reported{}
+			got.is.Changed, got.is.Reports, got.is.Saw, want.Reports = time.Time{}, nil, nil, nil
 			if !reflect.DeepEqual(got.is, *want) {
 				t.Errorf("the job is\n%+v, want\n%+v", got.is, *want)
 			}

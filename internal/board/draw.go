@@ -1,6 +1,7 @@
 package board
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -519,7 +520,8 @@ func (m model) row(r row, w int) string {
 
 	mark, note := m.good.Render("✓"), r.event.Note
 	if note == "" {
-		note = outcomeOf(*r.event).Lead // the lead of all reports, since the last may tell only of a repair
+		// The lead of all reports, since the last may tell only of a repair. A report may have none.
+		note = cmp.Or(outcomeOf(*r.event).Lead, strings.Join(r.event.Reports, "\n\n"))
 	}
 
 	if r.event.What == string(job.Dropped) {

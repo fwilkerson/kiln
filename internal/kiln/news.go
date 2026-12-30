@@ -69,7 +69,7 @@ func (r *Repo) Wait(ctx context.Context, id string, tell func(book.Event) error)
 		// A later job may have taken the ID.
 		if at < 0 || jobs[at].Over() || !jobs[at].Started.Equal(started) {
 			if e, ok := book.End(log, id, since); ok {
-				return e, nil
+				return told.markKnown(e), nil
 			}
 
 			if !started.IsZero() {
@@ -82,7 +82,7 @@ func (r *Repo) Wait(ctx context.Context, id string, tell func(book.Event) error)
 		}
 
 		if e, certain := eye.needs(ctx, jobs[at]); told.note(e, certain) {
-			if err := tell(e); err != nil {
+			if err := tell(told.markKnown(e)); err != nil {
 				return book.Event{}, err
 			}
 		}
@@ -112,6 +112,13 @@ type eye struct {
 	shown map[string]shown
 }
 
+// heard is what one heard of a job: what it needed when the last line on that came, as [topic] has it, or "" once it
+// needs nothing, and its reports.
+type heard struct {
+	topic   string
+	reports []string
+}
+
 // news tells what is new since the last look.
 type news struct {
 	all   bool
@@ -136,8 +143,8 @@ type shown struct {
 	since  time.Time // since when the tab shows no part, where it shows none
 }
 
-// told is what each job needed when the last line on that came. See [topic].
-type told map[string]string
+// told is what one who waits for news heard of each job.
+type told map[string]heard
 
 func (r *Repo) eye() *eye {
 	return &eye{repo: r, shown: map[string]shown{}}
@@ -286,7 +293,7 @@ func (n *news) whatIsNew(jobs []JobNow, log []book.Event, needs func(JobNow) (bo
 		}
 
 		if !begins {
-			tell = append(tell, e)
+			tell = append(tell, n.told.markKnown(e))
 		}
 	}
 
@@ -307,7 +314,7 @@ func (n *news) whatIsNew(jobs []JobNow, log []book.Event, needs func(JobNow) (bo
 		e, certain := needs(j)
 		switch {
 		case n.told.note(e, certain):
-			tell = append(tell, e)
+			tell = append(tell, n.told.markKnown(e))
 		case begins && !certain && !j.Over():
 			works := book.EventOf(&j.Facts, string(job.Working), "")
 			works.At = time.Now()
@@ -322,21 +329,40 @@ func (n *news) whatIsNew(jobs []JobNow, log []book.Event, needs func(JobNow) (bo
 	return tell
 }
 
+// markKnown says in an event that is about to be told how many of its reports were told before, and notes them all as
+// told. A job's reports begin anew with other work, and then none of them was.
+func (t told) markKnown(e book.Event) book.Event {
+	if len(e.Reports) == 0 {
+		return e
+	}
+
+	is := t[e.Job]
+	for e.Known < min(len(is.reports), len(e.Reports)) && is.reports[e.Known] == e.Reports[e.Known] {
+		e.Known++
+	}
+
+	is.reports = e.Reports
+	t[e.Job] = is
+
+	return e
+}
+
 // note records what a job needs, as [eye.needs] returned it, and returns whether that is news. A job that needs nothing
 // for a while may need the same again.
 func (t told) note(e book.Event, certain bool) bool {
-	if !certain {
-		if e.What == "" {
-			delete(t, e.Job)
-		}
+	is := t[e.Job]
+	was := is.topic
 
-		return false
+	switch {
+	case certain:
+		is.topic = topic(e)
+	case e.What == "":
+		is.topic = ""
 	}
 
-	was := t[e.Job]
-	t[e.Job] = topic(e)
+	t[e.Job] = is
 
-	return was != t[e.Job]
+	return certain && is.topic != was
 }
 
 func newNews(since time.Time, all bool) *news {

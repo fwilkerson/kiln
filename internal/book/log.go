@@ -57,7 +57,13 @@ type Event struct {
 	// JobSeconds is how long the job has gone on, on each line of a [job.Line].
 	JobSeconds float64 `json:"jobSeconds,omitempty"`
 	job.Outcome
+
+	// Known is how many of the Reports whoever hears of this was told before. No line of the log has it.
+	Known int `json:"known,omitempty"`
 }
+
+// NewReports are the reports that whoever hears of this was not told before.
+func (e Event) NewReports() []string { return e.Reports[min(e.Known, len(e.Reports)):] }
 
 // Log returns what happened, the oldest first. The file grows for as long as the project does, and each line in it
 // stays as it is. So Log reads only those that are new since its last call.

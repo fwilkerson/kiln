@@ -204,7 +204,7 @@ func TestWaitSaysHowAJobEnded(t *testing.T) {
 
 	got := sh(t, top, env, `kiln wait vat >"$OUT/wait" &
 until [ -s "$OUT/wait" ]; do sleep 0.05; done
-echo '{`+at+`,"what":"landed","job":"vat","reports":["Land it with kiln accept vat.", "The tax is there."],"known":1}' >>.git/kiln/log.jsonl
+echo '{`+at+`,"what":"landed","job":"vat","reports":["Land it with kiln accept vat.", "The tax is there."]}' >>.git/kiln/log.jsonl
 mv .git/kiln/next.json .git/kiln/book.json
 s=0; wait $! || s=$?; cat "$OUT/wait"; echo $s`)
 	if want := "vat waits for the developer to look at its work: Changes tax.go, which you want to see first.\n" +
