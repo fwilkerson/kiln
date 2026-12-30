@@ -240,7 +240,8 @@ func (f Facts) AcceptCovers(c Change) *Change {
 // Accepts is whether the developer accepted the job's work, and with just c in it. c may be nothing.
 func (f Facts) Accepts(c Change) bool { return f.Accepted != nil && c.same(*f.Accepted) }
 
-// Earlier are the reports that [Facts.Report] leaves out.
+// Earlier are the session's reports but the last, which [Facts.Report] shows. While the job is at work, that shows
+// none, and these are all.
 func (f Facts) Earlier() []string {
 	if f.State == Working || len(f.Reports) == 0 {
 		return f.Reports
@@ -335,7 +336,8 @@ func (f Facts) Over() bool { return f.State == Done || f.State == Landed || f.St
 func (f Facts) OwesReview(skill string) bool { return !f.Reviews[skill].open() }
 
 // Report is why the job stands where it does, for a line of the board: kiln's word, and the last report. While the job
-// is at work, that report tells of a turn that is past. [Facts.Earlier] holds the others.
+// is at work, it is kiln's word alone, since the last report tells of a turn that is past. [Facts.Earlier] holds the
+// reports left out.
 func (f Facts) Report() string {
 	if f.State == Working || len(f.Reports) == 0 {
 		return f.Note
@@ -344,8 +346,8 @@ func (f Facts) Report() string {
 	return strings.TrimSpace(f.Note + "\n\n" + f.Reports[len(f.Reports)-1])
 }
 
-// New are the reports that the developer did not have as the work last waited for them.
-func (r Reported) New() []string { return r.Reports[min(r.Known, len(r.Reports)):] }
+// NewReports are the reports that the developer did not have as the work last waited for them.
+func (r Reported) NewReports() []string { return r.Reports[min(r.Known, len(r.Reports)):] }
 
 // same is whether two changes are the same to the developer. It leaves out Withdrawn, which says nothing of the change:
 // main can lose the spec while the work stays as it is. [Facts.MayLand] looks at that first, before work lands by this.

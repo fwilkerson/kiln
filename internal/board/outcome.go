@@ -279,7 +279,7 @@ func (o outcome) markdown(commits string) string {
 	list(kilnSaw, o.kilnSaw())
 	list(sessionSays, o.sessionSays())
 
-	fresh := o.New()
+	fresh := o.NewReports()
 	if known := len(o.Reports) - len(fresh); known > 0 && len(fresh) > 0 {
 		text.WriteString("### WHAT IT REPORTED SINCE THE WORK LAST WAITED\n\n" + quoted(fresh))
 		text.WriteString("### WHAT IT REPORTED BEFORE THAT\n\n" + quoted(o.Reports[:known]))
@@ -531,7 +531,7 @@ func newsOf(e book.Event) outcome {
 	}
 
 	lead := all.Lead
-	e.Reports = e.New()
+	e.Reports = e.NewReports()
 	all.Report = outcomeOf(e).Report
 	all.Lead = cmp.Or(all.Lead, lead)
 

@@ -146,7 +146,7 @@ func (j *Job) Decide(v Verdict, at string, prompts int, lands bool, rounds int) 
 	if v.Tell != "" && j.is.Rounds < rounds && j.is.Told != unsaid.key() {
 		j.applyFate(onRefusal, first{unsaid: unsaid})
 		j.wake()
-		j.report(v.Said)
+		j.addReport(v.Said)
 
 		j.is.Note, j.is.Changed = v.Note, time.Now()
 		j.log(Refused, v.Note, nil, Outcome{})
@@ -376,7 +376,7 @@ func (j *Job) Reopened() {
 // ReportedEarly keeps what the session said as its turn ended before its work could be judged.
 func (j *Job) ReportedEarly(said string) {
 	if !j.is.Over() && j.is.State != Asks {
-		j.report(said)
+		j.addReport(said)
 	}
 }
 
@@ -425,7 +425,7 @@ func (j *Job) StaysOver(said string) {
 	told := func(report string) bool { return strings.Contains(report, said) }
 
 	if j.is.State == Done && said != "" && !slices.ContainsFunc(j.is.Reports, told) {
-		j.report(said)
+		j.addReport(said)
 		j.log(string(Done), j.is.Note, j.is.Commits, j.is.Outcome())
 	}
 }
@@ -457,11 +457,11 @@ func (j *Job) Told(person bool, work string) {
 }
 
 // TurnEnded notes that a turn ended with the words said, and with work to land up to a commit. prompts is the job's
-// Prompts as kiln began to judge that turn, which found that the work needs no more reviews. A job that waited or was
-// over is at work with it.
+// Prompts as kiln began to judge that turn, which found that the work needs no more reviews. It puts a job that waited
+// or was over back to work, unless that was dropped.
 func (j *Job) TurnEnded(work, said string, prompts int) {
 	j.wake()
-	j.report(said)
+	j.addReport(said)
 
 	if j.is.Prompts == prompts {
 		j.applyFate(onTurn, first{work: work})
@@ -533,6 +533,13 @@ func (j *Job) addLanding(m OnMain) {
 	j.is.OnMain = m
 }
 
+// addReport adds what the session said to its reports, unless one of the new ones says just that.
+func (j *Job) addReport(said string) {
+	if said != "" && !slices.Contains(j.is.NewReports(), said) {
+		j.is.Reports = append(j.is.Reports, said)
+	}
+}
+
 // addReview notes that the session has the findings of a review. It replaces the last one by the same skill.
 func (j *Job) addReview(v *Review) {
 	if j.is.Reviews == nil {
@@ -548,26 +555,19 @@ func (j *Job) getStuck(note string) {
 	j.to(Stuck, note, "")
 }
 
-// leaveReports notes that the job goes on from its state. What the session reported of work that landed, or of which
-// nothing was left, is no matter of what comes now, and the log has it. The developer had what it reported of work that
-// waited for them.
-func (j *Job) leaveReports() {
+func (j *Job) log(what, note string, commits []string, o Outcome) {
+	j.lines = append(j.lines, Line{At: time.Now(), What: what, Note: note, Commits: commits, Outcome: o})
+}
+
+// markReportsKnown settles, as the job leaves its state, which reports are no longer new. Where the work landed, or
+// nothing was left to land, the log has them all, so the job forgets them. Where the job waited for the developer, they
+// had them all, so all count as known. Else it changes nothing.
+func (j *Job) markReportsKnown() {
 	switch j.is.State {
 	case Landed, Done, Asks:
 		j.is.Reported = Reported{}
 	case Ready, Stuck:
 		j.is.Known = len(j.is.Reports)
-	}
-}
-
-func (j *Job) log(what, note string, commits []string, o Outcome) {
-	j.lines = append(j.lines, Line{At: time.Now(), What: what, Note: note, Commits: commits, Outcome: o})
-}
-
-// report adds what the session said to its reports.
-func (j *Job) report(said string) {
-	if said != "" && !slices.Contains(j.is.New(), said) {
-		j.is.Reports = append(j.is.Reports, said)
 	}
 }
 
@@ -578,8 +578,8 @@ func (j *Job) to(s State, note, said string) {
 		return
 	}
 
-	j.leaveReports()
-	j.report(said)
+	j.markReportsKnown()
+	j.addReport(said)
 	j.is.State, j.is.Note, j.is.Changed = s, note, time.Now()
 
 	o := Outcome{}

@@ -111,7 +111,7 @@ func Text(e book.Event) string {
 	}
 
 	id, note := e.Job, e.Note
-	if fresh := e.New(); len(fresh) > 0 && e.What != string(job.Dropped) {
+	if fresh := e.NewReports(); len(fresh) > 0 && e.What != string(job.Dropped) {
 		last := len(fresh) - 1
 		note = withEarlier(note+" "+fresh[last], fresh[:last])
 	}
