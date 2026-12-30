@@ -70,8 +70,8 @@ const leaveTime = 100 * time.Millisecond
 // costTime is how long the developer's status line waits at most for kiln to note a cost.
 const costTime = 2 * time.Second
 
-// keepStatusLine keeps what the status line of a session says, where that is the job's own. Once the job is gone, it
-// would stay for a later one of that name.
+// keepStatusLine keeps what a session's status line says, for the board, where the session is the job's own. It keeps
+// nothing for a job that is gone, so that none is left for a later job of that name.
 func (r *Repo) keepStatusLine(id, session string, says []byte) error {
 	b, err := r.book.Read()
 	if err != nil {

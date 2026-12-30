@@ -180,8 +180,9 @@ func (r *Repo) Build(ctx context.Context, spec string, o Order) (*job.Facts, err
 }
 
 // Done records that the job's session found nothing to land, and why. Where that is not so, or where the session has
-// not read the report that would go from main, the error is what it has to do first. It fails for any other session,
-// since one that the job's own only tries out inherits the job's variables.
+// not read the report that would go from main, the error is what it has to do first. It fails in any session but the
+// job's own. Another that this one starts, such as to try its work, inherits KILN_JOB, and so calls Done with the
+// same id.
 func (r *Repo) Done(ctx context.Context, id, why string) error {
 	j, err := r.book.Job(id)
 	if err != nil {
