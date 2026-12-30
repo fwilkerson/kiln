@@ -1065,7 +1065,8 @@ func TestWorkWhoseSourceIsGoneWaits(t *testing.T) {
 }
 
 // playRex stands in for rex. Each tab has a folder, which holds open while the tab is. It holds works while the tab's
-// session does, what stands in its input, and what it was told last.
+// session does, what stands in its input, and what it was told last. All tests look at all tabs, so a new one is open
+// only once it is whole.
 var playRex = `#!/bin/sh
 cd "${0%/*}" || exit 1
 LC_ALL=C # so that ${#text} counts bytes
@@ -1085,7 +1086,7 @@ screen() { printf 'the screen of the session
 clear() { echo false; }
 fit() { echo false; }
 case "$1" in
-new) mkdir -p "block:$2"; : >"block:$2/open"; : >"block:$2/works"; echo "{\"block_ids\": [\"block:$2\"]}" ;;
+new) mkdir -p "block:$2"; : >"block:$2/works"; : >"block:$2/open"; echo "{\"block_ids\": [\"block:$2\"]}" ;;
 block) rm -f "$5/open" ;;
 do)
 	while read -r what id; do

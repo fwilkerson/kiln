@@ -24,8 +24,6 @@ func TestSayLeadsOn(t *testing.T) {
 	cancels := strings.NewReplacer("❯ 1.", "  1.", "  2.", "❯ 2.").Replace(lastStep)
 	partSkipped := strings.Replace(lastStep, "basil", "Not answered", 1)
 
-	const works = "⏺ I add them.\n"
-
 	for _, c := range []struct {
 		name    string
 		screens []string // the first, and what the words and each key lead to
@@ -46,26 +44,20 @@ func TestSayLeadsOn(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 
-			tab := t.TempDir()
-			for i, screen := range c.screens {
-				put(t, tab, fmt.Sprint(i), screen)
+			var moments []moment
+
+			for _, screen := range c.screens {
+				status := asking
+				if screen == works {
+					status = working
+				}
+
+				moments = append(moments, moment{status, screen})
 			}
 
-			put(t, tab, "at", "0\n")
-			dir, log := rextest.Fake(t, `cd '`+tab+`'
-read -r at <at
-case "$1" in
-all)
-	status='"state":"blocked","kind":"question"'
-	if grep -q ⏺ "$at"; then status='"state":"working"'; fi
-	echo '[{"block":"block:1","records":[{"app":"claude-code",'"$status"'}]}]' ;;
-screen)
-	cat "$at"
-	[ -s "$at" ] || echo $((at + 1)) >at ;; # the next look finds it drawn
-send|send-key) echo $((at + 1)) >at ;;
-esac`)
+			server, log := playTab(t, moments...)
 
-			asks, err := Say(t.Context(), rex.NewServerOf(filepath.Join(dir, "rex")), "block:1", "three")
+			asks, err := Say(t.Context(), server, "block:1", "three")
 			if (err != nil) != c.fails || asks != c.asks {
 				t.Errorf("Say returns %q (%v), want %q, and an error: %t", asks, err, c.asks, c.fails)
 			}
@@ -92,28 +84,9 @@ func TestSayLosesNoWords(t *testing.T) {
 		return strings.Replace(input(text), rule, "────────── bugs-gone ─\n", 1)
 	}
 
-	const idle, asks, permits = `"state":"idle"`, `"state":"blocked","kind":"question"`,
-		`"state":"blocked","kind":"permission"`
-	// One stand-in serves all cases, so that they run side by side. Each tab has a folder with its status and its
-	// screen, and with those that a paste leads to.
-	tabs := t.TempDir()
-	dir, log := rextest.Fake(t, `cd '`+tabs+`'
-case "$1" in
-all)
-	sep=[
-	for tab in block:*; do
-		read -r status <"$tab/status" # no cat, since this runs for each tab at each look
-		printf '%s{"block":"%s","records":[{"app":"claude-code",%s}]}' "$sep" "$tab" "$status"
-		sep=,
-	done
-	echo ] ;;
-screen) cat "$2/screen" ;;
-send) mv "$3/status2" "$3/status"; mv "$3/screen2" "$3/screen" ;;
-send-key) echo '"state":"working"' >"$3/status"; : >"$3/screen" ;;
-esac`)
-	server := rex.NewServerOf(filepath.Join(dir, "rex"))
+	const idle, permits = `"state":"idle"`, `"state":"blocked","kind":"permission"`
 
-	for i, c := range []struct {
+	for _, c := range []struct {
 		name, words     string
 		status, screen  string
 		status2, after  string // once the words are pasted
@@ -128,19 +101,19 @@ esac`)
 			true},
 		{"words that an earlier try pasted", "no onions, and no garlic", idle, named("no onions, and\n  no garlic"), "", "",
 			false, true},
-		{"a part", "three", asks, part, asks, strings.NewReplacer("❯ 1.", "  1.", "  3. Type something else", "❯ 3. three").
-			Replace(part), true, true},
-		{"a part with several choices", "no onions, but garlic", asks, part, asks, toppings, true, true},
-		{"the submit step", "no onions", asks, lastStep, "", "", false, false},
-		{"a step that a key has just led to", "no onions", asks, part, asks, lastStep, true, false},
-		{"a question that the screen does not show yet", "three", asks, input(""), "", "", false, false},
+		{"a part", "three", asking, part, asking, strings.NewReplacer("❯ 1.", "  1.", "  3. Type something else",
+			"❯ 3. three").Replace(part), true, true},
+		{"a part with several choices", "no onions, but garlic", asking, part, asking, toppings, true, true},
+		{"the submit step", "no onions", asking, lastStep, "", "", false, false},
+		{"a step that a key has just led to", "no onions", asking, part, asking, lastStep, true, false},
+		{"a question that the screen does not show yet", "three", asking, input(""), "", "", false, false},
 		{"a permission", "no", permits, allow, "", "", false, false},
 		{"a permission that the screen does not show yet", "no", permits, input(""), "", "", false, false},
 		{"a permission that comes with the words", "no", idle, input(""), permits, allow, true, false},
 		{"a permission that the status does not say yet", "no", idle, input(""), idle, allow, true, false},
-		{"a word of the submit step", "Submit", asks, part, asks, lastStep, true, false},
-		{"a word of the marked choice", "One", asks, part, asks, part, true, false},
-		{"a text with a blank line", "no onions, but\n\ngarlic", asks, part, asks, toppings, true, true},
+		{"a word of the submit step", "Submit", asking, part, asking, lastStep, true, false},
+		{"a word of the marked choice", "One", asking, part, asking, part, true, false},
+		{"a text with a blank line", "no onions, but\n\ngarlic", asking, part, asking, toppings, true, true},
 		{"a text with a mark in it", "no\n❯ garlic", idle, input(""), idle, input("no\n  ❯ garlic"), true, true},
 		{"a text that is taller than the input", "no garlic, no onions", idle, input(""), idle,
 			"─── ↑ 1 more ──────── bugs-gone ─\n  no onions\n" + rule + "  auto mode on\n", true, true},
@@ -158,22 +131,24 @@ esac`)
 		{"a menu that comes with the words", "no", idle, input(""), idle, models, true, false},
 		{"no words", "  ", idle, input(""), "", "", false, false},
 	} {
-		block := fmt.Sprint("block:tab-", i)
-		put(t, tabs, block+"/status", c.status)
-		put(t, tabs, block+"/screen", c.screen)
-		put(t, tabs, block+"/status2", c.status2)
-		put(t, tabs, block+"/screen2", c.after)
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := Say(t.Context(), server, block, c.words)
+			moments := []moment{{c.status, c.screen}}
+			if c.pasted {
+				moments = append(moments, moment{c.status2, c.after})
+			}
+
+			server, log := playTab(t, append(moments, moment{working, works})...)
+
+			_, err := Say(t.Context(), server, "block:1", c.words)
 			ran, readErr := os.ReadFile(log)
 			if readErr != nil && !os.IsNotExist(readErr) {
 				t.Fatal(readErr)
 			}
 
-			pasted := strings.Contains(string(ran), "send -s "+block+" ")
-			pressed := strings.Contains(string(ran), "send-key -s "+block+" ")
+			pasted := strings.Contains(string(ran), "send -s block:1 ")
+			pressed := strings.Contains(string(ran), "send-key -s block:1 ")
 			if pasted != c.pasted || pressed != c.pressed || (err == nil) != c.pressed {
 				t.Errorf("Say returns %v, words pasted: %t, want %t, and return pressed: %t, want %t", err, pasted,
 					c.pasted, pressed, c.pressed)
@@ -260,6 +235,19 @@ const (
 `
 )
 
+// These are statuses of a [moment], and a screen of a session at work.
+const (
+	asking  = `"state":"blocked","kind":"question"`
+	working = `"state":"working"`
+	works   = "⏺ I add them.\n"
+)
+
+// moment is what a tab says and shows until something changes it.
+type moment struct {
+	status string // as Rex has it in JSON
+	screen string
+}
+
 // drawFast has kiln wait less for what Claude Code draws, until the test ends.
 func drawFast(t *testing.T) {
 	t.Helper()
@@ -268,6 +256,33 @@ func drawFast(t *testing.T) {
 	maxDraw = 200 * time.Millisecond
 
 	t.Cleanup(func() { maxDraw = was })
+}
+
+// playTab stands in for Rex with one tab, block:1, that belongs to the test alone. Words and keys each lead to the next
+// moment, and so does a look at an empty screen, since the next look finds it drawn. The calls are written to log.
+func playTab(t *testing.T, moments ...moment) (server *rex.Server, log string) {
+	t.Helper()
+
+	tab := t.TempDir()
+	for i, m := range moments {
+		put(t, tab, fmt.Sprint(i, ".status"), m.status+"\n")
+		put(t, tab, fmt.Sprint(i, ".screen"), m.screen)
+	}
+
+	put(t, tab, "at", "0\n")
+	dir, log := rextest.Fake(t, `cd '`+tab+`'
+read -r at <at
+case "$1" in
+all)
+	read -r status <"$at.status"
+	echo '[{"block":"block:1","records":[{"app":"`+App+`",'"$status"'}]}]' ;;
+screen)
+	cat "$at.screen"
+	[ -s "$at.screen" ] || echo $((at + 1)) >at ;;
+send|send-key) echo $((at + 1)) >at ;;
+esac`)
+
+	return rex.NewServerOf(filepath.Join(dir, "rex")), log
 }
 
 func put(t *testing.T, dir, name, text string) {
