@@ -15,7 +15,7 @@ import (
 // TestSayLeadsOn checks that a session goes on once words answered all that it asked, and that the caller hears what is
 // still open before that. The caller sees no screen, so no step may wait for a key.
 func TestSayLeadsOn(t *testing.T) {
-	t.Parallel()
+	drawFast(t)
 
 	typed := strings.NewReplacer("❯ 1.", "  1.", "  3. Type something else", "❯ 3. three").Replace(part)
 	leaves := strings.NewReplacer("❯ 3.", "  3.", "       Next", "  ❯    Next").Replace(toppings)
@@ -31,13 +31,17 @@ func TestSayLeadsOn(t *testing.T) {
 		screens []string // the first, and what the words and each key lead to
 		asks    string
 		keys    int
+		fails   bool
 	}{
-		{"the last of two questions", []string{part, typed, lastStep, works}, "", 2},
-		{"the first of two questions", []string{part, typed, another}, Part(another), 1},
-		{"several choices, as the last question", []string{part, typed, leaves, lastStep, works}, "", 3},
-		{"several choices, as the only question", []string{part, typed, alone, works}, "", 2},
-		{"a question while another was skipped", []string{part, typed, partSkipped, works}, Part(partSkipped), 1},
-		{"a last step where a person marked Cancel", []string{part, typed, cancels, works}, Part(cancels), 1},
+		{"the last of two questions", []string{part, typed, lastStep, works}, "", 2, false},
+		{"the first of two questions", []string{part, typed, another}, Part(another), 1, false},
+		{"a screen that is empty as the next question comes", []string{part, typed, "", another}, Part(another), 1, false},
+		{"a screen that never shows what came of the words", []string{part, typed, typed}, "", 1, true},
+		{"several choices, as the last question", []string{part, typed, leaves, lastStep, works}, "", 3, false},
+		{"several choices, as the only question", []string{part, typed, alone, works}, "", 2, false},
+		{"a question while another was skipped", []string{part, typed, partSkipped, works}, "Ask  Count ✔   Toppings ✔   Submit\n\n" +
+			"  Count:     2\n  Toppings:  Not answered\n\n" + sendsOff, 1, false},
+		{"a last step where a person marked Cancel", []string{part, typed, cancels, works}, Part(cancels), 1, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -51,14 +55,19 @@ func TestSayLeadsOn(t *testing.T) {
 			dir, log := rextest.Fake(t, `cd '`+tab+`'
 read -r at <at
 case "$1" in
-all) echo '[{"block":"block:1","records":[{"app":"claude-code","state":"blocked","kind":"question"}]}]' ;;
-screen) cat "$at" ;;
+all)
+	status='"state":"blocked","kind":"question"'
+	if grep -q ⏺ "$at"; then status='"state":"working"'; fi
+	echo '[{"block":"block:1","records":[{"app":"claude-code",'"$status"'}]}]' ;;
+screen)
+	cat "$at"
+	[ -s "$at" ] || echo $((at + 1)) >at ;; # the next look finds it drawn
 send|send-key) echo $((at + 1)) >at ;;
 esac`)
 
 			asks, err := Say(t.Context(), rex.NewServerOf(filepath.Join(dir, "rex")), "block:1", "three")
-			if err != nil || asks != c.asks {
-				t.Errorf("Say returns %q (%v), want %q", asks, err, c.asks)
+			if (err != nil) != c.fails || asks != c.asks {
+				t.Errorf("Say returns %q (%v), want %q, and an error: %t", asks, err, c.asks, c.fails)
 			}
 
 			ran, err := os.ReadFile(log)
@@ -72,10 +81,7 @@ esac`)
 // TestSayLosesNoWords checks that kiln presses return only where that sends the words, and that the developer reads it
 // where it did not. Return would otherwise allow a command, or answer with whatever choice is marked.
 func TestSayLosesNoWords(t *testing.T) {
-	was := maxDraw
-	maxDraw = 200 * time.Millisecond
-
-	t.Cleanup(func() { maxDraw = was })
+	drawFast(t)
 
 	rule := strings.Repeat("─", 80) + "\n"
 	input := func(text string) string {
@@ -103,6 +109,7 @@ all)
 	echo ] ;;
 screen) cat "$2/screen" ;;
 send) mv "$3/status2" "$3/status"; mv "$3/screen2" "$3/screen" ;;
+send-key) echo '"state":"working"' >"$3/status"; : >"$3/screen" ;;
 esac`)
 	server := rex.NewServerOf(filepath.Join(dir, "rex"))
 
@@ -252,6 +259,16 @@ const (
   ↑/↓ to navigate · enter to save · esc to cancel
 `
 )
+
+// drawFast has kiln wait less for what Claude Code draws, until the test ends.
+func drawFast(t *testing.T) {
+	t.Helper()
+
+	was := maxDraw
+	maxDraw = 200 * time.Millisecond
+
+	t.Cleanup(func() { maxDraw = was })
+}
 
 func put(t *testing.T, dir, name, text string) {
 	t.Helper()

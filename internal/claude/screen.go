@@ -14,8 +14,12 @@ var Rule = regexp.MustCompile(`[─▔]{10,}`)
 const Mark = "❯"
 
 // Part is the part of a question that a session's screen shows, with its answers and without the keys. It is "" for a
-// screen that shows none.
+// screen that shows none. For the last step, it says who can take that in place of the choices, since no words do.
 func Part(screen string) string {
+	if asked := question(screen); Submits(asked) {
+		return strings.TrimSpace(asked[:firstChoice.FindStringIndex(asked)[0]]) + "\n\n" + sendsOff
+	}
+
 	return strings.TrimSpace(keysLine.ReplaceAllString(question(screen), ""))
 }
 
@@ -56,6 +60,9 @@ var (
 	scrolled  = regexp.MustCompile(`^─{3,} ↑ \d+ more `)
 	folded    = regexp.MustCompile(`\[Pasted text #\d+`)
 )
+
+// sendsOff is what a session waits for on the last step of a question. [Say] stops there only for a person's sake.
+const sendsOff = "Only the developer can send these answers off, with 1 on the board or in its tab."
 
 // submits is the choice of a question's last step that sends off the answers.
 const submits = "Submit answers"

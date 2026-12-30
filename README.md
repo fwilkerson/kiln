@@ -238,9 +238,9 @@ without where `NO_COLOR` is set. An agent, for which Claude Code sets `AI_AGENT`
 
 A line on a question holds the question and its answers, so an agent can answer what you settled already, with
 `kiln say <job> <words>`. Where the job asks more than one thing, that prints what is still open, and the last answer
-sends all of them off. Where only you can go on, as with a permission or with work to accept, the
-line says so. In Claude Code, have the Monitor tool run either, and the session hears each line as it comes. The tool
-stops at a time limit, so have it started again then. A coordinator needs none of this.
+sends all of them off. Where only you can go on, as with a permission, with a question that you skipped or with work to
+accept, the line says so. In Claude Code, have the Monitor tool run either, and the session hears each line as it comes.
+The tool stops at a time limit, so have it started again then. A coordinator needs none of this.
 
 ## What the work costs
 
