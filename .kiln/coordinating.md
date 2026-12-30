@@ -13,7 +13,6 @@
 - **A coordinator lasts for a day or an initiative**, and compacts at 400,000 tokens: 200,000 felt too small to them,
   and trials showed no gain.
 - **`/legible` runs on every job, at xhigh.** Do not raise its price again: readable code matters more to them.
-- **Say nothing where there is no news.**
 - **`NOTES.md`** holds what they think of while you are away. git ignores it. Look there as you begin.
 - **Refused:** a command that starts a private Rex server with `HOME` set to a scratch folder.
 - **Lines wrap at 120, comments too.** They do not want to scroll sideways.
@@ -22,9 +21,13 @@
 - **Note good and bad behavior of sessions** in `RETRO.md` as you see it. They look for patterns there
   weekly, and want no trial of what our rules bring about.
 - **Each behavior is proved by the cheapest test that can**, neither above nor below where it lives. They like a fix
-  that brings a check for its whole class.
+  with a check for its whole class.
 - **Reports stay flat in `bugs/`.** The monitor also reads folders below it, and they want no fix for that now.
-- **Later:** rules that let agents accept some work.
+- **Agents have to act without the developer's time** to be worth their cost. So they believe in monitors and fixers,
+  and look at times in a retro how that goes. `RETRO.md` says for what.
+- **What every coordinator needs goes into kiln's texts**, and not into the notes of each project.
+- **Never repeat a question.** Their mod `questions`, in `~/.claude/mods`, queues them for each coordinator. kiln's text
+  still says to ask once, for projects without it.
 - **Keys on the board follow bat and delta**, and `e` is for files, since kiln is newer than their habits. No key may
   take one that scrolls. No `ctrl`: they prefer `cmd`, of which Rex keeps some for itself. They do not use nvim.
 
@@ -33,19 +36,17 @@
 - Before an install, run `mise run journeys` a few times, and see that no project has a job open: the new kiln may not
   read the old book. Ask `jig-c` and `odh-c` for the gap, with their monitors off, and tell them once it is in. Build
   in a clean clone, with the flags in `internal/release/build.go`, to `~/.local/bin/kiln`.
-- Say in a spec how many paid sessions its build may try things with. One that did not say cost $45.
-- A hunt for tests that cost too much needs no agent or monitor: two sentences to a plain session found as much.
-- `jig-c` coordinates jig, `odh-c` odh, and `efficiency-c` leads on what sessions cost. ListAgents finds them.
-  Their numbers and our trials are in `~/Library/Caches/efficiency-trial` and `~/Library/Caches/kiln-trial`.
+- `efficiency-c` leads on what sessions cost. Its numbers and our trials are in `~/Library/Caches/efficiency-trial` and
+  `~/Library/Caches/kiln-trial`.
 
 ## Open, in this order
 
-1. An install, and then a release, with no date yet. They had `odh-c` told that it brings `uncached-go`.
-2. They were asked to click a line number in a diff on the board, to see whether GoLand opens.
-3. A place for a project's own model and effort by kind of job, since `kiln init` writes over the agents' files.
-4. Ask whether kiln should end a server that a gate leaves behind, which may hold a port. I would.
-5. Tell `jig-c` how the first release that its jig cuts here looks on GitHub. kiln keeps `internal/githooks/elsewhere`,
+1. An install, once `odh-c` says that odh has no job open. Then `kiln init` in each project, and the developer restarts
+   the coordinators, which brings them the mod too. A release has no date yet.
+2. Asked, with no answer yet: does GoLand open when they click a line number in a diff on the board? And should kiln end
+   a server that a gate leaves behind, which may hold a port? I would.
+3. Tell `jig-c` how the first release that its jig cuts here looks on GitHub. kiln keeps `internal/githooks/elsewhere`,
    since jig does not take it.
-6. `odh-c` tells what odh's monitor `acceptance` finds and costs. Then ask whether kiln should ship one.
-7. Small: tasks of `mise.toml` that print on a pass. A session that a job tries out ends that job if it runs
+4. `odh-c` tells what odh's monitor `acceptance` finds and costs. Then ask whether kiln should ship one.
+5. Small: tasks of `mise.toml` that print on a pass. A session that a job tries out ends that job if it runs
    `kiln done`.
