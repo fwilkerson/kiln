@@ -49,6 +49,20 @@ func TestABoardGetsTheirStatusLine(t *testing.T) {
 		}
 	}
 
+	// A session that the job's own only tries out may have kiln's status line too.
+	change(t, r, id, func(j *job.Facts) { j.Session = "s1" })
+
+	put(t, config, "settings.json", `{"statusLine": {"type": "command", "command": "echo trial"}}`)
+
+	trial := strings.NewReader(claudetest.Status(r.Tree(id), "trial", 1))
+	if unnoted, err := StatusLine(t.Context(), r.Top, id, trial, new(bytes.Buffer)); unnoted != nil || err != nil {
+		t.Fatal(unnoted, err)
+	}
+
+	if got, err := r.StatusLine(id); err != nil || got != "last\n" {
+		t.Errorf("after a trial, the board gets %q (%v), want that of the job's own session", got, err)
+	}
+
 	if err := r.end(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}

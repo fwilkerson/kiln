@@ -61,7 +61,7 @@ func StatusLine(ctx context.Context, dir, id string, in io.Reader, out io.Writer
 		printed.Reset() // Claude Code shows nothing of a command that fails
 	}
 
-	return errors.Join(unnoted, r.keepStatusLine(id, printed.Bytes())), err
+	return errors.Join(unnoted, r.keepStatusLine(id, s.Session, printed.Bytes())), err
 }
 
 // leaveTime is how long kiln still reads what the developer's command prints, once that has ended.
@@ -70,12 +70,16 @@ const leaveTime = 100 * time.Millisecond
 // costTime is how long the developer's status line waits at most for kiln to note a cost.
 const costTime = 2 * time.Second
 
-// keepStatusLine keeps what the status line of a job says, unless the job is gone. It would else stay for a later job
-// of that name.
-func (r *Repo) keepStatusLine(id string, says []byte) error {
+// keepStatusLine keeps what the status line of a session says, where that is the job's own. Once the job is gone, it
+// would stay for a later one of that name.
+func (r *Repo) keepStatusLine(id, session string, says []byte) error {
 	b, err := r.book.Read()
-	if err != nil || b.JobCost(id) == nil {
+	if err != nil {
 		return err
+	}
+
+	if j, _ := b.Facts(id); j == nil || !j.IsOwn(session) {
+		return nil
 	}
 
 	return r.book.KeepStatusLine(id, says)

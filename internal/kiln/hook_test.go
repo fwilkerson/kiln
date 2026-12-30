@@ -592,6 +592,44 @@ func TestMain(m *testing.M) {
 	os.Exit(rextest.WithoutRex(m.Run))
 }
 
+// TestOnlyItsOwnSessionEndsAJob checks that kiln done from another session, or from none, leaves the job alone, and that
+// it ends the job for its own session, also once that was cleared.
+func TestOnlyItsOwnSessionEndsAJob(t *testing.T) {
+	t.Parallel()
+
+	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
+	change(t, r, id, func(j *job.Facts) { j.Starts = true })
+	hears(t, r, id, claudetest.Starts(claudetest.New).In("first"), claudetest.Clears().In("first"),
+		claudetest.Starts(claudetest.Cleared).In("cleared"))
+
+	was, err := r.Job(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, session := range []string{"trial", ""} {
+		r.setenv(claude.SessionID, session)
+
+		if err := r.Done(t.Context(), id, "tried"); err == nil || !strings.Contains(err.Error(), "own session") {
+			t.Errorf("to session %q, kiln done says %v, want why it did nothing", session, err)
+		}
+
+		if j, err := r.Job(id); err != nil || !reflect.DeepEqual(j, was) {
+			t.Fatalf("after kiln done in session %q, the job is\n%+v (%v), want\n%+v", session, j, err, was)
+		}
+	}
+
+	r.setenv(claude.SessionID, "cleared")
+
+	if err := r.Done(t.Context(), id, "no bug"); err != nil {
+		t.Fatal(err)
+	}
+
+	if j, err := r.Job(id); err != nil || j.State != job.Done {
+		t.Errorf("after kiln done in its own session, the job is %s (%v), want it done", j.State, err)
+	}
+}
+
 // TestReviewMissesLaterCommits checks that kiln tells of a commit which the session made while a review already ran.
 func TestReviewMissesLaterCommits(t *testing.T) {
 	t.Parallel()

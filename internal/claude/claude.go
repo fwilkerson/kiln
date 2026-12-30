@@ -70,6 +70,10 @@ const AgentEffort = "CLAUDE_CODE_SUBAGENT_EFFORT"
 // InSession is the variable that Claude Code sets for each command of a session. A person's own shell lacks it.
 const InSession = "AI_AGENT"
 
+// SessionID is the variable that holds, for each command of a session, the ID that its hooks have as [Event.Session].
+// It follows a /clear, and a session that a command starts sets its own: https://code.claude.com/docs/en/env-vars
+const SessionID = "CLAUDE_CODE_SESSION_ID"
+
 // Asked is the question in the line of a session's status, without the "answer: " before it.
 func Asked(says string) string { return strings.TrimPrefix(says, "answer: ") }
 

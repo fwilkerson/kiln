@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/fwilkerson/kiln/internal/book"
+	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/rex"
@@ -179,8 +180,18 @@ func (r *Repo) Build(ctx context.Context, spec string, o Order) (*job.Facts, err
 }
 
 // Done records that the job's session found nothing to land, and why. Where that is not so, or where the session has
-// not read the report that would go from main, the error is what it has to do first.
+// not read the report that would go from main, the error is what it has to do first. It fails for any other session,
+// since one that the job's own only tries out inherits the job's variables.
 func (r *Repo) Done(ctx context.Context, id, why string) error {
+	j, err := r.book.Job(id)
+	if err != nil {
+		return err
+	}
+
+	if !j.IsOwn(r.env.get(claude.SessionID)) {
+		return fmt.Errorf("only the job's own session can end %s, and this is another one. Nothing changed", id)
+	}
+
 	tell, err := r.landing.NothingToLand(ctx, id, why)
 	if tell != "" {
 		return errors.Join(errors.New(tell), err)
