@@ -248,10 +248,11 @@ func TestCoordinateTriesAgain(t *testing.T) {
 	}
 }
 
-// TestCoordinatorGetsTheDevelopersWords checks what a coordinator is handed for its notes: all that the developer typed
-// since the last time that it wrote them down, and nothing that kiln or another session said. Where it goes on
-// with a conversation, it is not asked for its notes.
-func TestCoordinatorGetsTheDevelopersWords(t *testing.T) {
+// TestCoordinatorGetsWhatWasSaid checks what a coordinator is handed for its notes: all that it and the developer said,
+// up to the developer's last words, since the last time that it wrote them down. So a question is there also where
+// jobs landed before its answer. Nothing is there that kiln or another session said. Where it goes on with a
+// conversation, it is not asked for its notes.
+func TestCoordinatorGetsWhatWasSaid(t *testing.T) {
 	t.Parallel()
 	r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	playRex(t, r, "echo '{}'")
@@ -264,26 +265,31 @@ func TestCoordinatorGetsTheDevelopersWords(t *testing.T) {
 	hears(claudetest.Prompted(voice + "a job landed"))
 	hears(claudetest.Relayed("I would use tabs"))
 	hears(claudetest.Stops("It is all in.\n\nShall I release on Tuesdays?"))
+	hears(claudetest.Prompted(voice + "another landed"))
+	hears(claudetest.Stops("Nothing is being built now."))
 	hears(claudetest.Prompted("yes"))
 	hears(claudetest.Answered("Euros"))
+	hears(claudetest.Stops("Shall I drop the menus?"))
 	coordinatorHears(t, r, claudetest.Prompted("not its own").In("another that it runs"))
+	coordinatorHears(t, r, claudetest.Stops("not its own either").In("another that it runs"))
 
-	const first = "You had said: Shall I release on Tuesdays?\nThe developer: yes"
+	const first = "You: It is all in.\n\nShall I release on Tuesdays?\n\n---\nYou: Nothing is being built now.\n\n" +
+		"---\nThe developer: yes"
 	if got := hears(claudetest.Starts(claudetest.Resumed)); strings.Contains(got, first) {
 		t.Errorf("as it goes on, it hears %q, want nothing of its notes", got)
 	}
 
 	for _, when := range []string{"after a compaction", "once more, since the edit was refused"} {
 		got := hears(claudetest.Starts(claudetest.Compacted))
-		for _, want := range []string{first, "You had said: Question 1?\nThe developer: Euros"} {
+		for _, want := range []string{first, "You: Question 1?\n\n---\nThe developer: Euros"} {
 			if !strings.Contains(got, want) {
 				t.Errorf("%s, it hears %q, want %q in it", when, got, want)
 			}
 		}
 
-		for _, no := range []string{"a job landed", "tabs", "not its own"} {
+		for _, no := range []string{"landed", "tabs", "not its own", "drop the menus"} {
 			if strings.Contains(got, no) {
-				t.Errorf("%s, it hears %q, which the developer did not type", when, no)
+				t.Errorf("%s, it hears %q, which neither said, or nobody has answered yet", when, no)
 			}
 		}
 	}
@@ -300,9 +306,15 @@ func TestCoordinatorGetsTheDevelopersWords(t *testing.T) {
 	put(t, r.Top, settings.Notes, "Releases go out on Tuesdays.\n")
 	hears(claudetest.Stops("It is written down."))
 
-	if got := hears(claudetest.Starts(claudetest.Compacted)); strings.Contains(got, first) ||
-		!strings.Contains(got, "no nested menus") {
-		t.Errorf("once the notes changed, it hears %q, want only what came after they were asked for", got)
+	got := hears(claudetest.Starts(claudetest.Compacted))
+	if strings.Contains(got, first) || strings.Contains(got, "Euros") {
+		t.Errorf("once the notes changed, it hears %q again", got)
+	}
+
+	for _, want := range []string{"You: Shall I drop the menus?", "The developer: no nested menus"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("once the notes changed, it hears %q, want %q, which it was not handed before", got, want)
+		}
 	}
 }
 

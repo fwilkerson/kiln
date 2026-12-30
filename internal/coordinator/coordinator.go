@@ -1,33 +1,33 @@
 // Package coordinator holds the rules of a coordinator, the session with which the developer decides what to build. It
-// says whether a session goes on or a new one begins, and what of the developer's words its notes may still lack.
+// says whether a session goes on or a new one begins, and what of its talk with the developer its notes may still lack.
 //
-//	c.Told(now, "yes", "")              // the developer typed this
-//	words := c.HandOver(now, notes)     // all that they typed and the notes may lack
+//	c.Replied("Tuesdays?", notes)        // the coordinator said this
+//	c.Told("yes", "")                    // the developer typed this
+//	words := c.HandOver(notes)           // both, as the notes may lack them
 //	c.Replied("I could not edit", notes) // the notes are as they were, so the next HandOver returns the same again
 //
-// kiln judges none of these words. Whether one is a decision that belongs in the notes, the session says.
+// kiln judges none of these words. Which question one answers, and whether it is a decision that belongs in the notes,
+// the session says.
 package coordinator
 
 import (
 	"encoding/json"
 	"slices"
 	"strings"
-	"time"
 )
 
 // MostWords is how many words the notes may have before kiln has the coordinator trim them.
 const MostWords = 700
 
-// Coordinator is the coordinator of a project, and what the developer typed to it. The zero value is one that never
-// began.
+// Coordinator is the coordinator of a project, and what it and the developer said to each other. The zero value is one
+// that never began.
 type Coordinator struct{ kept kept }
 
-// Word is something that the developer typed.
+// Word is something that the developer typed, or that the coordinator said to them.
 type Word struct {
-	At time.Time `json:"at"`
-	// Before is what it answers: the question, or the last paragraph of the reply before it.
-	Before string `json:"before,omitempty"`
-	Text   string `json:"text"`
+	// Coordinator is whether the coordinator said it.
+	Coordinator bool   `json:"coordinator,omitempty"`
+	Text        string `json:"text"`
 }
 
 // Block is its tab, or "" where it has none that kiln knows of.
@@ -64,12 +64,19 @@ func (c *Coordinator) GivesBack(block string) {
 	}
 }
 
-// HandOver returns what the developer typed since the last HandOver whose turn changed the notes, as
-// [Coordinator.Replied] has it. notes is what they hold now.
-func (c *Coordinator) HandOver(now time.Time, notes string) []Word {
-	c.kept.Handed, c.kept.Notes = now, notes
+// HandOver returns what the two said, up to the developer's last words, since what the last HandOver returned whose
+// turn changed the notes, as [Coordinator.Replied] has it. What the coordinator said after those words stays for a
+// later one, with what the developer answers. notes is what the notes hold now.
+func (c *Coordinator) HandOver(notes string) []Word {
+	c.kept.Pending, c.kept.Notes = 0, notes
 
-	return slices.Clone(c.kept.Words)
+	for i, w := range c.kept.Words {
+		if !w.Coordinator {
+			c.kept.Pending = i + 1
+		}
+	}
+
+	return slices.Clone(c.kept.Words[:c.kept.Pending])
 }
 
 // Is is whether a session is the coordinator's own. One that it runs in its tab gives kiln its events too.
@@ -104,20 +111,17 @@ func (c *Coordinator) Opens(session string) {
 	c.kept.Opening, c.kept.Theirs = true, false
 }
 
-// Replied is for a turn that ended with a reply. What the developer types next may answer the end of it. Where it is
-// the first turn after a HandOver, and the notes are others now, it wrote down what it was handed. Any other change
-// of the notes tells nothing of that, and neither does a turn whose edit was refused or that broke off.
+// Replied is for a turn that ended with a reply. Where it is the first turn after a HandOver, and the notes are others
+// now, it wrote down what it was handed. Any other change of the notes tells nothing of that, and neither does a turn
+// whose edit was refused or that broke off.
 func (c *Coordinator) Replied(reply, notes string) {
-	if last := c.kept.Handed; !last.IsZero() {
-		if notes != c.kept.Notes {
-			c.kept.Words = slices.DeleteFunc(c.kept.Words, func(w Word) bool { return !w.At.After(last) })
-		}
-
-		c.kept.Handed, c.kept.Notes = time.Time{}, ""
+	if notes != c.kept.Notes {
+		c.kept.Words = slices.Delete(c.kept.Words, 0, c.kept.Pending)
 	}
 
-	parts := strings.Split(strings.TrimSpace(reply), "\n\n")
-	c.kept.Said = strings.TrimSpace(parts[len(parts)-1])
+	c.kept.Pending, c.kept.Notes = 0, ""
+
+	c.said(reply)
 }
 
 // Session is the session that is the coordinator, or "".
@@ -159,13 +163,10 @@ func (c *Coordinator) TakesOver(block, server string) {
 	c.kept.Theirs = true
 }
 
-// Told is for words that the developer typed. question is what they answer, or "" for the end of the last reply.
-func (c *Coordinator) Told(at time.Time, text, question string) {
-	if question == "" {
-		question = c.kept.Said
-	}
-
-	c.kept.Words = append(c.kept.Words, Word{At: at, Before: question, Text: text})
+// Told is for words that the developer typed. question is what they were asked in a form, or "" for a message.
+func (c *Coordinator) Told(text, question string) {
+	c.said(question)
+	c.kept.Words = append(c.kept.Words, Word{Text: text})
 }
 
 // UnmarshalJSON implements [json.Unmarshaler].
@@ -200,13 +201,19 @@ type kept struct {
 	// Failures is how often in a row none did.
 	Failures int `json:"failures,omitempty"`
 
-	// Said is the last paragraph of the last reply.
-	Said  string `json:"said,omitempty"`
+	// Words are what the two said, in order.
 	Words []Word `json:"words,omitempty"`
-	// Handed is when the Words were handed over, and Notes what the notes held then. Both are empty once that turn
-	// ended.
-	Handed time.Time `json:"handed,omitzero"`
-	Notes  string    `json:"notes,omitempty"`
+	// Pending is how many of the Words were handed over, and Notes what the notes held then. Both are empty once that
+	// turn ended.
+	Pending int    `json:"pending,omitempty"`
+	Notes   string `json:"notes,omitempty"`
 	// Long is how long the notes were as kiln last said that they are too long, or 0.
 	Long int `json:"long,omitempty"`
+}
+
+// said keeps what the coordinator said to the developer, unless it is nothing.
+func (c *Coordinator) said(text string) {
+	if text = strings.TrimSpace(text); text != "" {
+		c.kept.Words = append(c.kept.Words, Word{Coordinator: true, Text: text})
+	}
 }

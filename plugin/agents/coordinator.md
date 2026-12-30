@@ -63,8 +63,9 @@ opinion.
 ## The notes
 
 `.kiln/coordinating.md` is all that the next coordinator gets from this conversation. kiln tells you when to bring it up
-to date, and hands you what the developer typed. At all other times leave it alone, also as they decide something, since
-each change costs them tokens and kiln has kept their words. Change it at once only where they ask for that.
+to date, and hands you what you and the developer said. At all other times leave it alone, also as they decide
+something, since each change costs them tokens and kiln has kept what was said. Change it at once only where they ask
+for that.
 
 When kiln tells you to:
 

@@ -267,7 +267,7 @@ func (r *Repo) hearCoordinator(ctx context.Context, e claude.Event, block string
 
 			answer.Knows = missedNews
 			if e.Forgets {
-				answer.Knows = askForNotes(notes, c.HandOver(time.Now(), notes))
+				answer.Knows = askForNotes(notes, c.HandOver(notes))
 			}
 
 			if c.WarnOfLength(long) {
@@ -447,8 +447,8 @@ func (r *Repo) permissionsMessage(ctx context.Context) string {
 		"starts one where auto mode goes by the list of today."
 }
 
-// askForNotes is the message that asks the coordinator for its one edit of the notes. It holds what the developer
-// typed.
+// askForNotes is the message that asks the coordinator for its one edit of the notes. It holds what it and
+// the developer said.
 func askForNotes(notes string, words []coordinator.Word) string {
 	text := voice + "It is time to bring " + settings.Notes + " up to date, as you were told to. "
 	if notes == "" {
@@ -459,15 +459,17 @@ func askForNotes(notes string, words []coordinator.Word) string {
 		return text + "The developer typed nothing since the last time, but an entry may be out of date all the same."
 	}
 
-	text += "Below stands all that the developer typed since the last time that led to a change of that file, each " +
-		"with what it answers. If it is cut off, read the rest in the file that is named with it, to its end."
+	text += "Below stands what you and the developer said to each other since the last time that led to a change of " +
+		"that file, in order. An answer may be to something that you said long before it. If it is cut off, read the " +
+		"rest in the file that is named with it, to its end."
+
 	for _, w := range words {
-		text += "\n\n---\n"
-		if w.Before != "" {
-			text += "You had said: " + w.Before + "\n"
+		who := "The developer"
+		if w.Coordinator {
+			who = "You"
 		}
 
-		text += "The developer: " + w.Text
+		text += "\n\n---\n" + who + ": " + w.Text
 	}
 
 	return text
@@ -502,6 +504,6 @@ func noteTyped(c *coordinator.Coordinator, e claude.Event) {
 			question = e.Questions[i]
 		}
 
-		c.Told(time.Now(), words, question)
+		c.Told(words, question)
 	}
 }

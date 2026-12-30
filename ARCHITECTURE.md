@@ -25,33 +25,33 @@ a thing its right owner is worth its price.
 A name is the known term where there is one, or else the word that users see. One from the potter's craft is for what
 has neither.
 
-| Package       | Its subject                                                                                          |
-|---------------|------------------------------------------------------------------------------------------------------|
-| `job`         | the rules: what a job is, whom it waits for, what may land                                           |
-| `coordinator` | the rules of a coordinator: which session is it, and which words of the developer its notes may lack |
-| `cost`        | the rules of what sessions cost: what is new in the total that one tells, and what it went to        |
-| `landing`     | the way from the end of a turn to main. It speaks to no session, and returns what to tell it         |
-| `git`         | commits, merges and worktrees. It knows no job                                                       |
-| `book`        | what kiln keeps on disk, and its locks                                                               |
-| `settings`    | what the project tells kiln: `kiln.json`, its monitors, and where its specs and reports are          |
-| `monitor`     | when a monitor looks, what work its check finds, and what of that gets a session                     |
-| `deps`        | what a project depends on that is out of date, for the monitor of that name                          |
-| `uncached`    | which Go packages have tests that run again in each checkout, for the monitor `uncached-go`          |
-| `shell`       | running the project's commands, and ending all that they started                                     |
-| `report`      | the parts of what a session reports: what it left, changed, filed and fixed                          |
-| `launchd`     | when macOS runs kiln                                                                                 |
-| `claude`      | what Claude Code sends, draws and takes                                                              |
-| `delta`       | having delta draw changed lines, as the developer set it up for git                                  |
-| `rex`         | how tabs open, close and tell their state                                                            |
-| `kiln`        | what one can ask of kiln, with about a method per command: sessions, tabs, the look of a monitor     |
-| `board`       | the screen of `kiln`, and what `kiln status` prints                                                  |
-| `plain`       | text that is safe to show: colors at most, no hidden characters, quoted in Markdown                  |
-| `coprocess`   | one program that keeps running and answers many requests, for `git` and `rex`                        |
-| `await`       | how a test waits for what another process does. Nothing of it is in kiln                             |
-| `fixture`     | folders that tests share, so that git does not make a repository for each. Nothing of it is in kiln  |
-| `githooks`    | what git's hooks run in this repository, and its tests. Nothing of it is in kiln                     |
-| `journeys`    | the program that takes kiln through its main journeys in the real Rex and Claude Code                |
-| `release`     | the program that builds the files of a release, and tries one that is out                            |
+| Package       | Its subject                                                                                         |
+|---------------|-----------------------------------------------------------------------------------------------------|
+| `job`         | the rules: what a job is, whom it waits for, what may land                                          |
+| `coordinator` | the rules of a coordinator: which session is it, and what was said that its notes may lack          |
+| `cost`        | the rules of what sessions cost: what is new in the total that one tells, and what it went to       |
+| `landing`     | the way from the end of a turn to main. It speaks to no session, and returns what to tell it        |
+| `git`         | commits, merges and worktrees. It knows no job                                                      |
+| `book`        | what kiln keeps on disk, and its locks                                                              |
+| `settings`    | what the project tells kiln: `kiln.json`, its monitors, and where its specs and reports are         |
+| `monitor`     | when a monitor looks, what work its check finds, and what of that gets a session                    |
+| `deps`        | what a project depends on that is out of date, for the monitor of that name                         |
+| `uncached`    | which Go packages have tests that run again in each checkout, for the monitor `uncached-go`         |
+| `shell`       | running the project's commands, and ending all that they started                                    |
+| `report`      | the parts of what a session reports: what it left, changed, filed and fixed                         |
+| `launchd`     | when macOS runs kiln                                                                                |
+| `claude`      | what Claude Code sends, draws and takes                                                             |
+| `delta`       | having delta draw changed lines, as the developer set it up for git                                 |
+| `rex`         | how tabs open, close and tell their state                                                           |
+| `kiln`        | what one can ask of kiln, with about a method per command: sessions, tabs, the look of a monitor    |
+| `board`       | the screen of `kiln`, and what `kiln status` prints                                                 |
+| `plain`       | text that is safe to show: colors at most, no hidden characters, quoted in Markdown                 |
+| `coprocess`   | one program that keeps running and answers many requests, for `git` and `rex`                       |
+| `await`       | how a test waits for what another process does. Nothing of it is in kiln                            |
+| `fixture`     | folders that tests share, so that git does not make a repository for each. Nothing of it is in kiln |
+| `githooks`    | what git's hooks run in this repository, and its tests. Nothing of it is in kiln                    |
+| `journeys`    | the program that takes kiln through its main journeys in the real Rex and Claude Code               |
+| `release`     | the program that builds the files of a release, and tries one that is out                           |
 
 ## What lasts
 
