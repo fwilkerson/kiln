@@ -35,8 +35,8 @@ import (
 	"github.com/fwilkerson/kiln/internal/coprocess"
 )
 
-// ErrGone is the error for a tab that is closed. Only a look at the open tabs gives it, and no way in which a command
-// of rex fails: rex exits alike for a tab, a session and an app that it does not find.
+// ErrGone is the error for a tab that is closed. No exit code of rex tells that, since rex exits alike for a tab, a
+// session and an app that it does not find. So kiln looks at the open tabs before it says so.
 var ErrGone = errors.New("its tab is closed")
 
 // EnvBlock is the variable that holds the tab in which a program runs. A hook of a session that kiln started lacks it,
@@ -73,7 +73,7 @@ type Program struct {
 	// Title is what the program calls its tab. Label is what a person called it, and Session the label of the Rex
 	// session it is in. Each may be "".
 	Title, Label, Session string
-	// window is the ID of what Rex calls a window, and people a tab.
+	// window is the ID by which the Rex app shows the tab. Rex calls a tab a window, and a terminal in it a block.
 	window string
 	// Restored is whether Rex itself brought the tab back after a restart. It has the ID, the label and the text from
 	// before, and only a shell runs in it, with whatever was started there since. A tab that the developer opened for a
@@ -176,7 +176,7 @@ func (s *Server) All(ctx context.Context) ([]Program, error) {
 
 // Close closes a tab, and ends its program. A tab that is closed already is no error.
 func (s *Server) Close(ctx context.Context, block string) error {
-	_, err := s.runFor(ctx, block, "block", "close", "-s", block, block)
+	_, err := s.runOnTab(ctx, block, "block", "close", "-s", block, block)
 	if errors.Is(err, ErrGone) {
 		return nil
 	}
@@ -227,12 +227,12 @@ func (s *Server) Focus(ctx context.Context, block string) error {
 		return ErrGone
 	}
 
-	if _, err := s.runFor(ctx, block, "focus", "-s", block, block); err != nil {
+	if _, err := s.runOnTab(ctx, block, "focus", "-s", block, block); err != nil {
 		return err
 	}
 
 	tab := programs[at]
-	_, err = s.runFor(ctx, block, "do", "session.select", "session_id="+tab.Place, "window_id="+tab.window)
+	_, err = s.runOnTab(ctx, block, "do", "session.select", "session_id="+tab.Place, "window_id="+tab.window)
 
 	switch {
 	case err == nil || errors.Is(err, ErrGone):
@@ -274,7 +274,7 @@ func (s *Server) IsOpen(ctx context.Context, block string) (bool, error) {
 
 // Key presses a key in the tab, such as "enter" or "2".
 func (s *Server) Key(ctx context.Context, block, key string) error {
-	_, err := s.runFor(ctx, block, "send-key", "-s", block, "-b", block, key)
+	_, err := s.runOnTab(ctx, block, "send-key", "-s", block, "-b", block, key)
 	return err
 }
 
@@ -292,7 +292,7 @@ func (s *Server) OpenInNewSession(ctx context.Context, name string, tab Tab) (pl
 // Paste pastes text into the tab, as the developer would. A program may take a key that is typed, such as a digit, for
 // an answer to what it asks. What is pasted stays text.
 func (s *Server) Paste(ctx context.Context, block, text string) error {
-	_, err := s.runFor(ctx, block, "send", "-s", block, "-b", block, pasteStart+text+pasteEnd)
+	_, err := s.runOnTab(ctx, block, "send", "-s", block, "-b", block, pasteStart+text+pasteEnd)
 	return err
 }
 
@@ -317,7 +317,7 @@ func (s *Server) Screen(ctx context.Context, block string) (string, error) {
 
 // Text returns all that the tab showed, without colors.
 func (s *Server) Text(ctx context.Context, block string) (string, error) {
-	out, err := s.runFor(ctx, block, "capture", "-s", block, "-b", block, "--trim")
+	out, err := s.runOnTab(ctx, block, "capture", "-s", block, "-b", block, "--trim")
 	return string(out), err
 }
 
@@ -586,8 +586,8 @@ func (s *Server) run(ctx context.Context, args ...string) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// runFor is run for a command on a tab. Where it fails and the tab is closed, the error is [ErrGone].
-func (s *Server) runFor(ctx context.Context, block string, args ...string) ([]byte, error) {
+// runOnTab is run for a command on a tab. Where the command fails and the tab is closed, the error is [ErrGone].
+func (s *Server) runOnTab(ctx context.Context, block string, args ...string) ([]byte, error) {
 	out, err := s.run(ctx, args...)
 	if err == nil {
 		return out, nil
