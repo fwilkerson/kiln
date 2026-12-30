@@ -1,20 +1,17 @@
 // Package shell runs the commands that a project gives kiln, such as those of its gate or a monitor's check, and ends
-// all that is left of one that kiln cuts off.
+// all that they leave running.
 //
-// All that a command started ends with it, also where the program that started it is gone, in two cases:
+// All that a command started ends with it, also where the program that started it is gone:
 //
-//   - The context of [Run] ends, as at a time limit. Run then ends all of it before it returns, or says what is
-//     left.
+//   - The command ends by itself, whether it did well or failed. [Run] then ends what is left, such as a dev server in
+//     the background. That changes neither what the command printed nor how it ended.
+//   - The context of Run ends, as at a time limit. Run then ends all of it, or says what is left.
 //   - kiln itself is killed. The command runs on until the next kiln calls [Clean] for the same checkout, as it does
 //     before it works there again.
 //
 // The session of processes that the command leads tells what it started, and so does a [Mark] in the environment, for a
 // program that began a session of its own. One is missed there only where it did that, the program that started it is
 // gone, and the mark cannot be read: it got a new environment, or came with macOS, which hides those.
-//
-// Where a command ends by itself while its kiln runs, whether it did well or failed, kiln ends nothing more. A dev
-// server that it left in the background runs on, and no later kiln ends that either. So a gate has to stop what it
-// starts.
 package shell
 
 import (
@@ -50,6 +47,10 @@ func Clean(ctx context.Context, tree git.Worktree, commit string) error {
 //
 // Only one command at a time may run in dir. A file beside dir says which one does.
 func Run(ctx context.Context, dir, command string, out, failed io.Writer, env ...string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	// The shell itself notes who it is, before it becomes the command. So the note is there though kiln is killed.
 	const noted = `{ echo $(LC_ALL=C TZ=UTC /bin/ps -o pid=,lstart= -p $$) "$2" >"$1"; } 2>/dev/null; ` +
 		`exec /bin/bash --posix -o pipefail -c "$3"`
@@ -57,9 +58,10 @@ func Run(ctx context.Context, dir, command string, out, failed io.Writer, env ..
 	// A command that this one runs through another kiln has a mark of its own beside this one, since the names differ.
 	mark := NewMark()
 
-	cmd := exec.CommandContext(ctx, "/bin/bash", "-c", noted, "bash", dir+noteSuffix, string(mark), command)
+	cmd := exec.Command("/bin/bash", "-c", noted, "bash", dir+noteSuffix, string(mark), command)
 
-	var left error // why something of it may still run after a cut-off. The next Clean then tries again
+	// left is why something of it may still run. It fails no command that ended by itself. The next Clean tries again.
+	var left error
 
 	defer func() {
 		if left == nil {
@@ -75,7 +77,6 @@ func Run(ctx context.Context, dir, command string, out, failed io.Writer, env ..
 
 	cmd.Env = append(append(cmd.Env, env...), string(mark))
 	cmd.SysProcAttr = &unix.SysProcAttr{Setsid: true}
-	cmd.Cancel = func() error { left = endAll(cmd.Process.Pid, mark); return left }
 	// It prints into files. A pipe would break once kiln is killed, and could end the command, but not all it started.
 	printed := func(to io.Writer) (f *os.File, done func() error, err error) {
 		if f, err = os.CreateTemp("", "kiln-"); err != nil {
@@ -83,12 +84,16 @@ func Run(ctx context.Context, dir, command string, out, failed io.Writer, env ..
 		}
 
 		return f, func() error {
-			_, err := f.Seek(0, io.SeekStart)
+			defer f.Close()
+
+			// What the command left running may still print, at an offset that it shares with f. So that stays as
+			// it is.
+			printed, err := f.Stat()
 			if err == nil {
-				_, err = io.Copy(to, f)
+				_, err = io.Copy(to, io.NewSectionReader(f, 0, printed.Size()))
 			}
 
-			return errors.Join(err, f.Close())
+			return err
 		}, os.Remove(f.Name())
 	}
 
@@ -106,17 +111,45 @@ func Run(ctx context.Context, dir, command string, out, failed io.Writer, env ..
 
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 
-	err = cmd.Run()
-	if err := errors.Join(copyOut(), copyFailed()); err != nil {
-		return err
+	if err := cmd.Start(); err != nil {
+		return errors.Join(err, copyOut(), copyFailed())
+	}
+
+	ended := make(chan error, 1)
+
+	go func() { ended <- awaitEnd(cmd.Process.Pid) }()
+
+	var cut error // why kiln ends the command, or nil once that ended by itself
+
+	select {
+	case <-ctx.Done():
+		cut = ctx.Err()
+	case cut = <-ended:
+	}
+
+	var unread error
+	if cut == nil { // what it left running may print more as it ends
+		unread = errors.Join(copyOut(), copyFailed())
+	}
+
+	// The command keeps its number until Wait, so that no other program has it here.
+	left = endAll(cmd.Process.Pid, mark)
+	err = cmd.Wait()
+
+	if cut != nil {
+		unread = errors.Join(copyOut(), copyFailed())
+	}
+
+	if unread != nil {
+		return unread
 	}
 
 	exit := new(exec.ExitError)
 	switch {
-	case left != nil:
-		return fmt.Errorf("%w, and %w", ctx.Err(), left)
-	case ctx.Err() != nil:
-		return ctx.Err()
+	case cut != nil && left != nil:
+		return fmt.Errorf("%w, and %w", cut, left)
+	case cut != nil:
+		return cut
 	case errors.As(err, &exit) && exit.ExitCode() == 128+int(unix.SIGPIPE):
 		return fmt.Errorf("%w: a command in a pipe was cut off, since the next one had read enough. "+
 			"If that is no failure, have the next one read all, as sed -n 1p does for head -1, "+

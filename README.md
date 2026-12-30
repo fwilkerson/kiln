@@ -274,7 +274,9 @@ line, kiln knows no cost.
 
 - Sessions run in Claude Code's [auto mode](https://code.claude.com/docs/en/permission-modes). Each has its own branch
   and worktree, and is told never to push.
-- Your gate and your monitors' checks are shell commands that kiln runs directly, with no permission check.
+- Your gate and your monitors' checks are shell commands that kiln runs directly, with no permission check. Once such a
+  command ends, kiln ends all that it left running, such as a dev server. So start a server in the command that needs
+  it.
 - A session cannot change which commands its work has to pass, since kiln reads them from `main`. It can change what
   they run, such as a test. Your reviews are there to catch a weakened one.
 

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -542,11 +543,10 @@ func TestFinishTogether(t *testing.T) {
 // Their git holds the lock of the checkout, and main has moved once it lets go.
 func TestFinishWaitsForAnotherGit(t *testing.T) {
 	t.Parallel()
-	held := filepath.Join(t.TempDir(), "held")
+	dir := t.TempDir()
+	runs, held := filepath.Join(dir, "runs"), filepath.Join(dir, "held")
 	w, id := shop(t, settings.Config{}, "")
-	landingtest.CommitConfig(t, w.git.Top, settings.Config{Gate: []string{"cd '" + w.git.Top + "'; [ ! -e pay.go ] || exit 0; echo 'package shop' > pay.go; " +
-		"git add pay.go; git commit -qm 'feat: pay' -- pay.go >/dev/null 2>&1 & " +
-		"until [ -e '" + held + "' ]; do sleep 0.01; done"}})
+	landingtest.CommitConfig(t, w.git.Top, settings.Config{Gate: []string{"touch '" + runs + "'; until [ -e '" + held + "' ]; do sleep 0.01; done"}})
 	commit(t, w.worktree(id).Dir, fixed)
 	// git runs this hook while it holds the lock, since the commit names a file.
 	put(t, w.git.Top, ".git/hooks/pre-commit", "#!/bin/sh\ntouch '"+held+"'\nsleep 0.5\n")
@@ -555,8 +555,21 @@ func TestFinishWaitsForAnotherGit(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The developer commits while the gate runs. The gate itself cannot, since kiln ends what it leaves running.
+	developer := exec.CommandContext(t.Context(), "sh", "-c", "until [ -e '"+runs+"' ]; do sleep 0.01; done; "+
+		"echo 'package shop' >pay.go; git add pay.go; git commit -qm 'feat: pay' -- pay.go")
+
+	developer.Dir, developer.Env = w.git.Top, git.OutsideHook(os.Environ())
+	if err := developer.Start(); err != nil {
+		t.Fatal(err)
+	}
+
 	if tell, j := finish(t, w, id, false); tell != "" || j.State != job.Landed {
 		t.Fatalf("the job is %s (%s), and its session is told %q", j.State, j.Note, tell)
+	}
+
+	if err := developer.Wait(); err != nil {
+		t.Errorf("the developer's commit fails with %v", err)
 	}
 
 	for _, file := range []string{"page.go", "pay.go"} {

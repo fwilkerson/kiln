@@ -77,6 +77,60 @@ func TestEndLeftoversSparesItself(t *testing.T) {
 	}
 }
 
+// TestLeftoversChangeNothing checks that what a command left running ends with it, and changes neither what kiln takes
+// for its output nor how it did. The command's number is still its own then, so kiln ends no other program that got it.
+func TestLeftoversChangeNothing(t *testing.T) {
+	t.Parallel()
+
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for command, fails := range map[string]string{"true": "", "(exit 3)": "exit status 3"} {
+		t.Run(command, func(t *testing.T) {
+			t.Parallel()
+
+			var out bytes.Buffer
+
+			dir, got := t.TempDir(), ""
+			if err := Run(t.Context(), dir, "bash -c 'trap \"/bin/ps -o pid= -p $0 >number; echo late; exit\" TERM; "+
+				"sleep 60 & echo $$ >group; wait' $$ & until [ -s group ]; do sleep 0.01; done; "+
+				"'"+self+"' detach; echo done; "+command, &out, &out); err != nil {
+				got = err.Error()
+			}
+
+			if out.String() != "done\n" || got != fails {
+				t.Errorf("it prints %q and fails with %q, want %q and %q", out.String(), got, "done\n", fails)
+			}
+
+			if number, _ := os.ReadFile(filepath.Join(dir, "number")); len(number) == 0 {
+				t.Error("another program could have the command's number while kiln ends what is left")
+			}
+
+			left, err := processes()
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for _, in := range []string{"group", "session"} {
+				text, _ := os.ReadFile(filepath.Join(dir, in))
+
+				server, err := strconv.Atoi(string(bytes.TrimSpace(text)))
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				if _, runs := left[server]; runs {
+					_ = unix.Kill(server, unix.SIGKILL)
+
+					t.Errorf("the server that wrote %q still runs", in)
+				}
+			}
+		})
+	}
+}
+
 // TestMain lets the test's own program be a kiln that runs a command, and what that command starts.
 func TestMain(m *testing.M) {
 	switch args := os.Args[1:]; args[0] {
