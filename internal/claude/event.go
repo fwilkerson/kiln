@@ -142,6 +142,10 @@ func Hear(in io.Reader) (Event, error) {
 		err = e.readTool(h)
 	case "PostToolUse":
 		e.Kind = Used
+		if h.Tool == "AskUserQuestion" { // no UserPromptSubmit tells of an answer
+			e.Kind = Told
+		}
+
 		err = e.readTool(h)
 	case "Stop":
 		var tasks []struct {
@@ -248,7 +252,8 @@ type toolReply struct {
 	} `json:"hookSpecificOutput"`
 }
 
-// readTool reads what the session gave a tool that it Tries or Used, and what it got back.
+// readTool fills in what an event tells of its tool: the skill and its arguments, the work that the tool began in the
+// background, or the answers to a question.
 func (e *Event) readTool(h hookEvent) error {
 	switch h.Tool {
 	case "Agent":
@@ -263,7 +268,7 @@ func (e *Event) readTool(h hookEvent) error {
 		}
 
 		return err
-	case "AskUserQuestion": // no UserPromptSubmit tells of an answer
+	case "AskUserQuestion":
 		var result struct {
 			// Answers holds the answer to each part of the question, by that part.
 			Answers map[string]string `json:"answers"`
@@ -271,7 +276,7 @@ func (e *Event) readTool(h hookEvent) error {
 
 		err := read(h.Result, &result)
 
-		e.Kind, e.Questions = Told, slices.Sorted(maps.Keys(result.Answers))
+		e.Questions = slices.Sorted(maps.Keys(result.Answers))
 		for _, question := range e.Questions {
 			e.Words = append(e.Words, result.Answers[question])
 		}
@@ -323,7 +328,7 @@ func (e *Event) readTool(h hookEvent) error {
 	return nil
 }
 
-// read takes a part of an event, and leaves to as it is where the event lacks that part.
+// read decodes a part of an event into a variable, which keeps its value where the event lacks that part.
 func read(part json.RawMessage, to any) error {
 	if part == nil {
 		return nil
