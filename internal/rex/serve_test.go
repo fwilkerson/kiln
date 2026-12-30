@@ -59,6 +59,30 @@ func TestATabGetsTheRoomThereIs(t *testing.T) {
 	}
 }
 
+// TestFolder checks that kiln knows the folder of a tab also while Rex cannot read that of the program there. Rex names
+// no program for a moment after each command ends, and no folder of one that runs as root.
+func TestFolder(t *testing.T) {
+	const root = `{"foreground":{"name":"sudo"}}`
+
+	for _, c := range []struct{ name, process, reported, want string }{
+		{"a program", `{"foreground":{"cwd":"/shop/cart"}}`, "file://mac.local/shop", "/shop/cart"},
+		{"a command that just ended", `{"child":{"name":"login"}}`, "file://mac.local/my%20shop", "/my shop"},
+		{"a program of root's", root, "/100% shop", "/100% shop"},
+		{"a shell that starts", root, "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			playRex(t, "", "")
+			t.Setenv(process, c.process)
+			t.Setenv(reported, c.reported)
+
+			programs, err := NewServer().All(t.Context())
+			if err != nil || len(programs) == 0 || programs[0].Dir != c.want {
+				t.Errorf("the tabs are %+v (%v), want the first in %q", programs, err, c.want)
+			}
+		})
+	}
+}
+
 // TestMain has the test binary play rex where [playRex] starts it.
 func TestMain(m *testing.M) {
 	if os.Getenv("PLAY_REX") == "" {
@@ -161,6 +185,9 @@ const shown = "block:1"
 // process holds what Rex answers a test of the processes in each tab.
 const process = "PROCESS"
 
+// reported holds the folder that a program in each tab told Rex last, in a test.
+const reported = "REPORTED"
+
 // refuse names what Rex refuses to a test, as "<method> <session> <code>".
 const refuse = "REFUSE"
 
@@ -256,6 +283,8 @@ func play(script string) error {
 			return "{}", ""
 		case method == "process" && os.Getenv(process) != "":
 			return os.Getenv(process), ""
+		case method == "pwd" && os.Getenv(reported) != "":
+			return `{"pwd":"` + os.Getenv(reported) + `"}`, ""
 		case method == "format":
 			return `{"content":"the screen of ","id":"rest"}`, ""
 		case method == "blob_read":

@@ -8,6 +8,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
+	"github.com/fwilkerson/kiln/internal/rex"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
@@ -63,7 +64,8 @@ func TestNothingIsLeftInRex(t *testing.T) {
 }
 
 // TestPlace checks that a job's tab opens in the Rex session where the developer has the repository open, else where
-// its other jobs are. Sessions are told apart by ID, since anything may rename them.
+// its other jobs are. The tab in which kiln runs is on the repository, also where Rex knows no folder of it, as while its
+// shell starts. Sessions are told apart by ID, since anything may rename them.
 func TestPlace(t *testing.T) {
 	t.Parallel()
 	r, other := shop(t, settings.Config{Gate: []string{"true"}}, "")
@@ -75,8 +77,8 @@ func TestPlace(t *testing.T) {
 	far, ours, mine := tab("far", "far", t.TempDir()), tab("jobs", "job", r.Tree(other)), tab("mine", "mine", r.Top)
 	for _, c := range []struct {
 		name string
-		tabs []string
-		made string // the session that kiln made earlier
+		tabs []string // kiln runs in block:here
+		made string   // the session that kiln made earlier
 		want string
 	}{
 		{"nothing open", []string{far}, "", "new kiln-" + r.name() + " "},
@@ -84,7 +86,8 @@ func TestPlace(t *testing.T) {
 		{"the developer's own work", []string{far, ours, mine}, "", "run -s session:mine "},
 		{"both in one of the developer's", []string{mine, tab("both", "job", r.Tree(other)), tab("both", "own", r.Top)}, "",
 			"run -s session:both "},
-		{"the board", []string{mine, board}, "", "run -s session:board "},
+		{"the tab where kiln runs", []string{far, ours, tab("here", "here", "")}, "", "run -s session:here "},
+		{"the board", []string{tab("here", "here", ""), mine, board}, "", "run -s session:board "},
 		{"a tab that a job opened", []string{ours, tab("jobs", "more", r.Tree(other)), mine}, "", "run -s session:mine "},
 		{"an empty session of kiln's", []string{far}, "session:made", "run -s session:made "},
 	} {
@@ -96,6 +99,7 @@ session*) exit 3 ;;
 new*) echo '{"session_id":"session:new","initial_windows":[{"block_ids":["block:new"]}]}' ;;
 run*) echo '{"block_ids":["block:new"]}' ;;
 esac`)
+			r.setenv(rex.EnvBlock, "block:here")
 
 			err := r.book.Update(t.Context(), func(b *book.Book) error {
 				jobtest.Set(t, jobIn(t, b, other), func(j *job.Facts) { j.Block = "block:job" })

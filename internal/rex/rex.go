@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
@@ -65,7 +66,8 @@ type Program struct {
 	Place string
 	// App names a program that reports its status, such as "claude-code".
 	App string
-	// Dir is the folder that the program works in, or "" where Rex cannot tell.
+	// Dir is the folder that the program works in, or the last one that a program told Rex where it cannot read that.
+	// It is "" where Rex knows neither, as while a shell starts.
 	Dir string
 	// Title is what the program calls its tab. Label is what a person called it, and Session the label of the Rex
 	// session it is in. Each may be "".
@@ -132,6 +134,7 @@ func (s *Server) All(ctx context.Context) ([]Program, error) {
 	var tabs []struct {
 		Block    string   `json:"block"`
 		Dir      string   `json:"dir"`
+		Told     string   `json:"told"`
 		Label    string   `json:"label"`
 		Place    string   `json:"place"`
 		Session  string   `json:"session"`
@@ -146,7 +149,7 @@ func (s *Server) All(ctx context.Context) ([]Program, error) {
 
 	programs := make([]Program, len(tabs))
 	for i, t := range tabs {
-		p := Program{Block: t.Block, Place: t.Place, Dir: t.Dir, Title: t.Title, Label: t.Label,
+		p := Program{Block: t.Block, Place: t.Place, Dir: cmp.Or(t.Dir, folder(t.Told)), Title: t.Title, Label: t.Label,
 			Session: t.Session, Restored: t.Restored}
 		// Rex labels a tab that nobody named by the end of its ID.
 		if end, ok := strings.CutPrefix(t.Label, "Window "); ok && strings.HasSuffix(t.Window, end) {
@@ -395,6 +398,8 @@ function answers.all()
         local process = ask(id, b.block_id, "process") or {}
         local first = process.child or {}
         tab.dir = (process.foreground or {}).cwd
+        -- Rex cannot read the folder of root's programs. For a moment after each command ends, it names no program.
+        if not tab.dir then tab.told = (ask(id, b.block_id, "pwd") or {}).pwd end
         tab.restored = first.name == "login" or (first.argv0 or ""):sub(1, 1) == "-"
         -- An empty table would become an object, and not a list.
         if status.records and #status.records > 0 then
@@ -629,6 +634,15 @@ func cursorMovesToSpaces(text string) string {
 
 		return strings.Repeat(" ", n)
 	})
+}
+
+// folder is the path of a folder that a program told Rex, which may be a file URL.
+func folder(told string) string {
+	if at, err := url.Parse(told); err == nil && at.Scheme == "file" {
+		return at.Path
+	}
+
+	return told
 }
 
 // within runs do, and returns an error that says Rex gave no answer if it takes longer than limit.
