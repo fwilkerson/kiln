@@ -64,19 +64,20 @@ func (c *Coordinator) GivesBack(block string) {
 	}
 }
 
-// HandOver returns what the two said, up to the developer's last words, since what the last HandOver returned whose
-// turn changed the notes, as [Coordinator.Replied] has it. What the coordinator said after those words stays for a
-// later one, with what the developer answers. notes is what the notes hold now.
+// HandOver returns what the coordinator and the developer said to each other that the notes may still lack, up to the
+// developer's last words. What the coordinator said after those comes once the developer has typed again. Each HandOver
+// returns the same words again, until the notes have changed by the first reply after one. notes is what the notes hold
+// now.
 func (c *Coordinator) HandOver(notes string) []Word {
-	c.kept.Pending, c.kept.Notes = 0, notes
+	c.kept.HandedOver, c.kept.Notes = 0, notes
 
 	for i, w := range c.kept.Words {
 		if !w.Coordinator {
-			c.kept.Pending = i + 1
+			c.kept.HandedOver = i + 1
 		}
 	}
 
-	return slices.Clone(c.kept.Words[:c.kept.Pending])
+	return slices.Clone(c.kept.Words[:c.kept.HandedOver])
 }
 
 // Is is whether a session is the coordinator's own. One that it runs in its tab gives kiln its events too.
@@ -116,10 +117,10 @@ func (c *Coordinator) Opens(session string) {
 // whose edit was refused or that broke off.
 func (c *Coordinator) Replied(reply, notes string) {
 	if notes != c.kept.Notes {
-		c.kept.Words = slices.Delete(c.kept.Words, 0, c.kept.Pending)
+		c.kept.Words = slices.Delete(c.kept.Words, 0, c.kept.HandedOver)
 	}
 
-	c.kept.Pending, c.kept.Notes = 0, ""
+	c.kept.HandedOver, c.kept.Notes = 0, ""
 
 	c.said(reply)
 }
@@ -203,10 +204,10 @@ type kept struct {
 
 	// Words are what the two said, in order.
 	Words []Word `json:"words,omitempty"`
-	// Pending is how many of the Words were handed over, and Notes what the notes held then. Both are empty once that
-	// turn ended.
-	Pending int    `json:"pending,omitempty"`
-	Notes   string `json:"notes,omitempty"`
+	// HandedOver is how many of the Words the last HandOver returned, and Notes what the notes held then. Both are
+	// empty once that turn ended.
+	HandedOver int    `json:"handedOver,omitempty"`
+	Notes      string `json:"notes,omitempty"`
 	// Long is how long the notes were as kiln last said that they are too long, or 0.
 	Long int `json:"long,omitempty"`
 }

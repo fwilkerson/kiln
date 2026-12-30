@@ -447,8 +447,8 @@ func (r *Repo) permissionsMessage(ctx context.Context) string {
 		"starts one where auto mode goes by the list of today."
 }
 
-// askForNotes is the message that asks the coordinator for its one edit of the notes. It holds what it and
-// the developer said.
+// askForNotes is the message that asks the coordinator for its one edit of the notes. words is what the coordinator and
+// the developer said to each other, which the message quotes.
 func askForNotes(notes string, words []coordinator.Word) string {
 	text := voice + "It is time to bring " + settings.Notes + " up to date, as you were told to. "
 	if notes == "" {
