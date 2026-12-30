@@ -15,10 +15,9 @@ import (
 func TestALookThatHangsShows(t *testing.T) {
 	t.Parallel()
 	d := newDesk(t, atWork("alpha"))
-	next, _ := d.Update(again{})
+	next, _ := d.Update(again{d.seen.Add(20 * time.Second)})
 
 	d.model = next.(model)
-	d.seen = d.seen.Add(-20 * time.Second)
 	if _, look := d.model.look(); look != nil {
 		t.Error("a second look starts beside the one that hangs")
 	}

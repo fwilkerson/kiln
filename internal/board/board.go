@@ -126,8 +126,9 @@ type (
 
 		key string
 	}
-	// again comes each second, also while a look or a read hangs, so that the board can say how old it is.
-	again struct{}
+	// again comes each second, also while a look or a read hangs, so that the board can say how old it is. at is the
+	// time by then.
+	again struct{ at time.Time }
 	// cleared comes once the jobs that are over have left.
 	cleared struct{}
 	// waits says what something that the person asked for waits for.
@@ -138,7 +139,9 @@ type model struct {
 	ctx  context.Context
 	repo Repo
 
-	// now is what the last look that went well found. seen is when that was, or when the board opened, and known is
+	// at is the time as of the last [again], and the only one that the board draws by.
+	at time.Time
+	// now is what the last look that went well found. seen is what at was then, or when the board opened, and known is
 	// whether there was one. lost is why the last look failed, or nil. See unseen.
 	now   kiln.Now
 	seen  time.Time
@@ -241,7 +244,7 @@ func (d detailed) isNewsAfter(was detailed) bool {
 
 // Init implements [tea.Model].
 func (m model) Init() tea.Cmd {
-	return tea.Batch(tea.RequestBackgroundColor, func() tea.Msg { return again{} })
+	return tea.Batch(tea.RequestBackgroundColor, func() tea.Msg { return again{clock()} })
 }
 
 // Update implements [tea.Model].
@@ -258,6 +261,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.BackgroundColorMsg:
 		m.theme = newTheme(msg.IsDark())
 	case again:
+		m.at = msg.at
+
 		var read tea.Cmd
 
 		// What is past does not change, and neither does the diff or the spec of work that is ready. git would
@@ -271,7 +276,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m, look := m.look()
 		m, clear := m.clearEnded()
 
-		return m, tea.Batch(tea.Tick(every, func(time.Time) tea.Msg { return again{} }), look, clear, read)
+		return m, tea.Batch(tea.Tick(every, func(time.Time) tea.Msg { return again{clock()} }), look, clear, read)
 	case cleared:
 		m.clearing = false
 	case looked:
@@ -691,7 +696,7 @@ func (m model) showLook(msg looked) (tea.Model, tea.Cmd) {
 		return m, look
 	}
 
-	m.now, m.seen, m.known, m.spin = msg.now, clock(), true, m.spin+1
+	m.now, m.seen, m.known, m.spin = msg.now, m.at, true, m.spin+1
 	m.ends = book.Ends(m.now.Log)
 	at := m.index()
 
@@ -751,7 +756,7 @@ func (m model) sizeInput() model {
 
 // status is what the board tells Rex of itself, so its tab shows that something waits.
 func (m model) status() *tea.ProgramStatus {
-	if time.Since(m.seen) > late {
+	if m.at.Sub(m.seen) > late {
 		return &tea.ProgramStatus{State: tea.ProgramStateError, App: kiln.App, Message: m.unseen()}
 	}
 
@@ -792,7 +797,7 @@ func (m model) turn(to sheet) model {
 
 // unseen says that the board shows what it last knew, and not what is so now, or "" where the two are the same.
 func (m model) unseen() string {
-	old := time.Since(m.seen)
+	old := m.at.Sub(m.seen)
 	why := "the next look has not ended yet"
 
 	switch {
@@ -834,7 +839,7 @@ func (m model) wheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 	return m.scroll(by), nil
 }
 
-// clock is the time by the clock on the wall. time.Since would otherwise leave out how long the laptop slept.
+// clock is the time by the clock on the wall. The time between two would otherwise leave out how long the laptop slept.
 func clock() time.Time { return time.Now().Round(0) }
 
 func newModel(ctx context.Context, repo Repo) model {
@@ -847,7 +852,10 @@ func newModel(ctx context.Context, repo Repo) model {
 	wanted.Prompt = ""
 	wanted.SetStyles(textinput.Styles{Cursor: wanted.Styles().Cursor})
 
-	return model{ctx: ctx, repo: repo, input: input, find: find{input: wanted}, theme: newTheme(true), seen: clock(),
+	opened := clock()
+
+	return model{ctx: ctx, repo: repo, input: input, find: find{input: wanted}, theme: newTheme(true),
+		at: opened, seen: opened,
 		asides: map[string]aside{}, drafts: map[string]draft{}, sent: map[string]int{}, led: map[string]int{}}
 }
 
