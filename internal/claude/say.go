@@ -54,7 +54,17 @@ func Say(ctx context.Context, server *rex.Server, block, words string) (asks str
 		return "", err
 	}
 
-	return leadOn(ctx, server, block), nil
+	// The words have arrived, so what fails from here is no error. An error could have them sent again.
+	for {
+		p, screen, err := look(ctx, server, block)
+		if err != nil || p.State != rex.Blocked || p.Kind != rex.Question {
+			return "", nil
+		}
+
+		if !needsNoWords(screen) || server.Key(ctx, block, "enter") != nil || !awaitChange(ctx, server, block, screen) {
+			return Part(screen), nil
+		}
+	}
 }
 
 // TakesWords is whether [Say] may get words to a session, by what that says of itself. One that asks for a permission
@@ -64,8 +74,9 @@ func TakesWords(s rex.Status) bool { return s.State != rex.Blocked || s.Kind == 
 // maxDraw is the most that Claude Code may take to show what a key or a paste did. A test shortens it.
 var maxDraw = time.Second
 
-// awaitChange returns once a tab no longer asks what a screen of it showed, or soon after, and then changed is false.
-// The key that leads on from it has arrived by then, so a look that fails is no error.
+// awaitChange waits until a tab no longer asks what a screen of it showed, and gives up after maxDraw. Only then is
+// changed false. The key that leads on from the question was sent before, so a look that fails is no error, and ends
+// the wait as a change does.
 func awaitChange(ctx context.Context, server *rex.Server, block, shown string) (changed bool) {
 	for start := time.Now(); time.Since(start) < maxDraw; {
 		time.Sleep(50 * time.Millisecond)
@@ -76,21 +87,6 @@ func awaitChange(ctx context.Context, server *rex.Server, block, shown string) (
 	}
 
 	return false
-}
-
-// leadOn takes a session through the steps of a question that need no words, and returns the [Part] that is open then,
-// or "". The words before it have arrived, so what fails here is no error. An error could have them sent again.
-func leadOn(ctx context.Context, server *rex.Server, block string) (asks string) {
-	for {
-		p, screen, err := look(ctx, server, block)
-		if err != nil || p.State != rex.Blocked || p.Kind != rex.Question {
-			return ""
-		}
-
-		if !needsNoWords(screen) || server.Key(ctx, block, "enter") != nil || !awaitChange(ctx, server, block, screen) {
-			return Part(screen)
-		}
-	}
 }
 
 // look returns what Claude Code says in a tab, and what the tab shows then.

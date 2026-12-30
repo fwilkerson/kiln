@@ -66,10 +66,10 @@ var (
 	choice = regexp.MustCompile(`^ \d+\. (?:\[.\] )?`)
 )
 
-// leaves matches the line that goes on from a part with several choices, where a return would take it. A question with
-// no other part has Submit there. skipped matches what the last step says of a part without an answer.
+// goesOn matches the line that goes on from a part that takes several answers, where a return would take it. A
+// question with no other part has Submit there. skipped matches what the last step says of a part without an answer.
 var (
-	leaves  = regexp.MustCompile(`(?m)^ *` + Mark + ` +(?:Next|Submit)$`)
+	goesOn  = regexp.MustCompile(`(?m)^ *` + Mark + ` +(?:Next|Submit)$`)
 	skipped = regexp.MustCompile(`(?m): +Not answered$`)
 )
 
@@ -162,7 +162,7 @@ func needsNoWords(screen string) bool {
 	asked := question(screen)
 	sends := Submits(asked) && strings.Contains(asked, Mark+" 1. "+submits) // the mark may be on Cancel
 
-	return leaves.MatchString(asked) || sends && !skipped.MatchString(asked)
+	return goesOn.MatchString(asked) || sends && !skipped.MatchString(asked)
 }
 
 // question is the part of a session's screen that asks, without colors, or "" where it shows no numbered answers. What
