@@ -83,8 +83,8 @@ func (r *Repo) Accept(ctx context.Context, seen job.Facts) error {
 }
 
 // Build starts a session on a spec. To build a spec is to approve it, so Build first commits what the main checkout
-// holds of it. Where the spec has a job already, the session of that one hears that the spec changed, and gets the
-// effort of the order as [job.Facts.EffortWaits] has it.
+// holds of it. Where the spec has a job already, the session of that one hears that the spec changed. An effort in the
+// order counts for it from the next time that its tab opens.
 func (r *Repo) Build(ctx context.Context, spec string, o Order) (*job.Facts, error) {
 	file := path.Join(settings.Specs, spec+".md")
 	if err := git.ValidateName(spec); err != nil {
@@ -131,9 +131,10 @@ func (r *Repo) Build(ctx context.Context, spec string, o Order) (*job.Facts, err
 	}
 
 	news := j != nil && isNews(j, file, now)
-	retunes := j != nil && o.Effort != "" && (news || !j.Over())
+	// Where the job is over and the spec is unchanged, start refuses below, so the effort stays as it is.
+	setsEffort := j != nil && o.Effort != "" && (news || !j.Over())
 
-	if retunes { // before the session hears of the spec, since its tab may open for that
+	if setsEffort { // before the session hears of the spec, since its tab may open for that
 		err := r.book.Update(ctx, func(b *book.Book) error {
 			kept, err := b.Job(spec)
 			if err == nil {
@@ -148,7 +149,7 @@ func (r *Repo) Build(ctx context.Context, spec string, o Order) (*job.Facts, err
 		}
 	}
 
-	if (waits || retunes) && !news {
+	if (waits || setsEffort) && !news {
 		return j, nil
 	}
 

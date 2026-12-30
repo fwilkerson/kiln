@@ -73,7 +73,8 @@ const InSession = "AI_AGENT"
 // Asked is the question in the line of a session's status, without the "answer: " before it.
 func Asked(says string) string { return strings.TrimPrefix(says, "answer: ") }
 
-// CheckEffort is an error that names each effort Claude Code takes, unless the word is one: claude --help
+// CheckEffort returns nil for a word that Claude Code takes as an effort, and else an error that names those it takes.
+// They are the ones that claude --help lists.
 func CheckEffort(word string) error {
 	if efforts := []string{"low", "medium", "high", "xhigh", "max"}; !slices.Contains(efforts, word) {
 		return fmt.Errorf("Claude Code takes no effort %q, but one of these: %s", word, strings.Join(efforts, ", "))

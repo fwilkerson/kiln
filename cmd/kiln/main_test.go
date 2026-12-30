@@ -57,7 +57,7 @@ func TestAnOrderIsNoWord(t *testing.T) {
 		got := ""
 
 		if _, rest, err := parse(strings.Fields(line)); err == nil {
-			words, o, _ := takeOrder(rest)
+			words, o, _ := takeJobFlags(rest)
 			got = strings.Join(words, " ") + " | " + strings.Join(o.After, " ") + " | " + o.Effort
 		}
 

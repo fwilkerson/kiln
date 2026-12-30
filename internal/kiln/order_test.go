@@ -33,8 +33,8 @@ func TestAJobKeepsItsEffort(t *testing.T) {
 		want  string // the effort of each tab so far
 		later bool   // whether its session gets the effort only later
 	}{
-		{"waits", "# Tip", Order{After: []string{id}, Effort: "max"}, "", true},
-		{"waits with another effort", "# Tip", Order{After: []string{id}, Effort: "high"}, "", true},
+		{"waits", "# Tip", Order{After: []string{id}, Effort: "max"}, "", false},
+		{"waits with another effort", "# Tip", Order{After: []string{id}, Effort: "high"}, "", false},
 		{"starts", "# Tip", Order{}, "high", false},
 		{"hears of a new version", "# Tip, rounded", Order{}, "high high", false},
 		{"gets another effort", "# Tip, rounded", Order{Effort: "low"}, "high high", true},

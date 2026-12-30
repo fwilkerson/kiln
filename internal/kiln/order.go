@@ -16,13 +16,13 @@ import (
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
-// Order is what whoever starts one job says of how it runs.
+// Order says how to run one job: after which others, and at which effort.
 type Order struct {
 	// After names jobs that have to land first. The session starts by itself then, on what main holds by that time.
 	// For a job that waits already, they take the place of what it waited for. With none, it starts at once.
 	After []string
-	// Effort is one that [claude.CheckEffort] takes, for this job alone. With "", a job that is there keeps its own,
-	// and a new one takes that of its agent.
+	// Effort is how hard the session of this one job thinks, in a word that Claude Code takes, such as high. With "",
+	// a job that kiln has already keeps its own, and a new one takes that of its agent.
 	Effort string
 }
 

@@ -262,8 +262,11 @@ func (f Facts) Earlier() []string {
 	return f.Reports[:len(f.Reports)-1]
 }
 
-// EffortWaits is whether the job's session gets the Effort that someone asked for only as its tab opens again.
-func (f Facts) EffortWaits() bool { return f.Effort != "" && f.Effort != f.TabEffort }
+// EffortWaits is whether the job's session goes on at another effort than the one that someone asked for, until its tab
+// opens again. It is false for a [Queued] job, which has no session yet and starts at its Effort.
+func (f Facts) EffortWaits() bool {
+	return f.State != Queued && f.Effort != "" && f.Effort != f.TabEffort
+}
 
 // GoesOn is whether the job goes on by itself. It does not where it is over or needs someone, and neither where it
 // waits for a job that does not go on. all holds each job by its ID, and needs is whether one needs someone.

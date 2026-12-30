@@ -146,7 +146,7 @@ var commands = map[string]command{
 		return err
 	}},
 	"build": {1, 1, (*kiln.Repo).CanBuild, func(ctx context.Context, r *kiln.Repo, args []string) error {
-		args, o, err := takeOrder(args)
+		args, o, err := takeJobFlags(args)
 		if err != nil {
 			return err
 		}
@@ -159,7 +159,7 @@ var commands = map[string]command{
 		return err
 	}},
 	"run": {1, -1, (*kiln.Repo).CanRun, func(ctx context.Context, r *kiln.Repo, args []string) error {
-		args, o, err := takeOrder(args)
+		args, o, err := takeJobFlags(args)
 		if err != nil {
 			return err
 		}
@@ -276,10 +276,8 @@ func add(_ context.Context, r *kiln.Repo, args []string) error {
 // announceJob says what became of the work that a person or an agent named, now that j is its job. does is what the
 // session does with it.
 func announceJob(work, does string, j *job.Facts) {
-	later := j.EffortWaits() && j.State != job.Queued // a session is there, and goes on at the effort that it has
-
 	at := ""
-	if j.Effort != "" && !later {
+	if j.Effort != "" && !j.EffortWaits() {
 		at = " at the effort " + j.Effort
 	}
 
@@ -298,7 +296,7 @@ func announceJob(work, does string, j *job.Facts) {
 	fmt.Printf("%s: a session %s it%s, in the tab %s. The board shows the developer how it goes. "+followFormat, work,
 		does, at, j.ID, j.ID)
 
-	if later {
+	if j.EffortWaits() {
 		fmt.Printf("It has the effort %s from the next time that its session opens. To have that now, close its tab, "+
 			"and press return on %s on the board, or run kiln say %s <words>.\n", j.Effort, j.ID, j.ID)
 	}
@@ -444,7 +442,7 @@ func parse(args []string) (c command, rest []string, err error) {
 
 	if name == "build" || name == "run" {
 		var o kiln.Order
-		if words, o, err = takeOrder(rest); err != nil {
+		if words, o, err = takeJobFlags(rest); err != nil {
 			return c, nil, err
 		}
 
@@ -521,9 +519,9 @@ func statusLine(ctx context.Context, dir string, out io.Writer) error {
 	return err
 }
 
-// takeOrder takes each --after with its job, and --effort with its level, from the words of a command. They may stand
-// anywhere among them.
-func takeOrder(args []string) (words []string, o kiln.Order, err error) {
+// takeJobFlags takes each --after with its job, and --effort with its level, from the words of a command. They may
+// stand anywhere among them.
+func takeJobFlags(args []string) (words []string, o kiln.Order, err error) {
 	for i := 0; i < len(args); i++ {
 		flag, value, joined := strings.Cut(args[i], "=")
 		if flag != "--after" && flag != "--effort" {
