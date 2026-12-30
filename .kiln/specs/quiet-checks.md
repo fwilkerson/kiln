@@ -10,7 +10,7 @@
 ## Acceptance tests
 
 - `mise run --locked check` that passes prints at most the one line of jig. Each of its tasks alone, such as
-  `mise run format:check`, prints nothing.
+  `mise run format:check`, prints nothing, except that `jig:check` prints that same line.
 - Where a check fails, the output still names the task that failed, and has all that its tool says today. Break each
   one, and see.
 - The commit hook, CI and the gate run the same checks as before.

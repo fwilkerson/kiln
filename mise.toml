@@ -1,6 +1,9 @@
 # This file pins the tools for work on kiln that jig lacks, and holds kiln's tasks. Run mise tasks to list them. A commit,
 # the gate, CI and a developer at a terminal all run these. lefthook.yml names the task that checks each kind of file.
 #
+# A check that passes prints nothing, except for one line of jig's, since a session pays for each line that it reads. With
+# quiet, mise does not print the command of a check, and still names the one that failed.
+#
 # jig brings Go, the tools for Go and Markdown, and their versions, in .config/mise/conf.d/jig.toml.
 #
 # This file holds only tools and tasks, with no template: mise loads such a file without asking whether to trust it. To
@@ -33,6 +36,7 @@ run = "lefthook install"
 
 [tasks."jig:check"]
 description = "Check the Go and Markdown files as jig does in each Go project, and run the tests"
+quiet = true
 run = "go tool jig check"
 
 [tasks.build-release]
@@ -53,6 +57,7 @@ run = "mise lock --platform linux-x64,macos-arm64,macos-x64"
 
 [tasks."lock:check"]
 description = "Check that the lock files hold those tools"
+quiet = true
 run = """
 mise lock --check --platform linux-x64,macos-arm64,macos-x64 >/dev/null || {
   echo "The lock files do not hold the tools that mise is to use. Run this, and commit what it changes: mise run lock" >&2
@@ -66,7 +71,14 @@ run = "oxfmt plugin/workflows"
 
 [tasks."format:check"]
 description = "List the workflows that are not formatted"
-run = "oxfmt --check plugin/workflows"
+quiet = true
+# oxfmt also tells of a pass, so this prints what it says only where it fails.
+run = """
+said=$(oxfmt --check plugin/workflows 2>&1) || {
+  printf '%s\\n' "$said" >&2
+  exit 1
+}
+"""
 
 [tasks.plugin]
 description = "Copy plugin/ to .claude/skills/kiln/, where Claude Code loads it, as kiln init does in a project"
@@ -79,6 +91,7 @@ rm .claude/skills/kiln/plugin.go
 
 [tasks."plugin:check"]
 description = "Check that .claude/skills/kiln/ holds what plugin/ does"
+quiet = true
 run = """
 diff -r --exclude=plugin.go plugin .claude/skills/kiln || {
   echo "The copy of the plugin in .claude/skills/kiln/ is stale. Run this: mise run plugin" >&2
@@ -88,8 +101,16 @@ diff -r --exclude=plugin.go plugin .claude/skills/kiln || {
 
 [tasks.types]
 description = "Check the types in the workflows"
+quiet = true
 run = "tsc"
 
 [tasks.lint]
 description = "Lint the workflows"
-run = "oxlint --deny-warnings plugin/workflows"
+quiet = true
+# As in format:check. oxlint tells people of a pass, and not an agent, so a session that tries it here sees no difference.
+run = """
+said=$(oxlint --deny-warnings plugin/workflows 2>&1) || {
+  printf '%s\\n' "$said" >&2
+  exit 1
+}
+"""

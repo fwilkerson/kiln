@@ -15,14 +15,14 @@ import (
 	"github.com/fwilkerson/kiln/plugin"
 )
 
-// TestFreshCloneChecksItsCommits checks that all checks pass in a clone and as it commits, and that the commit then says
-// nothing of them. The shell has mise on its PATH, and neither mise's shims nor any tool that mise pins.
+// TestFreshCloneChecksItsCommits checks that all checks pass in a clone and as it commits. The gate then says no more than
+// jig's one line, and the commit nothing of them. The shell has mise on its PATH, and neither mise's shims nor any tool that mise pins.
 func TestFreshCloneChecksItsCommits(t *testing.T) {
 	t.Parallel()
 
 	c := newClone(t)
-	if said, err := c.gate(t); err != nil {
-		t.Errorf("a check fails: %v\n%s", err, said)
+	if said, err := c.gate(t); err != nil || strings.Count(said, "\n") > 1 {
+		t.Errorf("the gate gives %v, want it to pass and say one line at most:\n%s", err, said)
 	}
 
 	c.put(t, "plugin/workflows/new.js", workflow("log(args);"))
