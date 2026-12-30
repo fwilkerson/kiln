@@ -64,8 +64,8 @@ func TestNothingIsLeftInRex(t *testing.T) {
 }
 
 // TestPlace checks that a job's tab opens in the Rex session where the developer has the repository open, else where
-// its other jobs are. The tab in which kiln runs is on the repository, also where Rex knows no folder of it, as while its
-// shell starts. Sessions are told apart by ID, since anything may rename them.
+// its other jobs are. The tab in which kiln runs counts as on the repository where Rex knows no folder of it, as
+// while its shell starts. Sessions are told apart by ID, since anything may rename them.
 func TestPlace(t *testing.T) {
 	t.Parallel()
 	r, other := shop(t, settings.Config{Gate: []string{"true"}}, "")
@@ -87,6 +87,8 @@ func TestPlace(t *testing.T) {
 		{"both in one of the developer's", []string{mine, tab("both", "job", r.Tree(other)), tab("both", "own", r.Top)}, "",
 			"run -s session:both "},
 		{"the tab where kiln runs", []string{far, ours, tab("here", "here", "")}, "", "run -s session:here "},
+		{"a tab elsewhere, which tmux or an agent passed on", []string{tab("here", "here", t.TempDir()), ours}, "",
+			"run -s session:jobs "},
 		{"the board", []string{tab("here", "here", ""), mine, board}, "", "run -s session:board "},
 		{"a tab that a job opened", []string{ours, tab("jobs", "more", r.Tree(other)), mine}, "", "run -s session:mine "},
 		{"an empty session of kiln's", []string{far}, "session:made", "run -s session:made "},

@@ -223,8 +223,8 @@ func (r *Repo) openTab(ctx context.Context, b *book.Book, tab rex.Tab) (made, bl
 }
 
 // place is the ID of the Rex session where a tab of kiln's opens, or "" where kiln has to make one. The board comes
-// first, then the developer's other work on this repository, then its other jobs, then the session that kiln made. The
-// tab in which this kiln runs is on the repository, whatever Rex knows of its folder.
+// first, then the developer's other work on this repository, then its other jobs, then the session that kiln made.
+// Where Rex knows no folder of the tab in which this kiln runs, as while a shell starts, that tab is on the repository.
 func (r *Repo) place(ctx context.Context, b *book.Book) (string, error) {
 	programs, err := r.rex.All(ctx)
 	if err != nil {
@@ -241,10 +241,14 @@ func (r *Repo) place(ctx context.Context, b *book.Book) (string, error) {
 	holds := map[string]int{}
 
 	for _, p := range programs {
+		if p.Dir == "" && p.Block == r.env.get(rex.EnvBlock) {
+			p.Dir = r.Top
+		}
+
 		switch {
 		case ours[p.Block] || strings.HasPrefix(p.Dir, r.Tree("")+"/"): // a job may open more tabs in its worktree
 			holds[p.Place] |= jobs
-		case p.Block != r.env.get(rex.EnvBlock) && !r.git.HasFolder(ctx, p.Dir):
+		case !r.git.HasFolder(ctx, p.Dir):
 		case p.App == App:
 			holds[p.Place] |= board
 		default:
