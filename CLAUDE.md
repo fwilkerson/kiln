@@ -41,6 +41,10 @@ You own this code and its design. The developer decides what kiln is for, and ha
 - **Try the board as its user does**, through Rex. `rex run --focus=false -- kiln` opens it in a tab, `rex send-key`
   presses a key, `rex send $'\e[<65;20;25M'` turns the wheel down over column 20 and line 25, and `rex capture` reads
   the screen. Forty of those events in a row are what one gesture on a trackpad sends.
+- **You may try kiln in the developer's own Rex, and leave nothing of it open.** Before you end, close each tab and
+  session, and stop each Rex server, that you or the kiln under trial opened, such as the tabs of its jobs. Close
+  nothing else, since the developer's tabs and those of other jobs are in the same Rex. One job left 68 Rex servers with
+  2.7 GB running and did not say so. They were found by chance half a day later.
 - **Commits** are [Conventional Commits](https://www.conventionalcommits.org), with a subject under 72 characters and a
   body that says why. The commit hook runs the checks in `lefthook.yml`, so they need no run before it. Leave pushing to
   the developer and to the session that coordinates with them.
