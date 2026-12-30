@@ -30,7 +30,7 @@ func (m Mark) EndAll() error { return endAll(0, m) }
 
 // noteSuffix, after the path of a folder, names the file that notes which command [Run] has there: its process, when
 // that began, and its mark. Run deletes the file once the command ended, so one that is left is of a kiln that was
-// killed, or of a command that could not be ended whole.
+// killed, or of a command that kiln cut off and could not end whole.
 const noteSuffix = ".runs"
 
 // process is a program that runs.

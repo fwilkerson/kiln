@@ -4,7 +4,8 @@
 // All that a command started ends with it, also where the program that started it is gone:
 //
 //   - The command ends by itself, whether it did well or failed. [Run] then ends what is left, such as a dev server in
-//     the background. That changes neither what the command printed nor how it ended.
+//     the background. That changes neither what the command printed nor how it ended. What kiln has no right to end,
+//     such as a program of root, runs on, and nobody is told.
 //   - The context of Run ends, as at a time limit. Run then ends all of it, or says what is left.
 //   - kiln itself is killed. The command runs on until the next kiln calls [Clean] for the same checkout, as it does
 //     before it works there again.
@@ -60,12 +61,15 @@ func Run(ctx context.Context, dir, command string, out, failed io.Writer, env ..
 
 	cmd := exec.Command("/bin/bash", "-c", noted, "bash", dir+noteSuffix, string(mark), command)
 
-	// left is why something that the command started may still run, if anything does. Run returns it only where it cut
-	// the command off. The note then stays for the next Clean, unless another command runs in dir before that.
-	var left error
+	var (
+		cut  error // why kiln ends the command, or nil where that ends by itself
+		left error // why something that the command started may still run, if anything does
+	)
 
+	// The next Clean fails for as long as it cannot end what a note tells of. A command that ended by itself has to
+	// stop no later work, so its note goes even if something is left.
 	defer func() {
-		if left == nil {
+		if cut == nil || left == nil {
 			_ = os.Remove(dir + noteSuffix)
 		}
 	}()
@@ -119,8 +123,6 @@ func Run(ctx context.Context, dir, command string, out, failed io.Writer, env ..
 	ended := make(chan error, 1)
 
 	go func() { ended <- awaitEnd(cmd.Process.Pid) }()
-
-	var cut error // why kiln ends the command, or nil once that ended by itself
 
 	select {
 	case <-ctx.Done():
