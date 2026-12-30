@@ -139,10 +139,11 @@ type model struct {
 	ctx  context.Context
 	repo Repo
 
-	// at is the time as of the last [again], and the only one that the board draws by.
-	at time.Time
-	// now is what the last look that went well found. seen is what at was then, or when the board opened, and known is
-	// whether there was one. lost is why the last look failed, or nil. See unseen.
+	// ticked is when the last [again] came, or when the board opened. The board tells by it how old what it shows is,
+	// since a draw that read the clock itself would change with no message.
+	ticked time.Time
+	// now is what the last look that went well found. seen is what ticked was then, or when the board opened, and known
+	// is whether there was one. lost is why the last look failed, or nil. See unseen.
 	now   kiln.Now
 	seen  time.Time
 	known bool
@@ -261,7 +262,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.BackgroundColorMsg:
 		m.theme = newTheme(msg.IsDark())
 	case again:
-		m.at = msg.at
+		m.ticked = msg.at
 
 		var read tea.Cmd
 
@@ -696,7 +697,7 @@ func (m model) showLook(msg looked) (tea.Model, tea.Cmd) {
 		return m, look
 	}
 
-	m.now, m.seen, m.known, m.spin = msg.now, m.at, true, m.spin+1
+	m.now, m.seen, m.known, m.spin = msg.now, m.ticked, true, m.spin+1
 	m.ends = book.Ends(m.now.Log)
 	at := m.index()
 
@@ -756,7 +757,7 @@ func (m model) sizeInput() model {
 
 // status is what the board tells Rex of itself, so its tab shows that something waits.
 func (m model) status() *tea.ProgramStatus {
-	if m.at.Sub(m.seen) > late {
+	if m.ticked.Sub(m.seen) > late {
 		return &tea.ProgramStatus{State: tea.ProgramStateError, App: kiln.App, Message: m.unseen()}
 	}
 
@@ -797,7 +798,7 @@ func (m model) turn(to sheet) model {
 
 // unseen says that the board shows what it last knew, and not what is so now, or "" where the two are the same.
 func (m model) unseen() string {
-	old := m.at.Sub(m.seen)
+	old := m.ticked.Sub(m.seen)
 	why := "the next look has not ended yet"
 
 	switch {
@@ -839,7 +840,8 @@ func (m model) wheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 	return m.scroll(by), nil
 }
 
-// clock is the time by the clock on the wall. The time between two would otherwise leave out how long the laptop slept.
+// clock is the time by the clock on the wall. Between two times from time.Now, Sub leaves out how long the
+// laptop slept.
 func clock() time.Time { return time.Now().Round(0) }
 
 func newModel(ctx context.Context, repo Repo) model {
@@ -855,7 +857,7 @@ func newModel(ctx context.Context, repo Repo) model {
 	opened := clock()
 
 	return model{ctx: ctx, repo: repo, input: input, find: find{input: wanted}, theme: newTheme(true),
-		at: opened, seen: opened,
+		ticked: opened, seen: opened,
 		asides: map[string]aside{}, drafts: map[string]draft{}, sent: map[string]int{}, led: map[string]int{}}
 }
 

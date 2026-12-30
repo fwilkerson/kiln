@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// Until returns once ok does. It has no limit of its own, since that would tell how busy the machine is, and not
-// whether the code works. Where go test is about to end the program, the test fails for the lack of what.
+// Until waits until ok returns true. It has no limit of its own, since that would tell how busy the machine is, and not
+// whether the code works. Shortly before go test reaches its own limit, the test fails, and names what it waited for.
 func Until(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 
