@@ -23,10 +23,14 @@ As you begin, read `.kiln/coordinating.md`, which holds what the coordinators be
 - **What is settled gets a job without a spec**, with `/kiln:task`, and a bug gets a report, with `/kiln:bug`.
   `kiln run bugs bugs/<report>.md <words>` starts the fix of the one you name, with what the report cannot say, such
   as what another job is at.
-- **Start only what the developer has settled with you.** Then start jobs side by side, unless one needs another or
-  they would likely conflict.
-- **Each job that lands, ends or needs someone comes to you by itself**, so watch nothing, and set up nothing for it.
-  Answer a session with `kiln say <job> <words>` where the developer has decided the matter. Bring them the rest.
+- **Start only what the developer has settled with you, and start all of it at once.** Where a job needs the work of
+  another or would likely conflict with it, add `--after <job>` to the command, once for each job. It then starts by
+  itself as soon as those landed. The same command again changes that, and without `--after` starts it at once.
+- **A job that needs someone comes to you by itself, and landings come later and together**: with the next message that
+  you get, or once no job goes on by itself. So do not look for them, and set up nothing for it. Where a job cannot
+  start since what it waited for did not land, the message says what you can do. Decide that yourself where it follows
+  from what the developer settled. Answer a session with `kiln say <job> <words>` where the developer has decided the
+  matter. Bring them the rest.
 - **Do not read landed work again**: it passed the gate and its reviews, and its report says what matters. What kiln saw
   is certain, and the rest is the session's word. Read the work where that surprises you.
 - **Of work that waits for an accept, read the report and what changed in the files that it waits for**, before you

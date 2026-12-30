@@ -38,7 +38,10 @@ type Event struct {
 	From string `json:"from,omitempty"`
 	// Kind is [job.Facts.Kind], or [KindCoordinator].
 	Kind string `json:"kind,omitempty"`
-	Note string `json:"note,omitempty"`
+	// Named is [job.Task.Named], and Again is [job.Line.Again].
+	Named bool   `json:"named,omitempty"`
+	Again bool   `json:"again,omitempty"`
+	Note  string `json:"note,omitempty"`
 	// Commits are all that the job landed so far, the oldest first.
 	Commits []string `json:"commits,omitempty"`
 	// Seconds is how long a gate took.
@@ -125,7 +128,7 @@ func Ends(log []Event) []Event {
 
 	for _, e := range slices.Backward(log) {
 		switch e.What {
-		case job.Started:
+		case job.Started, string(job.Queued):
 			delete(known, e.Job)
 			delete(later, e.Job)
 		case Spent:
@@ -149,7 +152,7 @@ func Ends(log []Event) []Event {
 
 // EventOf is something that happened to the job.
 func EventOf(j *job.Facts, what, note string) Event {
-	return Event{What: what, Job: j.ID, From: j.From, Kind: j.Kind(), Note: note}
+	return Event{What: what, Job: j.ID, From: j.From, Kind: j.Kind(), Named: j.Named, Note: note}
 }
 
 // Since is the part of the log since a time.

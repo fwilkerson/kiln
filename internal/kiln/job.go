@@ -84,10 +84,27 @@ func (r *Repo) Accept(ctx context.Context, seen job.Facts) error {
 
 // Build starts a session on a spec. To build a spec is to approve it, so Build first commits what the main checkout
 // holds of it. Where the spec has a job already, the session of that one hears that the spec changed.
-func (r *Repo) Build(ctx context.Context, spec string) (*job.Facts, error) {
+//
+// after names jobs that have to land first. The session starts by itself then, on what main holds of the spec by that
+// time. For a job that waits already, after takes the place of what it waited for. With none, it starts at once.
+func (r *Repo) Build(ctx context.Context, spec string, after ...string) (*job.Facts, error) {
 	file := path.Join(settings.Specs, spec+".md")
 	if err := git.ValidateName(spec); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+
+	b, err := r.book.Read()
+	if err != nil {
+		return nil, err
+	}
+
+	j, _ := b.Facts(spec)
+
+	waits := j != nil && j.State == job.Queued || len(after) > 0
+	if waits { // an order that is refused approves nothing
+		if _, err := r.leftToWaitFor(ctx, b, spec, after); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := r.approve(ctx, spec, file); err != nil {
@@ -103,12 +120,13 @@ func (r *Repo) Build(ctx context.Context, spec string) (*job.Facts, error) {
 		return nil, fmt.Errorf("neither main nor its checkout holds %s", file)
 	}
 
-	b, err := r.book.Read()
-	if err != nil {
-		return nil, err
+	task := job.Task{ID: spec, From: spec, Spec: true, Source: file, Agent: "kiln:builder", Named: true,
+		Prompt: "Build the spec " + file + "."}
+	if waits {
+		return r.queue(ctx, task, after)
 	}
 
-	if j, _ := b.Facts(spec); j != nil && isNews(j, file, now) {
+	if j != nil && isNews(j, file, now) {
 		tell, err := r.landing.Reread(ctx, spec, file)
 		if err == nil {
 			_, err = r.Say(ctx, spec, tell)
@@ -128,8 +146,7 @@ func (r *Repo) Build(ctx context.Context, spec string) (*job.Facts, error) {
 		})
 	}
 
-	return r.start(ctx, job.Task{ID: spec, From: spec, Spec: true, Source: file, Agent: "kiln:builder",
-		Prompt: "Build the spec " + file + "."}, true)
+	return r.start(ctx, task, true)
 }
 
 // Done records that the job's session found nothing to land, and why. Where that is not so, or where the session has
@@ -197,6 +214,10 @@ func (r *Repo) Land(ctx context.Context, id string) error {
 	}
 
 	j, err := r.Job(id)
+	if err == nil {
+		err = r.startDue() // what waited for this landing
+	}
+
 	if err != nil || j.State == job.Working {
 		return err
 	}
@@ -271,6 +292,30 @@ func (r *Repo) approve(ctx context.Context, spec, file string) error {
 	return err
 }
 
+// brief is what a session on a task goes by as main stands now: the Terms of the task, and the version of each spec and
+// report. review is whether the work needs the project's reviews.
+func (r *Repo) brief(ctx context.Context, task job.Task, review bool) (
+	terms string, read map[string]string, err error) {
+	c, err := r.configToWork(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+
+	tip, err := r.git.MainTip(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+
+	terms = howItLands(task)
+	if review && len(c.Review) > 0 {
+		terms += "\n\n" + askReviews(c, tip, task)
+	}
+
+	read, err = r.git.Versions(ctx, tip, settings.Specs, settings.Reports)
+
+	return terms, read, err
+}
+
 // end closes a job's tab, deletes its worktree and its branch, and forgets the job.
 func (r *Repo) end(ctx context.Context, id string) error {
 	return git.Patiently(ctx, func() error {
@@ -334,12 +379,22 @@ func (r *Repo) endLocked(ctx context.Context, id string) error {
 	return errors.Join(r.detachFollow(j), r.rex.Close(ctx, j.Block))
 }
 
-// resume has each landing go on that no kiln is at, such as where one was killed, and has each session hear what a
-// killed kiln left unsaid. A process of its own does that. A session that asks something would take kiln's words for
-// the answer, so it hears them later. So does each while Rex does not answer.
+// openFirst opens the tab of a job that just began.
+func (r *Repo) openFirst(ctx context.Context, j *job.Facts) error {
+	// The session of an earlier job of that name may have told its status line while kiln ended that job.
+	if err := r.book.KeepStatusLine(j.ID, nil); err != nil {
+		return err
+	}
+
+	return r.open(ctx, j, "")
+}
+
+// resume has each landing go on that no kiln is at, such as where one was killed, has each session hear what a killed
+// kiln left unsaid, and has each job start whose turn has come. A process of its own does that. A session that asks
+// something would take kiln's words for the answer, so it hears them later. So does each while Rex does not answer.
 func (r *Repo) resume(ctx context.Context) error {
 	cutOff, err := r.landing.CutOff()
-	failed := []error{err}
+	failed := []error{err, r.startDue()}
 
 	speaks := func(j job.Facts) bool { return !j.Landing() }
 	if slices.ContainsFunc(cutOff, speaks) {
@@ -407,25 +462,12 @@ func (r *Repo) settle(ctx context.Context, id string) error {
 
 // start enters a job in the book, and opens its tab. A job that cannot open leaves nothing behind.
 func (r *Repo) start(ctx context.Context, task job.Task, review bool) (*job.Facts, error) {
-	c, err := r.configToWork(ctx)
+	terms, read, err := r.brief(ctx, task, review)
 	if err != nil {
 		return nil, err
 	}
 
-	tip, err := r.git.MainTip(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	read, err := r.git.Versions(ctx, tip, settings.Specs, settings.Reports)
-	if err != nil {
-		return nil, err
-	}
-
-	task.Terms = howItLands(task)
-	if review && len(c.Review) > 0 {
-		task.Terms += "\n\n" + askReviews(c, tip, task)
-	}
+	task.Terms = terms
 
 	var j *job.Facts
 
@@ -444,13 +486,7 @@ func (r *Repo) start(ctx context.Context, task job.Task, review bool) (*job.Fact
 		return nil, err
 	}
 
-	// The session of an earlier job of that name may have told its status line while kiln ended that job.
-	err = r.book.KeepStatusLine(task.ID, nil)
-	if err == nil {
-		err = r.open(ctx, j, "")
-	}
-
-	if err != nil {
+	if err := r.openFirst(ctx, j); err != nil {
 		return nil, errors.Join(err, r.end(context.WithoutCancel(ctx), task.ID))
 	}
 

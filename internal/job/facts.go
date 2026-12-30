@@ -8,6 +8,13 @@ import (
 	"time"
 )
 
+// Awaited is a job that another waits for.
+type Awaited struct {
+	ID string `json:"id"`
+	// Ended is how it ended with no landing: [Done], [Dropped] or [Gone]. It is "" while it may still land.
+	Ended string `json:"ended,omitempty"`
+}
+
 // Change is the part of a job's work that the developer wants to see before it lands. It is the zero value for none.
 type Change struct {
 	// Files are those that the project has the developer see.
@@ -31,6 +38,8 @@ type Facts struct {
 	OnMain
 
 	State State `json:"state"`
+	// After are the jobs that a [Queued] one still waits for.
+	After []Awaited `json:"after,omitempty"`
 	// Note is what kiln says of why the job stands there, such as what refused its work, or "". It is Markdown, so it
 	// quotes what a program printed. It holds no word of the session, whose own are in Reports.
 	Note    string    `json:"note,omitempty"`
@@ -175,7 +184,7 @@ type Saw struct {
 	Folders []string `json:"folders,omitempty"`
 }
 
-// Task is what a job is for, and how its session begins. It stays as it is.
+// Task is what a job is for, and how its session begins. It stays as it is once that began.
 type Task struct {
 	// ID names the job.
 	ID string `json:"id"`
@@ -188,6 +197,9 @@ type Task struct {
 	// makes the job says so.
 	Source string `json:"source,omitempty"`
 	Agent  string `json:"agent,omitempty"`
+	// Named is whether someone asked for just this job, such as for the build of a spec. A monitor started any other by
+	// its own look.
+	Named bool `json:"named,omitempty"`
 	// Prompt begins the session's first message: what the monitor asks for, or that the session is to build the spec.
 	// Terms is what kiln adds to that, such as how the work lands and which reviews it needs.
 	Prompt string `json:"prompt,omitempty"`
@@ -245,6 +257,26 @@ func (f Facts) Earlier() []string {
 	return f.Reports[:len(f.Reports)-1]
 }
 
+// GoesOn is whether the job goes on by itself. It does not where it is over or needs someone, and neither where it
+// waits for a job that does not go on. all holds each job by its ID, and needs is whether one needs someone.
+func (f Facts) GoesOn(all map[string]Facts, needs func(id string) bool) bool {
+	if f.Over() || f.IsHeldUp() || needs(f.ID) {
+		return false
+	}
+
+	return !slices.ContainsFunc(f.After, func(a Awaited) bool { return !all[a.ID].GoesOn(all, needs) })
+}
+
+// IsDue is whether the job waited for others, and its session can start now.
+func (f Facts) IsDue() bool { return f.State == Queued && len(f.After) == 0 && f.Note == "" }
+
+// IsHeldUp is whether the job is [Queued], and does not start by itself: one that it waits for ended with no landing,
+// or its session could not start.
+func (f Facts) IsHeldUp() bool {
+	return f.State == Queued &&
+		(f.Note != "" || slices.ContainsFunc(f.After, func(a Awaited) bool { return a.Ended != "" }))
+}
+
 // IsOwn is whether a session is the job's own, as any is while the job knows none. One that the job's session runs,
 // such as to try its work, tells kiln of itself too.
 func (f Facts) IsOwn(session string) bool { return f.Session == "" || f.Session == session }
@@ -298,6 +330,10 @@ func (f Facts) MayReopen() bool { return f.Reopened < maxReopens }
 // session asks a question, [Permission], [Stopped], or "".
 func (f Facts) Needs(tab string) string {
 	switch {
+	case f.IsHeldUp():
+		return string(Stuck)
+	case f.State == Queued:
+		return ""
 	case (f.Landing() || f.Unsaid != nil) && tab == Stopped:
 		return "" // kiln goes on with it, whatever becomes of the session
 	case f.Landing() || f.State == Working:
@@ -353,6 +389,7 @@ func (f Facts) clone() Facts {
 	f.Held, f.Accepted, f.Unsaid = clone(f.Held), clone(f.Accepted), clone(f.Unsaid)
 
 	f.Saw, f.Reports, f.Begun = clone(f.Saw), slices.Clone(f.Reports), maps.Clone(f.Begun)
+	f.After = slices.Clone(f.After)
 
 	f.Reviews, f.Unheard = maps.Clone(f.Reviews), maps.Clone(f.Unheard)
 	for _, reviews := range []map[string]*Review{f.Reviews, f.Unheard} {

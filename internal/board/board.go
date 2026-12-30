@@ -42,7 +42,7 @@ type Repo interface {
 	StatusLine(job string) (string, error)
 
 	Accept(ctx context.Context, seen job.Facts) error
-	Build(ctx context.Context, spec string) (*job.Facts, error)
+	Build(ctx context.Context, spec string, after ...string) (*job.Facts, error)
 	Drop(ctx context.Context, seen job.Facts) error
 	Focus(ctx context.Context, session string) error
 	Off(ctx context.Context, monitor string) error

@@ -20,6 +20,7 @@ import (
 const (
 	waiting = "WAITS ON YOU"
 	working = "AT WORK"
+	queued  = "WAITS FOR OTHERS"
 	watches = "MONITORS"
 	lacking = "NOT ON MAIN"
 	drafts  = "SPECS TO BUILD"
@@ -106,6 +107,8 @@ func (r row) detail(ctx context.Context, repo Repo, on sheet, columns, rows int)
 		return repo.Screen(ctx, block, columns, rows)
 	case r.ready():
 		return outcomeOf(r.job.Event()).markdown(""), nil
+	case r.job != nil && r.job.State == job.Queued:
+		return r.order(ctx, repo)
 	case r.job != nil && len(r.job.Earlier()) > 0:
 		return r.job.Report() + "\n\n### WHAT ITS SESSION REPORTED BEFORE\n\n" + quoted(r.job.Earlier()), nil
 	case r.job != nil:
@@ -172,6 +175,18 @@ func (r row) names() []string {
 	}
 
 	return []string{r.name()}
+}
+
+// order is what the row's job waits for before it starts, in Markdown, and what its session gets to do then.
+func (r row) order(ctx context.Context, repo Repo) (string, error) {
+	says, _ := r.job.Says()
+
+	does, err := r.job.Prompt, error(nil)
+	if r.job.Spec {
+		does, err = repo.Spec(ctx, r.job.From)
+	}
+
+	return says + "\n\n---\n\n" + plain.Visible(does), err
 }
 
 // ready is whether the row is of work that lands once the developer accepts it.
@@ -317,13 +332,17 @@ func lookResults(log []book.Event, monitor string, most int) []string {
 
 // rows is a row for each thing of a look but the past, which [model.listed] adds.
 func rows(now kiln.Now) []row {
-	var all, works []row
+	var all, works, later []row
 
 	add := func(waits bool, r row) {
-		if waits {
+		switch {
+		case waits:
 			r.part = waiting
 			all = append(all, r)
-		} else {
+		case r.job != nil && r.job.State == job.Queued:
+			r.part = queued
+			later = append(later, r)
+		default:
 			r.part = working
 			works = append(works, r)
 		}
@@ -341,7 +360,7 @@ func rows(now kiln.Now) []row {
 		add(t.Waits(), row{key: "tab " + t.Block, tab: t})
 	}
 
-	all = append(all, works...)
+	all = append(append(all, works...), later...)
 
 	for i := range now.Monitors {
 		all = append(all, row{part: watches, key: "monitor " + now.Monitors[i].Name, monitor: &now.Monitors[i]})

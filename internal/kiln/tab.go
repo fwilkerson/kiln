@@ -130,8 +130,11 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 		return err
 	}
 
-	if kept.State == job.Dropped {
+	switch kept.State {
+	case job.Dropped:
 		return job.ErrDropped
+	case job.Queued:
+		return notDue(kept)
 	}
 
 	if runs, err := r.rex.Runs(ctx, kept.Block); err != nil {

@@ -26,5 +26,8 @@ main:
 kiln build <name>
 ```
 
+Where it needs work of a job that has not landed yet, add `--after <job>`, and it starts by itself after that. Give it
+again each time you run this until then, or the job starts at once.
+
 Then tell them in a few lines what the page says. While the session is at work, the page can still change, and
 `kiln build <name>` tells the session.

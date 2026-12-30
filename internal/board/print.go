@@ -15,24 +15,42 @@ import (
 	"github.com/fwilkerson/kiln/internal/kiln"
 )
 
-// News is [Text] for the coordinator. Claude Code passes on 500 characters of a line, and 3000 of what comes at once.
-func News(e book.Event) string {
-	var lines []string
+// News is the [Text] of some events for the coordinator, in at most so many bytes. Where they take more, keep gets all
+// of it to put into newsFile, and News holds the start of each, and names that file. No line has more than 500, since
+// Claude Code cuts one there.
+func News(events []book.Event, most int, keep func(all string) error) (string, error) {
+	texts := make([]string, len(events))
 
-	for l := range strings.SplitSeq(Text(e), "\n") {
-		// A line that goes on is indented further, so that no words of a report stand where a line of kiln's begins.
-		lines = append(lines, strings.Split(strings.ReplaceAll(ansi.Wrap(l, 400, ""), "\n", "\n      "), "\n")...)
-	}
+	for i, e := range events {
+		var lines []string
 
-	left := 2500
-	for i, line := range lines {
-		if left -= len("\n") + len(line); left < 0 {
-			lines = append(lines[:i], "  the rest, and the whole report, are in "+logFile)
-			break
+		for l := range strings.SplitSeq(Text(e), "\n") {
+			// A line that goes on is indented further, so that no words of a report stand where a line of
+			// kiln's begins.
+			lines = append(lines, strings.ReplaceAll(ansi.Wrap(l, 400, ""), "\n", "\n      "))
 		}
+
+		texts[i] = strings.Join(lines, "\n")
 	}
 
-	return strings.Join(lines, "\n")
+	all := strings.Join(texts, "\n")
+	if len(all) <= most {
+		return all, nil
+	}
+
+	if err := keep(all); err != nil {
+		return "", err
+	}
+
+	const rest = "This is cut off. Read all of it in " + newsFile + ", which the next long news replaces."
+
+	left := most - len(rest)
+	for i, text := range texts {
+		texts[i] = startOf(text, left/(len(texts)-i)-len("\n"))
+		left -= len(texts[i]) + len("\n")
+	}
+
+	return strings.Join(append(texts, rest), "\n"), nil
 }
 
 // Print writes the board as plain text, for an agent or a pipe to read. Each thing on it takes one line, whatever a
@@ -47,6 +65,8 @@ func Print(out io.Writer, now kiln.Now) {
 			who = "waits on you"
 		} else if j.Over() {
 			who = "over"
+		} else if j.State == job.Queued {
+			who = "not started"
 		}
 
 		state, says := string(j.State), ""
@@ -126,6 +146,8 @@ func Text(e book.Event) string {
 	switch job.State(e.What) {
 	case job.Working:
 		return id + " is at work"
+	case job.Queued:
+		return id + " " + note
 	case job.Dropped:
 		return id + " was dropped" + total
 	case job.Asks:
@@ -149,6 +171,9 @@ func Text(e book.Event) string {
 
 	return strings.TrimSuffix(cmp.Or(id, "the monitor "+e.From)+": "+e.What+" "+ansi.Truncate(note, most, "…"), " ")
 }
+
+// newsFile is where [kiln.Repo.KeepNews] keeps what [News] leaves out.
+const newsFile = ".git/kiln/news.txt"
 
 // most is how many letters a line gives to what is only good to know. All of it is in the event.
 const most = 200
@@ -191,4 +216,19 @@ func withEarlier(says string, earlier []string) string {
 	}
 
 	return says + " It reported before: " + strings.Join(earlier, " ")
+}
+
+// startOf is as many whole lines of a text as fit into some bytes, or the start of the first one.
+func startOf(text string, most int) string {
+	if len(text) <= most {
+		return text
+	}
+
+	if at := strings.LastIndex(text[:max(0, most+1)], "\n"); at > 0 {
+		return text[:at]
+	}
+
+	first, _, _ := strings.Cut(text, "\n")
+
+	return strings.ToValidUTF8(first[:min(len(first), max(0, most-len("…")))], "") + "…"
 }

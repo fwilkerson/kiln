@@ -156,12 +156,13 @@ func TestTheCoordinatorGetsTheReport(t *testing.T) {
 			strings.Repeat("word ", 200) + rest}}
 	}
 
-	news := News(event("Why: the tax was wrong before."))
+	news := heardOf(t, event("Why: the tax was wrong before."))
 	if !strings.HasPrefix(news, "a landed: It prints.\n") || !strings.Contains(news, "the tax was wrong before") {
 		t.Errorf("the coordinator hears %q, want how the job ended, and the surprise", news)
 	}
 
-	for _, text := range []string{news, News(event(strings.Repeat("\n- left: word", 2000)))} {
+	long := event(strings.Repeat("\n- left: word", 2000))
+	for _, text := range []string{news, heardOf(t, long), heardOf(t, long, long, long, long, long, long)} {
 		for line := range strings.Lines(text) {
 			if len(line) > 500 {
 				t.Errorf("a line has %d characters: %s", len(line), line)
@@ -282,4 +283,23 @@ func TestWhatMainLacksIsShown(t *testing.T) {
 			}
 		})
 	}
+}
+
+// heardOf is what the coordinator hears of some events. A test fails where what is cut off is not kept whole.
+func heardOf(t *testing.T, events ...book.Event) string {
+	t.Helper()
+
+	kept := ""
+
+	news, err := News(events, 2900, func(all string) error { kept = all; return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if cut := strings.Contains(news, newsFile); cut != (len(kept) > len(news)) {
+		t.Errorf("the coordinator hears %d characters, and %d are kept, want it to hear all or where all is", len(news),
+			len(kept))
+	}
+
+	return news
 }

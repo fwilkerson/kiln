@@ -23,7 +23,7 @@ func (r *Repo) Hook(ctx context.Context, id string, in io.Reader, out io.Writer)
 	}
 
 	answer, err := r.hear(ctx, id, e)
-	if err := errors.Join(err, answer.Write(out)); err != nil || answer.Next == "" {
+	if err := errors.Join(err, answer.Write(out, e)); err != nil || answer.Next == "" {
 		return err
 	}
 
@@ -228,6 +228,10 @@ func (r *Repo) turnEnded(ctx context.Context, j *job.Facts, e claude.Event) (cla
 	}
 
 	if j, err = b.Facts(id); err != nil {
+		return claude.Answer{}, err
+	}
+
+	if err := r.startDue(); err != nil { // what waited for this landing
 		return claude.Answer{}, err
 	}
 

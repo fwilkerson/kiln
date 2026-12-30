@@ -19,6 +19,7 @@
 //	Scheduling            what launchd runs
 //	MovingTabs            the tabs and worktrees of all jobs, as they open and close, and the coordinator's tab
 //	Coordinating          the coordinator in a tab of the developer's, for as long as it runs
+//	HandingOver           the news that the coordinator is about to hear
 //	Store.Update          the book and the log, for a moment
 //
 // In another order, two kilns could wait for each other for good:
@@ -62,6 +63,9 @@ type Book struct {
 	Coordinator *coordinator.Coordinator
 	// CoordinatorCost is what all coordinators of the project cost so far.
 	CoordinatorCost *cost.Account
+	// Unheard is how each job ended of which the coordinator has yet to hear, the oldest first. [Store.Update] adds to
+	// it, and [Book.HasHeard] takes from it.
+	Unheard []Event
 
 	jobs     map[string]*job.Job
 	costs    map[string]*cost.Account // of each job
@@ -124,6 +128,13 @@ func (b *Book) Facts(id string) (*job.Facts, error) {
 	f := j.Facts()
 
 	return &f, nil
+}
+
+// HasHeard notes that the coordinator heard some of what is Unheard.
+func (b *Book) HasHeard(news []Event) {
+	b.Unheard = slices.DeleteFunc(b.Unheard, func(e Event) bool {
+		return slices.ContainsFunc(news, func(heard Event) bool { return heard.Job == e.Job && heard.At.Equal(e.At) })
+	})
 }
 
 // Job returns the job to change, or an error that names those there are.
@@ -208,6 +219,11 @@ func (s *Store) Job(id string) (job.Facts, error) {
 	return *j, nil
 }
 
+// KeepNews keeps news for the coordinator that is too long to tell, in place of what it kept before.
+func (s *Store) KeepNews(news string) error {
+	return os.WriteFile(s.path("news.txt"), []byte(news), 0o600)
+}
+
 // KeepOutput keeps what the gate printed on a job's work, in place of what it printed before, and returns the file.
 func (s *Store) KeepOutput(job string, printed []byte) (file string, err error) {
 	file = s.path("gate-" + strings.ReplaceAll(job, "/", "-") + ".log")
@@ -243,7 +259,7 @@ func (s *Store) Read() (*Book, error) {
 	}
 
 	return &Book{On: p.On, Ticked: p.Ticks, Place: p.Place, Coordinator: p.Coordinator,
-		CoordinatorCost: p.CoordinatorCost, jobs: p.Jobs, costs: p.Costs, monitors: p.Monitors}, nil
+		CoordinatorCost: p.CoordinatorCost, Unheard: p.Unheard, jobs: p.Jobs, costs: p.Costs, monitors: p.Monitors}, nil
 }
 
 // StatusLine is what [Store.KeepStatusLine] kept of a job last, or "".
@@ -259,8 +275,9 @@ func (s *Store) StatusLine(job string) (string, error) {
 // TickLog is the file for what the kiln tick prints that launchd runs.
 func (s *Store) TickLog() string { return s.path("tick.log") }
 
-// Update is the one way to change the book, and logs what the changes of its jobs say. Where change fails, nothing
-// changes. change must take no lock, and make no other update.
+// Update is the one way to change the book, and logs what the changes of its jobs say. The jobs that wait for those
+// hear of it in the same change, and so does the coordinator's news. So no kill comes in between. Where change fails,
+// nothing changes. change must take no lock, and make no other update.
 func (s *Store) Update(ctx context.Context, change func(*Book) error) error {
 	unlock, err := lock(ctx, s.path("book.lock"))
 	if err != nil {
@@ -282,12 +299,15 @@ func (s *Store) Update(ctx context.Context, change func(*Book) error) error {
 		b.logLines(j)
 	}
 
+	b.tellQueued()
+	b.keepUnheard()
+
 	b.logCost(Event{What: Spent, Kind: KindCoordinator}, b.CoordinatorCost)
 
 	slices.SortStableFunc(b.events, func(a, b Event) int { return a.At.Compare(b.At) })
 
 	text, err := json.MarshalIndent(page{b.jobs, b.costs, b.monitors, b.On, b.Ticked, b.Place, b.Coordinator,
-		b.CoordinatorCost}, "", "  ")
+		b.CoordinatorCost, b.Unheard}, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -305,6 +325,10 @@ func (s *Store) Update(ctx context.Context, change func(*Book) error) error {
 	return os.Rename(s.path("book.json.new"), s.path("book.json"))
 }
 
+// mostUnheard is how many ends of jobs kiln keeps while no coordinator is there to hear of them. There may never be
+// another one, and each change of the book writes them all.
+const mostUnheard = 50
+
 // page is a [Book] as the disk holds it.
 type page struct {
 	Jobs     map[string]*job.Job      `json:"jobs"`
@@ -316,6 +340,27 @@ type page struct {
 
 	Coordinator     *coordinator.Coordinator `json:"coordinator"`
 	CoordinatorCost *cost.Account            `json:"coordinatorCost"`
+	Unheard         []Event                  `json:"unheard,omitempty"`
+}
+
+// keepUnheard keeps how jobs ended in this change until the coordinator has heard of it.
+func (b *Book) keepUnheard() {
+	if !b.Coordinator.Began() {
+		return
+	}
+
+	for _, e := range b.events {
+		switch job.State(e.What) {
+		case job.Landed, job.Done, job.Dropped:
+			if !e.Again {
+				b.Unheard = append(b.Unheard, e)
+			}
+		}
+	}
+
+	if b.Coordinator.Session() == "" {
+		b.Unheard = b.Unheard[max(0, len(b.Unheard)-mostUnheard):]
+	}
 }
 
 // logCost moves what an account has for the log to the events that [Store.Update] writes there. e is each such line
@@ -340,8 +385,27 @@ func (b *Book) logLines(j *job.Job) {
 	for _, l := range lines {
 		e := EventOf(&f, l.What, l.Note)
 		e.At, e.Commits, e.JobTotalUSD, e.Run = l.At, l.Commits, account.USD(), account.LastRun()
-		e.JobSeconds, e.Outcome = l.At.Sub(f.Started).Seconds(), l.Outcome
+		e.JobSeconds, e.Outcome, e.Again = l.At.Sub(f.Started).Seconds(), l.Outcome, l.Again
 		b.events = append(b.events, e)
+	}
+}
+
+// tellQueued has each job that waits for others know what became of those in this change.
+func (b *Book) tellQueued() {
+	for _, j := range b.jobs {
+		if j.Facts().State != job.Queued {
+			continue
+		}
+
+		for _, e := range b.events {
+			j.OtherCameTo(e.Job, e.What)
+		}
+
+		for _, other := range j.Facts().After {
+			if b.jobs[other.ID] == nil && other.Ended == "" {
+				j.OtherCameTo(other.ID, job.Gone)
+			}
+		}
 	}
 }
 

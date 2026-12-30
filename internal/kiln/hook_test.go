@@ -525,7 +525,7 @@ func TestHookWaitsUntilTheSessionHears(t *testing.T) {
 }
 
 // TestMain is kiln where kiln has itself started, since here that is this test. It ticks as launchd has it do, lands
-// what the developer accepted, and ends at once where it would close a tab later.
+// what the developer accepted, starts jobs whose turn has come, and ends at once where it would close a tab later.
 func TestMain(m *testing.M) {
 	switch {
 	case len(os.Args) == 2 && os.Args[1] == "tick":
@@ -545,7 +545,7 @@ func TestMain(m *testing.M) {
 	case len(os.Args) == 2 && os.Args[1] == "hook":
 		r, err := Open(context.Background(), os.Getenv("KILN_REPO"))
 		if err == nil {
-			err = r.HookCoordinator(context.Background(), os.Stdin, os.Stdout)
+			err = r.HookCoordinator(context.Background(), os.Stdin, os.Stdout, inBrief)
 		}
 
 		if err != nil {
@@ -567,11 +567,15 @@ func TestMain(m *testing.M) {
 		}
 
 		return
-	case len(os.Args) == 3 && os.Args[1] == "land":
+	case len(os.Args) == 3 && (os.Args[1] == "land" || os.Args[1] == "start"):
 		r, err := Open(context.Background(), ".")
-		if err == nil {
+		if err == nil && os.Args[1] == "land" {
 			err = r.Land(context.Background(), os.Args[2])
+		} else if err == nil {
+			err = r.Start(context.Background(), os.Args[2])
 		}
+
+		r.AwaitDetached()
 
 		if err != nil {
 			fmt.Println(err)

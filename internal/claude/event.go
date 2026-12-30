@@ -36,8 +36,9 @@ type Answer struct {
 	Refuses string
 	// Next has a session that Stopped go on, with this as its next message.
 	Next string
-	// Knows is what a session that Started has to know. Claude Code gives it no more than 10,000 characters of it, and
-	// the name of a file with the rest.
+	// Knows is what a session has to know that Started, was Told something or Heard of its work in the background. It
+	// has that before it answers. Claude Code gives it no more than 10,000 characters of it, and the name of a file
+	// with the rest.
 	Knows string
 	// Shows is for the developer to read in the session's tab.
 	Shows string
@@ -46,6 +47,7 @@ type Answer struct {
 // Event is what a session tells kiln.
 type Event struct {
 	Kind Kind
+	hook string // Claude Code's name for it
 	// Session is the ID of the session, or "".
 	Session string
 	// Agent is whether an agent of the session tells it, and not the session itself.
@@ -85,8 +87,8 @@ type Task struct {
 	Command bool
 }
 
-// Write gives Claude Code the answer, as the output of its hook. No answer takes none.
-func (a Answer) Write(out io.Writer) error {
+// Write gives Claude Code the answer to an event, as the output of its hook. No answer takes none.
+func (a Answer) Write(out io.Writer, to Event) error {
 	switch {
 	case a.Refuses != "":
 		var reply toolReply
@@ -98,7 +100,7 @@ func (a Answer) Write(out io.Writer) error {
 		return json.NewEncoder(out).Encode(hookReply{Decision: "block", Reason: a.Next, Message: a.Shows})
 	case a.Knows != "":
 		return json.NewEncoder(out).Encode(hookReply{Message: a.Shows,
-			Output: &startReply{Name: "SessionStart", Context: a.Knows}})
+			Output: &knowsReply{Name: to.hook, Context: a.Knows}})
 	case a.Shows != "":
 		return json.NewEncoder(out).Encode(hookReply{Message: a.Shows})
 	}
@@ -113,7 +115,7 @@ func Hear(in io.Reader) (Event, error) {
 		return Event{}, err
 	}
 
-	e := Event{Session: h.Session, Agent: h.Agent != ""}
+	e := Event{hook: h.Name, Session: h.Session, Agent: h.Agent != ""}
 
 	var err error
 
@@ -227,18 +229,18 @@ type hookEvent struct {
 	Tasks  json.RawMessage `json:"background_tasks"`
 }
 
-// hookReply is what a hook answers a Stop or a SessionStart event. Block makes the session go on, with Reason as its
+// hookReply is what a hook answers any event but a PreToolUse. Block makes the session go on, with Reason as its
 // next message. Message is for the developer.
 type hookReply struct {
 	Decision string `json:"decision,omitempty"`
 	Reason   string `json:"reason,omitempty"`
 	Message  string `json:"systemMessage,omitempty"`
 
-	Output *startReply `json:"hookSpecificOutput,omitempty"`
+	Output *knowsReply `json:"hookSpecificOutput,omitempty"`
 }
 
-// startReply is what a hook answers a SessionStart event to have the session know Context.
-type startReply struct {
+// knowsReply is what a hook answers an event to have the session know Context.
+type knowsReply struct {
 	Name    string `json:"hookEventName"`
 	Context string `json:"additionalContext"`
 }

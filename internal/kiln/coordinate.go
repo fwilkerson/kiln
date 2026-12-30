@@ -67,8 +67,10 @@ func (r *Repo) Coordinate(ctx context.Context) (did string, err error) {
 	return r.coordinatorName() + did, shown
 }
 
-// HookCoordinator is [Repo.Hook] for the session of the coordinator.
-func (r *Repo) HookCoordinator(ctx context.Context, in io.Reader, out io.Writer) error {
+// HookCoordinator is [Repo.Hook] for the session of the coordinator. With each message that this one gets, from
+// whomever, it also hears what [Repo.News] keeps for it. write puts that in words.
+func (r *Repo) HookCoordinator(ctx context.Context, in io.Reader, out io.Writer,
+	write func([]book.Event) (string, error)) error {
 	e, err := claude.Hear(in)
 	if err != nil {
 		return fmt.Errorf("the hook's event: %w", err)
@@ -84,8 +86,27 @@ func (r *Repo) HookCoordinator(ctx context.Context, in io.Reader, out io.Writer)
 	}
 
 	answer, err := r.hearCoordinator(ctx, e, block)
+	if err != nil || e.Kind != claude.Told && e.Kind != claude.Heard {
+		return errors.Join(err, answer.Write(out, e))
+	}
 
-	return errors.Join(err, answer.Write(out))
+	b, err := r.book.Read()
+	if err != nil || !b.Coordinator.Is(e.Session) || len(b.Unheard) == 0 {
+		return err
+	}
+
+	return r.handOver(ctx, func(unheard []book.Event) error {
+		if len(unheard) == 0 {
+			return nil
+		}
+
+		news, err := write(unheard)
+		if err != nil {
+			return err
+		}
+
+		return claude.Answer{Knows: unheardNews + "\n\n" + news}.Write(out, e)
+	})
 }
 
 // What kiln tells a coordinator. What holds for each of them stands in the plugin, in agents/coordinator.md.
@@ -93,7 +114,8 @@ const (
 	beginCoordinating = voice + "You coordinate this project from now on. Begin."
 	goOnCoordinating  = cutOff + " Then tell the developer in a few lines how things stand."
 	missedNews        = voice + "This conversation goes on after a break, in which you heard nothing of the jobs. " +
-		"kiln status tells how they stand by now."
+		"How any of them ended comes with your next message, and kiln status tells how the others stand by now."
+	unheardNews = voice + "This is how jobs ended that you have not heard of yet."
 )
 
 // awaitCoordinator returns once the coordinator's session started. The error says why it did not, or not yet.

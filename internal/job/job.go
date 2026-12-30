@@ -3,7 +3,8 @@
 // A [Job] is one piece of work, with a session of its own. It changes only as something happens to it, and its method
 // of that name says what becomes of it then:
 //
-//	a person      Accept, Told, Drop
+//	a person      Accept, Told, Drop, WaitFor
+//	other jobs    OtherCameTo, for one that waits for them. Begin and CouldNotStart say what came of its turn
 //	the session   SessionStarted, Left, ReviewBegins, RanSkill, HeardBack, BrokeOff, Closed, Died, NothingToLand
 //	its turn      TurnEnded, Decide, Heard, NotTold, Remind, StaysOver
 //	its landing   Passed, WasOnMain, Settled
@@ -24,6 +25,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -34,6 +36,9 @@ const (
 	Started = "started"
 	Refused = "refused" // its work, or what the developer accepted
 )
+
+// Gone is how a job ended that left the book with no end of its own, since its session could not start.
+const Gone = "gone"
 
 // The words for what a job needs the developer for, beside the states [Asks], [Stuck] and [Ready]. No [Line] has
 // either, since only the job's tab tells.
@@ -52,6 +57,7 @@ var ErrDropped = errors.New("the job was dropped, and kiln is taking it away")
 type State string
 
 const (
+	Queued  State = "queued"  // its session starts once the jobs that it waits for landed
 	Working State = "working" // its session is at work
 	Asks    State = "asks"    // its session ended its turn with nothing to land, so it told the developer something
 	Stuck   State = "stuck"   // kiln cannot go on with it, such as after it refused its work too often
@@ -77,6 +83,8 @@ type Line struct {
 	Note string
 	// Commits are all that the job landed so far, where the line is on a state.
 	Commits []string
+	// Again is whether the job was over already. So the line tells no news, but at most more words on the same end.
+	Again bool
 
 	Outcome
 }
@@ -87,6 +95,15 @@ func New(t Task, read map[string]string) *Job {
 	j := &Job{is: Facts{Task: t, State: Working, Started: now, Changed: now, Read: read}}
 	j.is = j.Facts() // which shares nothing with read
 	j.log(Started, t.Item, nil, Outcome{})
+
+	return j
+}
+
+// NewQueued is a job that waits until each of the jobs with the IDs in after has landed. With none, its turn has come.
+func NewQueued(t Task, after []string) *Job {
+	now := time.Now()
+	j := &Job{is: Facts{Task: t, State: Queued, Started: now, Changed: now}}
+	j.WaitFor(after)
 
 	return j
 }
@@ -104,6 +121,21 @@ func (j *Job) Accept() error {
 	return nil
 }
 
+// Begin notes that the tab of a [Queued] job is about to open, as [New] does for one that need not wait. terms are the
+// job's Terms, and read holds what main has of each spec and report by now. It returns false, and changes nothing,
+// where the job's turn has not come, or another kiln was faster.
+func (j *Job) Begin(terms string, read map[string]string) bool {
+	if !j.is.IsDue() {
+		return false
+	}
+
+	now := time.Now()
+	j.is.State, j.is.Terms, j.is.Read, j.is.Started, j.is.Changed = Working, terms, maps.Clone(read), now, now
+	j.log(Started, j.is.Item, nil, Outcome{})
+
+	return true
+}
+
 // BrokeOff notes why the session's turn broke off. The session is still there.
 func (j *Job) BrokeOff(why string) { j.is.Note = why }
 
@@ -111,6 +143,18 @@ func (j *Job) BrokeOff(why string) { j.is.Note = why }
 func (j *Job) Closed() {
 	if j.is.NeedsSession() {
 		j.getStuck("its session was closed")
+	}
+}
+
+// CouldNotStart notes that no session started for a [Queued] job whose turn had come, or for one that just began. It
+// waits for someone then. note says why.
+func (j *Job) CouldNotStart(note string) {
+	switch j.is.State {
+	case Queued:
+		j.is.Note, j.is.Changed = note, time.Now()
+		j.log(string(Stuck), note, nil, Outcome{})
+	case Working:
+		j.getStuck(note)
 	}
 }
 
@@ -188,9 +232,12 @@ func (j *Job) Drop() bool {
 		return false
 	}
 
+	again := j.is.Over()
+
 	j.applyFate(onDrop, first{})
 	j.is.State, j.is.Changed = Dropped, time.Now()
 	j.log(string(Dropped), j.is.Note, nil, j.is.Outcome())
+	j.lines[len(j.lines)-1].Again = again
 
 	return true
 }
@@ -310,6 +357,24 @@ func (j *Job) Opened(tab string) { j.is.Block, j.is.Changed = tab, time.Now() }
 
 // Opens notes that a tab is about to open for the job. The session there may start before [Job.Opened].
 func (j *Job) Opens() { j.is.Block, j.is.Starts, j.is.Changed = "", true, time.Now() }
+
+// OtherCameTo notes what became of a job that this one may wait for: a [State], or [Started] or [Gone]. Once that one
+// landed, this one no longer waits for it. One that ended otherwise lands only if it goes on, or is started anew.
+func (j *Job) OtherCameTo(id, what string) {
+	at := slices.IndexFunc(j.is.After, func(a Awaited) bool { return a.ID == id })
+	if at < 0 {
+		return
+	}
+
+	switch what {
+	case string(Landed):
+		j.is.After = slices.Delete(j.is.After, at, at+1)
+	case string(Done), string(Dropped), Gone:
+		j.is.After[at].Ended = what
+	case string(Queued), string(Working), Started:
+		j.is.After[at].Ended = ""
+	}
+}
 
 // Passed notes that work of the job passed the gate. It returns false, and changes nothing, where that work is no
 // longer on its way to main.
@@ -432,6 +497,7 @@ func (j *Job) StaysOver(said string) {
 	if j.is.State == Done && said != "" && !slices.ContainsFunc(j.is.Reports, told) {
 		j.addReport(said)
 		j.log(string(Done), j.is.Note, j.is.Commits, j.is.Outcome())
+		j.lines[len(j.lines)-1].Again = true
 	}
 }
 
@@ -443,6 +509,9 @@ func (j *Job) TakeLines() []Line {
 
 	return lines
 }
+
+// TakePrompt gives a [Queued] job another Prompt, since someone asked for it anew.
+func (j *Job) TakePrompt(prompt string) { j.is.Prompt = prompt }
 
 // Told notes that the session was told something, by a person or by kiln. work is its last commit before that.
 func (j *Job) Told(person bool, work string) {
@@ -485,6 +554,22 @@ func (j *Job) UnmarshalJSON(text []byte) error {
 	j.is = is
 
 	return nil
+}
+
+// WaitFor has a [Queued] job wait for the jobs with these IDs, and for no others. With none, its turn has come, also
+// where it could not start before.
+func (j *Job) WaitFor(after []string) {
+	j.is.Note, j.is.After, j.is.Changed = "", nil, time.Now()
+	for _, id := range after {
+		j.is.After = append(j.is.After, Awaited{ID: id})
+	}
+
+	note := "its turn has come"
+	if len(after) > 0 {
+		note = "waits for " + strings.Join(after, " and ") + " to land"
+	}
+
+	j.log(string(Queued), note, nil, Outcome{})
 }
 
 // WasOnMain notes work that main got before anyone noted that, as where kiln was killed. That adds nothing to the log,

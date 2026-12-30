@@ -35,6 +35,31 @@ s=0; wait $! || s=$?; tail -n 1 "$OUT/wait"; echo $s; grep -c '"dropped"' .git/k
 	}
 }
 
+// TestAnOrderIsNoWord checks that --after goes to kiln wherever it stands, and never to the session as one of its words.
+func TestAnOrderIsNoWord(t *testing.T) {
+	t.Parallel()
+
+	for line, want := range map[string]string{
+		"build tip --after web --after cart":      "tip | web cart",
+		"build --after=web tip":                   "tip | web",
+		"run bugs bugs/x.md Mind it. --after web": "bugs bugs/x.md Mind it. | web",
+		"run bugs bugs/x.md Mind it --after":      "",
+		"build tip --after web cart":              "",
+		"build --after web":                       "",
+	} {
+		got := ""
+
+		if _, rest, err := parse(strings.Fields(line)); err == nil {
+			words, after, _ := splitOrder(rest)
+			got = strings.Join(words, " ") + " | " + strings.Join(after, " ")
+		}
+
+		if got != want {
+			t.Errorf("kiln %s is read as %q, want %q", line, got, want)
+		}
+	}
+}
+
 // TestHelpIsNeverAName checks that whoever asks a command for help gets it, and that the command does not run. Words
 // for a session still reach it where they speak of --help.
 func TestHelpIsNeverAName(t *testing.T) {

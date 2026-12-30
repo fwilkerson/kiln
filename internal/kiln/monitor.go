@@ -48,8 +48,8 @@ func (r *Repo) Run(ctx context.Context, monitor string) (book.Watch, error) {
 // RunOne starts the session that a monitor with Lines would start on one item, which is the whole line that its check
 // prints. It does so also where the monitor is off, where all its sessions are at work, and where the developer dropped
 // that item before. words go to the session with its first message. It counts as no look, so the monitor's next one
-// comes as it would have.
-func (r *Repo) RunOne(ctx context.Context, monitor, item, words string) (*job.Facts, error) {
+// comes as it would have. after is as for [Repo.Build]. A job that waits already keeps its words where there are none.
+func (r *Repo) RunOne(ctx context.Context, monitor, item, words string, after ...string) (*job.Facts, error) {
 	m, err := settings.ReadMonitor(ctx, r.git, monitor)
 	if err != nil {
 		return nil, err
@@ -72,8 +72,14 @@ func (r *Repo) RunOne(ctx context.Context, monitor, item, words string) (*job.Fa
 		return nil, err
 	}
 
+	var queued *job.Facts
+
 	for _, j := range b.Jobs() {
-		if j.From == m.Name && !j.Spec && j.Item == item {
+		if j.From != m.Name || j.Spec || j.Item != item {
+			continue
+		}
+
+		if queued = &j; j.State != job.Queued {
 			return nil, fmt.Errorf("%s has a job already: %s, which is %s", item, j.ID, j.State)
 		}
 	}
@@ -91,8 +97,23 @@ func (r *Repo) RunOne(ctx context.Context, monitor, item, words string) (*job.Fa
 	task := taskFor(m, item, func(id string) bool { _, err := b.Job(id); return err == nil })
 	// The job keeps the words as part of its prompt, so they are there too where its tab opens again.
 	task.Prompt = strings.TrimSpace(task.Prompt + "\n\n" + words)
+	task.Named = true
 
-	j, err := r.start(ctx, task, m.Review)
+	if queued != nil {
+		task.ID = queued.ID
+
+		if words == "" {
+			task.Prompt = queued.Prompt
+		}
+	}
+
+	var j *job.Facts
+	if queued != nil || len(after) > 0 {
+		j, err = r.queue(ctx, task, after)
+	} else {
+		j, err = r.start(ctx, task, m.Review)
+	}
+
 	if err != nil {
 		return nil, err
 	}

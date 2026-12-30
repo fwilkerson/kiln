@@ -54,6 +54,9 @@ run this in the main checkout, which commits the spec on main and starts a sessi
 kiln build <name>
 ```
 
+Where it needs work of a job that has not landed yet, add `--after <job>`, and it starts by itself after that. Give it
+again each time you run this until then, or the job starts at once.
+
 While the build is at work, the spec can still change: revise it here, and run `kiln build <name>` again once the
 developer approves. The same session then builds what is new.
 

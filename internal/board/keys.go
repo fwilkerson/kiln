@@ -106,6 +106,8 @@ func (m model) hints(r row) [][2]string {
 	add := func(key, what string) { keys = append(keys, [2]string{key, what}) }
 
 	switch kind, goes := r.asks(), "go to its tab"; {
+	case r.job != nil && r.job.State == job.Queued:
+		add("x", "drop")
 	case r.ready(): // all fits into 80 columns
 		if m.sheet != reportSheet {
 			add("d u", "half a page")
@@ -224,7 +226,7 @@ func (m model) leads(r row) *kiln.JobNow {
 	for i := range m.now.Jobs {
 		j := &m.now.Jobs[i]
 		switch {
-		case r.monitor != nil && !j.Spec && j.From == r.monitor.Name && !j.Over():
+		case r.monitor != nil && !j.Spec && j.From == r.monitor.Name && !j.Over() && j.State != job.Queued:
 			if j.State == job.Working {
 				return j
 			} else if found == nil {
@@ -489,6 +491,8 @@ func (m model) refuses() string {
 	switch id, name := r.session(); {
 	case id == "":
 		return name + " is no session, and takes no words. esc leaves the line"
+	case r.job != nil && r.job.State == job.Queued:
+		return name + " has no session yet, and takes no words. esc leaves the line"
 	case r.asks() == rex.Permission:
 		return name + " asks for a permission, which takes no words. esc keeps them for m, and 1-9 answers it"
 	case r.key == m.key && m.lastStep(r):

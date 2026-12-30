@@ -140,7 +140,7 @@ func TestKilnsPartIsKilnsOwn(t *testing.T) {
 	} {
 		e := landing(said)
 		for who, text := range map[string]string{
-			"a person": ansi.Strip(Layout(e, 60)), "an agent": Text(e), "the coordinator": News(e),
+			"a person": ansi.Strip(Layout(e, 60)), "an agent": Text(e), "the coordinator": heardOf(t, e),
 			"the board": outcomeOf(e).markdown(""),
 		} {
 			heads := 0

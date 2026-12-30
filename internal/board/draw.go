@@ -43,7 +43,8 @@ const (
 	helpEnd = "A job waits on you when its session asks something, when its work was refused too often, or when it " +
 		"changes a file that you want to see first: those that \"ask\" in .kiln/kiln.json names, and all in " +
 		".kiln/ and .claude/. To answer, go to its tab and talk to it. All other work lands by itself, and its spec " +
-		"or report goes with it. If it turns out wrong, file a bug with /kiln:bug in Claude Code. For another " +
+		"or report goes with it. A job that kiln build --after has wait for others starts by itself after " +
+		"those landed. If work turns out wrong, file a bug with /kiln:bug in Claude Code. For another " +
 		"wish, write a spec with /kiln:spec."
 )
 
@@ -425,9 +426,11 @@ func (m model) listSize() (w, h int) {
 
 func (m model) mark(j *kiln.JobNow) string {
 	switch {
+	case !j.Waits() && j.State == job.Queued:
+		return m.dim.Render("○")
 	case !j.Waits():
 		return m.spinning()
-	case j.State == job.Stuck || j.Live.State == rex.Failed && j.State == job.Working:
+	case j.State == job.Stuck || j.State == job.Queued || j.Live.State == rex.Failed && j.State == job.Working:
 		return m.theme.bad.Render("!")
 	case j.State == job.Ready:
 		return m.you.Render("◆")

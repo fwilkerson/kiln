@@ -64,6 +64,7 @@ const usage = `kiln builds specs and maintains a codebase, with Claude Code sess
   kiln status             print the board once
   kiln coordinate         go to the session with which you decide what to build, or start it
   kiln build <spec>       commit .kiln/specs/<spec>.md, and have a session build it, or build what changed in it
+                          --after <job> has it wait until the work of that job landed
   kiln run <monitor>      have a monitor look for work now, and start sessions on what it finds
   kiln accept <job>       land work that waits for you, and close its tab
   kiln drop <job>         close a job's tab, and delete its work
@@ -82,6 +83,10 @@ To write a spec, type /kiln:spec in Claude Code.
 kiln run bugs bugs/x.md <words> starts a session on that report alone, at once and beside any others, and gives it the
 words, if any, with its first message. With any other monitor that has each: line, name a line that its check prints.
 
+kiln build and kiln run with a report take --after <job>, once for each job to wait for. The session starts by itself
+once the work of all of them landed, on what main holds then. The same command again, with another --after or with none,
+changes what it waits for or starts it now. kiln drop calls it off.
+
 kiln wait ends with 0 once the work landed, and with 4 where the job was dropped or had nothing to land. So a script can
 go on from there. An agent runs kiln wait or kiln events in the background. Claude Code's Monitor tool hears each line
 as it comes. Start it again where it stops at its time limit: no job's end is lost if that is soon.
@@ -98,8 +103,10 @@ A session and launchd run these:
   kiln hook               take an event of a session from Claude Code, on standard input
   kiln statusline         note what a session cost so far, as Claude Code tells it on standard input, and print the
                           status line that you set up yourself
-  kiln news               tell the coordinator of each job that ends or needs someone, until it is stopped
+  kiln news               tell the coordinator of each job that needs someone, with how others ended since, and of
+                          those alone once no job that someone asked for goes on by itself, until it is stopped
   kiln land <job>         go on with the landing of a job, unless another kiln is at it
+  kiln start <job>        start the session of a job that waited for others, once those landed
   kiln tick [<monitor>]   do what is due, once; or what follows as a job of a monitor ends
 
 zsh runs this:
@@ -136,23 +143,36 @@ var commands = map[string]command{
 		return err
 	}},
 	"build": {1, 1, (*kiln.Repo).CanBuild, func(ctx context.Context, r *kiln.Repo, args []string) error {
-		j, err := r.Build(ctx, args[0])
+		args, after, err := splitOrder(args)
+		if err != nil {
+			return err
+		}
+
+		j, err := r.Build(ctx, args[0], after...)
 		if err == nil {
-			fmt.Printf("%s: a session builds it, in the tab %s. The board shows the developer how it goes. "+
-				followFormat, args[0], j.ID, j.ID)
+			printBegun(args[0], "builds", j)
 		}
 
 		return err
 	}},
 	"run": {1, -1, (*kiln.Repo).CanRun, func(ctx context.Context, r *kiln.Repo, args []string) error {
+		args, after, err := splitOrder(args)
+		if err != nil {
+			return err
+		}
+
 		if len(args) > 1 {
-			j, err := r.RunOne(ctx, args[0], args[1], strings.Join(args[2:], " "))
+			j, err := r.RunOne(ctx, args[0], args[1], strings.Join(args[2:], " "), after...)
 			if err == nil {
-				fmt.Printf("%s: a session works on it, in the tab %s. The board shows the developer how it goes. "+
-					followFormat, args[1], j.ID, j.ID)
+				printBegun(args[1], "works on", j)
 			}
 
 			return err
+		}
+
+		if len(after) > 0 {
+			return fmt.Errorf("--after is for one piece of work, so name it, as in kiln run bugs bugs/x.md: %w",
+				errUsage)
 		}
 
 		w, err := r.Run(ctx, args[0])
@@ -190,16 +210,25 @@ var commands = map[string]command{
 			return r.Hook(ctx, id, os.Stdin, os.Stdout)
 		}
 
-		return r.HookCoordinator(ctx, os.Stdin, os.Stdout)
+		return r.HookCoordinator(ctx, os.Stdin, os.Stdout, func(ended []book.Event) (string, error) {
+			return board.News(ended, 9000, r.KeepNews) // Claude Code puts more than 10,000 characters in a file
+		})
 	}},
 	"news": {0, 0, nil, func(ctx context.Context, r *kiln.Repo, _ []string) error {
-		return r.News(ctx, func(e book.Event) error {
-			_, err := fmt.Println(board.News(e))
+		return r.News(ctx, func(events []book.Event) error {
+			text, err := board.News(events, 2900, r.KeepNews) // Claude Code passes on 3000 of what comes at once
+			if err == nil {
+				_, err = fmt.Println(text)
+			}
+
 			return err
 		})
 	}},
 	"land": {1, 1, nil, func(ctx context.Context, r *kiln.Repo, args []string) error {
 		return r.Land(ctx, args[0])
+	}},
+	"start": {1, 1, nil, func(ctx context.Context, r *kiln.Repo, args []string) error {
+		return r.Start(ctx, args[0])
 	}},
 	"tick": {0, 1, nil, func(ctx context.Context, r *kiln.Repo, args []string) error {
 		if len(args) > 0 {
@@ -384,11 +413,38 @@ func parse(args []string) (c command, rest []string, err error) {
 	}
 
 	rest = args[min(1, len(args)):]
-	if len(rest) < c.least || c.most >= 0 && len(rest) > c.most {
+	words := rest
+
+	if name == "build" || name == "run" {
+		if words, _, err = splitOrder(rest); err != nil {
+			return c, nil, err
+		}
+	}
+
+	if len(words) < c.least || c.most >= 0 && len(words) > c.most {
 		return c, nil, fmt.Errorf("kiln %s takes other words than %q: %w", name, rest, errUsage)
 	}
 
 	return c, rest, nil
+}
+
+// printBegun says what became of the work that a person or an agent named, now that j is its job. does is what the
+// session does with it.
+func printBegun(work, does string, j *job.Facts) {
+	if j.State == job.Queued {
+		var after []string
+		for _, a := range j.After {
+			after = append(after, a.ID)
+		}
+
+		fmt.Printf("%s: a session %s it by itself, in the tab %s, once this landed: %s. The board shows the developer "+
+			"what waits. "+followFormat, work, does, j.ID, strings.Join(after, ", "), j.ID)
+
+		return
+	}
+
+	fmt.Printf("%s: a session %s it, in the tab %s. The board shows the developer how it goes. "+followFormat, work,
+		does, j.ID, j.ID)
 }
 
 func run(ctx context.Context, dir string, args []string, out io.Writer) error {
@@ -435,6 +491,32 @@ func show(e book.Event) error {
 	_, err = fmt.Println(eventText(e, err == nil, columns, os.Getenv))
 
 	return err
+}
+
+// splitOrder takes each --after with its job from the words of a command. It may stand anywhere among them.
+func splitOrder(args []string) (words, after []string, err error) {
+	for i := 0; i < len(args); i++ {
+		id, joined := strings.CutPrefix(args[i], "--after=")
+
+		switch {
+		case !joined && args[i] != "--after":
+			words = append(words, args[i])
+			continue
+		case !joined:
+			id = ""
+			if i++; i < len(args) {
+				id = args[i]
+			}
+		}
+
+		if id == "" || strings.HasPrefix(id, "-") {
+			return nil, nil, fmt.Errorf("--after takes the name of a job: %w", errUsage)
+		}
+
+		after = append(after, id)
+	}
+
+	return words, after, nil
 }
 
 // statusLine is [kiln.StatusLine] for the session that this runs in. It ends as the developer's own command does.

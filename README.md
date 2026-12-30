@@ -165,6 +165,7 @@ These wait under WAITS ON YOU. The board and `kiln status` show each job's name,
 | Work that changes a file in which you have uncommitted changes on `main`                                 | commit or undo those changes, then `kiln accept <job>`                                |
 | A session that asks you something, or that ended its turn with nothing to land                           | answer it on the board, or in its tab                                                 |
 | A session that was closed, or that never started                                                         | press return on it on the board, or `kiln say <job> <words>`: both open its tab again |
+| A job that [waits for another](#build-a-spec) which did not land, or that could not start                | the board says how to start it, or to have it wait for another job                    |
 | Work that kiln sent back as often as `"rounds": 5` allows, or that failed again with no new commit       | tell the session in its tab how to go on                                              |
 
 `kiln drop <job>` closes a job's tab, and deletes its work.
@@ -172,8 +173,7 @@ These wait under WAITS ON YOU. The board and `kiln status` show each job's name,
 ## Decide what to build with a coordinator
 
 A coordinator is a session of Claude Code for the whole project. You talk through with it what to build. It writes the
-specs, starts the jobs that you settled, and hears by itself when one lands or needs someone. Start it, or go back to
-it, with:
+specs, starts the jobs that you settled, and answers for what lands. Start it, or go back to it, with:
 
 ```sh
 kiln coordinate
@@ -182,6 +182,12 @@ kiln coordinate
 Typed at a shell in Rex, that runs the coordinator right there, and you are back at the prompt once it ends. Anywhere
 else, it opens a tab. On the board, `C` goes to its tab. It goes on until you type `/exit` or close the tab. After a
 restart of Rex or your Mac, the same command takes up the same conversation.
+
+It hears by itself when a job needs someone, or a monitor breaks. Each such message costs a turn with all that it has in
+mind. So what landed, was dropped or had nothing to land comes along with the next message that it gets, such as yours.
+By itself, that comes only once no job goes on for a spec, or for one piece of work that someone named to
+`kiln run <monitor>`. A job that waits for you does not count as one that goes on. What a monitor started by its own
+look never wakes the coordinator as it lands.
 
 `.kiln/coordinating.md` holds what the next coordinator has to know, such as what you decided. The first one writes
 and commits it. kiln keeps what you type to a coordinator in `.git/kiln/`, and has it bring that file up to date from
@@ -282,6 +288,17 @@ would catch a later break. If it cannot do all that the spec says, it asks you.
 While it is at work, you can change the spec, and `kiln build <spec>` tells the session. Once the work passes, it lands
 by itself, and the spec goes. The commit that deletes it says how to print it. Work that does not do
 what its spec said is a bug, for `/kiln:bug`. Another wish is a new spec, for `/kiln:spec`.
+
+Where a spec needs other work first, say so as you approve it:
+
+```sh
+kiln build own-tip --after split-web
+```
+
+The job `own-tip` then stands on the board under WAITS FOR OTHERS. Its session starts by itself once `split-web` landed,
+from a `main` that holds its work, and builds the spec as it stands there by then. Give `--after` once for each job to
+wait for. The same command again changes the order, or starts the job at once where you give none, and
+`kiln drop own-tip` calls it off. If `split-web` is dropped, or has nothing to land, `own-tip` waits for you.
 
 Some work needs no questions, since what should change is settled and nothing is broken, such as a removal, a rename or
 an upgrade. Ask for it with `/kiln:task` and what should change. Claude Code then writes a spec of one page by itself,
@@ -403,7 +420,8 @@ Each setting is one line, and kiln reads its value as it stands, without quotes 
 If you drop a job, its monitor leaves that work alone until you have it look with `kiln run <monitor>`.
 
 To pick one piece of work yourself, name the line that the check prints, as in `kiln run bugs bugs/last-page.md`: a
-session starts on that alone, however many are at work, and gets any words that you add with its first message.
+session starts on that alone, however many are at work, and gets any words that you add with its first message. With
+`--after <job>`, it starts once the work of that job [landed](#build-a-spec).
 
 A monitor looks by itself once you turn it on, with `kiln on <monitor>` or with `o` on the board, until you turn it off
 the same way. `kiln on` and `kiln off` do so for every monitor there is. One that is off looks only with

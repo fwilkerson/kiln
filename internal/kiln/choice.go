@@ -79,7 +79,7 @@ func (r *Repo) CanBuild(ctx context.Context) ([]Choice, error) {
 			continue
 		}
 
-		if j, _ := b.Facts(name); j == nil {
+		if j, _ := b.Facts(name); j == nil || j.State == job.Queued {
 			can = append(can, Choice{Name: name})
 		} else if isNews(j, file, specs[file]) {
 			news = append(news, name)
@@ -164,7 +164,9 @@ func (r *Repo) hearing(ctx context.Context) (jobs []JobNow, others []rex.Program
 	}
 
 	jobs, others = jobsNow(b, programs, func() bool { return false })
-	deaf := func(j JobNow) bool { return j.State == job.Dropped || !claude.TakesWords(j.Live) }
+	deaf := func(j JobNow) bool {
+		return j.State == job.Dropped || j.State == job.Queued || !claude.TakesWords(j.Live)
+	}
 
 	return slices.DeleteFunc(jobs, deaf), others, blind, nil
 }

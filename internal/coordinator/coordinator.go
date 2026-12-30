@@ -30,6 +30,9 @@ type Word struct {
 	Text        string `json:"text"`
 }
 
+// Began is whether the project ever had a coordinator.
+func (c *Coordinator) Began() bool { return c.kept.Began }
+
 // Block is its tab, or "" where it has none that kiln knows of.
 func (c *Coordinator) Block() string { return c.kept.Block }
 
@@ -147,7 +150,7 @@ func (c *Coordinator) Started(session, block, server string) bool {
 	}
 
 	c.kept.Session, c.kept.Block, c.kept.Server = session, block, server
-	c.kept.Opening, c.kept.Failures = false, 0
+	c.kept.Opening, c.kept.Failures, c.kept.Began = false, 0, true
 	c.kept.Long = 0 // each start tells anew of notes that are too long
 
 	return true
@@ -189,6 +192,8 @@ func (c *Coordinator) WarnOfLength(words int) bool {
 
 // kept is what the disk holds of a [Coordinator].
 type kept struct {
+	// Began is whether a session ever started. It stays so.
+	Began   bool   `json:"began,omitempty"`
 	Session string `json:"session,omitempty"`
 	Block   string `json:"block,omitempty"`
 	// Server is the server of Rex that the tab is in. A restart of Rex starts another.

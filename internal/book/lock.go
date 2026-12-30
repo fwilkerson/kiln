@@ -108,6 +108,9 @@ func Coordinating() Act { return Act{file: "coordinator.lock"} }
 // EndingTurn is to judge what a job's session left as it ended its turn, and to land it. It locks what [Landing] does.
 func EndingTurn(job string) Act { return Act{landLock(job), "the end of a turn of " + job} }
 
+// HandingOver is to tell the coordinator what it has yet to hear.
+func HandingOver() Act { return Act{file: "news.lock"} }
+
 // Landing is to go on with the landing of a job.
 func Landing(job string) Act { return Act{landLock(job), "the landing of " + job} }
 

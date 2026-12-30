@@ -24,6 +24,7 @@ func TestEventsTellWhatIsNew(t *testing.T) {
 		return book.Event{At: now.Add(-d), What: string(what), Job: id, From: "lint", Note: note}
 	}
 
+	again := func(e book.Event) book.Event { e.Again = true; return e }
 	jobNow := func(id string, s job.State, note string) JobNow { return JobNow{ID: id, State: s, Note: note} }
 	log := []book.Event{ago(3*time.Hour, job.Started, "old", ""), ago(2*time.Hour, job.Landed, "old", ""),
 		ago(time.Hour, job.Working, "old", ""), ago(time.Hour, book.Broken, "", "no go"), ago(time.Hour, job.Started, "a", ""), ago(time.Hour, job.Started, "b", ""),
@@ -46,8 +47,8 @@ func TestEventsTellWhatIsNew(t *testing.T) {
 				""},
 			{[]book.Event{ago(0, job.Landed, "a", ""), ago(0, job.Refused, "b", "")}, []JobNow{jobNow("a", job.Landed, ""), jobNow("b", job.Asks, part)},
 				"landed a, asks b", "refused b"},
-			{[]book.Event{ago(0, job.Dropped, "a", "")}, []JobNow{jobNow("b", job.Asks, part)}, "", ""}, // which only closed its tab
-			{[]book.Event{ago(0, job.Done, "c", "why"), ago(0, job.Done, "c", "why, and more")}, nil, "done c", ""},
+			{[]book.Event{again(ago(0, job.Dropped, "a", ""))}, []JobNow{jobNow("b", job.Asks, part)}, "", ""}, // which only closed its tab
+			{[]book.Event{ago(0, job.Done, "c", "why"), again(ago(0, job.Done, "c", "why, and more"))}, nil, "done c", ""},
 			{nil, []JobNow{jobNow("b", job.Asks, typed)}, "", ""},
 			{nil, []JobNow{jobNow("b", job.Asks, part2)}, "asks b", ""},
 			{nil, []JobNow{jobNow("b", job.Working, "")}, "", ""},
@@ -261,7 +262,7 @@ esac`)
 // since it looks at that itself, and then hears of what comes.
 func TestTheCoordinatorHearsOnlyWhatIsNew(t *testing.T) {
 	n := newNews(time.Now(), false)
-	n.quiet = true
+	n.coordinates = true
 
 	needs := func(j JobNow) (book.Event, bool) {
 		return book.Event{What: string(j.State), Job: j.ID}, j.State == job.Asks
@@ -270,9 +271,8 @@ func TestTheCoordinatorHearsOnlyWhatIsNew(t *testing.T) {
 		t.Errorf("as it starts, the coordinator hears %+v, want nothing", got)
 	}
 
-	landed := []book.Event{{At: time.Now().Add(time.Second), What: string(job.Landed), Job: "b"}}
-	if got := n.whatIsNew([]JobNow{{ID: "a", State: job.Asks}}, landed, needs); len(got) != 1 || got[0].Job != "b" {
-		t.Errorf("then the coordinator hears %+v, want only that b landed", got)
+	if got := n.whatIsNew([]JobNow{{ID: "a", State: job.Asks}, {ID: "b", State: job.Asks}}, nil, needs); len(got) != 1 || got[0].Job != "b" {
+		t.Errorf("then the coordinator hears %+v, want only that b asks", got)
 	}
 }
 
