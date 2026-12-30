@@ -417,7 +417,7 @@ func (r *Repo) openCoordinator(ctx context.Context, c settings.Config, shell str
 
 // permissionsMessage tells the coordinator what main's kiln.json lets it do unasked. An empty list gets a message too,
 // since a conversation that goes on may hold an earlier one. Auto mode goes by the list that the session started with,
-// so the message says where that is another by now.
+// so the message tells of that one too where the two differ.
 func (r *Repo) permissionsMessage(ctx context.Context) string {
 	c, err := settings.ReadConfig(ctx, r.git)
 	if err != nil {
