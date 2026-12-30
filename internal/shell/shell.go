@@ -60,7 +60,8 @@ func Run(ctx context.Context, dir, command string, out, failed io.Writer, env ..
 
 	cmd := exec.Command("/bin/bash", "-c", noted, "bash", dir+noteSuffix, string(mark), command)
 
-	// left is why something of it may still run. It fails no command that ended by itself. The next Clean tries again.
+	// left is why something that the command started may still run, if anything does. Run returns it only where it cut
+	// the command off. The note then stays for the next Clean, unless another command runs in dir before that.
 	var left error
 
 	defer func() {
@@ -86,11 +87,11 @@ func Run(ctx context.Context, dir, command string, out, failed io.Writer, env ..
 		return f, func() error {
 			defer f.Close()
 
-			// What the command left running may still print, at an offset that it shares with f. So that stays as
-			// it is.
-			printed, err := f.Stat()
+			// What the command left running may still print, and shares the offset of f. After a Seek it would
+			// write over what is there, so this reads without one.
+			info, err := f.Stat()
 			if err == nil {
-				_, err = io.Copy(to, io.NewSectionReader(f, 0, printed.Size()))
+				_, err = io.Copy(to, io.NewSectionReader(f, 0, info.Size()))
 			}
 
 			return err

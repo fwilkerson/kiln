@@ -7,8 +7,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// awaitEnd returns once a program that this kiln started has ended, and leaves its number taken until kiln waits for
-// it. The waitid of macOS would also return where the program is only suspended.
+// awaitEnd returns once a program that this kiln started has ended, but does not reap it. So no other program can get
+// its number before exec.Cmd.Wait is called. It does without waitid, which Linux has here, since that of macOS also
+// returns where the program is only suspended.
 func awaitEnd(id int) error {
 	queue, err := unix.Kqueue()
 	if err != nil {
