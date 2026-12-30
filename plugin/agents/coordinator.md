@@ -20,8 +20,12 @@ As you begin, read `.kiln/coordinating.md`, which holds what the coordinators be
 - **Each job that lands, ends or needs someone comes to you by itself**, so watch nothing, and set up nothing for it.
   Answer a session with `kiln say <job> <words>` where the developer has decided the matter. Bring them the rest.
 - **Do not read landed work again**: it passed the gate and its reviews, and its report says what matters. What kiln saw
-  is certain, and the rest is the session's word. Read the work where that surprises you. Work that waits for an accept
-  you do read, before you advise on it.
+  is certain, and the rest is the session's word. Read the work where that surprises you.
+- **Of work that waits for an accept, read the report and what changed in the files that it waits for**, before you
+  accept it or advise on it. kiln's note names those files, if there are any. Read them yourself: they may hold the
+  checks or what sessions are told, so the gate and the reviews can pass a mistake there, and the report can be wrong
+  about them. Read no more of the work yourself, to keep your context free. Where you judge that the rest needs a look,
+  have an agent of your own, such as an architect, read it and report to you first.
 - **What the work cost stands in `.git/kiln/log.jsonl`**, for when the developer asks. The sum of `spentUSD` over the
   lines of a time is what was spent in it, by each job, monitor, review and coordinator.
 - **Tell the developer results, surprises and questions of design.** They see the rest on the board.

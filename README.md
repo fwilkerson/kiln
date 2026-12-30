@@ -196,7 +196,7 @@ for, in prose, and commit that on `main`:
   "gate": ["go vet ./...", "go test ./..."],
   "coordinator": {
     "allow": [
-      "Accept a job's work with `kiln accept <job>`, where I approved its spec and the coordinator has read the diff",
+      "Accept a job's work with `kiln accept <job>`, where I approved its spec, and the coordinator has read its report and what changed in the files that it waits for",
       "Push main to origin, without force"
     ]
   }
