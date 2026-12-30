@@ -206,15 +206,6 @@ func dollars(usd float64) string {
 	return fmt.Sprintf("$%.0f", usd)
 }
 
-// withEarlier is what a job says last, and the reports before that.
-func withEarlier(says string, earlier []string) string {
-	if len(earlier) == 0 {
-		return says
-	}
-
-	return says + " It reported before: " + strings.Join(earlier, " ")
-}
-
 // startOf is as many whole lines of a text as fit into some bytes, or the start of the first one.
 func startOf(text string, most int) string {
 	if len(text) <= most {
@@ -228,4 +219,13 @@ func startOf(text string, most int) string {
 	first, _, _ := strings.Cut(text, "\n")
 
 	return strings.ToValidUTF8(first[:min(len(first), max(0, most-len("…")))], "") + "…"
+}
+
+// withEarlier is what a job says last, and the reports before that.
+func withEarlier(says string, earlier []string) string {
+	if len(earlier) == 0 {
+		return says
+	}
+
+	return says + " It reported before: " + strings.Join(earlier, " ")
 }
