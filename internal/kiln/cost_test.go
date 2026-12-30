@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
@@ -24,12 +24,13 @@ func TestABoardGetsTheirStatusLine(t *testing.T) {
 	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	playRex(t, r, `case "$1" in new | run) echo '{"block_ids":["block:new"]}' ;; esac`)
 
+	runs := filepath.Join(t.TempDir(), "runs") // until the test ends
+	put(t, filepath.Dir(runs), "runs", "")
+
 	for _, c := range []struct{ command, want string }{
 		{"printf '\\033[31mred\\033[0m $1'", "\x1b[31mred\x1b[0m $1"}, {"echo half; exit 1", ""}, {"echo more", "more\n"}, {"", ""},
-		{"sleep 20 & echo last", "last\n"},
+		{"while [ -e '" + runs + "' ]; do sleep 0.01; done & echo last", "last\n"}, // what it leaves holds up nothing
 	} {
-		start := time.Now()
-
 		own, err := json.Marshal(map[string]any{"statusLine": map[string]string{"type": "command", "command": c.command}})
 		if err != nil {
 			t.Fatal(err)
@@ -44,10 +45,6 @@ func TestABoardGetsTheirStatusLine(t *testing.T) {
 
 		if got, err := r.StatusLine(id); err != nil || got != c.want {
 			t.Errorf("of %q, the board gets %q (%v), want %q", c.command, got, err, c.want)
-		}
-
-		if took := time.Since(start); took > 10*time.Second {
-			t.Errorf("%q holds up their status line for %s", c.command, took)
 		}
 	}
 

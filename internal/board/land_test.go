@@ -19,6 +19,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/fwilkerson/kiln/internal/await"
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/fixture"
@@ -354,7 +355,7 @@ func TestAnAcceptOutlivesTheBoard(t *testing.T) {
 
 	defer write(t, ends, "") // or the gates would run on where the test fails
 
-	ctx, quit := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	ctx, quit := context.WithCancel(t.Context())
 	defer quit()
 
 	var accepts sync.WaitGroup
@@ -372,6 +373,14 @@ func TestAnAcceptOutlivesTheBoard(t *testing.T) {
 		})
 	}
 
+	for _, id := range []string{first, s.job} {
+		await.Until(t, "the accept of "+id, func() bool {
+			j, err := s.repo.Job(id)
+			return err == nil && j.Landing()
+		})
+	}
+
+	quit()
 	accepts.Wait()
 
 	s.job = first
@@ -384,12 +393,9 @@ func TestAnAcceptOutlivesTheBoard(t *testing.T) {
 	s.commit("feat: tax rent", map[string]string{"rent.go": "package cart\n"})
 	write(t, ends, "")
 
-	for end := time.Now().Add(20 * time.Second); !s.holds("main", "billing/tax.go", "7") ||
-		!s.holds("main", "billing/page.go", ""); {
-		if time.Sleep(20 * time.Millisecond); time.Now().After(end) {
-			t.Fatal("the accepted work did not land")
-		}
-	}
+	await.Until(t, "the accepted work on main", func() bool {
+		return s.holds("main", "billing/tax.go", "7") && s.holds("main", "billing/page.go", "")
+	})
 
 	if s.holds("main", "rent.go", "") || !s.holds("kiln/"+s.job, "rent.go", "") {
 		t.Error("main got what nobody accepted, or the session's branch lost it")

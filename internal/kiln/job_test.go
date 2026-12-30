@@ -1,7 +1,6 @@
 package kiln
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -146,10 +145,7 @@ func TestApproveLeavesWhatMainHolds(t *testing.T) {
 	commit(t, r.Top, map[string]string{spec: "# Checkout\n"})
 	put(t, r.Top, ".git/index.lock", "")
 
-	ctx, cancel := context.WithTimeout(t.Context(), aWait)
-	defer cancel()
-
-	if err := r.approve(ctx, "checkout", spec); err != nil {
+	if err := r.approve(t.Context(), "checkout", spec); err != nil {
 		t.Error(err)
 	}
 }
@@ -328,11 +324,12 @@ func TestSettleDoesNotWait(t *testing.T) {
 	lock := filepath.Join(r.Top, ".git", job.Branch(id)+".lock")
 	put(t, r.Top, ".git/"+job.Branch(id)+".lock", "")
 
-	ctx, cancel := context.WithTimeout(t.Context(), aWait)
-	defer cancel()
+	start := time.Now()
+	err := r.Settle(t.Context())
 
-	if err := r.Settle(ctx); err == nil || ctx.Err() != nil {
-		t.Errorf("with a lock, it gives %v, and waited for it: %t", err, ctx.Err() != nil)
+	// kiln waits a minute for another git, where it does wait.
+	if took := time.Since(start); err == nil || took >= time.Minute {
+		t.Errorf("with a lock, it gives %v after %s", err, took)
 	}
 
 	if err := os.Remove(lock); err != nil {
@@ -360,9 +357,6 @@ var (
 
 // said is what a session says last.
 const said = "I fixed it."
-
-// aWait is less than the minute for which kiln waits for another git, and more than it needs without a lock.
-const aWait = 15 * time.Second
 
 // aPlugin is a file of kiln's plugin, which stands for all of it.
 var aPlugin = map[string]string{pluginDir + "/a": "a\n"}

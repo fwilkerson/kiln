@@ -175,14 +175,14 @@ func TestOnlyAJobThatStoppedWaits(t *testing.T) {
 		opens         bool
 		want          string
 	}{
-		{"between two turns", rex.Done, 0, long, false, ""},
+		{"between two turns", rex.Done, justNow, long, false, ""},
 		{"stopped", rex.Done, long, long, false, job.Stopped},
 		{"failed", rex.Failed, long, long, false, job.Stopped},
-		{"has yet to hear that there is more to do", rex.Done, long, 0, false, ""},
+		{"has yet to hear that there is more to do", rex.Done, long, justNow, false, ""},
 		{"at work", rex.Working, long, long, false, ""},
-		{"opens", "", 0, 0, true, ""},
+		{"opens", "", 0, justNow, true, ""},
 		{"never opened", "", 0, long, true, job.Stopped},
-		{"opened just now", "", 0, 0, false, ""},
+		{"opened just now", "", 0, justNow, false, ""},
 		{"closed", "", 0, long, false, job.Stopped},
 	} {
 		t.Run(c.name, func(t *testing.T) {

@@ -274,6 +274,9 @@ func TestWaitGoesByWhatItWaitedFor(t *testing.T) {
 	}
 }
 
+// justNow is how long ago something was that has yet to be. It counts as new however long the test then takes.
+const justNow = -time.Hour
+
 // stamped is the part of a status that tells how long ago the program said it.
 func stamped(ago time.Duration) string {
 	return `"updated_at":"` + time.Now().Add(-ago).Format(time.RFC3339Nano) + `"`

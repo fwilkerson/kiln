@@ -449,7 +449,7 @@ func TestWaitingHoldsUpNoOther(t *testing.T) {
 		{"asks", says(rex.Blocked, time.Hour), 1},
 		{"stopped", says(rex.Idle, time.Hour), 1},
 		{"is at work", says(rex.Working, time.Hour), 0},
-		{"is between two turns", says(rex.Idle, 0), 0},
+		{"is between two turns", says(rex.Idle, justNow), 0},
 		{"Rex says nothing of", "exit 1", 0},
 	} {
 		r := &Repo{book: book.New(t.TempDir(), nil)}
@@ -479,11 +479,9 @@ func during(t *testing.T, change func() error) (check string, changed <-chan err
 	t.Helper()
 	dir, result := t.TempDir(), make(chan error, 1)
 	running, goOn := filepath.Join(dir, "running"), filepath.Join(dir, "go-on")
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	t.Cleanup(cancel)
 
 	go func() {
-		for ctx.Err() == nil {
+		for t.Context().Err() == nil {
 			if _, err := os.Stat(running); err == nil {
 				err := change()
 				result <- err
@@ -496,7 +494,7 @@ func during(t *testing.T, change func() error) (check string, changed <-chan err
 			time.Sleep(10 * time.Millisecond)
 		}
 
-		result <- ctx.Err()
+		result <- t.Context().Err()
 	}()
 
 	return "touch '" + running + "'; until [ -e '" + goOn + "' ]; do sleep 0.01; done; ", result

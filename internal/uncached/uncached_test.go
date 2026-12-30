@@ -11,8 +11,19 @@ import (
 	"github.com/fwilkerson/kiln/internal/git"
 )
 
-// TestFindNamesWhatGoRunsAgain checks with the real go that only a package whose tests are slow and tied to one checkout
-// is found.
+// TestFindLeavesOutQuickTests checks that a package is found only where its tests take a second or more.
+func TestFindLeavesOutQuickTests(t *testing.T) {
+	t.Parallel()
+
+	again, err := Find(t.Context(), project(t, map[string]string{"a.txt": "a"}),
+		"printf 'ok  \\texample.com/slow\\t1.0s\\nok  \\texample.com/quick\\t0.9s\\n'")
+	if want := []string{"example.com/slow"}; err != nil || !slices.Equal(again, want) {
+		t.Errorf("it finds %q (%v), want %q", again, err, want)
+	}
+}
+
+// TestFindNamesWhatGoRunsAgain checks with the real go that only a package whose tests are tied to one checkout is
+// found.
 func TestFindNamesWhatGoRunsAgain(t *testing.T) {
 	t.Parallel()
 
@@ -23,7 +34,6 @@ func TestFindNamesWhatGoRunsAgain(t *testing.T) {
 	top := project(t, map[string]string{
 		"go.mod":            "module example.com/shop\n\ngo 1.27\n",
 		"healthy/a_test.go": test("time.Sleep(time.Second)"),
-		"quick/a_test.go":   test("os.ReadFile(\"../go.mod\")"),
 		"moves/a_test.go":   test("time.Sleep(time.Second); t.Chdir(t.TempDir())"),
 		"opens/a_test.go":   test("time.Sleep(time.Second); os.ReadFile(\"../go.mod\")"),
 		"none/none.go":      "package none\n",

@@ -18,6 +18,7 @@ linters:
           files: ["**/internal/git/*.go"]
           list-mode: lax
           allow:
+            - github.com/fwilkerson/kiln/internal/await # for its tests
             - github.com/fwilkerson/kiln/internal/coprocess
           deny:
             - pkg: github.com/fwilkerson/kiln
@@ -26,6 +27,7 @@ linters:
           files: ["**/internal/shell/*.go"]
           list-mode: lax
           allow:
+            - github.com/fwilkerson/kiln/internal/await # for its tests
             - github.com/fwilkerson/kiln/internal/git
           deny:
             - pkg: github.com/fwilkerson/kiln

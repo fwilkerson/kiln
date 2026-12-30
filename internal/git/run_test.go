@@ -6,7 +6,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/fwilkerson/kiln/internal/await"
 )
 
 // TestGitCutOffLeavesNoLock checks that git still works in a repository where kiln cut off another git.
@@ -19,28 +22,33 @@ func TestGitCutOffLeavesNoLock(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ctx, cancel := context.WithCancel(t.Context())
 	running := filepath.Join(t.TempDir(), "running")
 
-	go func() {
-		for ctx.Err() == nil {
-			if _, err := os.Stat(running); err == nil {
-				cancel()
-			}
-
-			time.Sleep(10 * time.Millisecond)
-		}
-	}()
-
-	// The hook ends by itself, and holds none of git's output.
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexec >/dev/null 2>&1\ntouch '"+running+"'\nsleep 0.5\n"), 0o755); err != nil {
+	// The hook runs until the test deletes the file, and holds none of git's output.
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexec >/dev/null 2>&1\ntouch '"+running+
+		"'\nwhile [ -e '"+running+"' ]; do sleep 0.01; done\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
 	put(t, r.Top, "page.go", "package changed\n")
 
-	if _, err := git(ctx, r.Top, "commit", "--all", "-m", "docs: change it"); err == nil {
+	ctx, cancel := context.WithCancel(t.Context())
+	ended := make(chan error, 1)
+
+	go func() {
+		_, err := git(ctx, r.Top, "commit", "--all", "-m", "docs: change it")
+		ended <- err
+	}()
+
+	await.Until(t, "the hook", func() bool { _, err := os.Stat(running); return err == nil })
+	cancel()
+
+	if err := <-ended; err == nil {
 		t.Fatal("the commit was not cut off")
+	}
+
+	if err := os.Remove(running); err != nil {
+		t.Fatal(err)
 	}
 
 	if _, err := git(t.Context(), r.Top, "add", "--all"); err != nil {
@@ -55,22 +63,25 @@ func TestGitWaitsForALock(t *testing.T) {
 	put(t, r.Top, "page.go", "package changed\n")
 	put(t, r.Top, ".git/index.lock", "")
 
-	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
-	defer cancel()
+	// Time passes only while kiln waits here, and none while git runs.
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
+		defer cancel()
 
-	if _, err := git(ctx, r.Top, "add", "page.go"); err == nil || !strings.Contains(err.Error(), "index.lock") {
-		t.Errorf("with a lock that stays, git gives %v, want the lock's name", err)
-	}
+		if _, err := git(ctx, r.Top, "add", "page.go"); err == nil || !strings.Contains(err.Error(), "index.lock") {
+			t.Errorf("with a lock that stays, git gives %v, want the lock's name", err)
+		}
 
-	if ctx.Err() == nil {
-		t.Error("git gave up on the lock at once")
-	}
+		if ctx.Err() == nil {
+			t.Error("git gave up on the lock at once")
+		}
 
-	time.AfterFunc(200*time.Millisecond, func() { _ = os.Remove(filepath.Join(r.Top, ".git", "index.lock")) })
+		time.AfterFunc(250*time.Millisecond, func() { _ = os.Remove(filepath.Join(r.Top, ".git", "index.lock")) })
 
-	if _, err := git(t.Context(), r.Top, "add", "page.go"); err != nil {
-		t.Errorf("with the lock gone, git gives %v", err)
-	}
+		if _, err := git(t.Context(), r.Top, "add", "page.go"); err != nil {
+			t.Errorf("with the lock gone, git gives %v", err)
+		}
+	})
 }
 
 // newRepo makes a repository with one file on main. git does no maintenance there, which a commit starts in the

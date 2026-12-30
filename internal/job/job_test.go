@@ -14,10 +14,11 @@ func TestATabOpens(t *testing.T) {
 	t.Parallel()
 
 	j := &Job{is: Facts{State: Working, Block: "old"}}
+	start := time.Now()
 
 	j.Opens()
 
-	if is := j.Facts(); is.Block != "" || !is.Starts || time.Since(is.Changed) > time.Minute {
+	if is := j.Facts(); is.Block != "" || !is.Starts || is.Changed.Before(start) {
 		t.Errorf("as its tab is about to open, the job is\n%+v, want no tab, a session that starts, and a change now", is)
 	}
 
@@ -30,7 +31,7 @@ func TestATabOpens(t *testing.T) {
 
 	j.Opened("new")
 
-	if is := j.Facts(); is.Block != "new" || time.Since(is.Changed) > time.Minute {
+	if is := j.Facts(); is.Block != "new" || is.Changed.Before(start) {
 		t.Errorf("once its tab is open, the job is\n%+v, want its tab, and a change now", is)
 	}
 }

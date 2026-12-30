@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"golang.org/x/sys/unix"
 
@@ -72,7 +72,7 @@ func TestNothingOutlivesAProject(t *testing.T) {
 
 	var left int
 
-	t.Run("project", func(t *testing.T) {
+	started := t.Run("project", func(t *testing.T) {
 		top, env := project(t, "")
 
 		// Once it has opened the repository, which makes the folder, it waits a minute before it closes tabs.
@@ -85,13 +85,16 @@ until [ -d .git/kiln ]; do sleep 0.05; done`)
 		}
 	})
 
-	// One that ended has its number until the system has taken note.
-	for end := time.Now().Add(2 * time.Second); left != 0 && unix.Kill(left, 0) == nil; time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(end) {
-			_ = unix.Kill(left, unix.SIGKILL)
+	if !started {
+		return
+	}
 
-			t.Fatal("the kiln still runs")
-		}
+	// ps prints nothing for one that is gone. One that ended is a Z until the system has taken note.
+	stat, _ := exec.CommandContext(t.Context(), "ps", "-o", "stat=", "-p", strconv.Itoa(left)).Output()
+	if len(stat) > 0 && stat[0] != 'Z' {
+		_ = unix.Kill(left, unix.SIGKILL)
+
+		t.Error("the kiln still runs")
 	}
 }
 

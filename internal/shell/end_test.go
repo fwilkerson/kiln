@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/fwilkerson/kiln/internal/await"
 )
 
 // TestEndLeftoversSparesAnother checks that a program lives on which only has the number of a command by now that a
@@ -64,10 +66,7 @@ func TestEndLeftoversSparesItself(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-
-	kiln := exec.CommandContext(ctx, self, "clean", dir)
+	kiln := exec.CommandContext(t.Context(), self, "clean", dir)
 
 	kiln.Env = append(os.Environ(), "STARTED_BY_KILN_IT=1")
 	if err := kiln.Run(); err != nil {
@@ -122,9 +121,14 @@ func TestNothingOutlivesACommand(t *testing.T) {
 			t.Helper()
 
 			ctx, cancel := context.WithCancel(t.Context())
-			go func() { defer cancel(); started() }()
+			ended := make(chan error, 1)
 
-			if err := Run(ctx, dir, command, io.Discard, io.Discard); !errors.Is(err, context.Canceled) {
+			go func() { ended <- Run(ctx, dir, command, io.Discard, io.Discard) }()
+
+			started()
+			cancel()
+
+			if err := <-ended; !errors.Is(err, context.Canceled) {
 				t.Errorf("the command gives %v", err)
 			}
 		},
@@ -153,40 +157,32 @@ func TestNothingOutlivesACommand(t *testing.T) {
 			servers := map[string]int{"group": 0, "session": 0}
 
 			cutOff(t, dir, func() {
-				for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
-					missing := false
-
+				await.Until(t, "both servers", func() bool {
 					for in := range servers {
 						text, _ := os.ReadFile(filepath.Join(dir, in))
-						servers[in], _ = strconv.Atoi(string(bytes.TrimSpace(text)))
-						missing = missing || servers[in] == 0
+						if servers[in], _ = strconv.Atoi(string(bytes.TrimSpace(text))); servers[in] == 0 {
+							return false
+						}
 					}
 
-					if !missing {
-						return
-					}
-				}
+					return true
+				})
 			})
 
 			if _, err := os.Stat(filepath.Join(dir, "asked")); err != nil {
 				t.Error("the command was not asked to end, so it could not clean up")
 			}
 
+			left, err := processes()
+			if err != nil {
+				t.Fatal(err)
+			}
+
 			for in, server := range servers {
-				if server == 0 {
-					t.Errorf("the server in a %s of its own did not start", in)
-					continue
-				}
+				if _, runs := left[server]; runs {
+					_ = unix.Kill(server, unix.SIGKILL)
 
-				// One that ended has its number until the system has taken note.
-				for end := time.Now().Add(2 * time.Second); unix.Kill(server, 0) == nil; time.Sleep(10 * time.Millisecond) {
-					if time.Now().After(end) {
-						_ = unix.Kill(server, unix.SIGKILL)
-
-						t.Errorf("the server in a %s of its own still runs", in)
-
-						break
-					}
+					t.Errorf("the server in a %s of its own still runs", in)
 				}
 			}
 		})

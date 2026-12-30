@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/await"
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/job"
@@ -144,7 +145,7 @@ esac`)
 
 	go func() { told <- r.Land(t.Context(), id) }()
 
-	until(t, "the first kiln calls Rex", func() bool { _, err := os.Stat(slow); return err == nil })
+	await.Until(t, "the first kiln's call of Rex", func() bool { _, err := os.Stat(slow); return err == nil })
 
 	board := opened(t, r.Top)
 	board.env, board.rex = r.env, rex.NewServerOf(filepath.Join(filepath.Dir(log), "rex"))

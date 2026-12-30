@@ -1,15 +1,14 @@
 package kiln
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
-	"time"
 
+	"github.com/fwilkerson/kiln/internal/await"
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
@@ -24,7 +23,8 @@ func TestLandingGoesOnAfterAKill(t *testing.T) {
 	first := filepath.Join(t.TempDir(), "first")
 	// The program is in a group of its own, as mise puts each task. What started it prints for as long as that runs,
 	// and so ends by itself where the test stops too soon.
-	gate := fmt.Sprintf("if [ -e '%[1]s' ]; then ! kill -0 $(cat '%[1]s'); exit; fi; set -m; sleep 60 & "+
+	// One that ended has its number until the system has taken note, and is a Z to ps until then.
+	gate := fmt.Sprintf("if [ -e '%[1]s' ]; then ! ps -o stat= -p $(cat '%[1]s') | grep -qv '^Z'; exit; fi; set -m; sleep 60 & "+
 		"echo $! >'%[1]s.new'; mv '%[1]s.new' '%[1]s'; while kill -0 $!; do echo; sleep 0.01; done", first)
 	r, id := shop(t, settings.Config{Gate: []string{gate}}, "")
 	commit(t, r.Tree(id), fixed)
@@ -53,7 +53,7 @@ func TestLandingGoesOnAfterAKill(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	until(t, "the gate runs", func() bool { _, err := os.Stat(first); return err == nil })
+	await.Until(t, "the gate", func() bool { _, err := os.Stat(first); return err == nil })
 
 	if err := killed.Process.Kill(); err != nil {
 		t.Fatal(err)
@@ -62,10 +62,7 @@ func TestLandingGoesOnAfterAKill(t *testing.T) {
 	_ = killed.Wait()
 
 	// Only the one who waits for the job is left to look.
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-	defer cancel()
-
-	e, err := r.Wait(ctx, id, func(e book.Event) error { return errors.New("the job needs the developer: " + e.What) })
+	e, err := r.Wait(t.Context(), id, func(e book.Event) error { return errors.New("the job needs the developer: " + e.What) })
 	if err != nil || e.What != string(job.Landed) {
 		t.Fatalf("the wait ends with %q (%v), want %s", e.What, err, job.Landed)
 	}
@@ -79,16 +76,5 @@ func TestLandingGoesOnAfterAKill(t *testing.T) {
 
 	if now, err := tryGit(t.Context(), r.Tree(id), "rev-parse", "HEAD"); err != nil || now != work {
 		t.Errorf("the session's branch is at %s, and it left it at %s (%v)", now, work, err)
-	}
-}
-
-// until waits for something that another process does.
-func until(t *testing.T, what string, ok func() bool) {
-	t.Helper()
-
-	for end := time.Now().Add(20 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatalf("it takes more than 20 seconds until %s", what)
-		}
 	}
 }

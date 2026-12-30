@@ -305,7 +305,8 @@ func TestFinishLands(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if tell, j := finish(t, w, id, false); tell != "" || j.State != job.Landed || time.Since(j.Changed) > time.Minute {
+	start := time.Now()
+	if tell, j := finish(t, w, id, false); tell != "" || j.State != job.Landed || j.Changed.Before(start) {
 		t.Errorf("after another turn the job is %s since %s and its session is told %q, want it landed just now",
 			j.State, j.Changed, tell)
 	}
@@ -461,6 +462,8 @@ func TestFinishSendsBack(t *testing.T) {
 				t.Fatal(err)
 			}
 
+			start := time.Now()
+
 			tell, j := finish(t, w, id, false)
 			if !strings.Contains(tell, c.want) || j.State != job.Working || j.Rounds != 1 {
 				t.Errorf("the job is %s after %d rounds, and its session is told %q. Want %q in that", j.State,
@@ -468,8 +471,8 @@ func TestFinishSendsBack(t *testing.T) {
 			}
 
 			// It would else seem to have stopped, until its session hears that there is more to do.
-			if ago := time.Since(j.Changed); ago > time.Minute {
-				t.Errorf("the job says that it last changed %s ago", ago)
+			if j.Changed.Before(start) {
+				t.Errorf("the job says that it last changed at %s, before its turn ended", j.Changed)
 			}
 
 			if after, err := w.git.MainTip(t.Context()); err != nil || after != before {

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	files "github.com/fwilkerson/kiln"
+	"github.com/fwilkerson/kiln/internal/await"
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
 	"github.com/fwilkerson/kiln/internal/fixture"
@@ -540,10 +541,12 @@ func snippets(t *testing.T, file string) []snippet {
 func waitFor(t *testing.T, env []string, what string, there func() bool) {
 	t.Helper()
 
-	for end := time.Now().Add(time.Minute); !there(); time.Sleep(50 * time.Millisecond) {
-		if time.Now().After(end) {
+	defer func() {
+		if t.Failed() {
 			tab, _ := os.ReadFile(filepath.Join(out(env), "tab.log"))
-			t.Fatalf("no sign of %s after a minute. The session's tab shows:\n%s", what, tab)
+			t.Logf("The session's tab shows:\n%s", tab)
 		}
-	}
+	}()
+
+	await.Until(t, what, there)
 }

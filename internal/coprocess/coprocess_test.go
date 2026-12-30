@@ -3,10 +3,13 @@ package coprocess
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/fwilkerson/kiln/internal/await"
 )
 
 // TestAProgramThatEndedStartsAgain checks that a request still gets its answer where the program ended after the last
@@ -49,13 +52,27 @@ func TestAProgramThatIsNotThereIsAnError(t *testing.T) {
 func TestARequestThatIsCutOffLeavesNoAnswer(t *testing.T) {
 	t.Parallel()
 
-	p := program("while read -r name; do [ $name = b ] || sleep 0.3; echo \"$name 1\"; echo $name; done")
+	asked := filepath.Join(t.TempDir(), "a") // for as long as the program works on that request
+	p := program("while read -r name; do [ $name = b ] || { : >'" + asked + "'; " +
+		"while [ -e '" + asked + "' ]; do sleep 0.01; done; }; echo \"$name 1\"; echo $name; done")
 
-	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
-	defer cancel()
+	ctx, cancel := context.WithCancel(t.Context())
+	failed := make(chan error, 1)
 
-	if _, _, err := p.Ask(ctx, "a"); !errors.Is(err, context.DeadlineExceeded) {
+	go func() {
+		_, _, err := p.Ask(ctx, "a")
+		failed <- err
+	}()
+
+	await.Until(t, "the request", func() bool { _, err := os.Stat(asked); return err == nil })
+	cancel()
+
+	if err := <-failed; !errors.Is(err, context.Canceled) {
 		t.Errorf("the request that is cut off fails with %v", err)
+	}
+
+	if err := os.Remove(asked); err != nil {
+		t.Fatal(err)
 	}
 
 	if _, body, err := p.Ask(t.Context(), "b"); string(body) != "b" || err != nil {
