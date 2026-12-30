@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +18,53 @@ import (
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
+// TestAJobKeepsItsEffort checks that the session of a job has the effort that someone asked for each time that its tab
+// opens, and not that of its agent, until someone asks for another. That one counts from the next time on.
+func TestAJobKeepsItsEffort(t *testing.T) {
+	t.Parallel()
+	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
+	commit(t, r.Top, map[string]string{pluginDir + "/agents/builder.md": "---\neffort: medium\n---\nBuild it.\n"})
+	log := playRex(t, r, opensTabs+"\n[ \"$1\" != send ] || exit 3") // each tab is closed again at once
+
+	for _, c := range []struct {
+		does  string
+		text  string
+		order Order
+		want  string // the effort of each tab so far
+		later bool   // whether its session gets the effort only later
+	}{
+		{"waits", "# Tip", Order{After: []string{id}, Effort: "max"}, "", true},
+		{"waits with another effort", "# Tip", Order{After: []string{id}, Effort: "high"}, "", true},
+		{"starts", "# Tip", Order{}, "high", false},
+		{"hears of a new version", "# Tip, rounded", Order{}, "high high", false},
+		{"gets another effort", "# Tip, rounded", Order{Effort: "low"}, "high high", true},
+		{"hears of the next version", "# Tip, halved", Order{}, "high high low", false},
+		{"hears of one with another effort", "# Tip, doubled", Order{Effort: "max"}, "high high low max", false},
+	} {
+		put(t, r.Top, settings.Specs+"/tip.md", c.text+"\n")
+
+		j, err := r.Build(t.Context(), "tip", c.order)
+		if err != nil {
+			t.Fatalf("%s: %v", c.does, err)
+		}
+
+		if j.EffortWaits() != c.later {
+			t.Errorf("%s: the effort waits for the next tab: %t, want %t", c.does, !c.later, c.later)
+		}
+
+		ran, _ := os.ReadFile(log) // there is none before Rex has run
+
+		var got []string
+		for _, set := range regexp.MustCompile(`KILN_EFFORT=(\w*)`).FindAllStringSubmatch(string(ran), -1) {
+			got = append(got, set[1])
+		}
+
+		if strings.Join(got, " ") != c.want {
+			t.Errorf("%s: its tabs opened at %q, want %q", c.does, got, c.want)
+		}
+	}
+}
+
 // TestAJobStartsOnceOthersLanded checks that a job which waits for two others starts by itself once the second landed,
 // from a main that holds the work, and on the spec as main holds it by then. Nobody has to be there.
 func TestAJobStartsOnceOthersLanded(t *testing.T) {
@@ -28,11 +76,11 @@ func TestAJobStartsOnceOthersLanded(t *testing.T) {
 	put(t, r.Top, settings.Specs+"/web.md", "# Web\n")
 	put(t, r.Top, spec, "# Tip\n")
 
-	if _, err := r.Build(t.Context(), "web"); err != nil {
+	if _, err := r.Build(t.Context(), "web", Order{}); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := r.Build(t.Context(), "tip", id, "web"); err != nil {
+	if _, err := r.Build(t.Context(), "tip", Order{After: []string{id, "web"}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -316,12 +364,12 @@ func TestOrdersThatCannotBe(t *testing.T) {
 `)
 
 	for _, spec := range []string{"a", "b"} {
-		if _, err := r.Build(t.Context(), spec, id); err != nil {
+		if _, err := r.Build(t.Context(), spec, Order{After: []string{id}}); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	if _, err := r.Build(t.Context(), "b", "a"); err != nil {
+	if _, err := r.Build(t.Context(), "b", Order{After: []string{"a"}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -332,7 +380,7 @@ func TestOrdersThatCannotBe(t *testing.T) {
 		{"new", "new", "circle"},
 		{"a", "b", "a would wait for b, which waits for a"},
 	} {
-		if _, err := r.Build(t.Context(), c.spec, c.after); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := r.Build(t.Context(), c.spec, Order{After: []string{c.after}}); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s after %s gives %v, want %q in it", c.spec, c.after, err, c.want)
 		}
 	}
@@ -344,7 +392,7 @@ func TestOrdersThatCannotBe(t *testing.T) {
 	// Someone asked the session of a job that landed something since.
 	change(t, r, id, func(j *job.Facts) { j.Landed, j.State = "a commit", job.Asks })
 
-	if _, err := r.Build(t.Context(), "a", "old", id); err != nil {
+	if _, err := r.Build(t.Context(), "a", Order{After: []string{"old", id}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -369,7 +417,7 @@ func TestWhatNeverLandsHoldsUp(t *testing.T) {
 			commit(t, r.Top, map[string]string{settings.Monitors + "/bugs.md": bugsMonitor, "bugs/a.md": "# A\n"})
 
 			const words = "Leave the counter to web."
-			if _, err := r.RunOne(t.Context(), "bugs", "bugs/a.md", words, id); err != nil {
+			if _, err := r.RunOne(t.Context(), "bugs", "bugs/a.md", words, Order{After: []string{id}}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -393,7 +441,7 @@ func TestWhatNeverLandsHoldsUp(t *testing.T) {
 				t.Errorf("it is %s, and needs someone for %q, want it to wait for someone", j.State, j.Needs())
 			}
 
-			if _, err := r.RunOne(t.Context(), "bugs", "bugs/a.md", ""); err != nil {
+			if _, err := r.RunOne(t.Context(), "bugs", "bugs/a.md", "", Order{}); err != nil {
 				t.Fatal(err)
 			}
 

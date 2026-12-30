@@ -83,11 +83,9 @@ func (r *Repo) Accept(ctx context.Context, seen job.Facts) error {
 }
 
 // Build starts a session on a spec. To build a spec is to approve it, so Build first commits what the main checkout
-// holds of it. Where the spec has a job already, the session of that one hears that the spec changed.
-//
-// after names jobs that have to land first. The session starts by itself then, on what main holds of the spec by that
-// time. For a job that waits already, after takes the place of what it waited for. With none, it starts at once.
-func (r *Repo) Build(ctx context.Context, spec string, after ...string) (*job.Facts, error) {
+// holds of it. Where the spec has a job already, the session of that one hears that the spec changed, and gets the
+// effort of the order as [job.Facts.EffortWaits] has it.
+func (r *Repo) Build(ctx context.Context, spec string, o Order) (*job.Facts, error) {
 	file := path.Join(settings.Specs, spec+".md")
 	if err := git.ValidateName(spec); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
@@ -100,9 +98,9 @@ func (r *Repo) Build(ctx context.Context, spec string, after ...string) (*job.Fa
 
 	j, _ := b.Facts(spec)
 
-	waits := j != nil && j.State == job.Queued || len(after) > 0
+	waits := j != nil && j.State == job.Queued || len(o.After) > 0
 	if waits { // an order that is refused approves nothing
-		if _, err := r.leftToWaitFor(ctx, b, spec, after); err != nil {
+		if _, err := r.leftToWaitFor(ctx, b, spec, o.After); err != nil {
 			return nil, err
 		}
 	}
@@ -120,23 +118,41 @@ func (r *Repo) Build(ctx context.Context, spec string, after ...string) (*job.Fa
 		return nil, fmt.Errorf("neither main nor its checkout holds %s", file)
 	}
 
-	task := job.Task{ID: spec, From: spec, Spec: true, Source: file, Agent: "kiln:builder", Requested: true,
-		Prompt: "Build the spec " + file + "."}
+	task := job.Task{ID: spec, From: spec, Spec: true, Source: file, Agent: "kiln:builder", Effort: o.Effort,
+		Requested: true, Prompt: "Build the spec " + file + "."}
 
 	if b, err = r.book.Read(); err != nil { // its turn may have come while the commit ran
 		return nil, err
 	}
 
 	j, _ = b.Facts(spec)
+	if waits && (j == nil || j.State == job.Queued) {
+		return r.queue(ctx, task, o.After)
+	}
 
-	switch {
-	case waits && (j == nil || j.State == job.Queued):
-		return r.queue(ctx, task, after)
-	case waits && !isNews(j, file, now):
+	news := j != nil && isNews(j, file, now)
+	retunes := j != nil && o.Effort != "" && (news || !j.Over())
+
+	if retunes { // before the session hears of the spec, since its tab may open for that
+		err := r.book.Update(ctx, func(b *book.Book) error {
+			kept, err := b.Job(spec)
+			if err == nil {
+				kept.TakeEffort(o.Effort)
+				*j = kept.Facts()
+			}
+
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if (waits || retunes) && !news {
 		return j, nil
 	}
 
-	if j != nil && isNews(j, file, now) {
+	if news {
 		tell, err := r.landing.Reread(ctx, spec, file)
 		if err == nil {
 			_, err = r.Say(ctx, spec, tell)
@@ -147,9 +163,10 @@ func (r *Repo) Build(ctx context.Context, spec string, after ...string) (*job.Fa
 		}
 
 		return j, r.book.Update(ctx, func(b *book.Book) error {
-			j, err := b.Job(spec)
+			kept, err := b.Job(spec)
 			if err == nil {
-				j.HasRead(file, now)
+				kept.HasRead(file, now)
+				*j = kept.Facts()
 			}
 
 			return err

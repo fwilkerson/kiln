@@ -32,6 +32,7 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/board"
 	"github.com/fwilkerson/kiln/internal/book"
+	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/deps"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
@@ -86,6 +87,8 @@ words, if any, with its first message. With any other monitor that has each: lin
 kiln build and kiln run with a report take --after <job>, once for each job to wait for. The session starts by itself
 once the work of all of them landed, on what main holds then. The same command again, with another --after or with none,
 changes what it waits for or starts it now. kiln drop calls it off.
+
+Both also take --effort <level>, such as high, for the session of that one job.
 
 kiln wait ends with 0 once the work landed, and with 4 where the job was dropped or had nothing to land. So a script can
 go on from there. An agent runs kiln wait or kiln events in the background. Claude Code's Monitor tool hears each line
@@ -143,12 +146,12 @@ var commands = map[string]command{
 		return err
 	}},
 	"build": {1, 1, (*kiln.Repo).CanBuild, func(ctx context.Context, r *kiln.Repo, args []string) error {
-		args, after, err := takeAfterFlags(args)
+		args, o, err := takeOrder(args)
 		if err != nil {
 			return err
 		}
 
-		j, err := r.Build(ctx, args[0], after...)
+		j, err := r.Build(ctx, args[0], o)
 		if err == nil {
 			announceJob(args[0], "builds", j)
 		}
@@ -156,23 +159,18 @@ var commands = map[string]command{
 		return err
 	}},
 	"run": {1, -1, (*kiln.Repo).CanRun, func(ctx context.Context, r *kiln.Repo, args []string) error {
-		args, after, err := takeAfterFlags(args)
+		args, o, err := takeOrder(args)
 		if err != nil {
 			return err
 		}
 
 		if len(args) > 1 {
-			j, err := r.RunOne(ctx, args[0], args[1], strings.Join(args[2:], " "), after...)
+			j, err := r.RunOne(ctx, args[0], args[1], strings.Join(args[2:], " "), o)
 			if err == nil {
 				announceJob(args[1], "works on", j)
 			}
 
 			return err
-		}
-
-		if len(after) > 0 {
-			return fmt.Errorf("--after is for one piece of work, so name it, as in kiln run bugs bugs/x.md: %w",
-				errUsage)
 		}
 
 		w, err := r.Run(ctx, args[0])
@@ -278,20 +276,32 @@ func add(_ context.Context, r *kiln.Repo, args []string) error {
 // announceJob says what became of the work that a person or an agent named, now that j is its job. does is what the
 // session does with it.
 func announceJob(work, does string, j *job.Facts) {
+	later := j.EffortWaits() && j.State != job.Queued // a session is there, and goes on at the effort that it has
+
+	at := ""
+	if j.Effort != "" && !later {
+		at = " at the effort " + j.Effort
+	}
+
 	if j.State == job.Queued && len(j.After) > 0 {
 		var after []string
 		for _, a := range j.After {
 			after = append(after, a.ID)
 		}
 
-		fmt.Printf("%s: a session %s it by itself, in the tab %s, once this landed: %s. The board shows the developer "+
-			"what waits. "+followFormat, work, does, j.ID, strings.Join(after, ", "), j.ID)
+		fmt.Printf("%s: a session %s it by itself%s, in the tab %s, once this landed: %s. The board shows the "+
+			"developer what waits. "+followFormat, work, does, at, j.ID, strings.Join(after, ", "), j.ID)
 
 		return
 	}
 
-	fmt.Printf("%s: a session %s it, in the tab %s. The board shows the developer how it goes. "+followFormat, work,
-		does, j.ID, j.ID)
+	fmt.Printf("%s: a session %s it%s, in the tab %s. The board shows the developer how it goes. "+followFormat, work,
+		does, at, j.ID, j.ID)
+
+	if later {
+		fmt.Printf("It has the effort %s from the next time that its session opens. To have that now, close its tab, "+
+			"and press return on %s on the board, or run kiln say %s <words>.\n", j.Effort, j.ID, j.ID)
+	}
 }
 
 // asksForHelp is whether a command line asks for the usage, which also shows kiln's version. It looks for -h and --help
@@ -433,8 +443,14 @@ func parse(args []string) (c command, rest []string, err error) {
 	words := rest
 
 	if name == "build" || name == "run" {
-		if words, _, err = takeAfterFlags(rest); err != nil {
+		var o kiln.Order
+		if words, o, err = takeOrder(rest); err != nil {
 			return c, nil, err
+		}
+
+		if name == "run" && len(words) == 1 && (len(o.After) > 0 || o.Effort != "") {
+			return c, nil, fmt.Errorf("--after and --effort are for one piece of work, so name its report too, as in "+
+				"kiln run bugs bugs/x.md: %w", errUsage)
 		}
 	}
 
@@ -505,30 +521,37 @@ func statusLine(ctx context.Context, dir string, out io.Writer) error {
 	return err
 }
 
-// takeAfterFlags takes each --after with its job from the words of a command. It may stand anywhere among them.
-func takeAfterFlags(args []string) (words, after []string, err error) {
+// takeOrder takes each --after with its job, and --effort with its level, from the words of a command. They may stand
+// anywhere among them.
+func takeOrder(args []string) (words []string, o kiln.Order, err error) {
 	for i := 0; i < len(args); i++ {
-		id, joined := strings.CutPrefix(args[i], "--after=")
-
-		switch {
-		case !joined && args[i] != "--after":
+		flag, value, joined := strings.Cut(args[i], "=")
+		if flag != "--after" && flag != "--effort" {
 			words = append(words, args[i])
 			continue
-		case !joined:
-			id = ""
+		}
+
+		if !joined {
 			if i++; i < len(args) {
-				id = args[i]
+				value = args[i]
 			}
 		}
 
-		if id == "" || strings.HasPrefix(id, "-") {
-			return nil, nil, fmt.Errorf("--after takes the name of a job: %w", errUsage)
-		}
+		switch {
+		case flag == "--effort":
+			if err := claude.CheckEffort(value); err != nil {
+				return nil, kiln.Order{}, fmt.Errorf("--effort: %w: %w", err, errUsage)
+			}
 
-		after = append(after, id)
+			o.Effort = value
+		case value == "" || strings.HasPrefix(value, "-"):
+			return nil, kiln.Order{}, fmt.Errorf("--after takes the name of a job: %w", errUsage)
+		default:
+			o.After = append(o.After, value)
+		}
 	}
 
-	return words, after, nil
+	return words, o, nil
 }
 
 // turn is a command that turns a monitor on or off, or each of them, and says what that one does then.

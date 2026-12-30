@@ -1,6 +1,7 @@
 package kiln
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -140,7 +141,7 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 	if runs, err := r.rex.Runs(ctx, kept.Block); err != nil {
 		return err
 	} else if runs {
-		j.Block = kept.Block
+		j.Block, j.TabEffort = kept.Block, kept.TabEffort
 
 		if words == "" || words == cutOff {
 			return nil
@@ -173,12 +174,15 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 		}
 	}
 
+	// Someone may have asked for another effort since the caller looked.
+	effort := cmp.Or(kept.Effort, r.effort(ctx, j.Agent))
+
 	// The session may start before Open returns, and its first event names its tab. A kiln that is killed in between
 	// leaves the job without a tab for a minute, and not with the old one.
 	err = r.book.Update(ctx, func(b *book.Book) error {
 		kept, err := b.Job(j.ID)
 		if err == nil {
-			kept.Opens()
+			kept.Opens(effort)
 		}
 
 		return err
@@ -190,7 +194,7 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 	tab := rex.Tab{Place: place, Label: j.ID, Dir: r.Tree(j.ID),
 		Command: claude.InTab(c.Session),
 		Env: map[string]string{"KILN": self, "KILN_REPO": r.Top, "KILN_JOB": j.ID, "KILN_TITLE": j.ID,
-			"KILN_AGENT": j.Agent, "KILN_EFFORT": r.effort(ctx, j.Agent), "KILN_SESSION": j.Session,
+			"KILN_AGENT": j.Agent, "KILN_EFFORT": effort, "KILN_SESSION": j.Session,
 			"KILN_PROMPT": openingPrompt(j, words), "KILN_SETTINGS": r.sessionSettings(r.Tree(j.ID), nil)}}
 	// Once Rex has opened the tab, the book has to say so, even where the developer stops this kiln.
 	ctx = context.WithoutCancel(ctx)
@@ -200,7 +204,7 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 		return err
 	}
 
-	j.Block = block
+	j.Block, j.TabEffort = block, effort
 
 	return r.book.Update(ctx, func(b *book.Book) error {
 		b.Place = made

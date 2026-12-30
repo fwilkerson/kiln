@@ -3,7 +3,7 @@
 // A [Job] is one piece of work, with a session of its own. It changes only as something happens to it, and its method
 // of that name says what becomes of it then:
 //
-//	a person      Accept, Told, Drop, WaitFor
+//	a person      Accept, Told, Drop, WaitFor, TakeEffort
 //	other jobs    OtherCameTo, for one that waits for them. Begin and CouldNotStart say what came of its turn
 //	the session   SessionStarted, Left, ReviewBegins, RanSkill, HeardBack, BrokeOff, Closed, Died, NothingToLand
 //	its turn      TurnEnded, Decide, Heard, NotTold, Remind, StaysOver
@@ -22,6 +22,7 @@
 package job
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -362,8 +363,10 @@ func (j *Job) NothingToLand(why string) bool {
 // Opened notes the job's tab, once it is open.
 func (j *Job) Opened(tab string) { j.is.Block, j.is.Changed = tab, time.Now() }
 
-// Opens notes that a tab is about to open for the job. The session there may start before [Job.Opened].
-func (j *Job) Opens() { j.is.Block, j.is.Starts, j.is.Changed = "", true, time.Now() }
+// Opens notes that a tab is about to open for the job, with an effort. The session there may start before [Job.Opened].
+func (j *Job) Opens(effort string) {
+	j.is.Block, j.is.Starts, j.is.TabEffort, j.is.Changed = "", true, effort, time.Now()
+}
 
 // OtherCameTo notes what became of a job that this one may wait for: a [State], or [Started] or [Gone]. Once that one
 // landed, this one no longer waits for it. One that ended otherwise lands only if it goes on, or is started anew.
@@ -507,6 +510,10 @@ func (j *Job) StaysOver(said string) {
 		j.lines[len(j.lines)-1].Again = true
 	}
 }
+
+// TakeEffort gives the job another Effort, which counts from the next time that its tab opens. With "", it keeps the
+// one it has.
+func (j *Job) TakeEffort(effort string) { j.is.Effort = cmp.Or(effort, j.is.Effort) }
 
 // TakeLines returns what the changes of the job add to the log, the oldest first, and has the job forget it. Whoever
 // keeps the job calls it as they save the job, or delete it.

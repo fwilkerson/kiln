@@ -13,8 +13,8 @@
 // and branch stay as the session left them, also once its work landed. What it changes after that is what lands next.
 //
 //	repo, err := kiln.Open(ctx, ".")
-//	job, err := repo.Build(ctx, "checkout") // a session starts on .kiln/specs/checkout.md
-//	err = repo.Tick(ctx)                    // each monitor that is due looks for work, and sessions start on it
+//	job, err := repo.Build(ctx, "checkout", kiln.Order{}) // a session starts on .kiln/specs/checkout.md
+//	err = repo.Tick(ctx) // each monitor that is due looks for work, and sessions start on it
 //
 // The methods of [Repo], by who has a use for them:
 //
@@ -22,7 +22,7 @@
 //	                   board shows of it
 //	                   Run has a monitor look now, and On and Off say which ones look by themselves. RunOne starts a
 //	                   session on one item that a monitor finds
-//	                   Build and RunOne take jobs that have to land first
+//	                   Build and RunOne take an Order: which jobs have to land first, and an effort
 //	                   Init and Add write what a project needs, and ToCommit is the command that takes it to main
 //	the board          Now is all there is to know at a moment. Screen, Diff, DiffOnMain, Source, Spec,
 //	                   StatusLine and Commits show one thing in full

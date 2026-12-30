@@ -78,7 +78,7 @@ func (m model) enter() (tea.Model, tea.Cmd) {
 		m.line, m.bad = r.file+": "+howToCount(r.file), true
 	case r.spec != "":
 		return m.act("started a session on "+r.spec, func() error {
-			_, err := m.repo.Build(m.ctx, r.spec)
+			_, err := m.repo.Build(m.ctx, r.spec, kiln.Order{})
 			return err
 		})
 	}

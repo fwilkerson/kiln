@@ -30,7 +30,7 @@ func TestASpecIsReadThoughRexFailed(t *testing.T) {
 
 	for name, tell := range map[string]func(r *Repo, j job.Facts) error{
 		"for a build": func(r *Repo, _ job.Facts) error {
-			_, err := r.Build(t.Context(), id)
+			_, err := r.Build(t.Context(), id, Order{})
 			return err
 		},
 		"for an accept": func(r *Repo, j job.Facts) error { return r.Accept(t.Context(), j) },
@@ -42,7 +42,7 @@ func TestASpecIsReadThoughRexFailed(t *testing.T) {
 			playRex(t, r, "[ ! -e '"+fails+`' ] || exit 1; case "$1" in run|new) echo '{"block_ids":["block:2"]}' ;; esac`)
 			put(t, r.Top, spec, "# Checkout\n")
 
-			if _, err := r.Build(t.Context(), id); err != nil {
+			if _, err := r.Build(t.Context(), id, Order{}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -173,7 +173,7 @@ func TestBuild(t *testing.T) {
 			t.Fatalf("before the build of %q, Rex has run (%v):\n%s", c.text, err, ran)
 		}
 
-		if _, err := r.Build(t.Context(), "checkout"); err != nil {
+		if _, err := r.Build(t.Context(), "checkout", Order{}); err != nil {
 			t.Fatal(err)
 		}
 
@@ -196,7 +196,7 @@ func TestBuild(t *testing.T) {
 		t.Error("main holds what the developer had only staged")
 	}
 
-	if _, err := r.Build(t.Context(), "checkout"); err == nil {
+	if _, err := r.Build(t.Context(), "checkout", Order{}); err == nil {
 		t.Error("a build of a spec that did not change starts a second session")
 	}
 }

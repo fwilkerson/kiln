@@ -16,7 +16,7 @@ func TestATabOpens(t *testing.T) {
 	j := &Job{is: Facts{State: Working, Block: "old"}}
 	start := time.Now()
 
-	j.Opens()
+	j.Opens("")
 
 	if is := j.Facts(); is.Block != "" || !is.Starts || is.Changed.Before(start) {
 		t.Errorf("as its tab is about to open, the job is\n%+v, want no tab, a session that starts, and a change now", is)

@@ -62,6 +62,8 @@ type Facts struct {
 	// Starts is true from when the job's tab opens until a session starts there. That one is the job's, whatever its
 	// ID.
 	Starts bool `json:"starts,omitempty"`
+	// TabEffort is the effort with which the tab last opened, or "" where nobody set one.
+	TabEffort string `json:"tabEffort,omitempty"`
 
 	// Reviews holds, by its skill, the last run of each review whose findings the session has. Rounds counts how often
 	// the session heard why its work was refused since a person spoke.
@@ -184,7 +186,7 @@ type Saw struct {
 	Folders []string `json:"folders,omitempty"`
 }
 
-// Task is what a job is for, and how its session begins. It stays as it is once that began.
+// Task is what a job is for, and how its session begins. Only its Effort may change once that began.
 type Task struct {
 	// ID names the job.
 	ID string `json:"id"`
@@ -197,6 +199,9 @@ type Task struct {
 	// makes the job says so.
 	Source string `json:"source,omitempty"`
 	Agent  string `json:"agent,omitempty"`
+	// Effort is how hard the session thinks, where someone asked for that, or "" for what the agent's file sets. See
+	// [Job.TakeEffort].
+	Effort string `json:"effort,omitempty"`
 	// Requested is whether someone asked for just this job, such as for the build of a spec. A monitor started any
 	// other by its own look.
 	Requested bool `json:"requested,omitempty"`
@@ -256,6 +261,9 @@ func (f Facts) Earlier() []string {
 
 	return f.Reports[:len(f.Reports)-1]
 }
+
+// EffortWaits is whether the job's session gets the Effort that someone asked for only as its tab opens again.
+func (f Facts) EffortWaits() bool { return f.Effort != "" && f.Effort != f.TabEffort }
 
 // GoesOn is whether the job goes on by itself. It does not where it is over or needs someone, and neither where it
 // waits for a job that does not go on. all holds each job by its ID, and needs is whether one needs someone.

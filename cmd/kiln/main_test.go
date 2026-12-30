@@ -35,14 +35,21 @@ s=0; wait $! || s=$?; tail -n 1 "$OUT/wait"; echo $s; grep -c '"dropped"' .git/k
 	}
 }
 
-// TestAnOrderIsNoWord checks that --after goes to kiln wherever it stands, and never to the session as one of its words.
+// TestAnOrderIsNoWord checks that --after and --effort go to kiln wherever they stand, and never to the session as one
+// of its words. An effort that Claude Code would not take starts nothing, and neither does an order for no named work.
 func TestAnOrderIsNoWord(t *testing.T) {
 	t.Parallel()
 
 	for line, want := range map[string]string{
-		"build tip --after web --after cart":      "tip | web cart",
-		"build --after=web tip":                   "tip | web",
-		"run bugs bugs/x.md Mind it. --after web": "bugs bugs/x.md Mind it. | web",
+		"build tip --after web --after cart":      "tip | web cart | ",
+		"build --after=web tip":                   "tip | web | ",
+		"run bugs bugs/x.md Mind it. --after web": "bugs bugs/x.md Mind it. | web | ",
+		"build tip --effort high --after web":     "tip | web | high",
+		"run bugs bugs/x.md --effort=max Mind it": "bugs bugs/x.md Mind it |  | max",
+		"build tip --effort hihg":                 "",
+		"build tip --effort":                      "",
+		"run bugs --effort high":                  "",
+		"run bugs --after web":                    "",
 		"run bugs bugs/x.md Mind it --after":      "",
 		"build tip --after web cart":              "",
 		"build --after web":                       "",
@@ -50,8 +57,8 @@ func TestAnOrderIsNoWord(t *testing.T) {
 		got := ""
 
 		if _, rest, err := parse(strings.Fields(line)); err == nil {
-			words, after, _ := takeAfterFlags(rest)
-			got = strings.Join(words, " ") + " | " + strings.Join(after, " ")
+			words, o, _ := takeOrder(rest)
+			got = strings.Join(words, " ") + " | " + strings.Join(o.After, " ") + " | " + o.Effort
 		}
 
 		if got != want {

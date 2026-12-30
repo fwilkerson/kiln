@@ -16,6 +16,16 @@ import (
 	"github.com/fwilkerson/kiln/internal/settings"
 )
 
+// Order is what whoever starts one job says of how it runs.
+type Order struct {
+	// After names jobs that have to land first. The session starts by itself then, on what main holds by that time.
+	// For a job that waits already, they take the place of what it waited for. With none, it starts at once.
+	After []string
+	// Effort is one that [claude.CheckEffort] takes, for this job alone. With "", a job that is there keeps its own,
+	// and a new one takes that of its agent.
+	Effort string
+}
+
 // StartQueued starts the session of a job whose turn has come, on what main holds by now. Nobody may be there, so it
 // tries again for some minutes where that fails, as Rex does while a laptop wakes. A job that cannot start then waits
 // for someone. It is for a process of its own, as [Repo.Land] is.
@@ -136,6 +146,7 @@ func (r *Repo) queue(ctx context.Context, task job.Task, after []string) (*job.F
 			b.Add(kept)
 		} else {
 			kept.TakePrompt(task.Prompt)
+			kept.TakeEffort(task.Effort)
 			kept.WaitFor(left)
 		}
 

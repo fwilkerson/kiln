@@ -26,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -71,6 +72,15 @@ const InSession = "AI_AGENT"
 
 // Asked is the question in the line of a session's status, without the "answer: " before it.
 func Asked(says string) string { return strings.TrimPrefix(says, "answer: ") }
+
+// CheckEffort is an error that names each effort Claude Code takes, unless the word is one: claude --help
+func CheckEffort(word string) error {
+	if efforts := []string{"low", "medium", "high", "xhigh", "max"}; !slices.Contains(efforts, word) {
+		return fmt.Errorf("Claude Code takes no effort %q, but one of these: %s", word, strings.Join(efforts, ", "))
+	}
+
+	return nil
+}
 
 // Effort is what an agent's file sets for how hard it thinks, or "". Claude Code reads that setting for a subagent, and
 // not for a whole session: https://code.claude.com/docs/en/sub-agents

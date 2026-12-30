@@ -154,7 +154,7 @@ func TestAQuestionAfterALandingWaits(t *testing.T) {
 		"a changed spec": func(s *shop) {
 			s.change("docs: ask for gifts", map[string]string{theSpec: "# Checkout, with gifts\n"})
 
-			if _, err := s.repo.Build(s.Context(), s.job); err != nil {
+			if _, err := s.repo.Build(s.Context(), s.job, kiln.Order{}); err != nil {
 				s.Fatal(err)
 			}
 
@@ -830,7 +830,7 @@ func TestWorkOnAnUndoneSpecWaits(t *testing.T) {
 	s.job = "gifts"
 	s.put(s.repo.Top, map[string]string{".kiln/specs/gifts.md": "# Gifts\n\nWrap them.\n"})
 
-	if _, err := s.repo.Build(t.Context(), s.job); err != nil { // which commits the spec
+	if _, err := s.repo.Build(t.Context(), s.job, kiln.Order{}); err != nil { // which commits the spec
 		t.Fatal(err)
 	}
 
@@ -1049,7 +1049,7 @@ func TestWorkWhoseSourceIsGoneWaits(t *testing.T) {
 		s.hook(claudetest.Prompted("Gifts come next.")) // kiln build waits for no session that is at work
 		s.change("docs: ask for gifts", map[string]string{theSpec: "# Checkout, with gifts\n"})
 
-		if _, err := s.repo.Build(s.Context(), s.job); err != nil {
+		if _, err := s.repo.Build(s.Context(), s.job, kiln.Order{}); err != nil {
 			t.Fatal(err)
 		}
 
@@ -1386,7 +1386,7 @@ func build(t *testing.T) *shop {
 	t.Helper()
 
 	return begun(t, "checkout", func(r *kiln.Repo) error {
-		_, err := r.Build(t.Context(), "checkout")
+		_, err := r.Build(t.Context(), "checkout", kiln.Order{})
 		return err
 	})
 }

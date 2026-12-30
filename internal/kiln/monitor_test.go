@@ -322,7 +322,7 @@ func TestRunOneCountsForSince(t *testing.T) {
 	commit(t, r.Top, map[string]string{settings.Monitors + "/lint.md": "---\ncheck: echo a.go ${KILN_SINCE:+since}\n" +
 		"each: line\n---\nFix {{found}}.\n"})
 
-	j, err := r.RunOne(t.Context(), "lint", "a.go", "")
+	j, err := r.RunOne(t.Context(), "lint", "a.go", "", Order{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +362,7 @@ func TestRunOneKeepsADrop(t *testing.T) {
 	})
 	playRex(t, r, `case "$1" in new | run) `+wait+`echo '{"block_ids":["block:new"]}' ;; esac`)
 
-	if _, err := r.RunOne(t.Context(), "bugs", "bugs/a.md", ""); err != nil {
+	if _, err := r.RunOne(t.Context(), "bugs", "bugs/a.md", "", Order{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -405,7 +405,7 @@ func TestRunOneRefuses(t *testing.T) {
 		{"bugs", "bugs/new.md", "not committed"},
 		{"hunt", "all", "nothing to name"},
 	} {
-		if _, err := r.RunOne(t.Context(), c.monitor, c.find, ""); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := r.RunOne(t.Context(), c.monitor, c.find, "", Order{}); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("naming %s of %s gives %v, want %q in it", c.find, c.monitor, err, c.want)
 		}
 	}
@@ -435,7 +435,7 @@ func TestRunOneStartsOnlyThat(t *testing.T) {
 
 	const words = "Leave the counter to ready-ticket."
 
-	j, err := r.RunOne(t.Context(), "bugs", "bugs/c.md", words)
+	j, err := r.RunOne(t.Context(), "bugs", "bugs/c.md", words, Order{})
 	if err != nil {
 		t.Fatal(err)
 	}

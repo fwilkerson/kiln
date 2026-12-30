@@ -193,7 +193,7 @@ func newPlayer(t *testing.T, source string) player {
 
 	if spec {
 		p.job = name
-		_, err = p.repo.Build(t.Context(), name)
+		_, err = p.repo.Build(t.Context(), name, kiln.Order{})
 	} else {
 		p.job = "bugs-" + name
 		_, err = p.repo.Run(t.Context(), "bugs")

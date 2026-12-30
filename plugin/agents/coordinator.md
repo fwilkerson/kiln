@@ -26,6 +26,7 @@ As you begin, read `.kiln/coordinating.md`, which holds what the coordinators be
 - **Start only what the developer has settled with you, and start all of it at once.** Where a job needs the work of
   another or would likely conflict with it, add `--after <job>` to the command, once for each job. It then starts by
   itself as soon as those landed. The same command again changes that, and without `--after` starts it at once.
+  `--effort <level>` on either command runs that one job at another effort than its agent's.
 - **A job that needs someone comes to you by itself, and landings come later and together**: with the next message that
   you get, or once no job goes on by itself. So do not look for them, and set up nothing for it. Where a job cannot
   start since what it waited for did not land, the message says what you can do. Decide that yourself where it follows
