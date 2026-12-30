@@ -14,3 +14,4 @@ Write `bugs/<what-goes-wrong>.md`, for someone who never saw this conversation:
 
 If `bugs/` holds a report of it already, add to that one. Commit the file by itself, as in
 `docs(bugs): report the lost last page`. The monitor `bugs` picks it up, or `kiln run bugs` does so now.
+`kiln run bugs bugs/<what-goes-wrong>.md` starts the fix of that report alone, and passes on any words after it.

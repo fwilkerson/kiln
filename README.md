@@ -401,6 +401,9 @@ Each setting is one line, and kiln reads its value as it stands, without quotes 
 
 If you drop a job, its monitor leaves that work alone until you have it look with `kiln run <monitor>`.
 
+To pick one piece of work yourself, name the line that the check prints, as in `kiln run bugs bugs/last-page.md`: a
+session starts on that alone, however many are at work, and gets any words that you add with its first message.
+
 A monitor looks by itself once you turn it on, with `kiln on <monitor>` or with `o` on the board, until you turn it off
 the same way. `kiln on` and `kiln off` do so for every monitor there is. One that is off looks only with
 `kiln run <monitor>`, and then starts only as many sessions as may work at once.

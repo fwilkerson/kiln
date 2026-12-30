@@ -26,8 +26,8 @@ compdef _kiln kiln
 // commandLine matches the line of a command in the usage: its name, and what it does.
 var commandLine = regexp.MustCompile(`(?m)^  kiln (\w+).*?  +(\S.*)$`)
 
-// complete prints zshScript, or, for the words that someone typed so far, a line for each word that may come next. Only
-// the first word after a command is a name.
+// complete prints zshScript, or, for the words that someone typed so far, a line for each word that may come next. It
+// offers names only for the first word after a command.
 func complete(ctx context.Context, dir string, typed []string, out io.Writer) error {
 	switch len(typed) {
 	case 0:

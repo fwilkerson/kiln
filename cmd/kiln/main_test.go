@@ -65,6 +65,32 @@ func TestHelpIsNeverAName(t *testing.T) {
 
 func TestMain(m *testing.M) { os.Exit(rextest.WithoutRex(m.Run)) }
 
+// TestNamedWorkHearsTheWords checks that kiln run gives the session all the words after the work that it names.
+func TestNamedWorkHearsTheWords(t *testing.T) {
+	t.Parallel()
+	top, env := project(t, promptClaude)
+	sh(t, top, env, "kiln init")
+	put(t, filepath.Join(top, "bugs/a.md"), "# A\n", 0o644)
+	put(t, filepath.Join(top, "bugs/b.md"), "# B\n", 0o644)
+	sh(t, top, env, "git add --all; git commit --quiet -m 'docs(bugs): report two'")
+	sh(t, top, env, "kiln run bugs bugs/b.md 'Leave the counter' to ready-ticket.")
+
+	const want = "Fix the bug reported in bugs/b.md.\n\nLeave the counter to ready-ticket.\n\n"
+
+	var told string
+
+	waitFor(t, env, "a session", func() bool {
+		text, err := os.ReadFile(filepath.Join(out(env), "prompt"))
+		told = string(text)
+
+		return err == nil
+	})
+
+	if !strings.HasPrefix(told, want) {
+		t.Errorf("the session is told %q, want it to begin with %q", told, want)
+	}
+}
+
 // TestNothingOutlivesAProject checks that a kiln which a test left running ends with that test, though what started it is
 // gone.
 func TestNothingOutlivesAProject(t *testing.T) {

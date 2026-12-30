@@ -79,6 +79,9 @@ const usage = `kiln builds specs and maintains a codebase, with Claude Code sess
 
 To write a spec, type /kiln:spec in Claude Code.
 
+kiln run bugs bugs/x.md <words> starts a session on that report alone, at once and beside any others, and gives it the
+words, if any, with its first message. So does kiln run with any monitor that has each: line, and a line of its check.
+
 kiln wait ends with 0 once the work landed, and with 4 where the job was dropped or had nothing to land. So a script can
 go on from there. An agent runs kiln wait or kiln events in the background. Claude Code's Monitor tool hears each line
 as it comes. Start it again where it stops at its time limit: no job's end is lost if that is soon.
@@ -141,7 +144,17 @@ var commands = map[string]command{
 
 		return err
 	}},
-	"run": {1, 1, (*kiln.Repo).CanRun, func(ctx context.Context, r *kiln.Repo, args []string) error {
+	"run": {1, -1, (*kiln.Repo).CanRun, func(ctx context.Context, r *kiln.Repo, args []string) error {
+		if len(args) > 1 {
+			j, err := r.RunOne(ctx, args[0], args[1], strings.Join(args[2:], " "))
+			if err == nil {
+				fmt.Printf("%s: a session works on it, in the tab %s. The board shows the developer how it goes. "+
+					followFormat, args[1], j.ID, j.ID)
+			}
+
+			return err
+		}
+
 		w, err := r.Run(ctx, args[0])
 		if err == nil {
 			fmt.Printf("%s: %s %s\n", args[0], w.What, w.Note)

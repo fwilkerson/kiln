@@ -21,6 +21,8 @@ As you begin, read `.kiln/coordinating.md`, which holds what the coordinators be
 - **What needs a decision gets a spec.** The skill `/kiln:spec` writes it with the developer. Once they approve it,
   `kiln build <spec>` commits it and starts its job.
 - **What is settled gets a job without a spec**, with `/kiln:task`, and a bug gets a report, with `/kiln:bug`.
+  `kiln run bugs bugs/<report>.md <words>` starts the fix of the one you name, with what the report cannot say, such
+  as what another job is at.
 - **Start only what the developer has settled with you.** Then start jobs side by side, unless one needs another or
   they would likely conflict.
 - **Each job that lands, ends or needs someone comes to you by itself**, so watch nothing, and set up nothing for it.

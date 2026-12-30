@@ -313,6 +313,130 @@ func TestNoCheckLooksAgain(t *testing.T) {
 	}
 }
 
+// TestRunOneCountsForSince checks that a monitor whose check looks only at what is new leaves a named find alone once
+// its job is over. Until KILN_SINCE moves, the check still finds it.
+func TestRunOneCountsForSince(t *testing.T) {
+	t.Parallel()
+	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
+	playRex(t, r, opensTabs)
+	commit(t, r.Top, map[string]string{settings.Monitors + "/lint.md": "---\ncheck: echo a.go ${KILN_SINCE:+since}\n" +
+		"each: line\n---\nFix {{found}}.\n"})
+
+	j, err := r.RunOne(t.Context(), "lint", "a.go", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := r.book.Update(t.Context(), func(b *book.Book) error { b.Remove(j.ID); return nil }); err != nil {
+		t.Fatal(err)
+	}
+
+	m, err := settings.ReadMonitor(t.Context(), r.git, "lint")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := r.look(t.Context(), m); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := jobIDs(t, r); !slices.Equal(got, []string{id}) {
+		t.Errorf("after the look, the jobs are %q, want no second one on a.go", got)
+	}
+}
+
+// TestRunOneRefuses checks that nothing starts on what is not there to name, or has a job, and that the developer hears
+// why.
+func TestRunOneRefuses(t *testing.T) {
+	t.Parallel()
+	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
+	playRex(t, r, opensTabs)
+	commit(t, r.Top, map[string]string{
+		settings.Monitors + "/bugs.md": bugsMonitor,
+		settings.Monitors + "/hunt.md": "---\ncheck: echo all\n---\nHunt.\n",
+	})
+	put(t, r.Top, "bugs/new.md", "# Not committed\n")
+
+	err := r.book.Update(t.Context(), func(b *book.Book) error {
+		jobtest.Set(t, jobIn(t, b, id), func(j *job.Facts) { j.State = job.Ready })
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range []struct{ monitor, find, want string }{
+		{"bugs", "bugs/gone.md", id + ", which is ready"},
+		{"bugs", "bugs/new.md", "not committed"},
+		{"hunt", "all", "nothing to name"},
+	} {
+		if _, err := r.RunOne(t.Context(), c.monitor, c.find, ""); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("naming %s of %s gives %v, want %q in it", c.find, c.monitor, err, c.want)
+		}
+	}
+
+	if got := jobIDs(t, r); !slices.Equal(got, []string{id}) {
+		t.Errorf("the jobs are %q, want none but the first", got)
+	}
+}
+
+// TestRunOneStartsOnlyThat checks that a named report gets its session beside as many as may work, though its last job
+// was dropped. The monitor stays as it was, and starts nothing more once it looks. The session hears the words also
+// where its tab closed before it began.
+func TestRunOneStartsOnlyThat(t *testing.T) {
+	t.Parallel()
+	r, id := shop(t, settings.Config{Gate: []string{"true"}}, "")
+	log := playRex(t, r, opensTabs)
+	commit(t, r.Top, map[string]string{settings.Monitors + "/bugs.md": bugsMonitor,
+		"bugs/a.md": "# A\n", "bugs/b.md": "# B\n", "bugs/c.md": "# C\n"})
+
+	err := r.book.Update(t.Context(), func(b *book.Book) error {
+		b.Watch("bugs").Dropped = []string{"bugs/a.md", "bugs/c.md"}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const words = "Leave the counter to ready-ticket."
+
+	j, err := r.RunOne(t.Context(), "bugs", "bugs/c.md", words)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	b, err := r.book.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if w := b.Watch("bugs"); b.On["bugs"] || !w.At.IsZero() || !slices.Equal(w.Dropped, []string{"bugs/a.md"}) {
+		t.Errorf("the monitor is on: %t, and holds %+v, want it off, with no look, and only bugs/a.md dropped",
+			b.On["bugs"], w)
+	}
+
+	if err := r.open(t.Context(), j, cutOff); err != nil {
+		t.Fatal(err)
+	}
+
+	if ran, err := os.ReadFile(log); err != nil || strings.Count(string(ran), words) != 2 {
+		t.Errorf("Rex has run this (%v), want the words as the tab opens, and as it opens again:\n%s", err, ran)
+	}
+
+	m, err := settings.ReadMonitor(t.Context(), r.git, "bugs")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := r.look(t.Context(), m); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := jobIDs(t, r); !slices.Equal(got, []string{"bugs-c", id}) {
+		t.Errorf("the jobs are %q, want one for bugs/c.md beside the first", got)
+	}
+}
+
 // TestRunSaysWhatItWaitsFor checks that the developer learns which look holds up theirs, also where kiln tick is at it.
 func TestRunSaysWhatItWaitsFor(t *testing.T) {
 	t.Parallel()
@@ -475,6 +599,13 @@ func TestWaitingHoldsUpNoOther(t *testing.T) {
 	}
 }
 
+const (
+	// bugsMonitor lets one session work at a time.
+	bugsMonitor = "---\ncheck: git ls-files 'bugs/*.md'\neach: line\n---\nFix {{found}}.\n"
+	// opensTabs plays a Rex that opens each tab, and says of none that it is open.
+	opensTabs = `case "$1" in new | run) echo '{"block_ids":["block:new"]}' ;; esac`
+)
+
 // during returns the start of a check that waits until change ran, and what change returned.
 func during(t *testing.T, change func() error) (check string, changed <-chan error) {
 	t.Helper()
@@ -500,4 +631,21 @@ func during(t *testing.T, change func() error) (check string, changed <-chan err
 	}()
 
 	return "touch '" + running + "'; until [ -e '" + goOn + "' ]; do sleep 0.01; done; ", result
+}
+
+// jobIDs names the jobs that there are.
+func jobIDs(t *testing.T, r *Repo) []string {
+	t.Helper()
+
+	b, err := r.book.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var ids []string
+	for _, j := range b.Jobs() {
+		ids = append(ids, j.ID)
+	}
+
+	return ids
 }

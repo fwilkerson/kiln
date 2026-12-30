@@ -45,10 +45,88 @@ func (r *Repo) Run(ctx context.Context, monitor string) (book.Watch, error) {
 	return r.look(ctx, m)
 }
 
+// RunOne starts a session on one find of a monitor with Lines, which find names by the line that the check prints. It
+// is the session that the monitor would start, also where the monitor is off, or as many as may work are at work, or
+// the developer dropped that find before. words go to the session with its first message. It counts as no look, so the
+// monitor's next one comes as it would have.
+func (r *Repo) RunOne(ctx context.Context, monitor, find, words string) (*job.Facts, error) {
+	m, err := settings.ReadMonitor(ctx, r.git, monitor)
+	if err != nil {
+		return nil, err
+	}
+
+	if !m.Lines || m.Check == "" {
+		return nil, fmt.Errorf("%s gives one session all that it finds, so there is nothing to name: only a monitor "+
+			"with a check and each: line has finds to choose from. kiln run %s has it look", m.Name, m.Name)
+	}
+
+	unlock, err := r.book.Lock(ctx, book.Looking(m.Name)) // or a look could start on the same find
+	if err != nil {
+		return nil, err
+	}
+
+	defer unlock()
+
+	b, err := r.book.Read()
+	if err != nil {
+		return nil, err
+	}
+
+	for _, j := range b.Jobs() {
+		if j.From == m.Name && !j.Spec && j.Item == find {
+			return nil, fmt.Errorf("%s has a job already: %s, which is %s", find, j.ID, j.State)
+		}
+	}
+
+	items, _, err := r.check(ctx, m, b.Watch(m.Name).Tip)
+	if err != nil {
+		return nil, err
+	}
+
+	if !slices.Contains(items, find) {
+		return nil, fmt.Errorf("the check of %s does not find %q on main, so no session started. What is not "+
+			"committed there does not count, and a find is named by the whole line that the check prints", m.Name, find)
+	}
+
+	task := taskFor(m, find, func(id string) bool { _, err := b.Job(id); return err == nil })
+	// The job keeps the words as part of its prompt, so they are there too where its tab opens again.
+	task.Prompt = strings.TrimSpace(task.Prompt + "\n\n" + words)
+
+	j, err := r.start(ctx, task, m.Review)
+	if err != nil {
+		return nil, err
+	}
+
+	return j, r.book.Update(context.WithoutCancel(ctx), func(b *book.Book) error {
+		w := b.Watch(m.Name)
+		w.Dropped = slices.DeleteFunc(w.Dropped, func(item string) bool { return item == find })
+
+		if usesSince(m) && !slices.Contains(w.Told, find) {
+			w.Told = append(w.Told, find)
+		}
+
+		return nil
+	})
+}
+
 // bugReport matches the path of a bugReport.
 var bugReport = regexp.MustCompile(`^` + settings.Reports + `/[^/\n]+\.md$`)
 
 var notAlphanumeric = regexp.MustCompile(`[^a-z0-9]+`)
+
+// check runs a monitor's check at main's tip. unchecked is whether it could not even begin.
+func (r *Repo) check(
+	ctx context.Context, m settings.Monitor, since string,
+) (items []string, unchecked bool, err error) {
+	tree := r.worktree(".main")
+	if err := shell.Clean(ctx, tree, git.Main); err != nil {
+		return nil, true, fmt.Errorf("kiln could not check out main for the check: %w", err)
+	}
+
+	items, err = monitor.Check(ctx, m, tree.Dir, since)
+
+	return items, false, err
+}
 
 // look runs a monitor's check at main's tip, and starts sessions on what it finds. A look that was cut off before it
 // started any never took place, so the next [Repo.Tick] looks again.
@@ -68,18 +146,7 @@ func (r *Repo) look(ctx context.Context, m settings.Monitor) (book.Watch, error)
 		return book.Watch{}, err
 	}
 
-	var items []string
-
-	tree := r.worktree(".main")
-	failed := shell.Clean(ctx, tree, git.Main)
-
-	unchecked := failed != nil
-	if unchecked {
-		failed = fmt.Errorf("kiln could not check out main for the check: %w", failed)
-	} else {
-		items, failed = monitor.Check(ctx, m, tree.Dir, b.Watch(m.Name).Tip)
-	}
-
+	items, unchecked, failed := r.check(ctx, m, b.Watch(m.Name).Tip)
 	if ctx.Err() != nil {
 		return book.Watch{}, ctx.Err()
 	}
@@ -163,7 +230,7 @@ func (r *Repo) look(ctx context.Context, m settings.Monitor) (book.Watch, error)
 		switch {
 		case !left && failed == nil:
 			w.Tip, w.Told = tip, nil
-		case strings.Contains(m.Check, "KILN_SINCE"):
+		case usesSince(m):
 			w.Told = append(w.Told, told...)
 		}
 
@@ -271,3 +338,6 @@ func taskFor(m settings.Monitor, item string, taken func(id string) bool) job.Ta
 
 	return t
 }
+
+// usesSince is whether a monitor's check looks only at what is new, and so finds a thing again until KILN_SINCE moves.
+func usesSince(m settings.Monitor) bool { return strings.Contains(m.Check, "KILN_SINCE") }
