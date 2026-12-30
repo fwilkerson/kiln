@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/await"
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
@@ -309,7 +310,7 @@ func TestWaitGoesByWhatItWaitedFor(t *testing.T) {
 		})
 	}()
 
-	if e, err := r.Wait(t.Context(), id, func(book.Event) error { return nil }); err != nil || e.What != string(job.Dropped) {
+	if e, err := r.Wait(await.Context(t), id, func(book.Event) error { return nil }); err != nil || e.What != string(job.Dropped) {
 		t.Errorf("the wait ends with %q (%v), want %s", e.What, err, job.Dropped)
 	}
 

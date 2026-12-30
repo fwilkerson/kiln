@@ -70,7 +70,7 @@ esac`)
 				t.Fatal(err)
 			}
 
-			land := exec.CommandContext(t.Context(), self, "land", id)
+			land := exec.CommandContext(await.Context(t), self, "land", id)
 			land.Dir, land.Env = r.Top, r.env
 
 			if err := land.Run(); err == nil || land.ProcessState.Exited() {

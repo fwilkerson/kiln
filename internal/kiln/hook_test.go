@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fwilkerson/kiln/internal/await"
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
@@ -396,7 +397,7 @@ func TestHookLeavesTheReportToTheSession(t *testing.T) {
 
 	put(t, r.Top, "page.go", "package mine\n")
 
-	err = r.Accept(t.Context(), j)
+	err = r.Accept(await.Context(t), j)
 	if err == nil || !strings.Contains(err.Error(), "page.go") || strings.Contains(err.Error(), said) {
 		t.Errorf("the accept fails with %v, want only that page.go is in the way", err)
 	}

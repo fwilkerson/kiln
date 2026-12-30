@@ -546,13 +546,17 @@ func TestNoAcceptOutlivesItsLanding(t *testing.T) {
 			failed := make(chan error, 1)
 			go func() { failed <- s.accept() }()
 
-			for _, err := os.Stat(runs); err != nil; _, err = os.Stat(runs) {
+			await.Until(s.T, "the gate", func() bool {
 				select {
 				case err := <-failed:
 					s.Fatalf("the accept ended before its gate: %v", err)
-				case <-time.After(10 * time.Millisecond):
+				default:
 				}
-			}
+
+				_, err := os.Stat(runs)
+
+				return err == nil
+			})
 
 			s.look()
 			s.shows(working, "its work is landing")
@@ -632,7 +636,7 @@ func TestOneAcceptEndsAJob(t *testing.T) {
 			failed := make(chan error, 2)
 
 			for range 2 {
-				go func() { failed <- s.repo.Accept(s.Context(), j) }()
+				go func() { failed <- s.repo.Accept(await.Context(s.T), j) }()
 			}
 
 			second, first := <-failed, <-failed // since the first waits until the work landed
@@ -1122,7 +1126,7 @@ func (s *shop) accept() error {
 		return err
 	}
 
-	return s.repo.Accept(s.Context(), j)
+	return s.repo.Accept(await.Context(s.T), j)
 }
 
 // change commits files to main, as the developer does.
@@ -1168,7 +1172,7 @@ func (s *shop) hook(event claudetest.Event) string {
 		s.Fatal(err)
 	}
 
-	cmd := exec.CommandContext(s.Context(), self, "hook", s.job)
+	cmd := exec.CommandContext(await.Context(s.T), self, "hook", s.job)
 	cmd.Dir, cmd.Stdin = s.repo.Top, strings.NewReader(event.String())
 
 	var failed strings.Builder
