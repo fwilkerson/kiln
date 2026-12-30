@@ -12,6 +12,63 @@ import (
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
 )
 
+// TestSayLeadsOn checks that a session goes on once words answered all that it asked, and that the caller hears what is
+// still open before that. The caller sees no screen, so no step may wait for a key.
+func TestSayLeadsOn(t *testing.T) {
+	t.Parallel()
+
+	typed := strings.NewReplacer("❯ 1.", "  1.", "  3. Type something else", "❯ 3. three").Replace(part)
+	leaves := strings.NewReplacer("❯ 3.", "  3.", "       Next", "  ❯    Next").Replace(toppings)
+	alone := strings.NewReplacer("Count ✔   Toppings ✔   Submit", "Toppings", "Next", "Submit").Replace(leaves)
+	another := strings.Replace(part, "How many?", "Which size?", 1)
+	cancels := strings.NewReplacer("❯ 1.", "  1.", "  2.", "❯ 2.").Replace(lastStep)
+	partSkipped := strings.Replace(lastStep, "basil", "Not answered", 1)
+
+	const works = "⏺ I add them.\n"
+
+	for _, c := range []struct {
+		name    string
+		screens []string // the first, and what the words and each key lead to
+		asks    string
+		keys    int
+	}{
+		{"the last of two questions", []string{part, typed, lastStep, works}, "", 2},
+		{"the first of two questions", []string{part, typed, another}, Part(another), 1},
+		{"several choices, as the last question", []string{part, typed, leaves, lastStep, works}, "", 3},
+		{"several choices, as the only question", []string{part, typed, alone, works}, "", 2},
+		{"a question while another was skipped", []string{part, typed, partSkipped, works}, Part(partSkipped), 1},
+		{"a last step where a person marked Cancel", []string{part, typed, cancels, works}, Part(cancels), 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			tab := t.TempDir()
+			for i, screen := range c.screens {
+				put(t, tab, fmt.Sprint(i), screen)
+			}
+
+			put(t, tab, "at", "0\n")
+			dir, log := rextest.Fake(t, `cd '`+tab+`'
+read -r at <at
+case "$1" in
+all) echo '[{"block":"block:1","records":[{"app":"claude-code","state":"blocked","kind":"question"}]}]' ;;
+screen) cat "$at" ;;
+send|send-key) echo $((at + 1)) >at ;;
+esac`)
+
+			asks, err := Say(t.Context(), rex.NewServerOf(filepath.Join(dir, "rex")), "block:1", "three")
+			if err != nil || asks != c.asks {
+				t.Errorf("Say returns %q (%v), want %q", asks, err, c.asks)
+			}
+
+			ran, err := os.ReadFile(log)
+			if keys := strings.Count(string(ran), "send-key "); err != nil || keys != c.keys {
+				t.Errorf("Say pressed %d keys (%v), want %d", keys, err, c.keys)
+			}
+		})
+	}
+}
+
 // TestSayLosesNoWords checks that kiln presses return only where that sends the words, and that the developer reads it
 // where it did not. Return would otherwise allow a command, or answer with whatever choice is marked.
 func TestSayLosesNoWords(t *testing.T) {
@@ -68,9 +125,6 @@ esac`)
 			Replace(part), true, true},
 		{"a part with several choices", "no onions, but garlic", asks, part, asks, toppings, true, true},
 		{"the submit step", "no onions", asks, lastStep, "", "", false, false},
-		{"the submit step's own words", "submit answers", asks, lastStep, "", "", false, true},
-		{"the words that go on from several choices", "Next", asks,
-			strings.NewReplacer("❯ 3.", "  3.", "       Next", "  ❯    Next").Replace(toppings), "", "", false, true},
 		{"a step that a key has just led to", "no onions", asks, part, asks, lastStep, true, false},
 		{"a question that the screen does not show yet", "three", asks, input(""), "", "", false, false},
 		{"a permission", "no", permits, allow, "", "", false, false},
@@ -105,7 +159,7 @@ esac`)
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := Say(t.Context(), server, block, c.words)
+			_, err := Say(t.Context(), server, block, c.words)
 			ran, readErr := os.ReadFile(log)
 			if readErr != nil && !os.IsNotExist(readErr) {
 				t.Fatal(readErr)

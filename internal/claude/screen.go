@@ -66,8 +66,12 @@ var (
 	choice = regexp.MustCompile(`^ \d+\. (?:\[.\] )?`)
 )
 
-// next matches the line that goes on from a part with several choices, where a return would take it.
-var next = regexp.MustCompile(`(?m)^ *` + Mark + ` +Next$`)
+// leaves matches the line that goes on from a part with several choices, where a return would take it. A question with
+// no other part has Submit there. skipped matches what the last step says of a part without an answer.
+var (
+	leaves  = regexp.MustCompile(`(?m)^ *` + Mark + ` +(?:Next|Submit)$`)
+	skipped = regexp.MustCompile(`(?m): +Not answered$`)
+)
 
 // keysLine matches the last line of a question, on the keys that Claude Code takes there, and the name of the session
 // below it.
@@ -150,6 +154,15 @@ func fieldOf(screen string) (f field, ok bool) {
 	}
 
 	return field{}, true // a line of a question without a number, such as the one that goes on
+}
+
+// needsNoWords is whether a return would go on from a step of a question that has its answer, or send all answers off.
+// Where a part was skipped, sending them off is for a person to decide.
+func needsNoWords(screen string) bool {
+	asked := question(screen)
+	sends := Submits(asked) && strings.Contains(asked, Mark+" 1. "+submits) // the mark may be on Cancel
+
+	return leaves.MatchString(asked) || sends && !skipped.MatchString(asked)
 }
 
 // question is the part of a session's screen that asks, without colors, or "" where it shows no numbered answers. What

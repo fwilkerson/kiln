@@ -82,7 +82,7 @@ all) echo '[{"block":"block:1","restored":true}]' ;;
 run|new) echo '{"block_ids":["block:2"]}' ;;
 esac`)
 
-	if err := r.Say(t.Context(), id, "Round half up."); err != nil {
+	if _, err := r.Say(t.Context(), id, "Round half up."); err != nil {
 		t.Fatal(err)
 	}
 

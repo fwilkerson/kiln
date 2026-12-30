@@ -200,7 +200,7 @@ esac`)
 				})
 			}()
 
-			err = r.Say(t.Context(), id, "euros")
+			_, err = r.Say(t.Context(), id, "euros")
 			if jobs, _, look := r.eye().look(t.Context()); errors.Join(err, look) != nil || jobs[0].Waits() {
 				t.Errorf("once Say returned, the job is %+v (%v), want it at work", jobs, errors.Join(err, look))
 			}

@@ -49,7 +49,7 @@ func (r *Repo) noteHeard(ctx context.Context, id, tell string) error {
 // tellSession tells a job's session what it has to do before its work can land, and notes that it heard. Where the
 // session cannot be told, the board says so, and kiln has to say it anew.
 func (r *Repo) tellSession(ctx context.Context, id, tell string) error {
-	failed := r.Say(ctx, id, voice+tell)
+	_, failed := r.Say(ctx, id, voice+tell)
 	if failed == nil {
 		return r.noteHeard(ctx, id, tell)
 	}

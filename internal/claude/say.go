@@ -45,10 +45,16 @@ func Reply(ctx context.Context, server *rex.Server, block, words string, asked r
 }
 
 // Say sends words to a session's tab. A return may also allow a command, submit the answers to a question or pick from
-// a menu. So Say presses it only once the screen shows that it sends the words. A session that asks a question takes
-// them for the answer.
-func Say(ctx context.Context, server *rex.Server, block, words string) error {
-	return say(ctx, server, block, words, func(rex.Program, string) bool { return true })
+// a menu. So Say presses it only once the screen shows that it sends the words.
+//
+// A session that asks a question takes them for the answer. Whoever calls Say sees no screen, so it takes every step
+// that needs no words, up to sending the answers off. asks is the [Part] that is open after that, or "".
+func Say(ctx context.Context, server *rex.Server, block, words string) (asks string, err error) {
+	if err := say(ctx, server, block, words, func(rex.Program, string) bool { return true }); err != nil {
+		return "", err
+	}
+
+	return leadOn(ctx, server, block), nil
 }
 
 // TakesWords is whether [Say] may get words to a session, by what that says of itself. One that asks for a permission
@@ -58,32 +64,33 @@ func TakesWords(s rex.Status) bool { return s.State != rex.Blocked || s.Kind == 
 // maxDraw is the most that Claude Code may take to show what a key or a paste did. A test shortens it.
 var maxDraw = time.Second
 
-// awaitChange returns once a tab no longer asks what a screen of it showed, or soon after. The key that leads on from
-// it has arrived by then, so a look that fails is no error.
-func awaitChange(ctx context.Context, server *rex.Server, block, shown string) {
+// awaitChange returns once a tab no longer asks what a screen of it showed, or soon after, and then changed is false.
+// The key that leads on from it has arrived by then, so a look that fails is no error.
+func awaitChange(ctx context.Context, server *rex.Server, block, shown string) (changed bool) {
 	for start := time.Now(); time.Since(start) < maxDraw; {
 		time.Sleep(50 * time.Millisecond)
 
 		if screen, err := server.Screen(ctx, block); err != nil || !SameQuestion(screen, shown) {
-			return
+			return true
 		}
 	}
+
+	return false
 }
 
-// keyFor is the key to press where words are only the name of a button of the question, Next or Submit answers, or ""
-// where they are anything else. Whoever answered each part by words could not send the answers off otherwise.
-func keyFor(p rex.Program, screen, words string) string {
-	words = strings.TrimSpace(words)
-	switch asked := question(screen); {
-	case p.State != rex.Blocked || p.Kind != rex.Question:
-		return ""
-	case strings.EqualFold(words, submits) && Submits(asked):
-		return "1"
-	case strings.EqualFold(words, "Next") && next.MatchString(asked):
-		return "enter"
-	}
+// leadOn takes a session through the steps of a question that need no words, and returns the [Part] that is open then,
+// or "". The words before it have arrived, so what fails here is no error. An error could have them sent again.
+func leadOn(ctx context.Context, server *rex.Server, block string) (asks string) {
+	for {
+		p, screen, err := look(ctx, server, block)
+		if err != nil || p.State != rex.Blocked || p.Kind != rex.Question {
+			return ""
+		}
 
-	return ""
+		if !needsNoWords(screen) || server.Key(ctx, block, "enter") != nil || !awaitChange(ctx, server, block, screen) {
+			return Part(screen)
+		}
+	}
 }
 
 // look returns what Claude Code says in a tab, and what the tab shows then.
@@ -135,14 +142,10 @@ func say(ctx context.Context, server *rex.Server, block, words string,
 		return errors.New("it asks something now that was not on the screen yet: read that first")
 	}
 
-	if key := keyFor(p, screen, words); key != "" {
-		return Press(ctx, server, block, key, p.Status, screen)
-	}
-
 	was, ok := openField(p, screen)
 	if !ok {
-		return errors.New("the session shows something that takes no words, such as a permission to give: " +
-			"see to that first. The last step of a question takes only these: " + submits)
+		return errors.New("the session shows something that takes no words, such as a permission to give or the last " +
+			"step of a question: see to that on the board or in its tab first")
 	}
 
 	if was.cut {

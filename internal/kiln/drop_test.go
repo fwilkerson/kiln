@@ -144,7 +144,7 @@ func TestADroppedJobDoesNothingMore(t *testing.T) {
 	r, id := repoWithJob(t)
 	change(t, r, id, func(j *job.Facts) { j.State = job.Dropped })
 
-	if err := r.Say(t.Context(), id, "Go on."); !errors.Is(err, job.ErrDropped) {
+	if _, err := r.Say(t.Context(), id, "Go on."); !errors.Is(err, job.ErrDropped) {
 		t.Errorf("words to it give %v, want %v", err, job.ErrDropped)
 	}
 

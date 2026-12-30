@@ -156,7 +156,12 @@ var commands = map[string]command{
 	"accept": {1, 1, (*kiln.Repo).CanAccept, onJob((*kiln.Repo).Accept)},
 	"drop":   {1, 1, (*kiln.Repo).CanDrop, onJob((*kiln.Repo).Drop)},
 	"say": {2, -1, (*kiln.Repo).CanSay, func(ctx context.Context, r *kiln.Repo, args []string) error {
-		return r.Say(ctx, args[0], strings.Join(args[1:], " "))
+		asks, err := r.Say(ctx, args[0], strings.Join(args[1:], " "))
+		if asks != "" {
+			fmt.Printf("%s got that, and still asks:\n\n%s\n", args[0], asks)
+		}
+
+		return err
 	}},
 	"wait":   {1, 1, (*kiln.Repo).CanWait, wait},
 	"events": {0, 4, nil, events},

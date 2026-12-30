@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"path/filepath"
 	"strings"
 )
@@ -151,7 +152,35 @@ var journeys = []journey{
 			s.shows("tax", "Add the tax")
 		},
 	},
+	{
+		name: "a session that asks two questions at once goes on after kiln say answered each",
+		scripts: []script{{{hears: "specs/pizza.md", turns: []turn{
+			{says: "I ask for the order.", tool: "AskUserQuestion", input: askOrder},
+			{says: "I bake it.", stays: true}}}}},
+		steps: func(s *stage) {
+			s.openBoard()
+			s.writeSpec("pizza")
+			s.run(s.kiln, "build", "pizza")
+			s.says("Which toppings?")
+
+			if said := s.run(s.kiln, "say", "pizza", "garlic"); s.err == nil && !strings.Contains(said, "How many?") {
+				s.err = errors.New("kiln say does not tell that the second question is open, but: " + said)
+			}
+
+			s.run(s.kiln, "say", "pizza", "three")
+			s.says("I bake it.")
+		},
+	},
 }
+
+// askOrder is a form of two questions, of which the first takes several answers.
+var askOrder = map[string]any{"questions": []any{
+	map[string]any{"question": "Which toppings?", "header": "Toppings", "multiSelect": true, "options": []any{
+		map[string]any{"label": "Basil", "description": "A leaf"},
+		map[string]any{"label": "Onion", "description": "A bulb"}}},
+	map[string]any{"question": "How many?", "header": "Count", "multiSelect": false, "options": []any{
+		map[string]any{"label": "One", "description": "A single one"},
+		map[string]any{"label": "Two", "description": "Two of them"}}}}}
 
 // askRate is a question for the tool of Claude Code by which a session asks.
 var askRate = map[string]any{"questions": []any{map[string]any{"question": "Which rate?", "header": "Rate",

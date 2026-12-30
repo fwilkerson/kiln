@@ -33,7 +33,7 @@ esac`)
 
 	r.setenv(claude.InSession, "claude-code")
 
-	_ = r.Say(t.Context(), "block:1", "ship it") // the stand-in shows no words, so Say fails in any case
+	_, _ = r.Say(t.Context(), "block:1", "ship it") // the stand-in shows no words, so Say fails in any case
 
 	if calls, err := os.ReadFile(log); err != nil || !strings.Contains(string(calls), voice+"Another session says: ship it") {
 		t.Errorf("rex gets %s (%v), want it told that a session says this", calls, err)

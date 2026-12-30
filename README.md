@@ -237,8 +237,8 @@ each find of a review. The board shows the same above the whole report. At a ter
 without where `NO_COLOR` is set. An agent, for which Claude Code sets `AI_AGENT`, and a pipe get it in fewer words.
 
 A line on a question holds the question and its answers, so an agent can answer what you settled already, with
-`kiln say <job> <words>`. It goes on from several choices with the word `Next`, and sends all answers off with
-`Submit answers`, where the line shows these. Where only you can go on, as with a permission or with work to accept, the
+`kiln say <job> <words>`. Where the job asks more than one thing, that prints what is still open, and the last answer
+sends all of them off. Where only you can go on, as with a permission or with work to accept, the
 line says so. In Claude Code, have the Monitor tool run either, and the session hears each line as it comes. The tool
 stops at a time limit, so have it started again then. A coordinator needs none of this.
 
