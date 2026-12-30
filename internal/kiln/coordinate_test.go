@@ -306,13 +306,57 @@ func TestCoordinatorGetsTheDevelopersWords(t *testing.T) {
 	}
 }
 
+// TestCoordinatorHearsOfAListThatChanged checks that the coordinator is told what main's kiln.json allows by now, and
+// where auto mode still goes by the list that the session started with.
+func TestCoordinatorHearsOfAListThatChanged(t *testing.T) {
+	t.Parallel()
+
+	const (
+		lets  = "The developer lets you do this unasked"
+		none  = "The developer has listed nothing"
+		stale = "Auto mode in this session"
+	)
+
+	for _, c := range []struct {
+		name          string
+		started, main []string
+		want          []string // in this order
+		not           string
+	}{
+		{"same", []string{"Push main"}, []string{"Push main"}, []string{lets, "- Push main"}, stale},
+		{"first entry", nil, []string{"Push main"}, []string{lets, "- Push main", stale + " knows of no such list"}, none},
+		{"other entry", []string{"Push main"}, []string{"Release"}, []string{lets, "- Release", stale, "- Push main"}, none},
+		{"last entry gone", []string{"Push main"}, nil, []string{none, stale, "- Push main"}, lets},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r, _ := shop(t, settings.Config{Gate: []string{"true"}, Coordinator: settings.Coordinator{Allow: c.main}}, "")
+			playRex(t, r, "echo '{}'")
+			r.setenv("KILN_SETTINGS", r.sessionSettings(r.Top, c.started))
+			opens(t, r, "")
+
+			got := coordinatorHears(t, r, claudetest.Starts(claudetest.Compacted).In("mine"))
+			if strings.Contains(got, c.not) {
+				t.Errorf("it hears %q, want no %q in it", got, c.not)
+			}
+
+			rest := got
+			for _, want := range c.want {
+				_, after, found := strings.Cut(rest, want)
+				if !found {
+					t.Fatalf("it hears %q, want %q in it, in this order", got, c.want)
+				}
+
+				rest = after
+			}
+		})
+	}
+}
+
 // TestCoordinatorKnowsWhatItMayDo checks that auto mode and the coordinator both get the developer's list, and that a
 // compaction does not take it from the coordinator. Claude Code's own rules have to stay beside it.
 func TestCoordinatorKnowsWhatItMayDo(t *testing.T) {
 	t.Parallel()
-	r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
-	r.setenv("REX_BLOCK", "block:1")
-	playRex(t, r, `case "$1" in all) echo '[]' ;; server) echo '{"instance_id":"first"}' ;; esac`)
 
 	const may = "Accept a job's work with `kiln accept <job>`"
 
@@ -321,10 +365,14 @@ func TestCoordinatorKnowsWhatItMayDo(t *testing.T) {
 	put(t, dir, "compacted", claudetest.Starts(claudetest.Compacted).In("mine").String())
 
 	config := settings.Config{
+		Gate:        []string{"true"},
 		Coordinator: settings.Coordinator{Allow: []string{may}},
 		Session: "cd '" + dir + `' && printf %s "$KILN_SETTINGS" >settings && "$KILN" hook <new >told-new && ` +
 			`"$KILN" hook <compacted >told-compacted`,
 	}
+	r, _ := shop(t, config, "")
+	r.setenv("REX_BLOCK", "block:1")
+	playRex(t, r, `case "$1" in all) echo '[]' ;; server) echo '{"instance_id":"first"}' ;; esac`)
 
 	_, _, run, err := r.openCoordinator(t.Context(), config, "block:1")
 	if err != nil {

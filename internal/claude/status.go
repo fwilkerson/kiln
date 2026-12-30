@@ -20,8 +20,8 @@ type Status struct {
 	Project string
 }
 
-// Allowed returns what auto mode was given to allow, read back from the JSON that [Settings] made. It leaves out the
-// entry that stands for Claude Code's own rules.
+// Allowed returns what auto mode was given to allow as a session started, read back from the JSON that [Settings] made.
+// It leaves out the entry that stands for Claude Code's own rules.
 func Allowed(settings string) []string {
 	var passed flagSettings
 	if json.Unmarshal([]byte(settings), &passed) != nil || passed.AutoMode == nil {

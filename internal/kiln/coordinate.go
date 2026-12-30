@@ -246,6 +246,11 @@ func (r *Repo) hearCoordinator(ctx context.Context, e claude.Event, block string
 
 	var answer claude.Answer
 
+	permissions := ""
+	if e.Kind == claude.Started {
+		permissions = r.permissionsMessage(ctx)
+	}
+
 	started := false
 	long := len(strings.Fields(notes))
 	tooLong := fmt.Sprintf("%s has %d words, and at most %d keep it worth reading.", settings.Notes, long,
@@ -270,9 +275,7 @@ func (r *Repo) hearCoordinator(ctx context.Context, e claude.Event, block string
 				answer.Shows = "kiln: " + tooLong
 			}
 
-			// First, since Claude Code may cut off the end of a long answer. The settings are those that auto mode got
-			// as this session started, and kiln.json may say something else by now.
-			answer.Knows = permissionsMessage(claude.Allowed(r.env.get("KILN_SETTINGS"))) + "\n\n" + answer.Knows
+			answer.Knows = permissions + "\n\n" + answer.Knows // first, since Claude Code may cut off a long answer
 
 			return nil
 		}
@@ -412,6 +415,38 @@ func (r *Repo) openCoordinator(ctx context.Context, c settings.Config, shell str
 	})
 }
 
+// permissionsMessage tells the coordinator what main's kiln.json lets it do unasked. An empty list gets a message too,
+// since a conversation that goes on may hold an earlier one. Auto mode goes by the list that the session started with,
+// so the message says where that is another by now.
+func (r *Repo) permissionsMessage(ctx context.Context) string {
+	c, err := settings.ReadConfig(ctx, r.git)
+	if err != nil {
+		return voice + "kiln cannot read what the developer lets you do unasked, so ask them. " + err.Error()
+	}
+
+	allow, atStart := c.Coordinator.Allow, claude.Allowed(r.env.get("KILN_SETTINGS"))
+
+	text := voice + "The developer has listed nothing in " + settings.File + " that you may do unasked."
+	if len(allow) > 0 {
+		text = voice + "The developer lets you do this unasked, by \"coordinator\" in " + settings.File + ":" +
+			bullets(allow)
+	}
+
+	if slices.Equal(allow, atStart) {
+		return text
+	}
+
+	text += "\n\nAuto mode in this session "
+	if len(atStart) == 0 {
+		text += "knows of no such list, since there was none as the session started."
+	} else {
+		text += "still goes by the list as it was when the session started:" + bullets(atStart) + "\n"
+	}
+
+	return text + "\nTell the developer, unless they know. Once they end this session, the next kiln coordinate " +
+		"starts one where auto mode goes by the list of today."
+}
+
 // askForNotes is the message that asks the coordinator for its one edit of the notes. It holds what the developer
 // typed.
 func askForNotes(notes string, words []coordinator.Word) string {
@@ -437,6 +472,9 @@ func askForNotes(notes string, words []coordinator.Word) string {
 
 	return text
 }
+
+// bullets is a list in Markdown, to follow the line that introduces it.
+func bullets(items []string) string { return "\n\n- " + strings.Join(items, "\n- ") }
 
 // didNotStart is the error for a coordinator that never started.
 func didNotStart(c *coordinator.Coordinator) error {
@@ -466,16 +504,4 @@ func noteTyped(c *coordinator.Coordinator, e claude.Event) {
 
 		c.Told(time.Now(), words, question)
 	}
-}
-
-// permissionsMessage tells the coordinator what it may do unasked, since Claude Code does not show a session the rules
-// that auto mode got for it. An empty list gets a message too, since a conversation that goes on may hold an earlier
-// one.
-func permissionsMessage(allow []string) string {
-	if len(allow) == 0 {
-		return voice + "The developer has listed nothing in " + settings.File + " that you may do unasked."
-	}
-
-	return voice + "The developer lets you do this unasked, by \"coordinator\" in " + settings.File + ":\n\n- " +
-		strings.Join(allow, "\n- ")
 }

@@ -204,9 +204,10 @@ for, in prose, and commit that on `main`:
 ```
 
 kiln gives the list to the coordinator, and to Claude Code's
-[auto mode](https://code.claude.com/docs/en/auto-mode-config), which would else block some of it. It holds from the next
-session on, and for no session but the coordinator's. It lifts neither your `permissions.deny` nor what auto mode never
-allows.
+[auto mode](https://code.claude.com/docs/en/auto-mode-config), which would else block some of it. Auto mode goes by a
+change from the next session on: end the coordinator, and run `kiln coordinate` again. Until then, kiln tells the
+coordinator where the two differ. The list holds for no session but the coordinator's. It lifts neither your
+`permissions.deny` nor what auto mode never allows.
 
 A coordinator thinks hard, on Opus 5.6 at the effort `xhigh`, and its own agents at `medium`. Change that for the
 project with `"coordinator"` in `.kiln/kiln.json`, or for your Mac alone with these variables, which win over the
