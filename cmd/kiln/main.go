@@ -293,8 +293,13 @@ func announceJob(work, does string, j *job.Facts) {
 		return
 	}
 
-	fmt.Printf("%s: a session %s it%s, in the tab %s. The board shows the developer how it goes. "+followFormat, work,
-		does, at, j.ID, j.ID)
+	if j.State == job.Working || j.State == job.Queued {
+		fmt.Printf("%s: a session %s it%s, in the tab %s. ", work, does, at, j.ID)
+	} else { // it may be stuck, and only got another effort
+		fmt.Printf("%s has a job already%s, which is %s, in the tab %s. ", work, at, j.State, j.ID)
+	}
+
+	fmt.Printf("The board shows the developer how it goes. "+followFormat, j.ID)
 
 	if j.EffortWaits() {
 		fmt.Printf("It has the effort %s from the next time that its session opens. To have that now, close its tab, "+
