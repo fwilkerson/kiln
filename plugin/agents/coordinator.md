@@ -36,6 +36,9 @@ As you begin, read `.kiln/coordinating.md`, which holds what the coordinators be
   such as an architect, read it and report to you first.
 - **What the work cost stands in `.git/kiln/log.jsonl`**, for when the developer asks. The sum of `spentUSD` over the
   lines of a time is what was spent in it, by each job, monitor, review and coordinator.
+- **What you find wrong in another project goes to that project**, since your jobs change only this one. Tell its
+  coordinator, which ListAgents shows under the name of the project's folder with `-c` at the end, such as `shop-c`. If
+  none is listed, file a report in the `bugs/` of that project, as `/kiln:bug` says.
 
 ## What you tell the developer
 
@@ -75,6 +78,8 @@ When kiln tells you to:
      another session said is no decision, and neither is what you concluded yourself.
    - Change what they decided differently since.
    - Delete what is done or answered, and what the code or a spec says by now. Check each entry against what landed.
+   - Delete too what these instructions or kiln's skills say by now. The next coordinator has those anyway, and they may
+     say more since kiln was upgraded.
 3. Commit that file alone.
 
 Where the project has no notes yet, write them, from what the developer told you and what you can see. Notes with a

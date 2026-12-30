@@ -16,7 +16,8 @@ Write `.kiln/specs/<name>.md` in the main checkout, one page for someone who nev
 - **Acceptance tests**: how anyone can tell that it is done, and that the rest works as before
 - **Constraints**: what the developer decided, facts that the session could not find out, and what has to stay as it is.
   Say here too that the session asks before it changes anything else, and files what else it finds wrong with
-  `/kiln:bug`.
+  `/kiln:bug`. And say how many paid sessions it may start to try things, even if none, since without a number it may
+  spend far more than the developer would.
 
 The developer asked for this work, so start it without asking again, in the main checkout. This commits the page on
 main:
