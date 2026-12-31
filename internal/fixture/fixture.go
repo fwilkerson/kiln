@@ -44,6 +44,16 @@ func Copy(t *testing.T, top, name string, build func(t *testing.T, top string)) 
 	f.write(t, realPath(t, top))
 }
 
+// CopyFS copies files to the folder dir, as [os.CopyFS] does. Each can be run at once, as with [Write], where its mode
+// allows it.
+func CopyFS(t *testing.T, dir string, files fs.FS) {
+	t.Helper()
+
+	if err := alone(func() error { return os.CopyFS(dir, files) }); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Write writes a file, and makes the folder that it is in. A new file can be run at once as a program, whatever the
 // tests beside this one start meanwhile. The test ends where the writing fails.
 func Write(t *testing.T, file, text string) {
@@ -61,7 +71,7 @@ func WriteFile(file, text string) error {
 		return err
 	}
 
-	return write(file, []byte(text), 0o755)
+	return alone(func() error { return os.WriteFile(file, []byte(text), 0o755) })
 }
 
 // folders are those that [Copy] had made, by name.
@@ -124,13 +134,24 @@ func (f *folder) write(t *testing.T, top string) {
 		if e.mode.IsDir() {
 			err = os.Mkdir(path, 0o755)
 		} else {
-			err = write(path, bytes.ReplaceAll(e.text, []byte(f.top), []byte(top)), e.mode)
+			err = alone(func() error {
+				return os.WriteFile(path, bytes.ReplaceAll(e.text, []byte(f.top), []byte(top)), e.mode)
+			})
 		}
 
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
+}
+
+// alone writes files while this process starts no other. One that starts meanwhile would hold a file open for writing
+// too, for a moment longer than this does, and Linux runs no program that is open so.
+func alone(write func() error) error {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+
+	return write()
 }
 
 // realPath is a folder's path as git writes it, without symlinks.
@@ -143,13 +164,4 @@ func realPath(t *testing.T, dir string) string {
 	}
 
 	return path
-}
-
-// write writes a file while this process starts no other. One that starts meanwhile would hold the file open for
-// writing too, for a moment longer than this does, and Linux runs no program that is open so.
-func write(file string, text []byte, mode fs.FileMode) error {
-	syscall.ForkLock.RLock()
-	defer syscall.ForkLock.RUnlock()
-
-	return os.WriteFile(file, text, mode)
 }

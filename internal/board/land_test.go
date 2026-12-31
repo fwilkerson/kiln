@@ -1420,9 +1420,7 @@ func makeShop(t *testing.T, top string) {
 		s.git("config", key, value)
 	}
 
-	if err := os.CopyFS(filepath.Join(top, ".claude/skills/kiln"), plugin.Files); err != nil {
-		t.Fatal(err)
-	}
+	fixture.CopyFS(t, filepath.Join(top, ".claude/skills/kiln"), plugin.Files)
 
 	s.change("feat: sell things", map[string]string{
 		".kiln/kiln.json":          kilnJSON("billing/"),

@@ -402,9 +402,7 @@ func newClone(t *testing.T) clone {
 			t.Fatal(err)
 		}
 
-		if err := os.CopyFS(filepath.Join(c.dir, name), dir); err != nil {
-			t.Fatal(err)
-		}
+		fixture.CopyFS(t, filepath.Join(c.dir, name), dir)
 	}
 
 	for _, name := range []string{".oxlintrc.json", ".rumdl.toml", "go.mod", "go.sum",

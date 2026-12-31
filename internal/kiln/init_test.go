@@ -98,9 +98,7 @@ func TestMainLacksThePlugin(t *testing.T) {
 	t.Parallel()
 
 	r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
-	if err := os.CopyFS(filepath.Join(r.Top, pluginDir), plugin.Files); err != nil {
-		t.Fatal(err)
-	}
+	fixture.CopyFS(t, filepath.Join(r.Top, pluginDir), plugin.Files)
 
 	text, err := plugin.Files.ReadFile("agents/fixer.md")
 	if err != nil {

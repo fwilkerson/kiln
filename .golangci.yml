@@ -18,8 +18,8 @@ linters:
   settings:
     forbidigo:
       forbid:
-        - pattern: ^os\.(Create|CreateTemp|OpenFile|WriteFile)$
-          msg: On Linux, a program that a test writes so may fail to run. Take fixture.Write or fixture.WriteFile
+        - pattern: ^os\.(CopyFS|Create|CreateTemp|OpenFile|WriteFile)$
+          msg: On Linux, a program that a test writes so may fail to run. Take Write, WriteFile or CopyFS of internal/fixture
     depguard:
       rules:
         # Of two rules that match an import, the one with the longer path counts.

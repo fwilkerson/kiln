@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/fwilkerson/kiln/internal/fixture"
 )
 
 // TestDiffOfLeavesOutTheRest checks what some commits changed where others are among them: on main between two landings,
@@ -121,9 +123,7 @@ func TestNoSettingHidesAChange(t *testing.T) {
 			t.Parallel()
 
 			top := t.TempDir()
-			if err := os.CopyFS(top, os.DirFS(made.Top)); err != nil {
-				t.Fatal(err)
-			}
+			fixture.CopyFS(t, top, os.DirFS(made.Top))
 
 			hide(t, top)
 
