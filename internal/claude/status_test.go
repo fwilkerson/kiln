@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/fwilkerson/kiln/internal/fixture"
@@ -56,7 +57,7 @@ func TestOwnStatusLine(t *testing.T) {
 }
 
 // TestSettingsRefuse checks that the hook which answers for the developer refuses, in the words that it was given.
-// Claude Code would ask them where it cannot read the answer.
+// Claude Code would ask them where it cannot read the answer. Where they switched to a mode that asks, it says nothing.
 func TestSettingsRefuse(t *testing.T) {
 	t.Parallel()
 
@@ -67,10 +68,23 @@ func TestSettingsRefuse(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, err := exec.CommandContext(t.Context(), "sh", "-c", passed.Hooks[permissionRequest][0].Hooks[0].Command).Output()
-	if err != nil {
-		t.Fatal(err)
+	answers := func(mode string) []byte {
+		hook := exec.CommandContext(t.Context(), "sh", "-c", passed.Hooks[permissionRequest][0].Hooks[0].Command)
+		hook.Stdin = strings.NewReader(`{"permission_mode":"` + mode + `","tool_name":"Bash"}`)
+
+		out, err := hook.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return out
 	}
+
+	if out := answers("default"); len(out) > 0 {
+		t.Errorf("in manual mode, the hook answers %s, want it to leave that to the developer", out)
+	}
+
+	out := answers("auto")
 
 	var got permissionReply
 	if err := json.Unmarshal(out, &got); err != nil || got.Output.Name != permissionRequest ||

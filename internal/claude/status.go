@@ -90,9 +90,10 @@ func OwnStatusLine(top, project string) string {
 // there: https://code.claude.com/docs/en/auto-mode-config
 //
 // Where Claude Code would ask the developer whether a tool may run, the session hears refusal instead, and so do its
-// agents. With "", Claude Code asks. Its setting denyInsteadOfPrompting would take the tool AskUserQuestion away too.
-// The hook is not in kiln's plugin, since that is in the developer's own sessions as well. There, the mere presence of
-// such a hook would end the time limit that Claude Code sets some prompts.
+// agents, until someone at its tab leaves auto mode. With "", Claude Code asks. Its setting denyInsteadOfPrompting
+// would take the tool AskUserQuestion away too. The hook is not in kiln's plugin, since that is in the developer's own
+// sessions as well. There, the mere presence of such a hook would end the time limit that Claude Code sets
+// some prompts.
 func Settings(top, project, command string, allow []string, refusal string) string {
 	line := statusLine{Type: "command", Command: command, Refresh: refresh}
 	for _, own := range ownStatusLines(top, project) {
@@ -200,7 +201,8 @@ func ownStatusLines(top, project string) []statusLine {
 	return lines
 }
 
-// refuseWith is the shell command of a hook that refuses a permission, and tells the session why.
+// refuseWith is the shell command of a hook that refuses a permission, and tells the session why. It refuses none in a
+// mode that asks about each step. Only a person at the tab switches to one, and then answers there.
 func refuseWith(why string) string {
 	var reply permissionReply
 
@@ -209,5 +211,6 @@ func refuseWith(why string) string {
 
 	text, _ := json.Marshal(reply) // strings always do
 
-	return "printf '%s\n' '" + strings.ReplaceAll(string(text), "'", `'\''`) + "'"
+	return `grep -Eq '"permission_mode": *"(default|acceptEdits)"' || printf %s '` +
+		strings.ReplaceAll(string(text), "'", `'\''`) + "'"
 }

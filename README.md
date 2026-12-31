@@ -274,7 +274,9 @@ line, kiln knows no cost.
 
 - Sessions run in Claude Code's [auto mode](https://code.claude.com/docs/en/permission-modes). Each has its own branch
   and worktree, and is told never to push. Where Claude Code would stop to ask you for a permission, a job hears no
-  instead, and goes on by another way. It still asks you what it needs to know.
+  instead, and goes on by another way. That holds also where a `PermissionRequest` hook of yours would allow it. The
+  job still asks you what it needs to know. To answer each permission yourself, switch its tab to manual mode with
+  shift+tab.
 - Your gate and your monitors' checks are shell commands that kiln runs directly, with no permission check. Once such a
   command ends, kiln ends all that it left running, such as a dev server. So start a server in the command that needs
   it.
