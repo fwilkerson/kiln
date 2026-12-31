@@ -185,6 +185,8 @@ func TestBuild(t *testing.T) {
 		t.Errorf("Rex has run this (%v), want a status line in KILN_SETTINGS, or kiln knows no cost:\n%s", err, ran)
 	} else if strings.Contains(string(ran), "Push main") {
 		t.Errorf("a job hears what the coordinator may do:\n%s", ran)
+	} else if !strings.Contains(string(ran), "a job does not wait for one") {
+		t.Errorf("Rex has run this, want a refusal in KILN_SETTINGS, or the job stops at each permission:\n%s", ran)
 	}
 
 	if _, err := r.git.MainFile(t.Context(), "mine.go"); err == nil {

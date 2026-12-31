@@ -404,7 +404,7 @@ func (r *Repo) openCoordinator(ctx context.Context, c settings.Config, shell str
 			"KILN_JOB":   "", // which a shell has where Rex brought back the tab of a job
 			"KILN_AGENT": "kiln:coordinator", "KILN_MODEL": on.Model, "KILN_EFFORT": on.Effort,
 			"KILN_PLUGIN": filepath.Join(r.Top, pluginDir), "KILN_SESSION": session, "KILN_PROMPT": prompt,
-			"KILN_SETTINGS": r.sessionSettings(r.Top, on.Allow), claude.AgentEffort: on.AgentEffort}}
+			"KILN_SETTINGS": r.sessionSettings(r.Top, on.Allow, ""), claude.AgentEffort: on.AgentEffort}}
 	if shell != "" {
 		ended, err := r.book.Lock(ctx, book.Coordinating())
 		if err != nil {

@@ -195,7 +195,7 @@ func (r *Repo) open(ctx context.Context, j *job.Facts, words string) error {
 		Command: claude.InTab(c.Session),
 		Env: map[string]string{"KILN": self, "KILN_REPO": r.Top, "KILN_JOB": j.ID, "KILN_TITLE": j.ID,
 			"KILN_AGENT": j.Agent, "KILN_EFFORT": effort, "KILN_SESSION": j.Session,
-			"KILN_PROMPT": openingPrompt(j, words), "KILN_SETTINGS": r.sessionSettings(r.Tree(j.ID), nil)}}
+			"KILN_PROMPT": openingPrompt(j, words), "KILN_SETTINGS": r.sessionSettings(r.Tree(j.ID), nil, notPermitted)}}
 	// Once Rex has opened the tab, the book has to say so, even where the developer stops this kiln.
 	ctx = context.WithoutCancel(ctx)
 

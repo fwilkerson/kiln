@@ -144,7 +144,7 @@ func (r *Repo) noteReview(ctx context.Context, id string, e claude.Event) {
 }
 
 // sessionSettings is what a session gets as KILN_SETTINGS. project is the folder where it starts, and allow what it may
-// do unasked.
-func (r *Repo) sessionSettings(project string, allow []string) string {
-	return claude.Settings(r.Top, project, `"$KILN" statusline`, allow)
+// do unasked. It hears refuses where it would ask for any other permission, or does ask where that is "".
+func (r *Repo) sessionSettings(project string, allow []string, refuses string) string {
+	return claude.Settings(r.Top, project, `"$KILN" statusline`, allow, refuses)
 }

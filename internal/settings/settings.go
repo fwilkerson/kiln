@@ -62,10 +62,10 @@ type Config struct {
 	Rounds int `json:"rounds"`
 	// Session is the shell command that starts a session, or goes on with one. It gets KILN_PROMPT, KILN_TITLE,
 	// KILN_AGENT, KILN_EFFORT and KILN_SESSION, the ID of the session to go on with. KILN_BLOCK is its tab in Rex, and
-	// KILN_SETTINGS what --settings has to get, or kiln does not know what the session costs, and auto mode does not
-	// know what a coordinator may do. By default it is [claude.Session], which runs claude in auto mode. For a
-	// coordinator it also gets KILN_MODEL, and in KILN_PLUGIN the folder that --plugin-dir has to name, or the session
-	// hears nothing of the jobs.
+	// KILN_SETTINGS what --settings has to get, or kiln does not know what the session costs, a job stops at each
+	// permission, and auto mode does not know what a coordinator may do. By default it is [claude.Session], which runs
+	// claude in auto mode. For a coordinator it also gets KILN_MODEL, and in KILN_PLUGIN the folder that --plugin-dir
+	// has to name, or the session hears nothing of the jobs.
 	Session string `json:"session"`
 	// Coordinator is how a coordinator thinks, and what it may do unasked. See [Coordinator] for what holds without it.
 	Coordinator Coordinator `json:"coordinator"`

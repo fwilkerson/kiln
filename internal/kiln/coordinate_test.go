@@ -344,7 +344,7 @@ func TestCoordinatorHearsOfAListThatChanged(t *testing.T) {
 			t.Parallel()
 			r, _ := shop(t, settings.Config{Gate: []string{"true"}, Coordinator: settings.Coordinator{Allow: c.main}}, "")
 			playRex(t, r, "echo '{}'")
-			r.setenv("KILN_SETTINGS", r.sessionSettings(r.Top, c.started))
+			r.setenv("KILN_SETTINGS", r.sessionSettings(r.Top, c.started, ""))
 			opens(t, r, "")
 
 			got := coordinatorHears(t, r, claudetest.Starts(claudetest.Compacted).In("mine"))

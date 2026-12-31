@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Status is what Claude Code tells the command of a status line, each time that what a session shows changes.
@@ -87,7 +88,12 @@ func OwnStatusLine(top, project string) string {
 //
 // Auto mode reads no such entries from the settings of a project, so the flag is the only way for one project's to get
 // there: https://code.claude.com/docs/en/auto-mode-config
-func Settings(top, project, command string, allow []string) string {
+//
+// Where Claude Code would ask the developer whether a tool may run, the session gets the words of refuses instead, and
+// so do its agents. With "", it asks. Its setting denyInsteadOfPrompting would take the tool AskUserQuestion away too.
+// The hook is not in kiln's plugin, since that is in the developer's own sessions as well. There, the mere presence of
+// such a hook would end the time limit that Claude Code sets some prompts.
+func Settings(top, project, command string, allow []string, refuses string) string {
 	line := statusLine{Type: "command", Command: command, Refresh: refresh}
 	for _, own := range ownStatusLines(top, project) {
 		if own.Refresh > 0 {
@@ -100,10 +106,22 @@ func Settings(top, project, command string, allow []string) string {
 		passed.AutoMode = &autoMode{Allow: append([]string{defaultRules}, allow...)}
 	}
 
+	if refuses != "" {
+		passed.Hooks = map[string][]matchedHooks{permissionRequest: {{Matcher: notQuestions,
+			Hooks: []commandHook{{Type: "command", Command: refusal(refuses)}}}}}
+	}
+
 	text, _ := json.Marshal(passed) // strings and a number always do
 
 	return string(text)
 }
+
+// permissionRequest is the event by which Claude Code tells a hook that it is about to ask for a permission:
+// https://code.claude.com/docs/en/hooks#permissionrequest
+const permissionRequest = "PermissionRequest"
+
+// notQuestions matches every tool but those whose use is itself a question to the developer.
+const notQuestions = "^(?!(AskUserQuestion|ExitPlanMode)$)"
 
 // defaultRules stands for the rules that Claude Code ships, in a list of rules for auto mode. Without it, the list
 // would replace them.
@@ -117,10 +135,34 @@ type autoMode struct {
 	Allow []string `json:"allow"`
 }
 
+// commandHook is a hook that runs a shell command.
+type commandHook struct {
+	Type    string `json:"type"`
+	Command string `json:"command"`
+}
+
 // flagSettings is what [Settings] writes.
 type flagSettings struct {
-	Line     statusLine `json:"statusLine"`
-	AutoMode *autoMode  `json:"autoMode,omitempty"`
+	Line     statusLine                `json:"statusLine"`
+	AutoMode *autoMode                 `json:"autoMode,omitempty"`
+	Hooks    map[string][]matchedHooks `json:"hooks,omitempty"`
+}
+
+// matchedHooks are the hooks that run for the tools whose names Matcher matches.
+type matchedHooks struct {
+	Matcher string        `json:"matcher"`
+	Hooks   []commandHook `json:"hooks"`
+}
+
+// permissionReply is what a hook answers a PermissionRequest.
+type permissionReply struct {
+	Output struct {
+		Name     string `json:"hookEventName"`
+		Decision struct {
+			Behavior string `json:"behavior"`
+			Message  string `json:"message"` // what the session gets as the tool's result
+		} `json:"decision"`
+	} `json:"hookSpecificOutput"`
 }
 
 // statusLine is what kiln reads and writes of the setting:
@@ -156,4 +198,16 @@ func ownStatusLines(top, project string) []statusLine {
 	}
 
 	return lines
+}
+
+// refusal is the shell command of a hook that refuses a permission, and tells the session why.
+func refusal(why string) string {
+	var reply permissionReply
+
+	reply.Output.Name = permissionRequest
+	reply.Output.Decision.Behavior, reply.Output.Decision.Message = "deny", why
+
+	text, _ := json.Marshal(reply) // strings always do
+
+	return "printf '%s\n' '" + strings.ReplaceAll(string(text), "'", `'\''`) + "'"
 }

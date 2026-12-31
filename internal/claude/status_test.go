@@ -1,6 +1,8 @@
 package claude
 
 import (
+	"encoding/json"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -46,9 +48,33 @@ func TestOwnStatusLine(t *testing.T) {
 				t.Errorf("their own line is %q, want %q", got, c.own)
 			}
 
-			if got := Settings(top, tree, "kiln", nil); got != c.settings {
+			if got := Settings(top, tree, "kiln", nil, ""); got != c.settings {
 				t.Errorf("Claude Code gets\n%s, want\n%s", got, c.settings)
 			}
 		})
+	}
+}
+
+// TestSettingsRefuse checks that the hook which answers for the developer refuses, in the words that it was given.
+// Claude Code would ask them where it cannot read the answer.
+func TestSettingsRefuse(t *testing.T) {
+	t.Parallel()
+
+	const why = "It's \"no\", 100%.\nGo on \\ without `it` or $HOME."
+
+	var passed flagSettings
+	if err := json.Unmarshal([]byte(Settings(t.TempDir(), t.TempDir(), "kiln", nil, why)), &passed); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := exec.CommandContext(t.Context(), "sh", "-c", passed.Hooks[permissionRequest][0].Hooks[0].Command).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got permissionReply
+	if err := json.Unmarshal(out, &got); err != nil || got.Output.Name != permissionRequest ||
+		got.Output.Decision.Behavior != "deny" || got.Output.Decision.Message != why {
+		t.Errorf("the hook answers %s (%v), want it to deny with %q", out, err, why)
 	}
 }

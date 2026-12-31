@@ -20,6 +20,12 @@ const (
 	cutOff = voice + "You were cut off. Go on from where you stopped."
 )
 
+// notPermitted is what a job's session hears in place of a prompt that would hold it up until the developer comes.
+const notPermitted = voice + "This did not run. It needs a permission, and a job does not wait for one. Reach your " +
+	"goal in another way that is safe, such as with a new folder where you would empty one, or go on without it. Do " +
+	"not disguise the same command. Say in your report what you left out. Only where the work cannot go on without " +
+	"it, ask the developer with the AskUserQuestion tool to run it themselves."
+
 // askReport asks for the lines that the package report reads.
 const askReport = `End with a report for the developer, who did not watch you work. Its first sentence stands
 alone on their board. Close it with a line for each of these that there is, in this form, which kiln shows by itself:

@@ -153,6 +153,17 @@ var journeys = []journey{
 		},
 	},
 	{
+		name: "a session that tries what needs a permission goes on without it, and its work lands",
+		scripts: []script{{{hears: "specs/cart.md",
+			turns: append([]turn{removeAll}, work("The cart is there.", "cart.go", "feat: add a cart")...)}}},
+		steps: func(s *stage) {
+			s.openBoard()
+			s.writeSpec("cart")
+			s.run(s.kiln, "build", "cart")
+			s.lands("cart", "cart.go", ".kiln/specs/cart.md")
+		},
+	},
+	{
 		name: "a session that asks two questions at once goes on after kiln say answered each",
 		scripts: []script{{{hears: "specs/pizza.md", turns: []turn{
 			{says: "I ask for the order.", tool: "AskUserQuestion", input: askOrder},
@@ -187,6 +198,10 @@ var askRate = map[string]any{"questions": []any{map[string]any{"question": "Whic
 	"multiSelect": false, "options": []any{
 		map[string]any{"label": "All of it", "description": "As the law has it"},
 		map[string]any{"label": "Half of it", "description": "As for food"}}}}}
+
+// removeAll is a command that Claude Code asks about even in auto mode.
+var removeAll = turn{says: "I clean up.", tool: "Bash",
+	input: map[string]any{"description": "Clean up", "command": "mkdir -p out && cd out && rm -rf ./*"}}
 
 // journey is something that kiln's users do. steps carries it out on a stage where the model follows the scripts.
 type journey struct {
