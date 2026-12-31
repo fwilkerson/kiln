@@ -5,8 +5,8 @@
 - **What surprises you in settled work**, or goes beyond it, is theirs. A release is built on this laptop, since
   GitHub's runners are slow and fail more.
 - **Install from the checkout** when it is needed. A release is a checkpoint for others.
-- **Small savings of tokens count**. But no limit in dollars for a job: they have seen adverse
-  effects.
+- **Small savings of tokens count**. But no limit for a job, in dollars or in paid sessions: they have seen adverse
+  effects, and the $45 that led to one was a bad estimate.
 - **Nothing moves to Sonnet** unless a trial of that kind of job shows it as good.
 - **No sleeps in a fix.** kiln gives events to wait for. A long function is fine if one can read it once and understand
   it. Two to four words name a function, fewer in code that runs and more in a test.
@@ -14,7 +14,8 @@
   and trials showed no gain.
 - **`/legible` runs on every job, at xhigh.** Do not raise its price again: readable code matters more to them.
 - **`NOTES.md`** holds what they think of while you are away. git ignores it. Look there as you begin.
-- **Refused:** a command that starts a private Rex server with `HOME` set to a scratch folder.
+- **Refused:** a command that starts a private Rex server with `HOME` set to a scratch folder. Also to
+  keep a kiln under trial out of their Rex, which helps sessions test.
 - **Lines wrap at 120, comments too.** They do not want to scroll sideways.
 - **No sum of costs on the board**, unless they ask you often what a week cost. No key there shows the terminal of a
   job at work either: they doubt that they need to chat with one, and will see.
@@ -42,11 +43,10 @@
 
 ## Open, in this order
 
-1. A release, which has no date yet.
-2. Asked, with no answer yet: does GoLand open when they click a line number in a diff on the board? And should kiln end
-   a server that a gate leaves behind, which may hold a port? I would.
-3. Tell `jig-c` how the first release that its jig cuts here looks on GitHub. kiln keeps `internal/githooks/elsewhere`,
-   since jig does not take it.
+1. An install, for which `kiln status` asks. Ask `odh-c` first whether its gate keeps a server for the next one, since
+   kiln then ends it.
+2. A release, which has no date yet.
+3. Tell `jig-c`, once it runs, to drop the limit on paid sessions from its notes, as `odh-c` did. Later, tell it how the
+   first release that its jig cuts here looks on GitHub. kiln keeps `internal/githooks/elsewhere`, since jig does not
+   take it.
 4. `odh-c` tells what odh's monitor `acceptance` finds and costs. Then ask whether kiln should ship one.
-5. Small: tasks of `mise.toml` that print on a pass. A session that a job tries out ends that job if it runs
-   `kiln done`.
