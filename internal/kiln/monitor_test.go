@@ -13,6 +13,7 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/await"
 	"github.com/fwilkerson/kiln/internal/book"
+	"github.com/fwilkerson/kiln/internal/fixture"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
 	"github.com/fwilkerson/kiln/internal/monitor"
@@ -132,9 +133,7 @@ func TestLookAfterAKill(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if err := os.WriteFile(filepath.Join(dir, "index.lock"), nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			fixture.Write(t, filepath.Join(dir, "index.lock"), "")
 		},
 		"half a checkout": func(t *testing.T, r *Repo) {
 			t.Helper()
@@ -217,13 +216,7 @@ func TestLookWithoutACheckout(t *testing.T) {
 
 	r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
 	hook := filepath.Join(r.Top, ".git", "hooks", "post-checkout")
-	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho no room >&2\nexit 1\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	fixture.Write(t, hook, "#!/bin/sh\necho no room >&2\nexit 1\n")
 
 	if _, err := r.look(t.Context(), settings.Monitor{Name: "lint", Check: "true", Sessions: 1}); err == nil {
 		t.Error("the look gives no error")
@@ -656,7 +649,7 @@ func during(t *testing.T, change func() error) (check string, changed <-chan err
 				err := change()
 				result <- err
 
-				_ = os.WriteFile(goOn, nil, 0o600)
+				_ = fixture.WriteFile(goOn, "")
 
 				return
 			}

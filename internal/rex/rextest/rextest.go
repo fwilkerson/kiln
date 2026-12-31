@@ -7,9 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 
+	"github.com/fwilkerson/kiln/internal/fixture"
 	"github.com/fwilkerson/kiln/internal/shell"
 )
 
@@ -37,13 +37,7 @@ while read -r what id; do
 done
 `
 
-	// Linux runs no file that is open for writing, as it would be in a program that a test beside this one starts now.
-	syscall.ForkLock.RLock()
-	defer syscall.ForkLock.RUnlock()
-
-	if err := os.WriteFile(filepath.Join(dir, "rex"), []byte(text), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	fixture.Write(t, filepath.Join(dir, "rex"), text)
 
 	return dir, log
 }
@@ -84,7 +78,7 @@ func WithoutRex(run func() int) (code int) {
 	calls := filepath.Join(dir, "calls")
 	text := "#!/bin/sh\necho \"rex $1 $2, in $PWD\" >> '" + calls + "'\nexit 1\n"
 
-	if err := os.WriteFile(filepath.Join(dir, "rex"), []byte(text), 0o755); err != nil {
+	if err := fixture.WriteFile(filepath.Join(dir, "rex"), text); err != nil {
 		panic(err)
 	}
 

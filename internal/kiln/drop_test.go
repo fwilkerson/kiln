@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fwilkerson/kiln/internal/fixture"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
 	"github.com/fwilkerson/kiln/internal/settings"
@@ -56,11 +57,8 @@ all) [ -e '`+state+`/closed' ] || echo '`+tabThat(`"state":"working"`)+`' ;;
 run|new) echo '{"block_ids":["block:2"]}' ;;
 esac`)
 
-			err = os.WriteFile(filepath.Join(dir, "git"),
-				[]byte("#!/bin/sh\n[ ! -e '"+state+"/steps' ] || "+step+"exec '"+git+"' \"$@\"\n"), 0o755)
-			if err != nil {
-				t.Fatal(err)
-			}
+			fixture.Write(t, filepath.Join(dir, "git"),
+				"#!/bin/sh\n[ ! -e '"+state+"/steps' ] || "+step+"exec '"+git+"' \"$@\"\n")
 
 			kiln := func(args ...string) (string, *os.ProcessState) {
 				cmd := exec.CommandContext(t.Context(), self, args...)

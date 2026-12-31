@@ -10,7 +10,16 @@ linters:
   default: none
   enable:
     - depguard
+    - forbidigo
+  exclusions:
+    rules:
+      - linters: [forbidigo]
+        path-except: (_test|test/[a-z]+)\.go$ # kiln itself starts no program that it wrote
   settings:
+    forbidigo:
+      forbid:
+        - pattern: ^os\.(Create|CreateTemp|OpenFile|WriteFile)$
+          msg: On Linux, a program that a test writes so may fail to run. Take fixture.Write or fixture.WriteFile
     depguard:
       rules:
         # Of two rules that match an import, the one with the longer path counts.
@@ -20,6 +29,7 @@ linters:
           allow:
             - github.com/fwilkerson/kiln/internal/await # for its tests
             - github.com/fwilkerson/kiln/internal/coprocess
+            - github.com/fwilkerson/kiln/internal/fixture # for its tests
           deny:
             - pkg: github.com/fwilkerson/kiln
               desc: internal/git knows git alone, and nothing of what kiln wants with it. Have the caller pass it in
@@ -28,6 +38,7 @@ linters:
           list-mode: lax
           allow:
             - github.com/fwilkerson/kiln/internal/await # for its tests
+            - github.com/fwilkerson/kiln/internal/fixture # for its tests
             - github.com/fwilkerson/kiln/internal/git
           deny:
             - pkg: github.com/fwilkerson/kiln
@@ -36,6 +47,7 @@ linters:
           files: ["**/internal/launchd/**"]
           list-mode: lax
           allow:
+            - github.com/fwilkerson/kiln/internal/fixture # for its tests
             - github.com/fwilkerson/kiln/internal/launchd
           deny:
             - pkg: github.com/fwilkerson/kiln
@@ -104,6 +116,8 @@ linters:
         deps:
           files: ["**/internal/deps/**"]
           list-mode: lax
+          allow:
+            - github.com/fwilkerson/kiln/internal/fixture # for its tests
           deny:
             - pkg: github.com/fwilkerson/kiln
               desc: internal/deps looks at a project as anyone could, and knows nothing of monitors and jobs. Have the caller pass it in
@@ -112,6 +126,7 @@ linters:
           list-mode: lax
           allow:
             - github.com/fwilkerson/kiln/internal/claude
+            - github.com/fwilkerson/kiln/internal/fixture # for its tests
             - github.com/fwilkerson/kiln/internal/git
           deny:
             - pkg: github.com/fwilkerson/kiln

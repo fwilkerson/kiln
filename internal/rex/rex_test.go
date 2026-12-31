@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/fixture"
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
 )
 
@@ -20,9 +21,7 @@ func TestARexThatHangsIsAnError(t *testing.T) {
 	t.Cleanup(func() { answerTime, commandTime = answer, command })
 	dir := t.TempDir()
 	put := func(script string) {
-		if err := os.WriteFile(filepath.Join(dir, "rex"), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		fixture.Write(t, filepath.Join(dir, "rex"), "#!/bin/sh\n"+script)
 	}
 
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -127,9 +126,7 @@ func TestPaste(t *testing.T) {
 
 	log := filepath.Join(dir, "log")
 	script := "#!/bin/sh\necho \"$*\" >> '" + log + "'\n"
-	if err := os.WriteFile(filepath.Join(dir, "rex"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	fixture.Write(t, filepath.Join(dir, "rex"), script)
 
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 

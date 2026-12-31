@@ -6,13 +6,14 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"golang.org/x/mod/modfile"
+
+	"github.com/fwilkerson/kiln/internal/fixture"
 )
 
 // TestActionsInEachForm checks that the version of an action is read from its tag, or from the comment beside its
@@ -22,7 +23,7 @@ func TestActionsInEachForm(t *testing.T) {
 	dir := t.TempDir()
 
 	const commit = "3d3c42e5aac5ba805825da76410c181273ba90b1"
-	put(t, dir+"/.github/workflows/ci.yml", `jobs:
+	fixture.Write(t, dir+"/.github/workflows/ci.yml", `jobs:
   test:
     steps:
       - uses: acme/pinned@`+commit+` # since 2026-01-05 (v4.0.0)
@@ -77,7 +78,7 @@ func TestCommandOfTheProject(t *testing.T) {
 		t.Errorf("with nothing to look at, it finds %q (%v), want nothing", lines, err)
 	}
 
-	put(t, dir+"/"+LeftOut, `{"postgres 18.2": "waits for the new server"}`)
+	fixture.Write(t, dir+"/"+LeftOut, `{"postgres 18.2": "waits for the new server"}`)
 
 	const also = "echo 'postgres 18.2 (versions.txt has 18.1)'; echo 'redis 9.1 (versions.txt has 9.0)'"
 
@@ -90,7 +91,7 @@ func TestCommandOfTheProject(t *testing.T) {
 		t.Errorf("where the command fails, it finds %q, want an error", lines)
 	}
 
-	put(t, dir+"/"+LeftOut, `{"redis 9.1": ""}`)
+	fixture.Write(t, dir+"/"+LeftOut, `{"redis 9.1": ""}`)
 
 	if _, err := Find(t.Context(), dir, also); err == nil {
 		t.Error("it takes a note without a reason")
@@ -130,12 +131,12 @@ func TestModulesThatTheProjectChose(t *testing.T) {
 	for _, module := range []string{"direct", "indirect", "replaced", "tool"} {
 		for version, days := range map[string]int{"v1.0.0": 60, "v1.1.0": 30} {
 			name := proxy + "/example.com/" + module + "/@v/" + version
-			put(t, name+".mod", "module example.com/"+module+"\n")
-			put(t, name+".info", fmt.Sprintf(`{"Version": %q, "Time": %q}`, version,
+			fixture.Write(t, name+".mod", "module example.com/"+module+"\n")
+			fixture.Write(t, name+".info", fmt.Sprintf(`{"Version": %q, "Time": %q}`, version,
 				now.AddDate(0, 0, -days).Format(time.RFC3339)))
 		}
 
-		put(t, proxy+"/example.com/"+module+"/@v/list", "v1.0.0\nv1.1.0\n")
+		fixture.Write(t, proxy+"/example.com/"+module+"/@v/list", "v1.0.0\nv1.1.0\n")
 	}
 
 	const text = `module example.com/shop
@@ -154,8 +155,8 @@ replace example.com/replaced => ./replaced
 tool example.com/tool/cmd/draw
 `
 
-	put(t, dir+"/go.mod", text)
-	put(t, dir+"/replaced/go.mod", "module example.com/replaced\n")
+	fixture.Write(t, dir+"/go.mod", text)
+	fixture.Write(t, dir+"/replaced/go.mod", "module example.com/replaced\n")
 
 	for name, value := range map[string]string{"GOPROXY": "file://" + proxy, "GOSUMDB": "off", "GOWORK": "off",
 		"GOTOOLCHAIN": "local", "GOFLAGS": "-modcacherw", "GOMODCACHE": t.TempDir()} {
@@ -239,8 +240,8 @@ func TestScanTellsWhatTheCodeReaches(t *testing.T) {
 // for most, and says so in a warning alone.
 func TestToolsThatMiseCannotLookUp(t *testing.T) {
 	bin, dir := t.TempDir(), t.TempDir()
-	put(t, dir+"/mise.toml", "")
-	put(t, dir+"/mise.lock", "")
+	fixture.Write(t, dir+"/mise.toml", "")
+	fixture.Write(t, dir+"/mise.lock", "")
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 
 	entry := func(name, source string) string {
@@ -276,11 +277,7 @@ esac`, strings.Replace(flawy, "1.1.0", "1.0.1", 1), "draw 1.0.1, which fixes GHS
 	} {
 		script := "#!/bin/sh\ncase $1 in\nls)\n" + c.ls + " ;;\nls-remote)\n" + c.remote + " ;;\naudit)\n" + c.audit +
 			" ;;\nesac\n"
-		put(t, bin+"/mise", script)
-
-		if err := os.Chmod(bin+"/mise", 0o755); err != nil {
-			t.Fatal(err)
-		}
+		fixture.Write(t, bin+"/mise", script)
 
 		var got []string
 
@@ -307,16 +304,4 @@ type answers func(url string) (status int, body string)
 func (a answers) RoundTrip(r *http.Request) (*http.Response, error) {
 	status, body := a(r.URL.String())
 	return &http.Response{StatusCode: status, Status: http.StatusText(status), Body: io.NopCloser(strings.NewReader(body))}, nil
-}
-
-func put(t *testing.T, file, text string) {
-	t.Helper()
-
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
-		t.Fatal(err)
-	}
 }

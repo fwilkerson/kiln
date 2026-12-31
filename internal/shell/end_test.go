@@ -16,6 +16,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/fwilkerson/kiln/internal/await"
+	"github.com/fwilkerson/kiln/internal/fixture"
 )
 
 // TestEndLeftoversSparesAnother checks that a program lives on which only has the number of a command by now that a
@@ -32,9 +33,7 @@ func TestEndLeftoversSparesAnother(t *testing.T) {
 	dir := t.TempDir()
 
 	left := strconv.Itoa(another.Process.Pid) + " Mon Jan  2 15:04:05 2006 STARTED_BY_KILN_ANOTHER\n"
-	if err := os.WriteFile(dir+".runs", []byte(left), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	fixture.Write(t, dir+".runs", left)
 
 	if err := endLeftovers(dir); err != nil {
 		t.Fatal(err)
@@ -62,9 +61,7 @@ func TestEndLeftoversSparesItself(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	if err := os.WriteFile(dir+".runs", []byte("99999999 Mon Jan  2 15:04:05 2006 STARTED_BY_KILN_IT\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	fixture.Write(t, dir+".runs", "99999999 Mon Jan  2 15:04:05 2006 STARTED_BY_KILN_IT\n")
 
 	ctx, cancel := await.Context(t)
 	defer cancel()
@@ -148,7 +145,7 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 
-		if err := os.WriteFile("session", []byte(strconv.Itoa(server.Process.Pid)), 0o600); err != nil {
+		if err := fixture.WriteFile("session", strconv.Itoa(server.Process.Pid)); err != nil {
 			panic(err)
 		}
 	case "serve":

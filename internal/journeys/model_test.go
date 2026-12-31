@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
+	"github.com/fwilkerson/kiln/internal/fixture"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
@@ -147,7 +148,7 @@ func (p player) use(does turn) {
 	case "Bash":
 		p.sh(tree, given("command"))
 	case "Write":
-		put(p.T, filepath.Join(tree, given("file_path")), given("content"))
+		fixture.Write(p.T, filepath.Join(tree, given("file_path")), given("content"))
 	case "Skill":
 		p.hook(claudetest.Uses(given("skill")))
 	default:
@@ -168,7 +169,7 @@ func newPlayer(t *testing.T, source string) player {
 	p.sh(top, "git init --quiet -b main; git config user.name Test; git config user.email test@example.com; "+
 		"git config commit.gpgsign false; git config core.hooksPath /dev/null; "+
 		"git commit --quiet --allow-empty -m 'chore: start'")
-	put(t, filepath.Join(top, "Makefile"), "test:\n\t@true\n")
+	fixture.Write(t, filepath.Join(top, "Makefile"), "test:\n\t@true\n")
 
 	if p.repo, err = kiln.Open(t.Context(), top); err != nil {
 		t.Fatal(err)
@@ -180,7 +181,7 @@ func newPlayer(t *testing.T, source string) player {
 		t.Fatal(err)
 	}
 
-	put(t, filepath.Join(top, ".kiln/kiln.json"), shopConfig)
+	fixture.Write(t, filepath.Join(top, ".kiln/kiln.json"), shopConfig)
 
 	name := strings.TrimSuffix(filepath.Base(source), ".md")
 	spec := strings.HasPrefix(source, "specs/")
@@ -188,7 +189,7 @@ func newPlayer(t *testing.T, source string) player {
 		source = ".kiln/" + source
 	}
 
-	put(t, filepath.Join(top, source), "# What to do\n")
+	fixture.Write(t, filepath.Join(top, source), "# What to do\n")
 	p.sh(top, "git add --force --all; git commit --quiet -m 'chore: set up kiln'")
 
 	if spec {
@@ -204,18 +205,6 @@ func newPlayer(t *testing.T, source string) player {
 	}
 
 	return p
-}
-
-func put(t *testing.T, file, text string) {
-	t.Helper()
-
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
-		t.Fatal(err)
-	}
 }
 
 // withRex runs the tests while fakeRex stands in for rex.
@@ -235,7 +224,7 @@ func withRex(m *testing.M) (code int) {
 	}
 
 	for name, text := range map[string]string{"rex": fakeRex, "claude": "#!/bin/sh\nexit 1\n"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil {
+		if err := fixture.WriteFile(filepath.Join(dir, name), text); err != nil {
 			panic(err)
 		}
 	}

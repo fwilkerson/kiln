@@ -93,19 +93,11 @@ func TestStatusListsSessionsThatAreNoJob(t *testing.T) {
 	}
 
 	held := filepath.Join(shop, ".git/kiln/book.json")
-	if err := os.MkdirAll(filepath.Dir(held), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.WriteFile(held, []byte(`{"coordinator":{"block":"block:9"}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	fixture.Write(t, held, `{"coordinator":{"block":"block:9"}}`)
 
 	answer := "[" + strings.Join(tabs, ",") + "]"
 	script := fmt.Sprintf("#!/bin/sh\nread -r all && cat <<'EOF'\nall %d\n%s\nEOF\n", len(answer), answer)
-	if err := os.WriteFile(filepath.Join(dir, "rex"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	fixture.Write(t, filepath.Join(dir, "rex"), script)
 
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 

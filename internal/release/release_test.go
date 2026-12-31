@@ -4,12 +4,12 @@ import (
 	"debug/buildinfo"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	files "github.com/fwilkerson/kiln"
+	"github.com/fwilkerson/kiln/internal/fixture"
 )
 
 // TestBuildMakesWhatTheReadmeLinks checks that the README's link and commands get the kiln of the release for each Mac.
@@ -54,9 +54,7 @@ func TestBuildRefusesAnotherVersion(t *testing.T) {
 	t.Parallel()
 
 	checkout := tagged(t, "v0.2.0")
-	if err := os.WriteFile(filepath.Join(checkout, "LICENSE"), []byte("changed\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	fixture.Write(t, filepath.Join(checkout, "LICENSE"), "changed\n")
 
 	if err := build(t.Context(), checkout, "v0.2.0", t.TempDir()); err == nil || !strings.Contains(err.Error(), "dirty") {
 		t.Errorf("a build with a change gives %v, want it to name the version that it built", err)
@@ -72,9 +70,7 @@ func TestFetchRefusesAnotherSum(t *testing.T) {
 		"kiln_darwin_arm64.tar.gz": "cut off",
 		checksums:                  strings.Repeat("0", 64) + "  kiln_darwin_arm64.tar.gz\n",
 	} {
-		if err := os.WriteFile(filepath.Join(folder, name), []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		fixture.Write(t, filepath.Join(folder, name), text)
 	}
 
 	if _, err := fetch(t.Context(), served(t, folder), "arm64", t.TempDir()); err == nil ||
@@ -104,9 +100,7 @@ func TestWorksFindsABrokenKiln(t *testing.T) {
 			t.Parallel()
 
 			program := filepath.Join(t.TempDir(), "kiln")
-			if err := os.WriteFile(program, []byte("#!/bin/sh\ncase $1 in\n"+test.cases+"\nesac\n"), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			fixture.Write(t, program, "#!/bin/sh\ncase $1 in\n"+test.cases+"\nesac\n")
 
 			err := works(t.Context(), program, "v0.2.0")
 			if (err == nil) != (test.want == "") || err != nil && !strings.Contains(err.Error(), test.want) {
@@ -156,13 +150,7 @@ func tagged(t *testing.T, version string) (dir string) {
 		"README.md":        "readme\n",
 	} {
 		file := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-			t.Fatal(err)
-		}
-
-		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		fixture.Write(t, file, text)
 	}
 
 	for _, args := range [][]string{

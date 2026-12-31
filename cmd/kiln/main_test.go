@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/fwilkerson/kiln/internal/book"
+	"github.com/fwilkerson/kiln/internal/fixture"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/rex/rextest"
 )
@@ -23,8 +24,8 @@ import (
 func TestADropEndsTheWait(t *testing.T) {
 	t.Parallel()
 	top, env := project(t, "")
-	put(t, filepath.Join(top, ".git/kiln/book.json"),
-		`{"jobs": {"vat": {"id": "vat", "from": "vat", "spec": true, "state": "working", "read": {}}}}`, 0o600)
+	fixture.Write(t, filepath.Join(top, ".git/kiln/book.json"),
+		`{"jobs": {"vat": {"id": "vat", "from": "vat", "spec": true, "state": "working", "read": {}}}}`)
 
 	got := sh(t, top, env, `kiln wait vat >"$OUT/wait" &
 until [ -s "$OUT/wait" ]; do sleep 0.05; done
@@ -103,8 +104,8 @@ func TestNamedWorkHearsTheWords(t *testing.T) {
 	t.Parallel()
 	top, env := project(t, promptClaude)
 	sh(t, top, env, "kiln init")
-	put(t, filepath.Join(top, "bugs/a.md"), "# A\n", 0o644)
-	put(t, filepath.Join(top, "bugs/b.md"), "# B\n", 0o644)
+	fixture.Write(t, filepath.Join(top, "bugs/a.md"), "# A\n")
+	fixture.Write(t, filepath.Join(top, "bugs/b.md"), "# B\n")
 	sh(t, top, env, "git add --all; git commit --quiet -m 'docs(bugs): report two'")
 	sh(t, top, env, "kiln run bugs bugs/b.md 'Leave the counter' to ready-ticket.")
 
@@ -160,7 +161,7 @@ until [ -d .git/kiln ]; do sleep 0.05; done`)
 // TestOffComesFirst checks that kiln off works as the first command of kiln's in a clone.
 func TestOffComesFirst(t *testing.T) {
 	top := repository(t)
-	put(t, top+"/.kiln/monitors/tidy.md", "Tidy up.\n", 0o644)
+	fixture.Write(t, top+"/.kiln/monitors/tidy.md", "Tidy up.\n")
 	sh(t, top, cleanEnv(), "git add --all; git commit --quiet -m first")
 
 	if err := run(t.Context(), top, []string{"off", "tidy"}, io.Discard); err != nil {
@@ -190,8 +191,8 @@ func TestOffWhereKilnCannotWork(t *testing.T) {
 func TestTheirStatusLineNeedsNoKiln(t *testing.T) {
 	t.Parallel()
 	top, env := project(t, "")
-	put(t, filepath.Join(top, "own/settings.json"),
-		`{"statusLine": {"type": "command", "command": "sed s/^/mine:/; exit 3"}}`, 0o644)
+	fixture.Write(t, filepath.Join(top, "own/settings.json"),
+		`{"statusLine": {"type": "command", "command": "sed s/^/mine:/; exit 3"}}`)
 	sh(t, top, env, "rm -rf .git")
 
 	const says = `{"session_id":"s1"}`
@@ -210,15 +211,15 @@ func TestWaitSaysHowAJobEnded(t *testing.T) {
 	top, env := project(t, "")
 
 	const at = `"at":"2026-01-02T03:04:05Z"`
-	put(t, filepath.Join(top, ".git/kiln/log.jsonl"), `{`+at+`,"what":"started","job":"cart"}
+	fixture.Write(t, filepath.Join(top, ".git/kiln/log.jsonl"), `{`+at+`,"what":"started","job":"cart"}
 {`+at+`,"what":"landed","job":"cart","reports":["The cart is there. It holds <b>two</b>.\n\nMore."]}
 {`+at+`,"what":"started","job":"tax"}
 {`+at+`,"what":"dropped","job":"tax"}
 {`+at+`,"what":"started","job":"fee"}
 {`+at+`,"what":"done","job":"fee","reports":["There is one."]}
-`, 0o600)
-	put(t, filepath.Join(top, ".git/kiln/book.json"), `{"jobs": {"vat": {"id": "vat", "state": "ready", "read": {},
-"note": "Changes tax.go, which you want to see first.", "reports": ["Land it with kiln accept vat."]}}}`, 0o600)
+`)
+	fixture.Write(t, filepath.Join(top, ".git/kiln/book.json"), `{"jobs": {"vat": {"id": "vat", "state": "ready", "read": {},
+"note": "Changes tax.go, which you want to see first.", "reports": ["Land it with kiln accept vat."]}}}`)
 
 	for job, want := range map[string]string{
 		"cart": "cart landed: The cart is there.\n  says: It holds <b>two</b>.\n  says: More.\n" +
@@ -232,7 +233,7 @@ func TestWaitSaysHowAJobEnded(t *testing.T) {
 		}
 	}
 
-	put(t, filepath.Join(top, ".git/kiln/next.json"), `{"jobs": {}}`, 0o600)
+	fixture.Write(t, filepath.Join(top, ".git/kiln/next.json"), `{"jobs": {}}`)
 
 	got := sh(t, top, env, `kiln wait vat >"$OUT/wait" &
 until [ -s "$OUT/wait" ]; do sleep 0.05; done

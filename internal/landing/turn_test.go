@@ -551,10 +551,6 @@ func TestFinishWaitsForAnotherGit(t *testing.T) {
 	// git runs this hook while it holds the lock, since the commit names a file.
 	put(t, w.git.Top, ".git/hooks/pre-commit", "#!/bin/sh\ntouch '"+held+"'\nsleep 0.5\n")
 
-	if err := os.Chmod(filepath.Join(w.git.Top, ".git/hooks/pre-commit"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
 	// The developer commits while the gate runs. The gate itself cannot, since kiln ends what it leaves running.
 	developer := exec.CommandContext(t.Context(), "sh", "-c", "until [ -e '"+runs+"' ]; do sleep 0.01; done; "+
 		"echo 'package shop' >pay.go; git add pay.go; git commit -qm 'feat: pay' -- pay.go")

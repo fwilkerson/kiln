@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fwilkerson/kiln/internal/fixture"
 	"github.com/fwilkerson/kiln/internal/settings"
 	"github.com/fwilkerson/kiln/internal/shell"
 	"github.com/fwilkerson/kiln/plugin"
@@ -183,9 +184,7 @@ func onPath(t *testing.T, programs ...string) {
 
 	bin := t.TempDir()
 	for _, program := range programs {
-		if err := os.WriteFile(filepath.Join(bin, program), []byte("#!/bin/sh\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		fixture.Write(t, filepath.Join(bin, program), "#!/bin/sh\n")
 	}
 
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))

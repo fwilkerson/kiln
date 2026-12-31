@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/fwilkerson/kiln/internal/fixture"
 )
 
 // TestZshAsksKiln checks that zsh offers what kiln names for the words before the cursor, whatever stands at the cursor
@@ -18,8 +20,8 @@ func TestZshAsksKiln(t *testing.T) {
 	}
 
 	top, env := project(t, "")
-	put(t, filepath.Join(top, ".kiln/specs/cart.md"), "# Cart\n", 0o644)
-	put(t, filepath.Join(top, ".kiln/specs/tax.md"), "# Tax\n", 0o644)
+	fixture.Write(t, filepath.Join(top, ".kiln/specs/cart.md"), "# Cart\n")
+	fixture.Write(t, filepath.Join(top, ".kiln/specs/tax.md"), "# Tax\n")
 
 	const press = `compdef() { [[ $* == "_kiln kiln" ]] }
 _describe() { print -r -- "${(j:, :)${(P)2}}" }
@@ -29,7 +31,7 @@ CURRENT=3 tab kiln build c --later
 CURRENT=4 tab kiln build cart ''
 cd /; CURRENT=3 tab kiln build ''
 CURRENT=2 tab kiln '' | grep -o 'status:[a-z ]*'`
-	put(t, filepath.Join(top, "press.zsh"), press, 0o644)
+	fixture.Write(t, filepath.Join(top, "press.zsh"), press)
 
 	if got, want := sh(t, top, env, "zsh -f press.zsh"), "cart, tax\n\n\nstatus:print the board once\n"; got != want {
 		t.Errorf("zsh offers %q, want %q", got, want)

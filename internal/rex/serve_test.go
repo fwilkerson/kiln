@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	lua "github.com/yuin/gopher-lua"
+
+	"github.com/fwilkerson/kiln/internal/fixture"
 )
 
 // TestATabGetsTheRoomThereIs checks that a tab which no app shows takes the size that the board has for it. Any other
@@ -287,7 +289,7 @@ func play(script string) error {
 			to, _ := args["args"].(map[string]any)
 
 			size := fmt.Sprintf(`{"columns":%s,"rows":%s}`, to["columns"], to["rows"])
-			if err := os.WriteFile(os.Getenv(sizes)+n, []byte(size), 0o600); err != nil {
+			if err := fixture.WriteFile(os.Getenv(sizes)+n, size); err != nil {
 				return "", err.Error()
 			}
 
@@ -360,9 +362,7 @@ func playRex(t *testing.T, from, refused string) {
 
 	dir := t.TempDir()
 	script := "#!/bin/sh\nPLAY_REX=1 exec '" + self + "' \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "rex"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	fixture.Write(t, filepath.Join(dir, "rex"), script)
 
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("REX_BLOCK", from)

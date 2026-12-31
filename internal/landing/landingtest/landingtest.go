@@ -168,15 +168,7 @@ func Project(t *testing.T) (top string) {
 // Put writes a file.
 func Put(t *testing.T, dir, name, text string) {
 	t.Helper()
-
-	path := filepath.Join(dir, name)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	fixture.Write(t, filepath.Join(dir, name), text)
 }
 
 // copyProject puts a [Project] in top.

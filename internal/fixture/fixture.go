@@ -1,5 +1,5 @@
-// Package fixture gives each test its own copy of a folder, which is made only once for all the tests of a package.
-// Only tests use it.
+// Package fixture puts the files in place that a test needs: one by one, or as a copy of a folder that is made only
+// once for all the tests of a package. Only tests use it.
 package fixture
 
 import (
@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"testing"
 )
 
@@ -41,6 +42,25 @@ func Copy(t *testing.T, top, name string, build func(t *testing.T, top string)) 
 	}
 
 	f.write(t, realPath(t, top))
+}
+
+// Write is [WriteFile] for a test, which ends where that fails.
+func Write(t *testing.T, file, text string) {
+	t.Helper()
+
+	if err := WriteFile(file, text); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// WriteFile writes a file, and makes the folder that it is in. A new file may be run at once as a program, whatever the
+// tests beside this one start meanwhile.
+func WriteFile(file, text string) error {
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return err
+	}
+
+	return write(file, []byte(text), 0o755)
 }
 
 // folders are those that [Copy] had made, by name.
@@ -103,7 +123,7 @@ func (f *folder) write(t *testing.T, top string) {
 		if e.mode.IsDir() {
 			err = os.Mkdir(path, 0o755)
 		} else {
-			err = os.WriteFile(path, bytes.ReplaceAll(e.text, []byte(f.top), []byte(top)), e.mode)
+			err = write(path, bytes.ReplaceAll(e.text, []byte(f.top), []byte(top)), e.mode)
 		}
 
 		if err != nil {
@@ -122,4 +142,13 @@ func realPath(t *testing.T, dir string) string {
 	}
 
 	return path
+}
+
+// write writes a file while this process starts no other. One that starts meanwhile would hold the file open for
+// writing too, for a moment longer than this does, and Linux runs no program that is open so.
+func write(file string, text []byte, mode fs.FileMode) error {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+
+	return os.WriteFile(file, text, mode)
 }

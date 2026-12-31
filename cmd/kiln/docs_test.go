@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -74,7 +73,7 @@ func TestReadmeLandsAFix(t *testing.T) {
 	t.Parallel()
 	top, env := project(t, fakeClaude)
 	// Many projects have git ignore Claude Code's folder.
-	put(t, filepath.Join(top, ".gitignore"), ".claude/\n", 0o644)
+	fixture.Write(t, filepath.Join(top, ".gitignore"), ".claude/\n")
 	sh(t, top, env, "git add --all; git commit --quiet -m 'chore: ignore .claude'")
 
 	var ran int
@@ -99,8 +98,8 @@ func TestReadmeLandsAFix(t *testing.T) {
 				t.Errorf("kiln init says %q, want it to ask for the gate", said)
 			}
 
-			put(t, filepath.Join(top, ".kiln/kiln.json"),
-				`{"gate": ["go vet ./..."], "review": ["/code-review medium"]}`, 0o644)
+			fixture.Write(t, filepath.Join(top, ".kiln/kiln.json"),
+				`{"gate": ["go vet ./..."], "review": ["/code-review medium"]}`)
 		}
 	}
 
@@ -133,7 +132,7 @@ func TestReadmeMonitorStartsASession(t *testing.T) {
 		}
 	}
 
-	put(t, filepath.Join(top, ".kiln/monitors/todos.md"), monitor, 0o644)
+	fixture.Write(t, filepath.Join(top, ".kiln/monitors/todos.md"), monitor)
 	sh(t, top, env, "git add --all; git commit --quiet -m 'chore: watch the comments'")
 
 	if got := sh(t, top, env, "kiln run todos"); !strings.Contains(got, book.Healthy) {
@@ -156,7 +155,7 @@ func TestReadmeMonitorStartsASession(t *testing.T) {
 	}
 
 	const comment = "// TODO: sort the items by name"
-	put(t, filepath.Join(top, "sort.go"), "package shop\n\n"+comment+"\n", 0o644)
+	fixture.Write(t, filepath.Join(top, "sort.go"), "package shop\n\n"+comment+"\n")
 	sh(t, top, env, "git add --all; git commit --quiet -m 'docs: plan the sorting'; kiln run todos")
 
 	var told string
@@ -401,7 +400,7 @@ func initialize(t *testing.T, top string) {
 func monitor(t *testing.T, text string) error {
 	t.Helper()
 	top := repository(t)
-	put(t, filepath.Join(top, ".kiln/monitors/one.md"), text, 0o644)
+	fixture.Write(t, filepath.Join(top, ".kiln/monitors/one.md"), text)
 	sh(t, top, cleanEnv(), "git add --all; git commit --quiet -m 'chore: add a monitor'")
 
 	r, err := kiln.Open(t.Context(), top)
@@ -425,21 +424,21 @@ func project(t *testing.T, claude string) (top string, env []string) {
 	fixture.Copy(t, top, "project", func(t *testing.T, top string) {
 		t.Helper()
 		initialize(t, top)
-		put(t, filepath.Join(top, "go.mod"), "module example.com/shop\n\ngo 1.27\n", 0o644)
-		put(t, filepath.Join(top, "page.go"), "// Package shop lists items.\npackage shop\n\n", 0o644)
+		fixture.Write(t, filepath.Join(top, "go.mod"), "module example.com/shop\n\ngo 1.27\n")
+		fixture.Write(t, filepath.Join(top, "page.go"), "// Package shop lists items.\npackage shop\n\n")
 		sh(t, top, cleanEnv(), "git add --all; git commit --quiet -m 'feat: list items'")
 	})
 
 	bin := t.TempDir()
-	put(t, filepath.Join(bin, "rex"), fakeRex, 0o755)
-	put(t, filepath.Join(bin, "claude"), claude, 0o755)
+	fixture.Write(t, filepath.Join(bin, "rex"), fakeRex)
+	fixture.Write(t, filepath.Join(bin, "claude"), claude)
 
 	built, err := kilnProgram()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	put(t, filepath.Join(bin, "kiln"), string(built), 0o755)
+	fixture.Write(t, filepath.Join(bin, "kiln"), string(built))
 
 	mark := shell.NewMark()
 	// This runs before the folders are deleted, since they were made first.
@@ -450,22 +449,6 @@ func project(t *testing.T, claude string) (top string, env []string) {
 	})
 
 	return top, append(cleanEnv(), string(mark), "PATH="+bin+":"+os.Getenv("PATH"), "OUT="+t.TempDir())
-}
-
-func put(t *testing.T, file, text string, mode os.FileMode) {
-	t.Helper()
-
-	// Linux runs no file that is open for writing, as it would be in a program that a test beside this one starts now.
-	syscall.ForkLock.RLock()
-	defer syscall.ForkLock.RUnlock()
-
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.WriteFile(file, []byte(text), mode); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func real(args []string) error {

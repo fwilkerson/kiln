@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fwilkerson/kiln/internal/fixture"
 	"github.com/fwilkerson/kiln/internal/git"
 )
 
@@ -82,13 +83,7 @@ func project(t *testing.T, files map[string]string) (top string) {
 	top = t.TempDir()
 
 	for name, text := range files {
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(top, name)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-
-		if err := os.WriteFile(filepath.Join(top, name), []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		fixture.Write(t, filepath.Join(top, name), text)
 	}
 
 	cmd := exec.CommandContext(t.Context(), "sh", "-ec", "git init --quiet -b main; git add --all; "+

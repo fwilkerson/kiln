@@ -12,6 +12,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/await"
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
+	"github.com/fwilkerson/kiln/internal/fixture"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
 	"github.com/fwilkerson/kiln/internal/rex"
@@ -94,9 +95,7 @@ esac`)
 
 			// Kiln's words would be the answer to a question, and Rex may take a while after a restart.
 			for _, all := range []string{"echo '" + tabThat(`"state":"`+rex.Blocked+`"`) + "'", "exit 1"} {
-				if err := os.WriteFile(busy, []byte(all), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				fixture.Write(t, busy, all)
 
 				_ = r.Settle(t.Context()) // which says that Rex fails
 

@@ -353,7 +353,7 @@ func TestAnAcceptOutlivesTheBoard(t *testing.T) {
 	s.turn()
 	s.change("chore: change the gate", map[string]string{".kiln/kiln.json": string(text)})
 
-	defer write(t, ends, "") // or the gates would run on where the test fails
+	defer fixture.Write(t, ends, "") // or the gates would run on where the test fails
 
 	ctx, quit := context.WithCancel(t.Context())
 	defer quit()
@@ -391,7 +391,7 @@ func TestAnAcceptOutlivesTheBoard(t *testing.T) {
 	}
 
 	s.commit("feat: tax rent", map[string]string{"rent.go": "package cart\n"})
-	write(t, ends, "")
+	fixture.Write(t, ends, "")
 
 	await.Until(t, "the accepted work on main", func() bool {
 		return s.holds("main", "billing/tax.go", "7") && s.holds("main", "billing/page.go", "")
@@ -494,7 +494,7 @@ func TestNoAcceptOutlivesItsLanding(t *testing.T) {
 	}
 
 	refused := func(s *shop) {
-		write(s.T, filepath.Join(s.repo.Top, "billing/tax.go"), tax("1"))
+		fixture.Write(s.T, filepath.Join(s.repo.Top, "billing/tax.go"), tax("1"))
 
 		if err := s.accept(); err == nil {
 			s.Fatal("the work landed over a change of the developer's")
@@ -541,7 +541,7 @@ func TestNoAcceptOutlivesItsLanding(t *testing.T) {
 			}
 
 			s.change("chore: change the gate", map[string]string{".kiln/kiln.json": string(text)})
-			defer write(s.T, ends, "") // or the gate would run on where the test fails
+			defer fixture.Write(s.T, ends, "") // or the gate would run on where the test fails
 
 			failed := make(chan error, 1)
 			go func() { failed <- s.accept() }()
@@ -564,11 +564,11 @@ func TestNoAcceptOutlivesItsLanding(t *testing.T) {
 			s.commit("feat: tax rent", map[string]string{"rent.go": "package cart\n"})
 			s.in(s.tree(), "commit", "--quiet", "--amend", "-m", "feat: tax rents")
 			head := s.in(s.tree(), "rev-parse", "HEAD")
-			write(s.T, filepath.Join(s.tree(), "cart.go"), "package cart // half done\n")
-			write(s.T, filepath.Join(s.tab, "works"), "")
+			fixture.Write(s.T, filepath.Join(s.tree(), "cart.go"), "package cart // half done\n")
+			fixture.Write(s.T, filepath.Join(s.tab, "works"), "")
 			s.look()
 			s.shows(working, "you told its session more")
-			write(s.T, ends, "")
+			fixture.Write(s.T, ends, "")
 
 			if err := <-failed; err == nil || !strings.Contains(err.Error(), "told its session more") {
 				s.Errorf("the accept says %v, want why the work did not land", err)
@@ -1236,7 +1236,7 @@ func (s *shop) later() {
 		s.Fatal(err)
 	}
 
-	write(s.T, file, string(text))
+	fixture.Write(s.T, file, string(text))
 }
 
 // look has the board look at the project, and read what is selected.
@@ -1291,7 +1291,7 @@ func (s *shop) put(dir string, files map[string]string) {
 
 	for name, text := range files {
 		if text != "" {
-			write(s.T, filepath.Join(dir, name), text)
+			fixture.Write(s.T, filepath.Join(dir, name), text)
 		} else if err := os.Remove(filepath.Join(dir, name)); err != nil {
 			s.Fatal(err)
 		}
@@ -1364,7 +1364,7 @@ func begun(t *testing.T, job string, begin func(*kiln.Repo) error) *shop {
 	s.job = job
 
 	for _, name := range []string{"open", "works"} {
-		write(t, filepath.Join(s.tab, name), "")
+		fixture.Write(t, filepath.Join(s.tab, name), "")
 	}
 
 	for _, name := range []string{"book.json", "log.jsonl"} {
@@ -1376,7 +1376,7 @@ func begun(t *testing.T, job string, begin func(*kiln.Repo) error) *shop {
 		}
 
 		now := moment.ReplaceAllLiteral(text, []byte(time.Now().Format(`"`+time.RFC3339Nano+`"`)))
-		write(t, file, string(aTab.ReplaceAllLiteral(now, []byte(`"`+filepath.Base(s.tab)+`"`))))
+		fixture.Write(t, file, string(aTab.ReplaceAllLiteral(now, []byte(`"`+filepath.Base(s.tab)+`"`))))
 	}
 
 	return s
@@ -1499,23 +1499,11 @@ func withRex(run func() int) int {
 
 	rexDir = dir
 
-	err = errors.Join(os.WriteFile(filepath.Join(dir, "rex"), []byte(playRex), 0o755),
+	err = errors.Join(fixture.WriteFile(filepath.Join(dir, "rex"), playRex),
 		os.Unsetenv("KILN_BLOCK")) // the tests may run in the tab of a job
 	if err != nil {
 		panic(err)
 	}
 
 	return rextest.FirstOnPath(dir, run)
-}
-
-func write(t *testing.T, file, text string) {
-	t.Helper()
-
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.WriteFile(file, []byte(text), 0o755); err != nil {
-		t.Fatal(err)
-	}
 }

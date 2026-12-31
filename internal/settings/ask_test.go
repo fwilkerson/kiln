@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fwilkerson/kiln/internal/fixture"
 	"github.com/fwilkerson/kiln/internal/git"
 )
 
@@ -216,9 +217,7 @@ func linked(t *testing.T, top string, links map[string]string) *git.Repo {
 
 	for name, text := range files {
 		file := filepath.Join(top, name)
-		if err := errors.Join(os.MkdirAll(filepath.Dir(file), 0o755), os.WriteFile(file, []byte(text), 0o600)); err != nil {
-			t.Fatal(err)
-		}
+		fixture.Write(t, file, text)
 	}
 
 	for link, to := range links {

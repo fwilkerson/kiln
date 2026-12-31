@@ -15,6 +15,7 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
+	"github.com/fwilkerson/kiln/internal/fixture"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/kiln"
 )
@@ -128,7 +129,7 @@ func TestDeltaDrawsADiff(t *testing.T) {
 	s.look()
 
 	pager := filepath.Join(t.TempDir(), "delta")
-	write(t, pager, "#!/bin/sh\ncase $* in *--max-line-length=0*) sed '1,/^+++/d; s/^/| /' ;; *) exit 1 ;; esac\n")
+	fixture.Write(t, pager, "#!/bin/sh\ncase $* in *--max-line-length=0*) sed '1,/^+++/d; s/^/| /' ;; *) exit 1 ;; esac\n")
 	s.git("config", "core.pager", pager)
 	s.press("e")
 
@@ -292,7 +293,7 @@ func TestNothingInADiffIsHidden(t *testing.T) {
 	sly := "sly\x1b[31m\n" + string(rune(0x200b)) + ".txt"
 	s.put(s.tree(), map[string]string{"billing/tax.go": tax("7"), "run.sh": "#!/bin/sh\n", "logo.png": "\x89PNG\x00",
 		"long.txt": strings.Repeat("word ", 1000) + "the end\n", sly: "a\x1b[2Jb\r\n"})
-	write(t, filepath.Join(s.tree(), "empty.txt"), "")
+	fixture.Write(t, filepath.Join(s.tree(), "empty.txt"), "")
 
 	if err := os.Chmod(filepath.Join(s.tree(), "billing/tax.go"), 0o644); err != nil {
 		t.Fatal(err)

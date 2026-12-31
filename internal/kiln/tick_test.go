@@ -1,11 +1,11 @@
 package kiln
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/fwilkerson/kiln/internal/book"
+	"github.com/fwilkerson/kiln/internal/fixture"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
@@ -30,13 +30,7 @@ func TestOffDuringTick(t *testing.T) {
 	wait, changed := during(t, func() error { return r.Off(t.Context(), "second") })
 	for name, check := range map[string]string{"first": wait, "second": "true"} {
 		file := filepath.Join(r.Top, settings.Monitors, name+".md")
-		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-			t.Fatal(err)
-		}
-
-		if err := os.WriteFile(file, []byte("---\ncheck: "+check+"\n---\nFix it.\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		fixture.Write(t, file, "---\ncheck: "+check+"\n---\nFix it.\n")
 	}
 
 	mustGit(t, r.Top, "add", "--all", settings.Monitors)

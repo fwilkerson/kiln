@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	files "github.com/fwilkerson/kiln"
+	"github.com/fwilkerson/kiln/internal/fixture"
 	"github.com/fwilkerson/kiln/plugin"
 )
 
@@ -340,15 +341,7 @@ func (c clone) gateRefuses(t *testing.T, words ...string) {
 
 func (c clone) put(t *testing.T, name, text string) {
 	t.Helper()
-
-	path := filepath.Join(c.dir, name)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	fixture.Write(t, filepath.Join(c.dir, name), text)
 }
 
 func (c clone) read(t *testing.T, name string) string {

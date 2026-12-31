@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/fwilkerson/kiln/internal/await"
+	"github.com/fwilkerson/kiln/internal/fixture"
 )
 
 // TestGitCutOffLeavesNoLock checks that git still works in a repository where kiln cut off another git.
@@ -18,17 +19,11 @@ func TestGitCutOffLeavesNoLock(t *testing.T) {
 
 	r := newRepo(t)
 	hook := filepath.Join(r.Top, ".git", "hooks", "pre-commit")
-	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
 	running := filepath.Join(t.TempDir(), "running")
 
 	// The hook runs until the test deletes the file, and holds none of git's output.
 	script := "#!/bin/sh\nexec >/dev/null 2>&1\ntouch '" + running + "'\n" + await.While(running) + "\n"
-	if err := os.WriteFile(hook, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	fixture.Write(t, hook, script)
 
 	put(t, r.Top, "page.go", "package changed\n")
 
@@ -109,13 +104,5 @@ func newRepo(t *testing.T) *Repo {
 
 func put(t *testing.T, dir, name, text string) {
 	t.Helper()
-
-	path := filepath.Join(dir, name)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	fixture.Write(t, filepath.Join(dir, name), text)
 }

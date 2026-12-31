@@ -14,6 +14,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
+	"github.com/fwilkerson/kiln/internal/fixture"
 	"github.com/fwilkerson/kiln/internal/git"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
@@ -60,9 +61,7 @@ mv '`+held+`.closed' '`+held+`'
 				t.Errorf("the job needs the developer for %q, want %q", got, job.Stuck)
 			}
 
-			if err := os.WriteFile(held, was, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			fixture.Write(t, held, string(was))
 		})
 	}
 }
@@ -289,9 +288,7 @@ func TestPressAnswersOnlyWhatWasAsked(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			screen := filepath.Join(t.TempDir(), "screen")
-			if err := os.WriteFile(screen, []byte(cmp.Or(c.screen, "⏺ Running\n"+asking)), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			fixture.Write(t, screen, cmp.Or(c.screen, "⏺ Running\n"+asking))
 
 			log := playRex(t, r, `case "$1" in
 all) echo '[{"block":"block:1","records":[`+c.record+`]}]' ;;
@@ -373,9 +370,7 @@ func countStarts(t *testing.T, programs ...string) func() int {
 		}
 
 		text := "#!/bin/sh\necho " + name + " >> '" + log + "'\nexec '" + program + "' \"$@\"\n"
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		fixture.Write(t, filepath.Join(dir, name), text)
 	}
 
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))

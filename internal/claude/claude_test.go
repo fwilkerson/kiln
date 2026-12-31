@@ -1,12 +1,13 @@
 package claude
 
 import (
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/fwilkerson/kiln/internal/fixture"
 )
 
 // TestASessionTellsItsCost checks that Claude Code gets the settings by which it tells kiln what a session costs.
@@ -16,9 +17,7 @@ func TestASessionTellsItsCost(t *testing.T) {
 	const settings = `{"statusLine": {"command": "a b"}}`
 
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	fixture.Write(t, filepath.Join(dir, "claude"), "#!/bin/sh\nprintf '%s\\n' \"$@\"\n")
 
 	tab := exec.CommandContext(t.Context(), "sh", "-c", InTab(Session))
 	tab.Env = []string{"PATH=" + dir + ":/usr/bin:/bin", "KILN=" + dir + "/kiln", "KILN_SETTINGS=" + settings}

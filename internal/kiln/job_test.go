@@ -10,6 +10,7 @@ import (
 
 	"github.com/fwilkerson/kiln/internal/book"
 	"github.com/fwilkerson/kiln/internal/claude/claudetest"
+	"github.com/fwilkerson/kiln/internal/fixture"
 	"github.com/fwilkerson/kiln/internal/job"
 	"github.com/fwilkerson/kiln/internal/job/jobtest"
 	"github.com/fwilkerson/kiln/internal/landing/landingtest"
@@ -107,13 +108,7 @@ func TestApprove(t *testing.T) {
 			}
 
 			hook := filepath.Join(r.Top, ".git", "hooks", "pre-commit")
-			if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
-				t.Fatal(err)
-			}
-
-			if err := os.WriteFile(hook, []byte("#!/bin/sh\n"+c.hook+"\n"), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			fixture.Write(t, hook, "#!/bin/sh\n"+c.hook+"\n")
 
 			put(t, r.Top, spec, "# Checkout, a draft\n")
 

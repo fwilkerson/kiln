@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fwilkerson/kiln/internal/fixture"
 	"github.com/fwilkerson/kiln/internal/launchd"
 	"github.com/fwilkerson/kiln/internal/launchd/launchdtest"
 )
@@ -24,9 +25,7 @@ func TestStartKeepsWhatRuns(t *testing.T) {
 	job := launchd.Job{Label: "dev.kiln.test", Kiln: filepath.Join(home, "kiln"), Command: "tick", Dir: home,
 		Every: time.Minute, Log: filepath.Join(home, "log")}
 
-	if err := os.WriteFile(job.Kiln, []byte("#!/bin/sh\necho $1 >> '"+runs+"'\ntouch '"+sign+"'\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	fixture.Write(t, job.Kiln, "#!/bin/sh\necho $1 >> '"+runs+"'\ntouch '"+sign+"'\n")
 
 	start := func() error {
 		return job.Start(t.Context(), func() error { return os.RemoveAll(sign) }, func() (bool, error) {
@@ -49,9 +48,7 @@ func TestStartKeepsWhatRuns(t *testing.T) {
 	was := read(t, file)
 	job.Every = time.Hour
 
-	if err := os.WriteFile(filepath.Join(home, "refuse"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	fixture.Write(t, filepath.Join(home, "refuse"), "")
 
 	if err := start(); err == nil {
 		t.Error("launchd keeps the old job, and Start does not say so")

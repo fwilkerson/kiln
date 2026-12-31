@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/fwilkerson/kiln/internal/fixture"
 	"github.com/fwilkerson/kiln/internal/launchd/internal/limit"
 )
 
@@ -43,9 +44,7 @@ esac
 exec /bin/sh -c "$2"
 `,
 	} {
-		if err := os.WriteFile(filepath.Join(home, name), []byte(text), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		fixture.Write(t, filepath.Join(home, name), text)
 	}
 
 	was := limit.Wait

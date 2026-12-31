@@ -1,9 +1,10 @@
 package claude
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/fwilkerson/kiln/internal/fixture"
 )
 
 // TestOwnStatusLine checks that the developer's own status line is found where Claude Code would take it from, and that
@@ -37,13 +38,7 @@ func TestOwnStatusLine(t *testing.T) {
 
 			for name, text := range c.files {
 				file := filepath.Join(dir, name)
-				if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-					t.Fatal(err)
-				}
-
-				if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				fixture.Write(t, file, text)
 			}
 
 			top, tree := filepath.Join(dir, "top"), filepath.Join(dir, "tree")
