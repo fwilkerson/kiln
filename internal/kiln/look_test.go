@@ -2,6 +2,7 @@ package kiln
 
 import (
 	"cmp"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -159,6 +160,40 @@ esac`)
 
 	if !strings.HasSuffix(now.Tip, " "+want) || !slices.Equal(now.Specs, []string{"café"}) || len(now.Log) != 1 {
 		t.Errorf("the next look finds main at %q with the specs %q, and %d events", now.Tip, now.Specs, len(now.Log))
+	}
+}
+
+// TestNowWaitsForTheHours checks that what the board counts down to is no time at which the monitor would not look.
+func TestNowWaitsForTheHours(t *testing.T) {
+	t.Parallel()
+
+	r, _ := shop(t, settings.Config{Gate: []string{"true"}}, "")
+	playRex(t, r, "echo '[]'")
+
+	hour := time.Now().Hour()
+	commit(t, r.Top, map[string]string{settings.Monitors + "/lint.md": fmt.Sprintf(
+		"---\ncheck: true\nevery: 20h\nbetween: %d-%d\n---\nFix it.\n", (hour+2)%24, (hour+3)%24)})
+
+	err := r.book.Update(t.Context(), func(b *book.Book) error {
+		*b.Watch("lint") = book.Watch{At: time.Now().Add(-21 * time.Hour), What: book.Healthy}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	now, err := r.Now(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	at := slices.IndexFunc(now.Monitors, func(m MonitorNow) bool { return m.Name == "lint" })
+	if at < 0 {
+		t.Fatal("kiln does not know the monitor")
+	}
+
+	if next := now.Monitors[at].Next; !next.After(now.At) {
+		t.Errorf("at %s, outside its hours, the monitor is to look at %s", now.At, next)
 	}
 }
 

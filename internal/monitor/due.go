@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"cmp"
 	"slices"
 	"time"
 
@@ -19,23 +20,36 @@ type Job struct {
 	Works bool
 }
 
-// Due is whether it is time for a monitor to look for work again: its Every has passed since the last look, and now is
-// within its hours. If the last look left work for later, it is due within them as soon as a session is free. A look
-// that is a day overdue may start outside the hours.
+// Due is whether it is time for a monitor to look for work again, by [Next].
 func Due(m settings.Monitor, now time.Time, last book.Watch, jobs []Job) bool {
+	return !Next(m, now, last, jobs).After(now)
+}
+
+// Next is the first time from now on at which a monitor may look for work again: its Every has passed since the last
+// look, and it is within its hours. If the last look left work for later, that need not wait for Every once a session
+// is free. A look that is a day overdue may start outside the hours.
+func Next(m settings.Monitor, now time.Time, last book.Watch, jobs []Job) time.Time {
 	since := last.At.Add(m.Every)
 	if last.At.IsZero() {
-		since = last.Met
+		since = cmp.Or(last.Met, now)
 	}
 
-	if m.From != m.To {
-		hour := now.Hour()
-		if m.From < m.To && (hour < m.From || hour >= m.To) || m.From > m.To && hour < m.From && hour >= m.To {
-			return now.Sub(since) >= 24*time.Hour
+	since = since.In(now.Location()) // the hours are those of where the laptop is now
+	overdue := since.Add(24 * time.Hour)
+
+	next := now
+	if since.After(now) && (!last.More || free(m, jobs) <= 0) {
+		next = since
+	}
+
+	for !inHours(m, next) && next.Before(overdue) {
+		next = nextHour(next)
+		if next.After(overdue) {
+			next = overdue
 		}
 	}
 
-	return last.More && free(m, jobs) > 0 || !now.Before(since)
+	return next
 }
 
 // Pick chooses the items that get a session now, and passes over those in skip and those that a job is for. more is
@@ -73,4 +87,27 @@ func free(m settings.Monitor, jobs []Job) int {
 	}
 
 	return left
+}
+
+// inHours is whether a monitor may look at a time of day.
+func inHours(m settings.Monitor, at time.Time) bool {
+	hour := at.Hour()
+
+	switch {
+	case m.From < m.To:
+		return m.From <= hour && hour < m.To
+	case m.From > m.To:
+		return m.From <= hour || hour < m.To
+	}
+
+	return true
+}
+
+// nextHour is when the clock shows the next full hour. It adds to the time, since [time.Date] may go back where the
+// clock skips an hour in spring.
+func nextHour(at time.Time) time.Time {
+	past := time.Duration(at.Minute())*time.Minute + time.Duration(at.Second())*time.Second +
+		time.Duration(at.Nanosecond())
+
+	return at.Add(time.Hour - past)
 }

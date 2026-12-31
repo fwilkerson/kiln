@@ -457,13 +457,9 @@ func (m model) monitor(w int, r *kiln.MonitorNow) string {
 		says = m.dim.Render("found nothing")
 	}
 
-	when := ""
-
-	switch {
-	case !r.On:
+	when := "in " + shortDuration(r.Next.Sub(m.now.At))
+	if !r.On {
 		mark, when = m.dim.Render("○"), "off"
-	case r.Last.What != "":
-		when = "in " + shortDuration(max(0, r.Next.Sub(m.now.At)))
 	}
 
 	nameW := min(28, w/3)

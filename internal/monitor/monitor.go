@@ -1,7 +1,8 @@
 // Package monitor says when a monitor looks for work, what work it found, and what of that gets a session. By what one
 // asks:
 //
-//	Due      is it to look now, by its settings and its last look
+//	Next     when may it look next, by its settings and its last look
+//	Due      is that now
 //	Check    what work is there. This runs the check of the monitor, and is all here that has an effect. The landing
 //	         of what a session did about the work asks it too
 //	Pick     which of that gets a session now, beside the jobs that the monitor has

@@ -15,6 +15,7 @@ import (
 	"github.com/fwilkerson/kiln/internal/claude"
 	"github.com/fwilkerson/kiln/internal/cost"
 	"github.com/fwilkerson/kiln/internal/job"
+	"github.com/fwilkerson/kiln/internal/monitor"
 	"github.com/fwilkerson/kiln/internal/rex"
 	"github.com/fwilkerson/kiln/internal/settings"
 )
@@ -46,7 +47,7 @@ type MonitorNow struct {
 	settings.Monitor
 
 	Last book.Watch
-	// On is whether it looks by itself, and Next when, if it has looked before.
+	// On is whether it looks by itself, and Next when it may do so next.
 	On   bool
 	Next time.Time
 }
@@ -198,7 +199,7 @@ func (r *Repo) Now(ctx context.Context) (Now, error) {
 	for _, m := range all {
 		last := *b.Watch(m.Name)
 		now.Monitors = append(now.Monitors, MonitorNow{Monitor: m, Last: last, On: scheduled && b.On[m.Name],
-			Next: last.At.Add(m.Every)})
+			Next: monitor.Next(m, now.At, last, jobsOf(m.Name, now.Jobs))})
 	}
 
 	if now.Specs, err = r.specsWithoutJob(ctx, b); err != nil {
