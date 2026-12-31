@@ -89,11 +89,11 @@ func OwnStatusLine(top, project string) string {
 // Auto mode reads no such entries from the settings of a project, so the flag is the only way for one project's to get
 // there: https://code.claude.com/docs/en/auto-mode-config
 //
-// Where Claude Code would ask the developer whether a tool may run, the session gets the words of refuses instead, and
-// so do its agents. With "", it asks. Its setting denyInsteadOfPrompting would take the tool AskUserQuestion away too.
+// Where Claude Code would ask the developer whether a tool may run, the session hears refusal instead, and so do its
+// agents. With "", Claude Code asks. Its setting denyInsteadOfPrompting would take the tool AskUserQuestion away too.
 // The hook is not in kiln's plugin, since that is in the developer's own sessions as well. There, the mere presence of
 // such a hook would end the time limit that Claude Code sets some prompts.
-func Settings(top, project, command string, allow []string, refuses string) string {
+func Settings(top, project, command string, allow []string, refusal string) string {
 	line := statusLine{Type: "command", Command: command, Refresh: refresh}
 	for _, own := range ownStatusLines(top, project) {
 		if own.Refresh > 0 {
@@ -106,9 +106,9 @@ func Settings(top, project, command string, allow []string, refuses string) stri
 		passed.AutoMode = &autoMode{Allow: append([]string{defaultRules}, allow...)}
 	}
 
-	if refuses != "" {
+	if refusal != "" {
 		passed.Hooks = map[string][]matchedHooks{permissionRequest: {{Matcher: notQuestions,
-			Hooks: []commandHook{{Type: "command", Command: refusal(refuses)}}}}}
+			Hooks: []commandHook{{Type: "command", Command: refuseWith(refusal)}}}}}
 	}
 
 	text, _ := json.Marshal(passed) // strings and a number always do
@@ -200,8 +200,8 @@ func ownStatusLines(top, project string) []statusLine {
 	return lines
 }
 
-// refusal is the shell command of a hook that refuses a permission, and tells the session why.
-func refusal(why string) string {
+// refuseWith is the shell command of a hook that refuses a permission, and tells the session why.
+func refuseWith(why string) string {
 	var reply permissionReply
 
 	reply.Output.Name = permissionRequest
