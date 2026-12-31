@@ -44,7 +44,8 @@ func Copy(t *testing.T, top, name string, build func(t *testing.T, top string)) 
 	f.write(t, realPath(t, top))
 }
 
-// Write is [WriteFile] for a test, which ends where that fails.
+// Write writes a file, and makes the folder that it is in. A new file can be run at once as a program, whatever the
+// tests beside this one start meanwhile. The test ends where the writing fails.
 func Write(t *testing.T, file, text string) {
 	t.Helper()
 
@@ -53,8 +54,8 @@ func Write(t *testing.T, file, text string) {
 	}
 }
 
-// WriteFile writes a file, and makes the folder that it is in. A new file may be run at once as a program, whatever the
-// tests beside this one start meanwhile.
+// WriteFile does what [Write] does, but returns the error. It is for where t.Fatal cannot be called, such as in
+// TestMain or in another goroutine.
 func WriteFile(file, text string) error {
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		return err

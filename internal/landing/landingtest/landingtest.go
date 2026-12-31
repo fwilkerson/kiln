@@ -165,7 +165,7 @@ func Project(t *testing.T) (top string) {
 	return top
 }
 
-// Put writes a file.
+// Put writes a file below dir, and makes the folder that it is in. A new file can be run as a program, such as a hook.
 func Put(t *testing.T, dir, name, text string) {
 	t.Helper()
 	fixture.Write(t, filepath.Join(dir, name), text)
