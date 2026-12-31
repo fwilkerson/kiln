@@ -89,7 +89,7 @@ func free(m settings.Monitor, jobs []Job) int {
 	return left
 }
 
-// inHours is whether a monitor may look at a time of day.
+// inHours is whether a time is within the hours of a monitor, as any time is for one without hours.
 func inHours(m settings.Monitor, at time.Time) bool {
 	hour := at.Hour()
 
